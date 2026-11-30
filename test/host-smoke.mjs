@@ -1739,12 +1739,17 @@ const deskPrompts = []
 const deskRenames = []
 let deskCreated = 0
 let deskHasMore = false
+/** @type {(sessionId: string) => void | Promise<void>} */
+let beforeDeskResume = () => {}
 host.services.set('sessionController', {
   async create() {
     deskCreated += 1
     return { sessionId: deskCreated === 1 ? 'desk-session' : `desk-session-${deskCreated}` }
   },
-  async resolveAgent() { return { agent: { id: 'desk-session' } } },
+  async resolveAgent(sessionId) {
+    await beforeDeskResume(sessionId)
+    return { agent: { id: sessionId } }
+  },
   async rename(request) {
     deskRenames.push(request)
     return { title: request.title, seq: 1 }
@@ -1774,13 +1779,21 @@ host.services.set('sessionController', {
   },
 })
 
-const deskGet = await host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk'))
-const deskBody = await deskGet.json()
-assert.equal(deskGet.status, 200)
-assert.equal(deskBody.ok, true)
-assert.equal(deskBody.sessionId, 'desk-session')
-const deskAgain = await (await host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk'))).json()
-assert.equal(deskAgain.sessionId, 'desk-session')
+const readDesk = () => host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk'))
+const readDeskTranscript = () => host.fetches.get('/api/comfyui/desk/transcript').fetch(new Request('http://127.0.0.1/api/comfyui/desk/transcript'))
+const newDesk = () => host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ action: 'new' }),
+}))
+
+// Concurrent first opens, including the transcript route, share one session.
+const firstDeskReads = await Promise.all([readDesk(), readDesk(), readDeskTranscript()])
+assert.equal(deskCreated, 1)
+for (const response of firstDeskReads) {
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).sessionId, 'desk-session')
+}
 const deskEmpty = await host.fetches.get('/api/comfyui/desk/chat').fetch(new Request('http://127.0.0.1/api/comfyui/desk/chat', {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
@@ -1801,13 +1814,13 @@ assert.equal(deskPrompts[0].sessionId, 'desk-session')
 assert.equal(deskPrompts[0].content[0].text, 'set steps to 20')
 assert.equal(storage.state.desk.get('session').sessionId, 'desk-session')
 assert.deepEqual(deskRenames, [{ sessionId: 'desk-session', title: 'ComfyUI' }])
-const transcript = await host.fetches.get('/api/comfyui/desk/transcript').fetch(new Request('http://127.0.0.1/api/comfyui/desk/transcript'))
+const transcript = await readDeskTranscript()
 const transcriptBody = await transcript.json()
 assert.equal(transcript.status, 200)
 assert.deepEqual(transcriptBody.rows, [{ id: '9', role: 'assistant', text: 'Steps are 20.' }])
 assert.equal(transcriptBody.truncated, false)
 deskHasMore = true
-const transcriptMore = await (await host.fetches.get('/api/comfyui/desk/transcript').fetch(new Request('http://127.0.0.1/api/comfyui/desk/transcript'))).json()
+const transcriptMore = await (await readDeskTranscript()).json()
 assert.equal(transcriptMore.truncated, true)
 deskHasMore = false
 const deskUnknown = await host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk', {
@@ -1817,19 +1830,45 @@ const deskUnknown = await host.fetches.get('/api/comfyui/desk').fetch(new Reques
 }))
 assert.equal(deskUnknown.status, 400)
 host.services.set('workspaceRegistry', { archivedSessionIds: ['desk-session'] })
-const deskArchived = await (await host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk'))).json()
+const deskArchived = await (await readDesk()).json()
 assert.equal(deskArchived.sessionId, 'desk-session-2')
 assert.equal(storage.state.desk.get('session').sessionId, 'desk-session-2')
 host.services.set('workspaceRegistry', { archivedSessionIds: [] })
-const deskNew = await host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk', {
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ action: 'new' }),
-}))
-const deskNewBody = await deskNew.json()
+
+// Keep the existing session when a replacement cannot start its agent.
+beforeDeskResume = sessionId => {
+  if (sessionId === 'desk-session-3') throw new Error('desk agent could not start')
+}
+const deskFailed = await newDesk()
+assert.equal(deskFailed.status, 502)
+assert.match((await deskFailed.json()).error, /desk agent could not start/)
+assert.equal(storage.state.desk.get('session').sessionId, 'desk-session-2')
+assert.equal((await (await readDesk()).json()).sessionId, 'desk-session-2')
+
+// A transcript requested during New follows the switch to the resumed session.
+/** @type {() => void} */
+let deskResumeStarted
+/** @type {() => void} */
+let finishDeskResume
+const deskResuming = new Promise(resolve => { deskResumeStarted = () => resolve(undefined) })
+const deskResumeGate = new Promise(resolve => { finishDeskResume = () => resolve(undefined) })
+beforeDeskResume = sessionId => {
+  if (sessionId !== 'desk-session-4') return
+  deskResumeStarted()
+  return deskResumeGate
+}
+const deskSwitch = newDesk()
+await deskResuming
+const deskDuringSwitch = readDeskTranscript()
+await new Promise(resolve => setImmediate(resolve))
+const deskBeforeSwitch = storage.state.desk.get('session').sessionId
+finishDeskResume()
+const [deskNew, deskSwitchedTranscript] = await Promise.all([deskSwitch, deskDuringSwitch])
+assert.equal(deskBeforeSwitch, 'desk-session-2')
 assert.equal(deskNew.status, 200)
-assert.equal(deskNewBody.sessionId, 'desk-session-3')
-assert.equal(storage.state.desk.get('session').sessionId, 'desk-session-3')
+assert.equal((await deskNew.json()).sessionId, 'desk-session-4')
+assert.equal((await deskSwitchedTranscript.json()).sessionId, 'desk-session-4')
+assert.equal(storage.state.desk.get('session').sessionId, 'desk-session-4')
 
 const serviceGet = await host.fetches.get('/api/comfyui/service').fetch(new Request('http://127.0.0.1/api/comfyui/service'))
 const initialService = await serviceGet.json()

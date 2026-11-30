@@ -95,7 +95,7 @@ Tools exist only on a session that has synced a workflow. After a Host restart, 
 - **Slash commands** — typing `/` opens the command menu in two sections, **Add** (Goal, Plan) and **Commands** (Compact, Export); keep typing to narrow it by name, the arrow keys move through it, and Escape closes it without clearing the line. A command that takes an argument puts `/name ` into the line for you to finish; one that takes none runs where it is and reports its answer in the column. The model and the permission are chips you can click at any time, so they are not repeated here.
 - **Model and permission** — the two chips above the field are the current model and the current permission; click one to change it. `danger-full-access` asks first.
 - **Messages** — replies render as Markdown: headings, lists, fenced code with a copy control, tables, quotes, and inline code, bold, italic, strike and links; a link whose scheme is not `http`, `https` or `mailto` stays text. Every turn carries its time under the bubble, and a reply its output token count and a copy control.
-- **New and collapse** — **New** switches this page to another session; collapsing leaves a glass tab on the right edge of the canvas that opens the column again.
+- **New and collapse** — **New** switches the canvas and conversation column once the new session is ready. Collapsing leaves a glass tab on the right edge of the canvas that opens the column again.
 
 ## ⌨️ Model tools
 

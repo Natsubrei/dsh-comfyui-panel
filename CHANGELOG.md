@@ -11,6 +11,11 @@ the version bump.
 
 ## [Unreleased]
 
+### Fixed
+
+- Concurrent requests share one ComfyUI desk session on first open. New switches
+  the canvas and conversation only after the new session's agent is ready.
+
 ## [0.11.0] - 2026-11-18
 
 ### Fixed

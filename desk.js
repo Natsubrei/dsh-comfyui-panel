@@ -145,8 +145,8 @@ export class DeskSessionMissing extends Error {
 /**
  * The one session that owns the canvas.
  *
- * A stored id is reused. The first visit creates one and stores whatever id
- * came back. `resume` runs either way, so the Agent exists before the page syncs.
+ * A stored id is reused. The first visit creates one and saves it after its
+ * Agent is ready, so the page can sync as soon as the id is returned.
  *
  * @param {{
  *   read: () => Promise<string | null>,
@@ -170,8 +170,8 @@ export async function ensureDeskSession({ read, save, create, resume }) {
   if (typeof sessionId !== 'string' || sessionId.length === 0) {
     throw new Error('The desk session was not created')
   }
-  await save(sessionId)
   await resume(sessionId)
+  await save(sessionId)
   return sessionId
 }
 

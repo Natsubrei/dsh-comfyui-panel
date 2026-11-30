@@ -207,8 +207,7 @@ export function apply(ctx, rawConfig = {}) {
     return () => { void dispose() }
   }, 'dsh-comfyui: service route')
 
-  /** @type {string | null} */
-  let rememberedDeskId = null
+  let deskSessionQueue = Promise.resolve()
 
   ctx.effect(() => {
     const dispose = ctx.connection.fetch.register({
@@ -550,37 +549,23 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   /**
-   * The session that owns the canvas. A stored id is reused until it is gone
-   * or archived, which starts a new one.
+   * Resolve the session that owns the canvas. Reads and replacements run in
+   * order so concurrent first visits reuse the same session.
+   * @param {{ replace?: boolean }} [options] - start a new conversation on request.
    * @returns {Promise<string>} the session id the page syncs under.
    */
-  function deskSessionId() {
-    return ensureDeskSession({
-      read: async () => {
-        if (rememberedDeskId !== null) return rememberedDeskId
-        const stored = await store.deskSession()
-        rememberedDeskId = stored
-        return stored
-      },
-      save: async sessionId => {
-        rememberedDeskId = sessionId
-        await store.saveDeskSession(sessionId)
-      },
-      create: createDeskSession,
-      resume: resumeDeskSession,
+  function deskSessionId({ replace = false } = {}) {
+    const operation = deskSessionQueue.then(async () => {
+      await store.ready
+      return ensureDeskSession({
+        read: async () => replace ? null : store.deskSession(),
+        save: sessionId => store.saveDeskSession(sessionId),
+        create: createDeskSession,
+        resume: resumeDeskSession,
+      })
     })
-  }
-
-  /**
-   * Point the page at a new session. The previous one keeps its history.
-   * @returns {Promise<string>} the new session id.
-   */
-  async function replaceDeskSession() {
-    const sessionId = await createDeskSession()
-    rememberedDeskId = sessionId
-    await store.saveDeskSession(sessionId)
-    await resumeDeskSession(sessionId)
-    return sessionId
+    deskSessionQueue = operation.then(() => undefined, () => undefined)
+    return operation
   }
 
   /**
@@ -600,7 +585,7 @@ export function apply(ctx, rawConfig = {}) {
           return json({ ok: false, error: 'invalid JSON body' }, 400)
         }
         if (body?.action !== 'new') return json({ ok: false, error: 'unknown action' }, 400)
-        const sessionId = await replaceDeskSession()
+        const sessionId = await deskSessionId({ replace: true })
         return json({ ok: true, sessionId })
       }
       const sessionId = await deskSessionId()

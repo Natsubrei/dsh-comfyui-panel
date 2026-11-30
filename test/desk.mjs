@@ -16,8 +16,8 @@ import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows 
   assert.equal(id, 'ses-1')
   assert.deepEqual(calls, [
     ['create'],
-    ['save', 'ses-1'],
     ['resume', 'ses-1'],
+    ['save', 'ses-1'],
   ])
 }
 
@@ -48,8 +48,8 @@ import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows 
   assert.deepEqual(calls, [
     ['resume', 'ses-gone'],
     ['create'],
-    ['save', 'ses-2'],
     ['resume', 'ses-2'],
+    ['save', 'ses-2'],
   ])
 }
 
