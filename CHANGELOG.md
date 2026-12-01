@@ -11,6 +11,8 @@ the version bump.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-02
+
 ### Added
 
 - **Latest run** keeps this session’s ten most recent runs across a DSH restart. It shows whether ComfyUI is unreachable, still being checked, or no longer confirms the run, and downloads saved images and videos.
@@ -743,7 +745,8 @@ the version bump.
 - First working panel: `/comfyui` HTTP + WebSocket proxy, same-origin iframe,
   workflow and event bridges, run tools, and hashed asset caching.
 
-[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.10.0...v0.10.1
