@@ -34,6 +34,8 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 ![ComfyUI 工作流画布、底部工具栏和右侧对话栏](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
 
+点底栏的 **最近运行**（窄画布上显示为时钟图标），查看当前会话最近十次任务。它显示状态、失败节点和原因，并能区分 ComfyUI 暂时没有响应、任务仍在确认，以及已经无法确认。每页可下载八个已保存的图片或视频，图片带预览。DSH 重启后仍会找回这些任务。旁边的清单按钮可以检查当前工作流是否缺少节点或模型。
+
 右栏的 **新建** 会切换画布和对话，原会话保留历史。收起后，点画布右缘的标签恢复。点击输入框上方的模型或权限标签可切换设置，启用 `danger-full-access` 需要确认。
 
 输入 `/` 打开命令菜单。用方向键选择，按 Escape 关闭。需要参数的命令会填入输入框，其他命令直接执行。
@@ -51,21 +53,22 @@ dsh plugin --profile web add dsh-comfyui-panel
 | `comfyui_node_info` | 查节点类型及输入定义。 | 否 |
 | `comfyui_edit` | 顺序编辑节点、连线和控件，遇到首个失败即停。回执给出已完成数量、失败位置及原因，以及 Host 接受的 `revision` 或 `syncError`。 | 是 |
 | `comfyui_screenshot` | 保存画布 PNG，返回可用 `read_image` 打开的路径。 | 是 |
-| `comfyui_run` | 提交已同步的 API prompt，返回 `prompt_id`。`wait=true` 最多附四张输出图，每张 20 MB，无法附图时返回文件名。 | 否 |
+| `comfyui_run` | 提交已同步的 API prompt，返回 `prompt_id`。部分输出未通过校验时返回 `node_errors`。`wait=true` 最多附四张输出图，每张 20 MB，无法附图时返回文件名。 | 否 |
 | `comfyui_progress` | 查本会话的运行状态和输出。关面板后 Host 仍跟踪运行，逐节点进度和预览随面板关闭而停止。 | 否 |
 | `comfyui_cancel` | 取消本会话的运行。`deleted` 表示已删除排队任务，`interrupt_requested` 表示已请求中断，`interrupted` 表示已确认中断。`durable: false` 表示目前仅在内存中记录。 | 否 |
-| `comfyui_outputs` | 按 `prompt_id` 取既有产物。`metadata` 返回信息，`attach` 附最多四张 PNG、JPEG 或 WebP，`save` 写入会话工作区的新目录。 | 否 |
+| `comfyui_outputs` | 列出本会话最近十次运行，或按 `prompt_id` 取产物。`metadata` 返回产物 ID，`attach` 附最多四张 PNG、JPEG 或 WebP，`save` 按 ID 保存图片或视频。 | 否 |
+| `comfyui_workflow_check` | 检查当前工作流或具名槽位是否缺少节点类型和模型。不运行工作流。 | 否 |
 | `comfyui_workflow_save` | 按名称保存当前工作流，同名会覆盖。 | 否 |
 | `comfyui_workflow_list` | 列出插件保存的槽位和 ComfyUI 用户工作流，分别标为 `slot` 和 `comfyui`。 | 否 |
 | `comfyui_workflow_load` | 加载槽位或 ComfyUI 文件并同步。同名时默认用槽位，可用 `source` 指定来源。 | 是 |
 | `comfyui_workflow_export` | 把当前图或具名槽位导出为工作流 JSON，路径须在会话工作区内。 | 否 |
-| `comfyui_workflow_import` | 把会话工作区内的工作流 JSON 导入槽位。 | 否 |
+| `comfyui_workflow_import` | 把会话工作区内的工作流 JSON 导入槽位，并检查当前 ComfyUI 是否缺少它的节点或模型。 | 否 |
 | `comfyui_workflow_switch` | 按 `name` 切换编辑器标签，同名时用 `path`。保留未保存的编辑。 | 是 |
 | `comfyui_workflow_close` | 经用户同意后传 `confirm: true` 关闭标签。带未保存修改的文件标签会弹出 ComfyUI 的保存对话框，临时标签会拒绝关闭。 | 是 |
 
 编辑回执带 `syncError` 时，先检查画布再重试，已执行的修改可能仍在画布上。取消回执带 `durable: false` 时，后续查询该运行会重试写入。
 
-面板打开期间，从 ComfyUI 编辑器点 **Run** 发起的运行，也会在收到执行事件后由 Host 跟踪。30 分钟后仍未观察到结束的运行会显示 `lost`。由 ComfyUI `SaveImage` 写出的 PNG 可以拖回编辑器恢复工作流。
+面板打开期间，从 ComfyUI 编辑器点 **Run** 发起的运行，也会在收到执行事件后由 Host 跟踪。任务在队列中时会持续跟踪。连续 30 分钟无法确认任务时会显示 `lost`，可用 `comfyui_progress` 按 `prompt_id` 再查。由 ComfyUI `SaveImage` 写出的 PNG 可以拖回编辑器恢复工作流。
 
 ## 设置
 

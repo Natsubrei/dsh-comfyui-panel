@@ -259,6 +259,7 @@ try {
     'comfyui_run',
     'comfyui_screenshot',
     'comfyui_status',
+    'comfyui_workflow_check',
     'comfyui_workflow_close',
     'comfyui_workflow_export',
     'comfyui_workflow_import',

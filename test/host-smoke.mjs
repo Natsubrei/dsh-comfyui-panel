@@ -309,6 +309,20 @@ const upstream = http.createServer((req, res) => {
     res.end('console.log("app")')
     return
   }
+  if (requestPath.startsWith('/object_info/')) {
+    const type = requestPath.slice('/object_info/'.length)
+    const classes = {
+      CheckpointLoaderSimple: {
+        python_module: 'nodes',
+        input: { required: { ckpt_name: [['model.safetensors'], {}] } },
+        input_order: { required: ['ckpt_name'] },
+      },
+    }
+    const info = classes[type]
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(info === undefined ? {} : { [type]: info }))
+    return
+  }
   if (req.url === '/object_info') {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({
@@ -2712,6 +2726,26 @@ assert.throws(() => finiteSetting(Number.NaN, 5, 0, 50, 'maxRestarts'), /finite 
   restarted.dispose()
   delete mockHistory['p-host-error']
 
+  const dependencySession = 's-dependencies'
+  const dependencyWorkflow = {
+    nodes: [
+      { id: 1, type: 'CheckpointLoaderSimple', inputs: [], widgets_values: ['missing.safetensors'] },
+      { id: 2, type: 'NotInstalled', inputs: [] },
+      { id: 3, type: 'Note', inputs: [] },
+    ],
+    links: [],
+  }
+  assert.equal((await host.fetches.get('/api/comfyui/state').fetch(new Request('http://127.0.0.1/api/comfyui/state', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: dependencySession, revision: 1, workflow: dependencyWorkflow }),
+  }))).status, 200)
+  const dependencyScope = addAgent(host, dependencySession)
+  const dependencies = parse(await dependencyScope.tools.get('comfyui_workflow_check').execute({}, execOf(dependencySession)))
+  assert.equal(dependencies.status, 'missing')
+  assert.deepEqual(dependencies.missingNodes, [{ nodeId: '2', type: 'NotInstalled' }])
+  assert.equal(dependencies.missingModels[0].input, 'ckpt_name')
+  assert.equal(dependencies.missingModels[0].value, 'missing.safetensors')
+  assert.equal(dependencies.missingNodes.some(node => node.type === 'Note'), false)
 }
 
 // ── Diagnostics: upstream down ────────────────────────────────────────────

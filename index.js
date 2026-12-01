@@ -28,6 +28,7 @@ import { createWorkflowStore, RunOwnerNotDurable } from './storage.js'
 import { createServiceController, frontendReport } from './service.js'
 import { createCommandChannel } from './commands.js'
 import { createSessionStore, submissionOrder, validWorkflowName } from './session-store.js'
+import { checkWorkflowDependencies } from './dependencies.js'
 import { listRunOutputs } from './outputs.js'
 import { createRunTracker, isQueue, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
 import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from './desk.js'
@@ -165,6 +166,16 @@ export function apply(ctx, rawConfig = {}) {
     })
     return () => { void dispose() }
   }, 'dsh-comfyui: bridge route')
+
+  ctx.effect(() => {
+    const dispose = ctx.connection.fetch.register({
+      path: '/api/comfyui/dependencies',
+      methods: ['GET'],
+      requestBody: 'buffered',
+      fetch: request => bridgeDependencies(request),
+    })
+    return () => { void dispose() }
+  }, 'dsh-comfyui: dependency check route')
 
   ctx.effect(() => {
     const dispose = ctx.connection.fetch.register({
@@ -408,6 +419,34 @@ export function apply(ctx, rawConfig = {}) {
       // state POST returns them too, so the panel's own bar can name the tab.
       tabs: state.tabs ?? [],
     }
+  }
+
+  /** @param {Request} request */
+  async function bridgeDependencies(request) {
+    const sessionId = new URL(request.url).searchParams.get('sessionId') ?? ''
+    if (sessionId === '') return json({ ok: false, error: 'sessionId is required' }, 400)
+    const state = sessionStore.get(sessionId)
+    if (state === undefined) return json({ ok: true, report: null })
+    const report = await checkDependencies(state, request.signal)
+    return json({ ok: true, revision: state.revision, report })
+  }
+
+  /**
+   * Always ask the current server so a newly installed model is visible on retry.
+   * @param {{ workflow: any, prompt?: any }} graph
+   * @param {AbortSignal} [signal]
+   */
+  async function checkDependencies(graph, signal) {
+    const deadline = AbortSignal.timeout(12_000)
+    const budget = signal === undefined ? deadline : AbortSignal.any([deadline, signal])
+    return checkWorkflowDependencies({
+      workflow: graph.workflow,
+      prompt: graph.prompt ?? null,
+      fetchNodeInfo: type => {
+        if (type === '.' || type === '..') return Promise.resolve({ ok: false, status: 0, data: null })
+        return fetchJson(`/object_info/${encodeURIComponent(type)}`, 3000, { signal: budget })
+      },
+    })
   }
 
   // ── Event bridge ────────────────────────────────────────────────────────
@@ -1026,6 +1065,7 @@ export function apply(ctx, rawConfig = {}) {
       add(() => sessionCtx.tools.register(editTool(sessionId)))
       add(() => sessionCtx.tools.register(screenshotTool(sessionId)))
       add(() => sessionCtx.tools.register(nodeInfoTool()))
+      add(() => sessionCtx.tools.register(workflowCheckTool(sessionId)))
       add(() => sessionCtx.tools.register(workflowSaveTool(sessionId)))
       add(() => sessionCtx.tools.register(workflowListTool(sessionId)))
       add(() => sessionCtx.tools.register(workflowLoadTool(sessionId)))
@@ -2342,14 +2382,33 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   /**
-   * Build the tool that imports a workflow file into a named slot.
-   * @param {string} sessionId - the session whose workspace holds the file.
-   * @returns {object} the tool definition.
+   * Build the tool that checks a synced workflow or a named slot.
+   * @param {string} sessionId - the session whose workflow is checked.
    */
+  function workflowCheckTool(sessionId) {
+    return {
+      name: 'comfyui_workflow_check',
+      description: 'Check the current or saved workflow for missing node types and model inputs on the configured ComfyUI server. Reports checks that could not be verified.',
+      parameters: {
+        type: 'object',
+        properties: { name: { type: 'string', description: 'Saved workflow slot. Omit to check the currently synced workflow.' } },
+        additionalProperties: false,
+      },
+      output: textOutput(),
+      async execute(args, exec) {
+        const graph = args?.name === undefined ? sessionStore.get(sessionId) : await store.workflow(workflowName(args.name))
+        if (graph == null) throw new Error('No matching ComfyUI workflow. Sync the editor or choose a saved workflow slot.')
+        const report = await checkDependencies(graph, exec?.signal)
+        return { text: JSON.stringify(report, null, 2) }
+      },
+    }
+  }
+
+  /** @param {string} sessionId - the session whose workspace holds the file. */
   function workflowImportTool(sessionId) {
     return {
       name: 'comfyui_workflow_import',
-      description: 'Save a ComfyUI UI workflow JSON file under a name, replacing an existing workflow with that name. Open it with comfyui_workflow_load.',
+      description: 'Save a ComfyUI UI workflow JSON file under a name and check its dependencies. An existing slot with that name is replaced. Open it with comfyui_workflow_load.',
       parameters: {
         type: 'object',
         properties: {
@@ -2362,7 +2421,7 @@ export function apply(ctx, rawConfig = {}) {
       output: textOutput(),
       /**
        * @param {{ path?: unknown, name?: unknown }} args - the input file and optional slot name.
-       * @param {{ agent?: { session?: { header?: { cwd?: string } } } }} exec - tool execution context.
+       * @param {{ signal?: AbortSignal, agent?: { session?: { header?: { cwd?: string } } } }} exec - tool execution context.
        * @returns {Promise<{ text: string }>} the imported slot facts.
        */
       async execute(args, exec) {
@@ -2400,6 +2459,7 @@ export function apply(ctx, rawConfig = {}) {
             links,
             replaced,
             persistence: persistence(),
+            dependencies: await checkDependencies({ workflow }, exec?.signal),
           }, null, 2),
         }
       },

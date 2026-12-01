@@ -34,6 +34,8 @@ If DSH was already running, restart it after the CLI install and refresh the bro
 
 ![ComfyUI workflow canvas, bottom toolbar, and right conversation sidebar](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
 
+Open **Latest run** in the bottom toolbar (a clock icon on narrow canvases) for this session’s ten most recent runs. It shows status, the failed node and reason, and distinguishes an unreachable ComfyUI, a run still being confirmed, and a run that can no longer be confirmed. Each page downloads up to eight saved images or videos. Images include a preview. These runs remain available after DSH restarts. The checklist button beside it checks the current workflow for missing nodes and models.
+
 **New** switches both the canvas and the conversation. The previous session keeps its history. If you collapse the sidebar, reopen it from the tab on the right edge of the canvas. Click the model or permission above the input to switch it. Enabling `danger-full-access` requires confirmation.
 
 Type `/` to open the command menu. Use the arrow keys to select and Escape to close it. Commands that take arguments fill the input for you to finish. Other commands run immediately.
@@ -51,21 +53,22 @@ Status, node lookup, and the workflow list are available as soon as the canvas s
 | `comfyui_node_info` | Looks up node types and input definitions. | No |
 | `comfyui_edit` | Edits nodes, links, and widgets in order, stopping at the first failure. The receipt reports the completed count, failure location and reason, and the accepted `revision` or `syncError`. | Yes |
 | `comfyui_screenshot` | Saves the canvas as a PNG and returns a path you can open with `read_image`. | Yes |
-| `comfyui_run` | Submits the synced API prompt and returns `prompt_id`. `wait=true` attaches up to four output images, 20 MB each, or lists the files when attachments are unavailable. | No |
+| `comfyui_run` | Submits the synced API prompt and returns `prompt_id`. If some outputs fail validation, it includes `node_errors`. `wait=true` attaches up to four output images, 20 MB each, or lists the files when attachments are unavailable. | No |
 | `comfyui_progress` | Checks run status and outputs in this session. The Host keeps tracking the run after the panel closes. Per-node progress and previews require the panel. | No |
 | `comfyui_cancel` | Cancels a run in this session. `deleted` means removed from the queue, `interrupt_requested` means an interrupt was sent, and `interrupted` means it was confirmed. `durable: false` means the record is currently held in memory. | No |
-| `comfyui_outputs` | Gets existing outputs by `prompt_id`. `metadata` returns file details, `attach` attaches up to four PNG, JPEG, or WebP images, and `save` writes to a new directory in the session workspace. | No |
+| `comfyui_outputs` | Lists this session’s ten most recent runs, or gets outputs by `prompt_id`. `metadata` returns output IDs, `attach` attaches up to four PNG, JPEG, or WebP images, and `save` writes selected images or videos by ID. | No |
+| `comfyui_workflow_check` | Checks the current workflow or a named slot for missing node types and models. It does not run the workflow. | No |
 | `comfyui_workflow_save` | Saves the current workflow by name, replacing a slot with the same name. | No |
 | `comfyui_workflow_list` | Lists saved slots and ComfyUI user workflows, marked `slot` and `comfyui` respectively. | No |
 | `comfyui_workflow_load` | Loads and syncs a saved slot or a ComfyUI file. Use `source` to select the file when a slot has the same name. | Yes |
 | `comfyui_workflow_export` | Exports the current graph or a named slot as workflow JSON inside the session workspace. | No |
-| `comfyui_workflow_import` | Imports workflow JSON from the session workspace into a slot. | No |
+| `comfyui_workflow_import` | Imports workflow JSON from the session workspace into a slot and checks whether the current ComfyUI is missing its nodes or models. | No |
 | `comfyui_workflow_switch` | Switches tabs by `name`, or by `path` when names match. Keeps unsaved edits. | Yes |
 | `comfyui_workflow_close` | Closes a tab with `confirm: true` after the user agrees. An unsaved file tab opens ComfyUI’s save dialog. A temporary tab with unsaved changes stays open. | Yes |
 
 If an edit returns `syncError`, check the canvas before retrying, since completed edits may still be there. When cancel returns `durable: false`, a later lookup of the run retries the write.
 
-While the panel is open, the Host also tracks runs started from the ComfyUI editor’s **Run** button once it receives an execution event. A run whose end was still unobserved after 30 minutes is reported as `lost`. Drag a PNG produced by ComfyUI’s `SaveImage` back into the editor to restore its workflow.
+While the panel is open, the Host also tracks runs started from the ComfyUI editor’s **Run** button once it receives an execution event. Tracking continues while the task is in the queue. After 30 consecutive minutes without confirmation, it reports `lost`. Use `comfyui_progress` with the `prompt_id` to check again. Drag a PNG produced by ComfyUI’s `SaveImage` back into the editor to restore its workflow.
 
 ## Settings
 

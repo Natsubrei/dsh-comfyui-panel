@@ -520,17 +520,20 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   record('the toolbar sits in the bottom centre', geometry !== null && geometry.dx <= 8,
     geometry === null ? 'no bar' : `${(geometry.dx).toFixed(0)} px off centre`)
 
-  // Three buttons, no more, and no click needed to reach them.
   const buttons = await browser.evaluate(`(() => {
     const bar = document.querySelector('.dsh-comfyui-bar')
     if (bar === null) return null
-    return [...bar.querySelectorAll('button')].map(button => ({ text: button.textContent, disabled: button.disabled }))
+    return [...bar.querySelectorAll('button')].map(button => ({
+      text: button.getAttribute('aria-label') ?? button.textContent.trim(), disabled: button.disabled,
+    }))
   })()`)
-  record('the toolbar offers the same three buttons',
-    Array.isArray(buttons) && buttons.length === 3
+  record('the toolbar offers the lifecycle controls, settings, latest run and workflow check',
+    Array.isArray(buttons) && buttons.length === 5
       && buttons[0].text === 'Start' && buttons[0].disabled === true
       && buttons[1].text === 'Stop' && buttons[1].disabled === false
-      && buttons[2].text === 'Settings' && buttons[2].disabled === false,
+      && buttons[2].text === 'Settings' && buttons[2].disabled === false
+      && buttons[3].text === 'Latest run' && buttons[3].disabled === false
+      && buttons[4].text === 'Check workflow' && buttons[4].disabled === false,
     Array.isArray(buttons) ? buttons.map(button => `${button.text}${button.disabled ? ' (off)' : ''}`).join(' · ') : 'no bar')
   await shoot('01c-toolbar.png')
 
@@ -573,6 +576,24 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   await sleep(200)
   const sheetGone = await browser.evaluate(`document.querySelector('.dsh-comfyui-sheet') === null`)
   record('the sheet closes', sheetGone === true, '')
+
+  const latestButton = '[data-tool="latest-run"]'
+  const latestSheet = '.dsh-comfyui-run-sheet'
+  await browser.click(latestButton)
+  const runSheetReady = await browser.waitFor(`(() => {
+    const sheet = document.querySelector('${latestSheet}')
+    return sheet !== null && sheet.querySelector('strong[role="status"], p[role="status"]') !== null
+  })()`, { label: 'the latest run sheet to load', timeout: 8000 }).catch(() => false)
+  const closeFocused = await browser.evaluate(`document.activeElement?.closest('${latestSheet}') != null`)
+  record('latest run opens and reads the session', runSheetReady === true && closeFocused === true, '')
+  if (closeFocused) {
+    await browser.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  }
+  const runSheetClosed = await browser.evaluate(`document.querySelector('${latestSheet}') === null && document.activeElement?.matches('${latestButton}')`)
+  record('Escape closes latest run and refocuses the toolbar', runSheetClosed === true, '')
+  if (!runSheetClosed && await browser.evaluate(`document.querySelector('${latestSheet} button') !== null`)) {
+    await browser.click(`${latestSheet} button`)
+  }
 
   // Typing a slash opens the session's commands the way the native composer
   // opens them. The model and the permission are chips beside the field, so

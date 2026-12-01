@@ -16,6 +16,7 @@
   "include": [
     "types/**/*.d.ts",
     "index.js",
+    "dependencies.js",
     "outputs.js",
     "commands.js",
     "session-store.js",

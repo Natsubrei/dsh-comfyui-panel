@@ -86,6 +86,16 @@ window.__ModuleLoader__.load({
       runMore: 'More outputs',
       runEarlier: 'Earlier runs',
       runDownload: 'Download {{filename}}',
+      checkWorkflow: 'Check workflow',
+      checkAgain: 'Check again',
+      checkLoading: 'Checking this workflow…',
+      checkEmpty: 'Sync a workflow before checking it.',
+      checkClear: 'This workflow can run on the current ComfyUI.',
+      checkMissing: 'Something this workflow needs is not on the current ComfyUI.',
+      checkUnverified: 'Some checks could not be completed.',
+      checkReadFailed: 'The check could not be completed. Retry.',
+      missingNode: 'Missing node {{type}}',
+      missingModel: '{{input}} is not available: {{value}}',
       runCancel: 'Cancel',
       runCancelling: 'Cancelling…',
       runCancelFailed: 'Could not cancel the run',
@@ -226,6 +236,16 @@ window.__ModuleLoader__.load({
       runMore: '更多产物',
       runEarlier: '更早的运行',
       runDownload: '下载 {{filename}}',
+      checkWorkflow: '检查工作流',
+      checkAgain: '重新检查',
+      checkLoading: '正在检查这个工作流…',
+      checkEmpty: '先同步一个工作流，再检查它。',
+      checkClear: '当前 ComfyUI 可以运行这个工作流。',
+      checkMissing: '当前 ComfyUI 缺少这个工作流需要的内容。',
+      checkUnverified: '有些检查暂时无法完成。',
+      checkReadFailed: '检查没有完成，请重试。',
+      missingNode: '缺少节点 {{type}}',
+      missingModel: '{{input}} 不可用：{{value}}',
       runCancel: '取消',
       runCancelling: '正在取消…',
       runCancelFailed: '取消运行失败',
@@ -1243,7 +1263,7 @@ window.__ModuleLoader__.load({
      * @param {object} props - the stats, the run, the plan, and the handlers.
      * @returns {any} the bar.
      */
-    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, serviceOpen, runOpen, runButtonRef, onService, onRun, onAction, onCancel, t }) {
+    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, serviceOpen, runOpen, checkOpen, runButtonRef, onService, onRun, onCheck, onAction, onCancel, t }) {
       const counts = t('stats')
         .replace('{{nodes}}', String(stats.nodes))
         .replace('{{links}}', String(stats.links))
@@ -1325,6 +1345,26 @@ window.__ModuleLoader__.load({
               'aria-hidden': 'true',
             }, h('path', { d: 'M2 3.5v3h3M2.2 6.2a5.8 5.8 0 1 1 0 3.3M8 4.6v3.7l2.1 1.3' })),
             h('span', null, t('latestRun')),
+          ),
+          h('button', {
+            className: 'dsh-comfyui-button dsh-comfyui-icon',
+            'data-active': checkOpen ? 'true' : 'false',
+            'data-tool': 'dependencies',
+            type: 'button',
+            'aria-haspopup': 'dialog',
+            'aria-expanded': checkOpen,
+            'aria-label': t('checkWorkflow'),
+            title: t('checkWorkflow'),
+            onClick: onCheck,
+          },
+            h('svg', {
+              width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none',
+              stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round',
+              'aria-hidden': 'true',
+            },
+              h('path', { d: 'M3 4.5h10M3 8h10M3 11.5h6' }),
+              h('path', { d: 'm10.2 10.4 1.2 1.2 2.2-2.4' }),
+            ),
           ),
           canCancel ? h('span', { key: 'sep', className: 'dsh-comfyui-bar-sep', 'aria-hidden': 'true' }) : null,
           canCancel ? h('button', {
@@ -1461,6 +1501,50 @@ window.__ModuleLoader__.load({
             onSelect: id => { setPromptId(id); setOffset(0) },
             onMore: setOffset,
           }),
+      )
+    }
+
+    /** @param {{sessionId: string, t: (key: string) => string, onClose: () => void}} props */
+    function DependencySheet({ sessionId, t, onClose }) {
+      const [report, setReport] = useState(undefined)
+      const [failed, setFailed] = useState(false)
+      const [attempt, setAttempt] = useState(0)
+      useEffect(() => {
+        const controller = new AbortController()
+        void (async () => {
+          try {
+            const response = await fetch(`/api/comfyui/dependencies?${new URLSearchParams({ sessionId })}`, {
+              cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+            })
+            const body = await response.json()
+            if (!response.ok || body?.ok !== true) throw new Error('Missing dependency report')
+            if (!controller.signal.aborted) { setReport(body.report); setFailed(false) }
+          } catch {
+            if (!controller.signal.aborted) setFailed(true)
+          }
+        })()
+        return () => controller.abort()
+      }, [attempt, sessionId])
+      const status = { clear: 'checkClear', missing: 'checkMissing', unverified: 'checkUnverified' }
+      return h('div', {
+        className: 'dsh-comfyui-sheet dsh-comfyui-run-sheet', role: 'dialog', 'aria-label': t('checkWorkflow'),
+        onKeyDown: event => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } },
+      },
+        h('div', { className: 'dsh-comfyui-sheet-head' },
+          h('strong', null, t('checkWorkflow')),
+          h('button', { className: 'dsh-comfyui-button dsh-comfyui-icon', type: 'button', autoFocus: true, 'aria-label': t('close'), onClick: onClose }, '\u00d7'),
+        ),
+        failed ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'status' }, t('checkReadFailed')) : null,
+        report === undefined ? (failed ? null : h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('checkLoading')))
+          : report === null ? h('p', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('checkEmpty'))
+            : h('div', { className: 'dsh-comfyui-sheet-body' },
+              h('strong', { role: 'status' }, t(status[report.status] ?? 'checkUnverified')),
+              h('ul', { className: 'dsh-comfyui-check-list' },
+                ...report.missingNodes.map(item => h('li', { key: `node-${item.nodeId}` }, t('missingNode').replace('{{type}}', item.type))),
+                ...report.missingModels.map(item => h('li', { key: `${item.nodeId}-${item.input}` }, t('missingModel').replace('{{input}}', item.input).replace('{{value}}', item.value))),
+              ),
+            ),
+        h('button', { type: 'button', className: 'dsh-comfyui-button', onClick: () => { setReport(undefined); setFailed(false); setAttempt(value => value + 1) } }, t('checkAgain')),
       )
     }
 
@@ -3043,6 +3127,7 @@ window.__ModuleLoader__.load({
       const runButtonRef = useRef(null)
       const serviceOpen = sheet === 'settings'
       const runOpen = sheet === 'run'
+      const checkOpen = sheet === 'check'
       const [serviceCwd, setServiceCwd] = useState('')
       const [serviceAutoStart, setServiceAutoStart] = useState(false)
       const [serviceBusy, setServiceBusy] = useState(false)
@@ -3753,10 +3838,12 @@ window.__ModuleLoader__.load({
           plan,
           serviceOpen,
           runOpen,
+          checkOpen,
           runButtonRef,
           t,
           onService: () => setSheet(current => current === 'settings' ? null : 'settings'),
           onRun: () => setSheet(current => current === 'run' ? null : 'run'),
+          onCheck: () => setSheet(current => current === 'check' ? null : 'check'),
           onAction: action => { void serviceAction(action) },
           onCancel: () => { void cancelRun() },
         }),
@@ -3765,6 +3852,7 @@ window.__ModuleLoader__.load({
         // floats, so opening it never resizes the canvas.
         serviceOpen ? serviceDialog : null,
         runOpen ? h(LatestRunSheet, { sessionId, t, onClose: closeRun }) : null,
+        checkOpen ? h(DependencySheet, { sessionId, t, onClose: () => setSheet(null) }) : null,
         h('div', { className: 'dsh-comfyui-stage' },
           h('iframe', {
             key: frameKey,

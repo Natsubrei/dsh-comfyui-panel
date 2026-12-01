@@ -23,6 +23,7 @@ const LAYERS = [
     'test/run-tracker.mjs',
     'test/service-controller.mjs',
     'test/client-ops.mjs',
+    'test/dependencies.mjs',
     'test/outputs.mjs',
   ]],
   ['system', [
