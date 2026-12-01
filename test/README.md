@@ -7,7 +7,7 @@
 | Unit | A decision based on values, such as interpreter selection or transcript row mapping. |
 | Module | One module’s public interface, such as command expiry, storage fallback, or editor operations behind a stub. Use the real neighboring module when their interaction is the rule under test. |
 | System | A route or tool through the composed plugin. Use [Host smoke](host-smoke.mjs) for each route and tool, plus the [DSH contract](dsh-contract.mjs) for runtime paths, services, schemas, or scopes the fake Host cannot validate. `npm test` runs the contract when a built Harness checkout is available. |
-| Release | Package contents, documented tool names, changelog, repository hygiene, or the market index. |
+| Release | Package contents, documented tool names, README pictures, changelog, repository hygiene, or the market index. |
 
 Add new files to their layer in the runner. Browser-only behavior belongs in [test/ui/panel.mjs](ui/panel.mjs). Run it separately with `npm run ui` using the [browser test guide](ui/README.md).
 

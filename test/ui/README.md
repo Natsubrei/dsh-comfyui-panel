@@ -22,6 +22,6 @@ The check uses a blank draft, creating one if needed. It edits a widget and clic
 ## Troubleshooting
 
 - **No launch address**. If DSH started through [scripts/dsh-web.sh](../../scripts/dsh-web.sh), read its `dsh web:` line in `~/.dsh/dsh.log`. Otherwise get the original line from the terminal or copy the signed `dsh-auth-…` cookie from the authenticated browser’s DevTools. The tokenless address alone is insufficient.
-- **No browser found**. Set `CHROME_BIN` to a Chromium, Chrome, Edge, Brave, or `chrome-headless-shell` executable. The check also accepts `--chrome`.
+- **No browser found**. Set `CHROME_BIN` to a Chromium, Chrome, Edge, Brave, or `chrome-headless-shell` executable. The check also accepts `--chrome`, and falls back to a Playwright browser cache (`PLAYWRIGHT_BROWSERS_PATH` relocates it).
 - **Missing browser libraries**. On minimal Linux, if the browser reports `libnspr4.so` or `libnss3.so`, point `LD_LIBRARY_PATH` to the directory with those libraries. Packages can be unpacked locally with `dpkg -x <pkg>.deb <directory>`.
 - **Editor state looks wrong**. Use the workflow store and camera probes in the [ComfyUI integration notes](../../dev/comfyui-bridge.md).

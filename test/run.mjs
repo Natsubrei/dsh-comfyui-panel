@@ -33,6 +33,7 @@ const LAYERS = [
   ['release', [
     'test/packaging.mjs',
     'test/readme-tools.mjs',
+    'test/readme-images.mjs',
     'test/changelog-release.mjs',
     'test/repo-hygiene.mjs',
     'test/market-index.mjs',

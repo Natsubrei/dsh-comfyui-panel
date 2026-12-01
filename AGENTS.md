@@ -13,7 +13,7 @@ The ComfyUI UI workflow is canonical. Keep plugin state in the Host’s `dsh_com
 
 | When changing | Start here |
 | --- | --- |
-| Host routes, agent tools, runtime-context digest | [index.js](index.js) wires the proxy, bridges, and tools. |
+| Host routes, agent tools, runtime-context digest | [index.js](index.js) wires the proxy, bridges, and tools. Every fetched route sets `requestBody: 'buffered'`, GET included, or DSH answers an empty 400. |
 | Session mirrors, revisions, seed cursors, run records | [session-store.js](session-store.js) owns session facts and cleanup through `release()`. |
 | Tool-to-editor commands | [commands.js](commands.js) owns the per-session queue, long polls, answers, and expiry. |
 | Canvas, toolbar, commands, conversation column | [client.js](client.js) is served as-is. Keep it self-contained at runtime. |
@@ -29,6 +29,7 @@ The ComfyUI UI workflow is canonical. Keep plugin state in the Host’s `dsh_com
 ## Verification by change
 
 - **Client**. Follow the [live panel check](dev/panel-check.md) for reload, browser automation, and manual checks. A fresh browser profile can sync its own graph over the session mirror. Run checks in a disposable draft.
+- **README pictures**. After a bottom-bar or sheet change, re-capture with `npm run shot:readme` and follow the [screenshot recipe](dev/panel-check.md#readme-screenshots).
 - **Layout**. Open the PNG from `comfyui_screenshot` or `npm run shot -- workflow.json` and inspect it. Use `comfyui_graph_read layout=true` for overlap pairs.
 - **Types**. Give functions meaningful JSDoc `@param` and `@returns` types so `checkJs` can catch bad calls.
 - **Parallel suites**. Host smoke binds five consecutive ports. Assign each worktree its own block, for example `DSH_COMFYUI_TEST_PORT=19188 npm test`.

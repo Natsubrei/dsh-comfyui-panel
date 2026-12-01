@@ -10,8 +10,8 @@
  * file knows nothing about either.
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
 const HOSTS = ['127.0.0.1', 'localhost']
@@ -40,6 +40,46 @@ const INSTALLS = [
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
 ]
 
+/**
+ * Browsers Playwright downloaded, newest first. Its cache is where a machine
+ * that ran the browser check or a Playwright install keeps Chromium, so the
+ * driver can use one without `CHROME_BIN` pointing at it by hand.
+ * @returns {string[]} absolute binary paths that exist.
+ */
+function playwrightBrowsers() {
+  const roots = []
+  const override = process.env.PLAYWRIGHT_BROWSERS_PATH
+  if (override !== undefined && override !== '' && override !== '0') roots.push(override)
+  else {
+    roots.push(join(homedir(), '.cache', 'ms-playwright'), join(homedir(), 'Library', 'Caches', 'ms-playwright'))
+    const local = process.env.LOCALAPPDATA
+    if (local !== undefined && local !== '') roots.push(join(local, 'ms-playwright'))
+  }
+  const found = []
+  for (const root of roots) {
+    /** @type {string[]} */
+    let entries
+    try {
+      entries = readdirSync(root)
+    } catch {
+      continue
+    }
+    for (const entry of entries.sort().reverse()) {
+      const directory = join(root, entry)
+      for (const candidate of [
+        join(directory, 'chrome-linux64', 'chrome'),
+        join(directory, 'chrome-headless-shell-linux64', 'chrome-headless-shell'),
+        join(directory, 'chrome-win', 'chrome.exe'),
+        join(directory, 'chrome-mac-arm64', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
+        join(directory, 'chrome-mac-x64', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
+      ]) {
+        if (executable(candidate)) found.push(candidate)
+      }
+    }
+  }
+  return found
+}
+
 /** @param {string} path - candidate binary. @returns {boolean} whether it is executable. */
 function executable(path) {
   try {
@@ -51,8 +91,8 @@ function executable(path) {
 
 /**
  * Resolve the browser binary: `CHROME_BIN` wins, then PATH, then common
- * install locations. Playwright's downloaded builds also work through
- * `CHROME_BIN`, which is how CI-less machines can point at one.
+ * install locations, then a Playwright browser cache. `PLAYWRIGHT_BROWSERS_PATH`
+ * relocates that cache.
  * @param {string | undefined} explicit - `--chrome` value.
  * @returns {string} absolute or PATH-resolved binary.
  */
@@ -78,7 +118,9 @@ export function findBrowser(explicit) {
   for (const candidate of INSTALLS) {
     if (executable(candidate)) return candidate
   }
-  throw new Error(`no Chrome/Chromium found; set CHROME_BIN to a browser binary (looked on PATH and at: ${INSTALLS.join(', ')})`)
+  const cached = playwrightBrowsers()
+  if (cached.length > 0) return cached[0]
+  throw new Error(`no Chrome/Chromium found; set CHROME_BIN to a browser binary (looked on PATH, at: ${INSTALLS.join(', ')}, and in a Playwright browser cache)`)
 }
 
 /** @param {number} ms - delay. @returns {Promise<void>} resolves after the delay. */
