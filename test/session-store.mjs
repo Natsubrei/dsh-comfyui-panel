@@ -68,6 +68,14 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   assert.equal(store.latestRun('s-store').run.promptId, 'p7')
   assert.equal(store.runFor('s-store', 'p-host').outputs[7].images[0].filename, 'p-host.png')
   assert.equal(store.runFor('s-store', 'p7').outputs, undefined, 'a panel run is not given host outputs')
+  store.mergeRun('s-store', {
+    promptId: 'p7', status: 'lost', startedAt: Date.now(), updatedAt: Date.now(), node: null, value: null, max: null, error: null,
+  })
+  assert.equal(store.latestRun('s-store').run.status, 'lost', 'stale editor progress does not hide a lost run')
+  store.recordEvent('s-store', {
+    kind: 'execution_success', promptId: 'p7', node: null, value: null, max: null, queueRemaining: null, error: null, at: Date.now(),
+  })
+  assert.equal(store.latestRun('s-store').run.status, 'success', 'an observed terminal event settles the display')
   const cursor = store.seedCursor('s-store')
   cursor.set('8', { from: 5, used: 6 })
   store.commitSeedCursor('s-store', cursor)

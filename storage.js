@@ -115,13 +115,37 @@ function parseSessionRef(value) {
 }
 
 /**
- * Validate a run owner. `status` is optional; absent means the run is active.
- * @param {any} value - the stored record.
- * @returns {any} the same record when it is valid.
+ * @typedef {{ at: number, number: number | null, createdAt?: number, base?: number }} RunOrder
+ * @typedef {{ sessionId: string, status?: 'cancelled', order?: RunOrder }} RunOwner
+ */
+
+/**
+ * @param {RunOrder} value - the order supplied by the session or stored on disk.
+ * @returns {RunOrder} a copy of the supported ordering fields.
+ */
+function parseRunOrder(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) invalid('run order must be an object')
+  const { at, number, createdAt, base } = value
+  if (!Number.isFinite(at)) invalid('run order needs a finite at')
+  if (number !== null && !Number.isFinite(number)) invalid('run order needs a finite number or null')
+  if (createdAt !== undefined && !Number.isFinite(createdAt)) invalid('run order createdAt must be finite')
+  if (base !== undefined && !Number.isFinite(base)) invalid('run order base must be finite')
+  return {
+    at,
+    number,
+    ...(createdAt === undefined ? {} : { createdAt }),
+    ...(base === undefined ? {} : { base }),
+  }
+}
+
+/**
+ * @param {any} value - the stored record, including records written before ordering was saved.
+ * @returns {RunOwner} the same record when it is valid.
  */
 function parseRunOwner(value) {
   const record = parseSessionRef(value)
   if (record.status !== undefined && record.status !== 'cancelled') invalid('run owner status must be "cancelled"')
+  if (record.order !== undefined) parseRunOrder(record.order)
   return record
 }
 
@@ -131,17 +155,14 @@ function parseRunOwner(value) {
  */
 export const OPEN_BOUND_MS = 1000
 
-/**
- * The prompt is reserved in memory, but the durable owner put failed.
- * Distinct from `saveRunOwner` returning false, which means another session owns it.
- */
+/** A run owner update is remembered in memory after its durable put failed. */
 export class RunOwnerNotDurable extends Error {
   /**
    * @param {string} promptId - the prompt whose owner put failed.
    * @param {unknown} cause - the put error.
    */
   constructor(promptId, cause) {
-    super(`run owner for ${promptId} is remembered in memory only`, { cause })
+    super(`run owner update for ${promptId} is remembered in memory only`, { cause })
     this.name = 'RunOwnerNotDurable'
     /** @type {string} */
     this.promptId = promptId
@@ -157,12 +178,22 @@ function isUnknownState(error) {
 }
 
 /**
- * @param {{ sessionId?: string, status?: string } | undefined} left
- * @param {{ sessionId?: string, status?: string } | undefined} right
- * @returns {boolean} whether both records name the same owner and status.
+ * Apply a pending owner update, retaining an earlier owner, order and cancellation.
+ * @param {RunOwner | undefined} stored
+ * @param {RunOwner} pending
+ * @returns {RunOwner} the merged record.
  */
-function sameOwner(left, right) {
-  return left?.sessionId === right?.sessionId && left?.status === right?.status
+function mergeRunOwner(stored, pending) {
+  if (stored === undefined) return pending
+  if (stored.sessionId !== pending.sessionId) return stored
+  const status = stored.status ?? pending.status
+  const order = stored.order ?? pending.order
+  if (status === stored.status && order === stored.order) return stored
+  return {
+    sessionId: stored.sessionId,
+    ...(status === undefined ? {} : { status }),
+    ...(order === undefined ? {} : { order }),
+  }
 }
 
 /** The domain declaration; `parse` is the only schema method the domain layer uses at open. */
@@ -194,8 +225,12 @@ export function createWorkflowStore(ctx, logger, onRestore) {
   let pendingSettings = null
   /** Desk session id held until its durable put lands. A responsive open leaves this null. */
   let pendingDesk = null
-  /** @type {Map<string, { sessionId: string, status?: 'cancelled' }>} */
+  /** @type {Map<string, RunOwner>} */
   const pendingRunOwners = new Map()
+  /** @type {Map<string, Promise<boolean>>} */
+  const runOwnerWrites = new Map()
+  /** @type {Map<string, Set<string>>} */
+  const orderedRunsBySession = new Map()
   let domain = null
   let closed = false
   let reason = 'storageDomain is not mounted'
@@ -250,9 +285,24 @@ export function createWorkflowStore(ctx, logger, onRestore) {
   }
 
   /**
-   * Put buffered records. One ordinary failure stays in the pending map.
+   * @param {string} promptId
+   * @param {RunOwner} owner
+   */
+  function indexRun(promptId, owner) {
+    if (owner.order === undefined) return
+    let prompts = orderedRunsBySession.get(owner.sessionId)
+    if (prompts === undefined) {
+      prompts = new Set()
+      orderedRunsBySession.set(owner.sessionId, prompts)
+    }
+    prompts.add(promptId)
+  }
+
+  /**
+   * Put buffered records and publish the domain once the buffer is drained.
+   * One ordinary failure stays in the pending map.
    * @param {any} opened
-   * @returns {Promise<() => void>} drops only the records whose put landed.
+   * @returns {Promise<void>}
    */
   async function flushBuffered(opened) {
     const sessions = opened.table(TABLE)
@@ -330,27 +380,29 @@ export function createWorkflowStore(ctx, logger, onRestore) {
       if (owner !== null) {
         const [key, value] = owner
         const existing = owners.get(key)
-        if (existing !== undefined && existing.sessionId !== value.sessionId) {
-          if (pendingRunOwners.get(key) === value) pendingRunOwners.delete(key)
+        const record = mergeRunOwner(existing, value)
+        if (record === existing) {
+          settledOwners.set(key, value)
           continue
         }
-        if (existing !== undefined && sameOwner(existing, value)) {
-          if (pendingRunOwners.get(key) === value) settledOwners.set(key, value)
-          continue
-        }
-        await attempt(value, () => pendingRunOwners.get(key), item => settledOwners.set(key, item), item => failedOwners.set(key, item), () => owners.put(key, value), `run owner ${key}`)
+        await attempt(value, () => pendingRunOwners.get(key), item => settledOwners.set(key, item), item => failedOwners.set(key, item), () => owners.put(key, record), `run owner ${key}`)
         continue
       }
       break
     }
 
-    return function commit() {
-      dropSettled(pending, settledSessions)
-      dropSettled(pendingWorkflows, settledWorkflows)
-      if (settingsSettled && pendingSettings === settingsSettledValue) pendingSettings = null
-      if (deskSettled && pendingDesk === deskSettledValue) pendingDesk = null
-      dropSettled(pendingRunOwners, settledOwners)
-    }
+    if (closed) return
+    dropSettled(pending, settledSessions)
+    dropSettled(pendingWorkflows, settledWorkflows)
+    if (settingsSettled && pendingSettings === settingsSettledValue) pendingSettings = null
+    if (deskSettled && pendingDesk === deskSettledValue) pendingDesk = null
+    dropSettled(pendingRunOwners, settledOwners)
+    orderedRunsBySession.clear()
+    for (const [promptId, owner] of owners.entries()) indexRun(promptId, owner)
+    for (const [promptId, owner] of pendingRunOwners) indexRun(promptId, owner)
+    domain = opened
+    reason = null
+    onRestore(restoredRecords(opened))
   }
 
   /**
@@ -380,12 +432,7 @@ export function createWorkflowStore(ctx, logger, onRestore) {
     try {
       opened = await facility.open(WORKFLOW_DOMAIN)
       if (closed || opened == null) return
-      const commit = await flushBuffered(opened)
-      if (closed) return
-      commit()
-      domain = opened
-      reason = null
-      onRestore(restoredRecords(opened))
+      await flushBuffered(opened)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       if (domain === opened && opened !== null) logger?.warn(`dsh-comfyui: workflow restore failed (${message})`)
@@ -431,53 +478,60 @@ export function createWorkflowStore(ctx, logger, onRestore) {
   }
 
   /**
-   * The reservation callers should believe. A durable owner for someone else wins.
    * @param {string} promptId
-   * @returns {{ reserved: { sessionId: string, status?: 'cancelled' } | undefined, durable: { sessionId: string, status?: 'cancelled' } | undefined }}
+   * @param {RunOwner | undefined} durable
+   * @returns {RunOwner | undefined} the durable record with compatible memory updates.
    */
-  function visibleOwner(promptId) {
+  function visibleOwner(promptId, durable) {
     const reserved = pendingRunOwners.get(promptId)
-    const durable = domain?.table(RUN_OWNERS_TABLE).get(promptId)
-    if (reserved !== undefined && durable !== undefined && reserved.sessionId !== durable.sessionId) {
-      return { reserved: undefined, durable }
-    }
-    return { reserved, durable }
+    return reserved === undefined ? durable : mergeRunOwner(durable, reserved)
   }
 
   /**
-   * Reserve `sessionId` and write it when the domain is open.
-   * A failed put stays reserved and rejects. An existing other owner is left untouched.
+   * Reserve a new prompt, or update an existing prompt owned by this session.
    * @param {string} sessionId
    * @param {string} promptId
-   * @param {boolean} cancel - also mark the run cancelled, preserving a mark already stored.
-   * @returns {Promise<boolean>} false when another session owns the prompt.
+   * @param {{ status?: 'cancelled', order?: RunOrder }} [change] - absent when reserving the prompt.
+   * @returns {Promise<boolean>} whether the session owns the affected prompt.
    */
-  async function commitOwner(sessionId, promptId, cancel) {
+  async function commitOwner(sessionId, promptId, change) {
     await gate()
-    const owners = domain === null ? undefined : domain.table(RUN_OWNERS_TABLE)
+    const owners = domain?.table(RUN_OWNERS_TABLE)
     const durable = owners?.get(promptId)
-    let reserved = pendingRunOwners.get(promptId)
-    if (durable !== undefined && reserved !== undefined && reserved.sessionId !== durable.sessionId) {
+    const current = visibleOwner(promptId, durable)
+    if (current === undefined ? change !== undefined : current.sessionId !== sessionId) return false
+    const update = { sessionId, ...change }
+    if (update.order !== undefined && current?.order === undefined) update.order = parseRunOrder(update.order)
+    const next = mergeRunOwner(current, update)
+    if (next === durable) {
       pendingRunOwners.delete(promptId)
-      reserved = undefined
-    }
-    if (durable !== undefined && durable.sessionId !== sessionId) return false
-    if (durable === undefined && reserved !== undefined && reserved.sessionId !== sessionId) return false
-    const cancelled = cancel || reserved?.status === 'cancelled' || durable?.status === 'cancelled'
-    const next = cancelled ? { sessionId, status: /** @type {'cancelled'} */ ('cancelled') } : { sessionId }
-    if (durable !== undefined && sameOwner(durable, next) && (reserved === undefined || sameOwner(reserved, next))) {
-      if (reserved !== undefined) pendingRunOwners.delete(promptId)
       return true
     }
     pendingRunOwners.set(promptId, next)
+    indexRun(promptId, next)
     if (owners === undefined) return true
-    try {
-      await owners.put(promptId, next)
-      if (pendingRunOwners.get(promptId) === next) pendingRunOwners.delete(promptId)
+
+    // The newest update is visible immediately, while durable writes for this
+    // prompt wait their turn so an earlier put cannot undo a later one.
+    const previous = runOwnerWrites.get(promptId)
+    const write = (async () => {
+      await previous?.catch(() => {})
+      const existing = owners.get(promptId)
+      const record = mergeRunOwner(existing, next)
+      if (record.sessionId !== sessionId) return false
+      if (record !== existing) await owners.put(promptId, record)
       return true
+    })()
+    runOwnerWrites.set(promptId, write)
+    try {
+      const accepted = await write
+      if (pendingRunOwners.get(promptId) === next) pendingRunOwners.delete(promptId)
+      return accepted
     } catch (error) {
       logger?.warn(`dsh-comfyui: could not persist run owner for ${promptId}: ${String(error)}`)
       throw new RunOwnerNotDurable(promptId, error)
+    } finally {
+      if (runOwnerWrites.get(promptId) === write) runOwnerWrites.delete(promptId)
     }
   }
 
@@ -610,7 +664,7 @@ export function createWorkflowStore(ctx, logger, onRestore) {
      * @returns {Promise<boolean>} false when another session already owns the prompt.
      */
     async saveRunOwner(sessionId, promptId) {
-      return commitOwner(sessionId, promptId, false)
+      return commitOwner(sessionId, promptId)
     },
     /**
      * Mark a prompt this session already owns as cancelled.
@@ -621,11 +675,37 @@ export function createWorkflowStore(ctx, logger, onRestore) {
      * @returns {Promise<boolean>} false when this session does not own the prompt.
      */
     async saveRunCancellation(sessionId, promptId) {
+      return commitOwner(sessionId, promptId, { status: 'cancelled' })
+    },
+    /**
+     * Remember the first order for a prompt this session already owns. A failed
+     * put keeps the order in memory and rejects with {@link RunOwnerNotDurable}.
+     * A repeat keeps that order and retries any outstanding write.
+     * @param {string} sessionId - the owning session.
+     * @param {string} promptId - the ComfyUI prompt id.
+     * @param {RunOrder} order - submission ordering fields.
+     * @returns {Promise<boolean>} false without matching ownership, true when stored or buffered in memory mode.
+     */
+    async saveRunOrder(sessionId, promptId, order) {
+      return commitOwner(sessionId, promptId, { order })
+    },
+    /**
+     * List a session's known orders, including buffered orders and cancelled runs.
+     * Owners created before orders were saved remain available through runOwner.
+     * @param {string} sessionId - the owning session.
+     * @returns {Promise<{ promptId: string, order: RunOrder }[]>} the orders in unspecified order.
+     */
+    async sessionRuns(sessionId) {
       await gate()
-      const { reserved, durable } = visibleOwner(promptId)
-      const owner = reserved ?? durable
-      if (owner === undefined || owner.sessionId !== sessionId) return false
-      return commitOwner(sessionId, promptId, true)
+      const owners = domain?.table(RUN_OWNERS_TABLE)
+      const runs = []
+      for (const promptId of orderedRunsBySession.get(sessionId) ?? []) {
+        const owner = visibleOwner(promptId, owners?.get(promptId))
+        if (owner?.sessionId === sessionId && owner.order !== undefined) {
+          runs.push({ promptId, order: { ...owner.order } })
+        }
+      }
+      return runs
     },
     /**
      * @param {string} promptId - the prompt to look up.
@@ -633,9 +713,8 @@ export function createWorkflowStore(ctx, logger, onRestore) {
      */
     async runOwner(promptId) {
       await gate()
-      const { reserved, durable } = visibleOwner(promptId)
-      if (reserved !== undefined) return reserved.sessionId
-      return durable?.sessionId ?? null
+      const durable = domain?.table(RUN_OWNERS_TABLE).get(promptId)
+      return visibleOwner(promptId, durable)?.sessionId ?? null
     },
     /**
      * True when memory or the domain records this prompt as cancelled.
@@ -645,8 +724,8 @@ export function createWorkflowStore(ctx, logger, onRestore) {
      */
     async runCancelled(promptId) {
       await gate()
-      const { reserved, durable } = visibleOwner(promptId)
-      return reserved?.status === 'cancelled' || durable?.status === 'cancelled'
+      const durable = domain?.table(RUN_OWNERS_TABLE).get(promptId)
+      return visibleOwner(promptId, durable)?.status === 'cancelled'
     },
     /** Release a domain opened before or during unload. A hung open is not awaited past the bound. */
     async close() {

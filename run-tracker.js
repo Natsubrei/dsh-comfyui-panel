@@ -23,6 +23,7 @@ const PROBE_TIMEOUT_MS = 2500
  * @property {number | null} value
  * @property {number | null} max
  * @property {string | null} error
+ * @property {'confirmed' | 'unreachable' | 'missing'} [observation] - the latest upstream check.
  * @property {any} outputs - the history `outputs` once the run settles, else null.
  */
 
@@ -30,7 +31,7 @@ const PROBE_TIMEOUT_MS = 2500
  * @typedef {object} RunEntry
  * @property {string | null} sessionId
  * @property {RunRecord} record
- * @property {number} deadline
+ * @property {number | null} unconfirmedSince
  * @property {any} timer
  * @property {any} history
  * @property {string} signature
@@ -41,7 +42,7 @@ const PROBE_TIMEOUT_MS = 2500
  * @typedef {object} RunTrackerOptions
  * @property {(path: string, timeoutMs: number) => Promise<{ ok: boolean, status: number, data: any, error?: string }>} fetchJson - one read of the ComfyUI upstream.
  * @property {number} [intervalMs] - delay between polls (default 2000).
- * @property {number} [maxMs] - how long a prompt stays watched (default 30 minutes).
+ * @property {number} [maxMs] - how long probes can go without confirming a prompt (default 30 minutes).
  * @property {() => number} [now] - clock, injectable for tests.
  * @property {(fn: () => void, ms: number) => any} [setTimer] - timer, injectable for tests.
  * @property {(handle: any) => void} [clearTimer] - timer cancellation, injectable for tests.
@@ -50,9 +51,9 @@ const PROBE_TIMEOUT_MS = 2500
 
 /**
  * @typedef {object} RunTracker
- * @property {(sessionId: string, promptId: string) => void} watch - start watching one queued prompt; repeat calls are no-ops.
+ * @property {(sessionId: string, promptId: string, restoring?: boolean) => void} watch - watch an accepted prompt or restore one whose state is unknown.
  * @property {(sessionId: string) => void} forget - clear that session's association. Polling continues; later `onChange` calls pass a null session id.
- * @property {(promptId: string, confirmDeletion?: () => boolean) => Promise<RunRecord | null>} refresh - poll once now. A pending deletion can be confirmed when both queue and history are empty for the prompt.
+ * @property {(promptId: string, confirmDeletion?: () => boolean) => Promise<RunRecord | null>} refresh - poll now and resume watching if a lost prompt is back in the queue. A pending deletion can be confirmed when both queue and history are empty for the prompt.
  * @property {(promptId: string) => RunRecord | null} snapshot - the last observed record, without polling.
  * @property {(promptId: string) => any} history - the cached raw history entry, when observed.
  * @property {() => void} stop - cancel every timer.
@@ -82,8 +83,9 @@ export function createRunTracker(options) {
   /**
    * @param {string} sessionId - the session that queued the prompt.
    * @param {string} promptId - the prompt id ComfyUI returned.
+   * @param {boolean} [restoring] - the current state must be read from ComfyUI.
    */
-  function watch(sessionId, promptId) {
+  function watch(sessionId, promptId, restoring = false) {
     if (stopped) return
     if (typeof sessionId !== 'string' || sessionId.length === 0) return
     if (typeof promptId !== 'string' || promptId.length === 0) return
@@ -92,7 +94,7 @@ export function createRunTracker(options) {
     /** @type {RunRecord} */
     const record = {
       promptId,
-      status: 'queued',
+      status: restoring ? 'unknown' : 'queued',
       startedAt: null,
       updatedAt: at,
       node: null,
@@ -104,7 +106,7 @@ export function createRunTracker(options) {
     const entry = {
       sessionId,
       record,
-      deadline: at + maxMs,
+      unconfirmedSince: null,
       timer: null,
       history: null,
       signature: '',
@@ -120,10 +122,10 @@ export function createRunTracker(options) {
   /**
    * Drop the session association for every prompt that session queued.
    *
-   * Polling continues until the tracker's own budget or a terminal status:
-   * the timers stay armed. Later `onChange` calls for those prompts pass
-   * `null`. `snapshot` and `refresh` still return the record, and a second
-   * `watch` of the same prompt stays a no-op.
+   * Polling continues until the prompt settles or cannot be confirmed within
+   * the budget. Later `onChange` calls for those prompts pass `null`.
+   * `snapshot` and `refresh` still return the record, and a second `watch`
+   * of the same prompt stays a no-op.
    * @param {string} sessionId - the session whose prompts should stop naming it.
    * @returns {void}
    */
@@ -201,34 +203,31 @@ export function createRunTracker(options) {
    */
   async function probe(entry, { manual = false, confirmDeletion } = {}) {
     const record = entry.record
-    if (stopped || SETTLED_RUN_STATUSES.has(record.status)) return
+    if (stopped || (manual ? SETTLED_RUN_STATUSES : TERMINAL_RUN_STATUSES).has(record.status)) return
     const at = now()
     record.updatedAt = at
-    if (!manual && at >= entry.deadline) {
-      record.status = 'lost'
-      finish(entry)
-      return
-    }
     const queue = await read('/queue')
     if (stopped) return
     if (queue.ok !== true || !isQueue(queue.data)) {
-      record.error = queue.error ?? (queue.ok ? 'Invalid ComfyUI queue' : `HTTP ${queue.status}`)
-      publish(entry)
+      unconfirmed(entry, queue.error ?? (queue.ok ? 'Invalid ComfyUI queue' : `HTTP ${queue.status}`))
       return
     }
     const location = queueLocation(queue.data, record.promptId)
     if (location !== null) {
+      const resuming = record.status === 'lost'
+      entry.unconfirmedSince = null
       if (location === 'running') record.startedAt ??= at
       record.status = record.startedAt === null ? location : 'running'
+      record.observation = 'confirmed'
       record.error = null
       publish(entry)
+      if (resuming) schedule(entry)
       return
     }
     const history = await read(`/history/${encodeURIComponent(record.promptId)}`)
     if (stopped) return
     if (history.ok !== true || !isObject(history.data)) {
-      record.error = history.error ?? (history.ok ? 'Invalid ComfyUI history' : `HTTP ${history.status}`)
-      publish(entry)
+      unconfirmed(entry, history.error ?? (history.ok ? 'Invalid ComfyUI history' : `HTTP ${history.status}`))
       return
     }
     const settled = history.data[record.promptId]
@@ -236,15 +235,40 @@ export function createRunTracker(options) {
       entry.history = settled
       record.outputs = settled.outputs ?? null
       record.status = historyStatus(settled.status)
-      record.error = record.status === 'error' ? historyError(settled.status) : null
+      record.observation = 'confirmed'
+      if (record.status === 'error') {
+        const details = historyError(settled.status)
+        record.node = details.node
+        record.error = details.error
+      } else {
+        record.error = null
+      }
       finish(entry)
       return
     }
     // A normal absence can be temporary. After deleting a pending prompt,
     // absence from both endpoints confirms deletion if it never ran.
-    record.error = null
     if (!Object.hasOwn(history.data, record.promptId) && record.startedAt === null && confirmDeletion?.() === true) {
       record.status = 'cancelled'
+      record.observation = 'confirmed'
+      record.error = null
+      finish(entry)
+    } else {
+      unconfirmed(entry, null)
+    }
+  }
+
+  /**
+   * @param {RunEntry} entry - the run this probe could not confirm.
+   * @param {string | null} error - a read error, if any.
+   */
+  function unconfirmed(entry, error) {
+    const record = entry.record
+    record.error = error
+    record.observation = error === null ? 'missing' : 'unreachable'
+    entry.unconfirmedSince ??= record.updatedAt
+    if (record.updatedAt - entry.unconfirmedSince >= maxMs) {
+      record.status = 'lost'
       finish(entry)
     } else {
       publish(entry)
@@ -252,7 +276,7 @@ export function createRunTracker(options) {
   }
 
   /**
-   * @param {RunEntry} entry - the watched run that settled.
+   * @param {RunEntry} entry - the watched run that settled or was lost.
    */
   function finish(entry) {
     if (entry.timer !== null) {
@@ -269,7 +293,7 @@ export function createRunTracker(options) {
    * @param {RunEntry} entry - the watched run.
    */
   function publish(entry) {
-    const signature = JSON.stringify([entry.record.status, entry.record.startedAt, entry.record.error, entry.record.outputs])
+    const signature = JSON.stringify([entry.record.status, entry.record.observation, entry.record.startedAt, entry.record.error, entry.record.outputs])
     if (signature === entry.signature) return
     entry.signature = signature
     try {
@@ -355,20 +379,15 @@ function historyStatus(status) {
 
 /**
  * @param {any} status - the history `status` object.
- * @returns {string} the exception ComfyUI recorded, or a fallback.
+ * @returns {{node: string | null, error: string}} the failing node and exception.
  */
 function historyError(status) {
   const messages = isObject(status) && Array.isArray(status.messages) ? status.messages : []
-  for (const message of messages) {
-    if (!Array.isArray(message) || message[0] !== 'execution_error') continue
-    const data = message[1]
-    if (isObject(data) && typeof data.exception_message === 'string' && data.exception_message.length > 0) {
-      // The panel caps its own error strings at 2000; a history exception can
-      // be just as long, and this one is returned to the model.
-      return data.exception_message.slice(0, 2000)
-    }
-  }
-  return 'ComfyUI reported status_str "error"'
+  const data = messages.find(message => Array.isArray(message) && message[0] === 'execution_error')?.[1]
+  const id = data?.node_id
+  const node = typeof id === 'string' || Number.isSafeInteger(id) ? String(id) : null
+  const text = data?.exception_message || data?.exception_type
+  return { node, error: typeof text === 'string' && text !== '' ? text.slice(0, 2000) : 'ComfyUI reported status_str "error"' }
 }
 
 function isObject(value) {

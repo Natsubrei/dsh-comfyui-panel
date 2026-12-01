@@ -81,6 +81,7 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  * @property {number | null} value
  * @property {number | null} max
  * @property {string | null} error
+ * @property {'confirmed' | 'unreachable' | 'missing'} [observation] - the latest upstream check.
  * @property {any} [outputs] - the history outputs when the Host tracked the run itself.
  *
  * @typedef {object} RunBucket
@@ -105,7 +106,8 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  * @property {(sessionId: string, name: string) => void} rename
  * @property {(sessionId: string, clientId: unknown) => boolean} isPanelClient
  * @property {() => SubmissionTicket} beginSubmission
- * @property {(sessionId: string, promptId: string, order: SubmissionOrder, ticket?: SubmissionTicket) => void} noteSubmission
+ * @property {(sessionId: string, promptId: string, order: SubmissionOrder, ticket?: SubmissionTicket) => SubmissionOrder} noteSubmission
+ * @property {(sessionId: string) => RunBucket['submission']} latestSubmission
  * @property {(sessionId: string, event: PanelEvent) => void} recordEvent
  * @property {(sessionId: string, record: RunRecord) => void} mergeRun
  * @property {(sessionId: string) => { latest: PanelEvent | null, run: RunRecord | null }} latestRun
@@ -416,6 +418,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     if (previous === null || submissionOrder(stamped, previous.order) >= 0) {
       bucket.submission = { promptId, order: stamped }
     }
+    return stamped
   }
 
   /**
@@ -482,12 +485,13 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
       return {
         ...host,
         startedAt: panel.startedAt ?? host.startedAt,
-        node: panel.node ?? host.node,
+        node: host.node ?? panel.node,
         value: host.status === 'completed' ? null : panel.value,
         max: host.status === 'completed' ? null : panel.max,
       }
     }
-    return { ...panel, startedAt: panel.startedAt ?? host.startedAt }
+    if (host.status === 'lost' && !PANEL_TERMINAL_STATUSES.has(panel.status)) return host
+    return { ...panel, startedAt: panel.startedAt ?? host.startedAt, observation: host.observation }
   }
 
   /**
@@ -567,6 +571,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     isPanelClient,
     beginSubmission,
     noteSubmission,
+    latestSubmission: sessionId => progress.get(sessionId)?.submission ?? null,
     recordEvent,
     mergeRun,
     latestRun,
@@ -591,7 +596,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
  * @param {SubmissionOrder} a
  * @param {SubmissionOrder} b
  */
-function submissionOrder(a, b) {
+export function submissionOrder(a, b) {
   if (a.base !== undefined && b.base !== undefined && a.base !== b.base) {
     return a.base - b.base
   }

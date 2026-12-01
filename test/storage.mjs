@@ -63,10 +63,12 @@ function createFacility(hooks = {}) {
   /** @type {[string, string][]} */
   const puts = []
   let closes = 0
+  let runOwnerScans = 0
   return {
     tables,
     puts,
     get closes() { return closes },
+    get runOwnerScans() { return runOwnerScans },
     async open() {
       if (hooks.delayOpenMs) await wait(hooks.delayOpenMs)
       if (hooks.blockOpen) await hooks.blockOpen
@@ -76,7 +78,10 @@ function createFacility(hooks = {}) {
           if (records === undefined) throw new Error(`undeclared table ${name}`)
           return {
             get: key => records.get(key),
-            entries: () => records.entries(),
+            entries() {
+              if (name === 'run_owners') runOwnerScans += 1
+              return records.entries()
+            },
             get size() { return records.size },
             async put(key, value) {
               puts.push([name, key])
@@ -123,6 +128,16 @@ assert.throws(
   () => WORKFLOW_DOMAIN.tables.run_owners.valueSchema.parse({ sessionId: 's', status: 'done' }),
   /cancelled/,
 )
+const firstOrder = { at: 1000, number: -2.5, createdAt: 950, base: 900 }
+const laterOrder = { at: 2000, number: null }
+const parseOwner = WORKFLOW_DOMAIN.tables.run_owners.valueSchema.parse
+assert.deepEqual(parseOwner({ sessionId: 's', order: firstOrder }), { sessionId: 's', order: firstOrder })
+assert.deepEqual(parseOwner({ sessionId: 's', order: laterOrder }), { sessionId: 's', order: laterOrder })
+assert.throws(() => parseOwner({ sessionId: 's', order: { number: 0 } }), /finite at/)
+assert.throws(() => parseOwner({ sessionId: 's', order: { at: 1 } }), /finite number or null/)
+assert.throws(() => parseOwner({ sessionId: 's', order: { ...firstOrder, number: NaN } }), /finite number or null/)
+assert.throws(() => parseOwner({ sessionId: 's', order: { ...firstOrder, createdAt: null } }), /createdAt must be finite/)
+assert.throws(() => parseOwner({ sessionId: 's', order: { ...firstOrder, base: Infinity } }), /base must be finite/)
 
 {
   // One bad buffered put must not close the domain or drop the other records.
@@ -414,5 +429,140 @@ assert.throws(
   assert.equal(await store.runOwner('p'), 's')
   assert.equal(await store.saveRunOwner('other', 'p'), false)
   assert.equal(await store.runCancelled('p'), false)
+  await store.close()
+}
+
+{
+  const runOwners = new Map([
+    ['legacy', { sessionId: 's' }],
+    ['foreign', { sessionId: 'other', order: laterOrder }],
+  ])
+  const facility = createFacility({ run_owners: runOwners })
+  const store = createWorkflowStore(mounted(facility), warningsOf().logger, () => {})
+  assert.equal(await store.saveRunOrder('s', 'missing', firstOrder), false)
+  assert.equal(await store.saveRunOrder('s', 'foreign', firstOrder), false)
+  assert.deepEqual(facility.puts, [])
+  assert.deepEqual(await store.sessionRuns('s'), [])
+  assert.equal(await store.runOwner('legacy'), 's')
+  assert.equal(await store.saveRunOwner('s', 'p'), true)
+  assert.equal(await store.saveRunOrder('s', 'p', firstOrder), true)
+  const puts = facility.puts.length
+  assert.equal(await store.saveRunOrder('s', 'p', laterOrder), true)
+  assert.equal(facility.puts.length, puts, 'a repeated observation does not rewrite the first order')
+  assert.deepEqual(await store.sessionRuns('s'), [{ promptId: 'p', order: firstOrder }])
+  assert.equal(await store.saveRunCancellation('s', 'p'), true)
+  await store.close()
+
+  const again = createWorkflowStore(mounted(facility), warningsOf().logger, () => {})
+  await until(() => again.backend === 'storage')
+  const scans = facility.runOwnerScans
+  assert.deepEqual(await again.sessionRuns('s'), [{ promptId: 'p', order: firstOrder }])
+  assert.deepEqual(await again.sessionRuns('other'), [{ promptId: 'foreign', order: laterOrder }])
+  assert.deepEqual(await again.sessionRuns('unrelated'), [])
+  assert.equal(facility.runOwnerScans, scans, 'session reads do not scan the owner table')
+  assert.equal(await again.runCancelled('p'), true)
+  await again.close()
+}
+
+{
+  let fail = true
+  const facility = createFacility({ onPut(name, _key, value) {
+    if (fail && name === 'run_owners' && value.order !== undefined) throw new Error('order write failed')
+  } })
+  const store = createWorkflowStore(mounted(facility), warningsOf().logger, () => {})
+  assert.equal(await store.saveRunOwner('s', 'p'), true)
+  await assert.rejects(store.saveRunOrder('s', 'p', firstOrder), error => (
+    error instanceof RunOwnerNotDurable && error.promptId === 'p'
+    && error.cause instanceof Error && error.cause.message === 'order write failed'
+  ))
+  assert.deepEqual(facility.tables.run_owners.get('p'), { sessionId: 's' })
+  assert.deepEqual(await store.sessionRuns('s'), [{ promptId: 'p', order: firstOrder }])
+  assert.equal(await store.saveRunOrder('other', 'p', laterOrder), false)
+  fail = false
+  assert.equal(await store.saveRunOrder('s', 'p', laterOrder), true)
+  assert.deepEqual(facility.tables.run_owners.get('p'), { sessionId: 's', order: firstOrder })
+  await store.close()
+}
+
+{
+  let releasePut = () => {}
+  const blocked = new Promise(resolve => { releasePut = () => resolve(undefined) })
+  let held = false
+  const facility = createFacility({ async onPut(name, key, value) {
+    if (name === 'run_owners' && key === 'p' && value.order !== undefined && !held) {
+      held = true
+      await blocked
+    }
+  } })
+  const store = createWorkflowStore(mounted(facility), warningsOf().logger, () => {})
+  assert.equal(await store.saveRunOwner('s', 'p'), true)
+  const order = store.saveRunOrder('s', 'p', firstOrder)
+  await until(() => held)
+  const cancellation = store.saveRunCancellation('s', 'p')
+  const duplicate = store.saveRunOrder('s', 'p', laterOrder)
+  assert.equal(await store.runCancelled('p'), true)
+  assert.equal(await store.saveRunOwner('other', 'p'), false)
+  try {
+    assert.equal(await store.saveRunOwner('s', 'independent'), true)
+    assert.deepEqual(facility.tables.run_owners.get('p'), { sessionId: 's' }, 'same-prompt put waits for the earlier order')
+  } finally {
+    releasePut()
+  }
+  assert.deepEqual(await Promise.all([order, cancellation, duplicate]), [true, true, true])
+  assert.deepEqual(facility.tables.run_owners.get('p'), { sessionId: 's', status: 'cancelled', order: firstOrder })
+  await store.close()
+}
+
+{
+  let releasePut = () => {}
+  const blocked = new Promise(resolve => { releasePut = () => resolve(undefined) })
+  let held = false
+  let fail = true
+  const late = lateContext()
+  const { logger, warnings } = warningsOf()
+  const runOwners = new Map([
+    ['same', { sessionId: 's', order: firstOrder }],
+    ['foreign', { sessionId: 'other', order: firstOrder }],
+    ['cancelled', { sessionId: 's', status: 'cancelled' }],
+  ])
+  const facility = createFacility({ run_owners: runOwners, async onPut(name, key) {
+    if (name !== 'run_owners') return
+    if (key === 'same' && !held) {
+      held = true
+      await blocked
+    }
+    if (key === 'failed' && fail) throw new Error('buffered order write failed')
+  } })
+  const store = createWorkflowStore(late.ctx, logger, () => {})
+  for (const promptId of ['same', 'foreign', 'cancelled', 'failed']) {
+    assert.equal(await store.saveRunOwner('s', promptId), true)
+    assert.equal(await store.saveRunOrder('s', promptId, laterOrder), true)
+  }
+  assert.equal(await store.saveRunCancellation('s', 'same'), true)
+  late.mount(facility)
+  await until(() => held)
+  try {
+    assert.equal(await store.saveRunCancellation('s', 'cancelled'), true)
+    assert.equal(store.backend, 'memory')
+    assert.equal(await store.saveRunOwner('s', 'during-flush'), true)
+    assert.equal(await store.saveRunOrder('s', 'during-flush', firstOrder), true)
+  } finally {
+    releasePut()
+  }
+  await until(() => store.backend === 'storage')
+  assert.deepEqual(runOwners.get('same'), { sessionId: 's', status: 'cancelled', order: firstOrder })
+  assert.deepEqual(runOwners.get('foreign'), { sessionId: 'other', order: firstOrder })
+  assert.deepEqual(runOwners.get('cancelled'), { sessionId: 's', status: 'cancelled', order: laterOrder })
+  assert.deepEqual(runOwners.get('during-flush'), { sessionId: 's', order: firstOrder })
+  assert.equal(runOwners.has('failed'), false)
+  assert.ok(warnings.some(line => line.includes('buffered order write failed')))
+  const orders = new Map((await store.sessionRuns('s')).map(({ promptId, order }) => [promptId, order]))
+  assert.deepEqual(orders, new Map([
+    ['same', firstOrder], ['cancelled', laterOrder], ['failed', laterOrder], ['during-flush', firstOrder],
+  ]))
+  assert.deepEqual(await store.sessionRuns('other'), [{ promptId: 'foreign', order: firstOrder }])
+  fail = false
+  assert.equal(await store.saveRunOrder('s', 'failed', firstOrder), true)
+  assert.deepEqual(runOwners.get('failed'), { sessionId: 's', order: laterOrder })
   await store.close()
 }

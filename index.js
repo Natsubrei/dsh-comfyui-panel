@@ -27,7 +27,8 @@ import { digestLine, layoutReport, projectFromWorkflow } from './projection.js'
 import { createWorkflowStore, RunOwnerNotDurable } from './storage.js'
 import { createServiceController, frontendReport } from './service.js'
 import { createCommandChannel } from './commands.js'
-import { createSessionStore, validWorkflowName } from './session-store.js'
+import { createSessionStore, submissionOrder, validWorkflowName } from './session-store.js'
+import { listRunOutputs } from './outputs.js'
 import { createRunTracker, isQueue, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
 import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from './desk.js'
 
@@ -349,10 +350,28 @@ export function apply(ctx, rawConfig = {}) {
     if (request.method === 'GET') {
       const sessionId = url.searchParams.get('sessionId') ?? ''
       const state = sessionStore.get(sessionId)
-      if (state === undefined) {
-        return json({ ok: true, found: false, sessionId })
-      }
-      return json({ ok: true, found: true, ...summary(state) })
+      const recent = await recentRuns(sessionId)
+      const wanted = url.searchParams.get('promptId')
+      const promptId = wanted === null ? (recent[0]?.promptId ?? null) : await requireRun(sessionId, wanted)
+      if (wanted !== null && promptId === null) return json({ ok: false, error: 'This ComfyUI prompt does not belong to this session.' }, 404)
+      const run = promptId === null ? null : await readRun(sessionId, promptId, url.searchParams.get('refresh') === '1')
+      const offset = clampOffset(url.searchParams.get('offset'))
+      return json({
+        ok: true,
+        ...(state === undefined ? { found: false, sessionId } : { found: true, ...summary(state) }),
+        runs: recent.map(({ promptId, order }) => ({ promptId, submittedAt: order.createdAt ?? order.at })),
+        run: run === null ? null : {
+          promptId: run.promptId,
+          status: run.status,
+          observation: run.observation ?? null,
+          node: run.node,
+          value: run.value,
+          max: run.max,
+          startedAt: run.startedAt,
+          error: run.status === 'error' ? run.error : null,
+          ...outputPage(run, offset),
+        },
+      })
     }
     let body
     try {
@@ -422,7 +441,7 @@ export function apply(ctx, rawConfig = {}) {
           if ((metadata?.dsh_session_id == null || metadata.dsh_session_id === sessionId)
             && sessionStore.isPanelClient(sessionId, metadata?.client_id)
             && await claimOwner(sessionId, promptId)) {
-            trackRun(sessionId, promptId, {
+            await rememberSubmission(sessionId, promptId, {
               at: event.at,
               number: Number.isFinite(prompt[0]) ? prompt[0] : null,
               createdAt: Number.isFinite(metadata.create_time) ? metadata.create_time : undefined,
@@ -430,12 +449,7 @@ export function apply(ctx, rawConfig = {}) {
           } else {
             return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest })
           }
-        } else if (owner === sessionId) {
-          // After a restart the owner is still on disk, but a socket event is
-          // not a request to follow the run. A local submission already called
-          // watch, and an explicit progress or cancel calls it from refresh.
-          if (tracker.snapshot(promptId) !== null) trackRun(sessionId, promptId)
-        } else {
+        } else if (owner !== sessionId) {
           return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest })
         }
       }
@@ -828,12 +842,18 @@ export function apply(ctx, rawConfig = {}) {
    * observation participates in default selection.
    * @param {string} sessionId - the owning session.
    * @param {string} promptId - the accepted prompt id.
-   * @param {import('./session-store.js').SubmissionOrder} [order]
+   * @param {import('./session-store.js').SubmissionOrder} order
    * @param {import('./session-store.js').SubmissionTicket} [ticket] - taken before the prompt request, when this Host sent it.
    */
-  function trackRun(sessionId, promptId, order, ticket) {
-    if (order !== undefined) sessionStore.noteSubmission(sessionId, promptId, order, ticket)
+  async function rememberSubmission(sessionId, promptId, order, ticket) {
+    const stamped = sessionStore.noteSubmission(sessionId, promptId, order, ticket)
     tracker.watch(sessionId, promptId)
+    try {
+      return await store.saveRunOrder(sessionId, promptId, stamped) === true
+    } catch (error) {
+      if (error instanceof RunOwnerNotDurable) return false
+      throw error
+    }
   }
 
   /**
@@ -939,8 +959,29 @@ export function apply(ctx, rawConfig = {}) {
    * @returns {Promise<string | null>} an id owned by this session, if any.
    */
   async function requireRun(sessionId, wanted) {
-    const promptId = wanted ?? sessionStore.latestRun(sessionId).run?.promptId ?? null
-    return typeof promptId === 'string' && promptId.length > 0 && await store.runOwner(promptId) === sessionId ? promptId : null
+    if (wanted === null) return (await recentRuns(sessionId))[0]?.promptId ?? null
+    return wanted.length > 0 && await store.runOwner(wanted) === sessionId ? wanted : null
+  }
+
+  /** @param {string} sessionId */
+  async function recentRuns(sessionId) {
+    const runs = await store.sessionRuns(sessionId)
+    const latest = sessionStore.latestSubmission(sessionId)
+    if (latest !== null && !runs.some(run => run.promptId === latest.promptId)
+      && await store.runOwner(latest.promptId) === sessionId) runs.push(latest)
+    return runs.sort((a, b) => submissionOrder(b.order, a.order) || b.promptId.localeCompare(a.promptId)).slice(0, 10)
+  }
+
+  /**
+   * @param {string} sessionId - the owning session.
+   * @param {string} promptId - already verified against the owner records.
+   * @param {boolean} refresh - explicitly retry, including a run marked lost.
+   */
+  async function readRun(sessionId, promptId, refresh) {
+    const cached = tracker.snapshot(promptId)
+    if (refresh || cached === null) await refreshRun(sessionId, promptId)
+    else sessionStore.mergeRun(sessionId, cached)
+    return sessionStore.runFor(sessionId, promptId)
   }
 
   /**
@@ -957,7 +998,7 @@ export function apply(ctx, rawConfig = {}) {
       sessionStore.mergeRun(sessionId, record)
       return record
     }
-    trackRun(sessionId, promptId)
+    tracker.watch(sessionId, promptId, true)
     const record = await tracker.refresh(promptId, confirmDeletion)
     if (record !== null) sessionStore.mergeRun(sessionId, record)
     return record
@@ -1273,7 +1314,7 @@ export function apply(ctx, rawConfig = {}) {
   function runTool(sessionId) {
     return {
       name: 'comfyui_run',
-      description: 'Queue the workflow synced in this session, honouring each seed widget\'s control-after-generate (randomize/increment/decrement). Returns the prompt id and the seed values used; increment and decrement continue from the previous run even though the editor keeps showing its own seed. The Host keeps tracking the run after this call returns, so comfyui_progress still works when the panel is closed. Set wait=true to poll /history until it settles and return the output images as image attachments beside the text.',
+      description: 'Queue the workflow synced in this session, honouring each seed widget\'s control-after-generate (randomize/increment/decrement). Returns the prompt id and the seed values used; increment and decrement continue from the previous run even though the editor keeps showing its own seed. If ComfyUI accepted only part of the workflow, node_errors names the invalid nodes and affected outputs. The Host keeps tracking the run after this call returns, so comfyui_progress still works when the panel is closed. Set wait=true to poll /history until it settles and return the output images as image attachments beside the text.',
       parameters: {
         type: 'object',
         properties: {
@@ -1325,25 +1366,31 @@ export function apply(ctx, rawConfig = {}) {
         const claim = await claimRun(sessionId, promptId)
         if (claim === 'conflict') throw new Error('This ComfyUI prompt does not belong to this session.')
         const accepted = response.data
+        // ComfyUI can accept the valid outputs of a partially invalid prompt.
+        const nodeErrors = accepted?.node_errors
         const number = typeof accepted?.number === 'number' && Number.isFinite(accepted.number) ? accepted.number : null
         const createdAt = typeof accepted?.create_time === 'number' && Number.isFinite(accepted.create_time) ? accepted.create_time : undefined
-        trackRun(sessionId, promptId, { at: submittedAt, number, createdAt }, ticket)
+        const remembered = await rememberSubmission(sessionId, promptId, { at: submittedAt, number, createdAt }, ticket)
+        const submissionNotes = {
+          ...(isObject(nodeErrors) && Object.keys(nodeErrors).length > 0 ? { node_errors: nodeErrors } : {}),
+          ...(!remembered ? { durable: false } : {}),
+        }
         // Only a queued prompt moves the seed walk forward.
         if (cursor.size > 0) sessionStore.commitSeedCursor(sessionId, cursor)
         if (claim === 'undurable') {
           return {
             text: JSON.stringify({
-              prompt_id: promptId, queued: true, durable: false, sessionId, revision: state.revision, seeds,
+              prompt_id: promptId, queued: true, durable: false, sessionId, revision: state.revision, seeds, ...submissionNotes,
             }, null, 2),
           }
         }
         if (args?.wait !== true) {
-          return { text: JSON.stringify({ prompt_id: promptId, queued: true, sessionId, revision: state.revision, seeds }, null, 2) }
+          return { text: JSON.stringify({ prompt_id: promptId, queued: true, sessionId, revision: state.revision, seeds, ...submissionNotes }, null, 2) }
         }
         const timeout = clamp(args?.timeoutMs ?? 120000, 1000, 300000)
         const deadline = Date.now() + timeout
-        const timedOut = () => ({ text: JSON.stringify({ prompt_id: promptId, timedOut: true, seeds }, null, 2) })
-        const cancelledReply = () => ({ text: JSON.stringify({ prompt_id: promptId, cancelled: true, seeds }, null, 2) })
+        const timedOut = () => ({ text: JSON.stringify({ prompt_id: promptId, timedOut: true, seeds, ...submissionNotes }, null, 2) })
+        const cancelledReply = () => ({ text: JSON.stringify({ prompt_id: promptId, cancelled: true, seeds, ...submissionNotes }, null, 2) })
         for (;;) {
           if (exec.signal.aborted) throw new Error('comfyui_run was cancelled')
           if (Date.now() > deadline) return timedOut()
@@ -1367,6 +1414,7 @@ export function apply(ctx, rawConfig = {}) {
                 seeds,
                 history: settled,
                 images: collected.map(image => image.filename),
+                ...submissionNotes,
                 attachments: attached.images.length > 0 ? 'inline' : 'unavailable',
                 ...attached.note === null ? {} : { imageNote: attached.note },
                 ...attached.skipped.length > 0 ? { skippedImages: attached.skipped } : {},
@@ -2362,29 +2410,65 @@ export function apply(ctx, rawConfig = {}) {
   function outputsTool(sessionId) {
     return {
       name: 'comfyui_outputs',
-      description: 'Retrieve outputs from a ComfyUI run owned by this session without generating again. Pass the prompt_id from comfyui_run or comfyui_progress. Returns output metadata and can attach or save up to four PNG, JPEG, or WebP images.',
+      description: 'List this session’s recent ComfyUI runs, inspect a run’s output IDs, or retrieve selected files without running it again.',
       parameters: {
         type: 'object',
         properties: {
-          promptId: { type: 'string', minLength: 1, maxLength: 128, description: 'The prompt id of a run in this session.' },
-          mode: { type: 'string', enum: ['metadata', 'attach', 'save'], description: 'Return metadata only, attach images to this conversation (default), or save them in a new directory in the session workspace.' },
+          promptId: { type: 'string', minLength: 1, maxLength: 128, description: 'Omit to list up to ten recent runs in this session.' },
+          mode: { type: 'string', enum: ['metadata', 'attach', 'save'], description: 'List outputs and their IDs, attach PNG/JPEG/WebP images (default), or save originals to the session workspace.' },
+          outputIds: { type: 'array', minItems: 1, maxItems: 4, uniqueItems: true, items: { type: 'string' }, description: 'Exact output IDs from metadata for this prompt. With no IDs, attach and save use the first four saved images as before.' },
+          offset: { type: 'integer', minimum: 0, description: 'Start index for the metadata page. Pass nextOffset from the previous result.' },
         },
-        required: ['promptId'],
         additionalProperties: false,
       },
       output: runOutput(),
       async execute(args, exec) {
         const wanted = args?.promptId
-        if (typeof wanted !== 'string' || wanted.length === 0) throw new Error('promptId is required')
+        if (wanted === undefined) {
+          if (args?.outputIds !== undefined || args?.mode === 'save' || args?.mode === 'attach') throw new Error('Select a promptId first.')
+          const runs = (await recentRuns(sessionId)).map(({ promptId, order }) => ({
+            promptId, submittedAt: order.createdAt ?? order.at,
+          }))
+          return { text: JSON.stringify({ runs }, null, 2) }
+        }
         const promptId = await requireRun(sessionId, wanted)
         if (promptId === null) throw new Error('This ComfyUI prompt does not belong to this session.')
-        const run = await refreshRun(sessionId, promptId)
+        const run = await readRun(sessionId, promptId, true)
+        const report = { promptId, status: run?.status ?? 'unknown', observation: run?.observation ?? null, outputs: run?.outputs ?? null }
+        const selected = args?.outputIds
+        if (selected !== undefined) {
+          if (!Array.isArray(selected) || selected.length < 1 || selected.length > 4 || new Set(selected).size !== selected.length) {
+            throw new Error('Select one to four distinct output IDs.')
+          }
+          const known = new Map(listRunOutputs(run).map(item => [item.id, item]))
+          const files = selected.map(id => {
+            const item = known.get(id)
+            if (item === undefined) throw new Error(`No output with ID ${id} belongs to this run.`)
+            return item
+          })
+          const selectedReport = { promptId, status: report.status, items: files }
+          if (args.mode === 'metadata') return { text: JSON.stringify(selectedReport, null, 2) }
+          if (args.mode === 'save') {
+            const result = await saveOutputFiles(files, exec)
+            return { text: JSON.stringify({ ...selectedReport, saved: result.saved, skippedOutputs: result.skipped }, null, 2) }
+          }
+          if (files.some(item => outputImageMediaType(item.filename) === undefined)) {
+            throw new Error('Attach supports PNG, JPEG, and WebP. Use mode=save for other outputs.')
+          }
+          const { images, skipped, note } = await attachOutputImages(files, exec)
+          return {
+            text: JSON.stringify({ ...selectedReport, attached: images.length, skippedImages: skipped, imageNote: note }, null, 2),
+            ...(images.length > 0 ? { images } : {}),
+          }
+        }
         const collected = collectOutputImages(run)
-        const report = { promptId, status: run?.status ?? 'unknown', outputs: run?.outputs ?? null }
-        if (args.mode === 'metadata' || collected.length === 0) return { text: JSON.stringify(report, null, 2) }
-        if (args.mode === 'save') {
-          const result = await saveOutputImages(collected, exec)
-          return { text: JSON.stringify({ ...report, ...result }, null, 2) }
+        if (args?.mode === 'metadata' || collected.length === 0) {
+          const page = outputPage(run, clampOffset(args?.offset))
+          return { text: JSON.stringify({ ...report, ...page }, null, 2) }
+        }
+        if (args?.mode === 'save') {
+          const result = await saveOutputFiles(collected, exec)
+          return { text: JSON.stringify({ ...report, saved: result.saved, skippedImages: result.skipped }, null, 2) }
         }
         const { images, skipped, note } = await attachOutputImages(collected, exec)
         return {
@@ -2489,56 +2573,65 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   /**
-   * Copy images into a fresh workspace directory so filenames cannot overwrite existing files.
-   * @param {Array<{filename: string, subfolder: string}>} images
+   * Copy originals into a fresh workspace directory.
+   * @param {Array<{filename: string, subfolder: string, type?: string, kind?: string, mediaType?: string}>} files
    * @param {any} exec
    */
-  async function saveOutputImages(images, exec) {
+  async function saveOutputFiles(files, exec) {
     let directory = null
     const saved = []
-    const skippedImages = []
-    for (const [index, image] of images.entries()) {
-      const result = await downloadOutputImage(image, exec?.signal)
+    const skipped = []
+    for (const [index, file] of files.entries()) {
+      const result = file.mediaType === undefined
+        ? await downloadOutputImage(file, exec?.signal)
+        : await downloadOutput(file, exec?.signal)
       if ('reason' in result) {
-        skippedImages.push({ filename: image.filename, reason: result.reason })
+        skipped.push({ filename: file.filename, reason: result.reason })
         continue
       }
       try {
         directory ??= await mkdtemp(join(sessionDirectory(exec), 'comfyui-'))
-        const name = basename(image.filename).replace(/[^\p{L}\p{N}._-]/gu, '_').slice(-120)
-        const path = join(directory, `${index + 1}-${name || 'image'}`)
+        const name = basename(file.filename).replace(/[^\p{L}\p{N}._-]/gu, '_').slice(-120)
+        const path = join(directory, `${index + 1}-${name || 'output'}`)
         await writeFile(path, result.bytes, { flag: 'wx' })
-        saved.push({ filename: image.filename, path, bytes: result.bytes.byteLength })
+        saved.push({ filename: file.filename, path, bytes: result.bytes.byteLength })
       } catch (error) {
-        skippedImages.push({ filename: image.filename, reason: error instanceof Error ? error.message : String(error) })
+        skipped.push({ filename: file.filename, reason: error instanceof Error ? error.message : String(error) })
       }
     }
-    return { saved, skippedImages }
+    return { saved, skipped }
   }
 
   /**
-   * Fetch a bounded output image through the same ComfyUI endpoint for both destinations.
-   * @param {{filename: string, subfolder: string}} image
+   * @param {{filename: string, subfolder: string, type?: string, kind?: string}} file
    * @param {AbortSignal} [signal]
    * @returns {Promise<{bytes: Uint8Array, mediaType: string} | {reason: string}>}
    */
-  async function downloadOutputImage(image, signal) {
+  async function downloadOutput(file, signal) {
     signal?.throwIfAborted()
-    const query = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder, type: 'output' })
-    const fetched = await fetchBytes(`/view?${query.toString()}`, signal).catch(error => ({
-      ok: false,
-      status: 0,
-      bytes: undefined,
-      mediaType: undefined,
-      error: error instanceof Error ? error.message : String(error),
-    }))
-    signal?.throwIfAborted()
-    if (!fetched.ok || fetched.bytes === undefined) {
-      return { reason: `could not read the image: ${fetched.error ?? `HTTP ${fetched.status}`}` }
+    const query = new URLSearchParams({ filename: file.filename, subfolder: file.subfolder, type: file.type ?? 'output' })
+    try {
+      const cap = file.kind === 'video' ? MAX_OUTPUT_VIDEO_BYTES : MAX_OUTPUT_IMAGE_BYTES
+      const fetched = await fetchBytes(`/view?${query}`, signal, cap)
+      signal?.throwIfAborted()
+      if (!fetched.ok || fetched.bytes === undefined) return { reason: fetched.error ?? `HTTP ${fetched.status}` }
+      return { bytes: fetched.bytes, mediaType: fetched.mediaType }
+    } catch (error) {
+      signal?.throwIfAborted()
+      return { reason: error instanceof Error ? error.message : String(error) }
     }
-    const mediaType = outputImageMediaType(image.filename, fetched.mediaType)
+  }
+
+  /**
+   * @param {{filename: string, subfolder: string, type?: string}} image
+   * @param {AbortSignal} [signal]
+   */
+  async function downloadOutputImage(image, signal) {
+    const output = await downloadOutput(image, signal)
+    if ('reason' in output) return { reason: `could not read the image: ${output.reason}` }
+    const mediaType = outputImageMediaType(image.filename, output.mediaType)
     if (mediaType === undefined) return { reason: 'the image is not PNG, JPEG, or WebP' }
-    return { bytes: fetched.bytes, mediaType }
+    return { bytes: output.bytes, mediaType }
   }
 
   /**
@@ -2616,7 +2709,9 @@ export function apply(ctx, rawConfig = {}) {
     const pathname = queryIndex === -1 ? path : path.slice(0, queryIndex)
     target.pathname = `${basePath}${pathname}`
     target.search = queryIndex === -1 ? '' : path.slice(queryIndex)
-    const response = await fetch(target, { ...init, signal: AbortSignal.timeout(timeoutMs) })
+    const deadline = AbortSignal.timeout(timeoutMs)
+    const signal = init.signal == null ? deadline : AbortSignal.any([deadline, init.signal])
+    const response = await fetch(target, { ...init, signal })
     const text = await response.text()
     let data
     try {
@@ -2633,8 +2728,7 @@ export function apply(ctx, rawConfig = {}) {
    * @param {AbortSignal} [signal] - caller cancellation in addition to the fetch budget.
    * @returns {Promise<{ok: boolean, status: number, bytes?: Uint8Array, mediaType?: string, error?: string}>} the outcome; `error` is set when the body was refused.
    */
-  async function fetchBytes(path, signal) {
-    const maxBytes = MAX_OUTPUT_IMAGE_BYTES
+  async function fetchBytes(path, signal, maxBytes = MAX_OUTPUT_IMAGE_BYTES) {
     const target = new URL(upstream.href)
     const basePath = target.pathname.replace(/\/+$/, '')
     const queryIndex = path.indexOf('?')
@@ -2645,7 +2739,7 @@ export function apply(ctx, rawConfig = {}) {
     if (!response.ok) return { ok: false, status: response.status, error: `HTTP ${response.status}` }
     const declared = Number(response.headers.get('content-length') ?? '')
     if (Number.isFinite(declared) && declared > maxBytes) {
-      return { ok: false, status: response.status, error: `the image is larger than the ${maxBytes / (1024 * 1024)} MB cap` }
+      return { ok: false, status: response.status, error: `the file is larger than the ${maxBytes / (1024 * 1024)} MB cap` }
     }
     const reader = response.body?.getReader()
     if (reader === undefined) return { ok: false, status: response.status, error: 'the image response had no body' }
@@ -2658,7 +2752,7 @@ export function apply(ctx, rawConfig = {}) {
       total += value.byteLength
       if (total > maxBytes) {
         await reader.cancel().catch(() => {})
-        return { ok: false, status: response.status, error: `the image is larger than the ${maxBytes / (1024 * 1024)} MB cap` }
+        return { ok: false, status: response.status, error: `the file is larger than the ${maxBytes / (1024 * 1024)} MB cap` }
       }
       chunks.push(value)
     }
@@ -2682,6 +2776,12 @@ const MAX_OUTPUT_IMAGES = 4
 /** Per-image byte cap for an output returned as an attachment. */
 const MAX_OUTPUT_IMAGE_BYTES = 20 * 1024 * 1024
 
+/** Cap for one saved video. Image attachments keep the smaller limit. */
+const MAX_OUTPUT_VIDEO_BYTES = 100 * 1024 * 1024
+
+/** Saved outputs shown on one page of the run sheet or metadata result. */
+const OUTPUT_PAGE_SIZE = 8
+
 /** How long one output image fetch may take. */
 const OUTPUT_IMAGE_TIMEOUT_MS = 20000
 
@@ -2697,28 +2797,51 @@ const OUTPUT_IMAGE_EXTENSIONS = new Map([
 ])
 
 /**
- * Collect the output images a settled history entry reports.
- * @param {any} history - one `/history/{id}` entry.
- * @returns {Array<{filename: string, subfolder: string}>} up to four `type: 'output'` files in report order.
+ * @param {any} history - a settled history entry or run record with its outputs.
+ * @yields {{filename: string, subfolder: string}} saved image descriptors in report order.
  */
-export function collectOutputImages(history) {
-  /** @type {Array<{filename: string, subfolder: string}>} */
-  const images = []
-  if (!isObject(history) || !isObject(history.outputs)) return images
+function* outputImageEntries(history) {
+  if (!isObject(history) || !isObject(history.outputs)) return
   for (const output of Object.values(history.outputs)) {
-    if (images.length >= MAX_OUTPUT_IMAGES) break
     if (!isObject(output) || !Array.isArray(output.images)) continue
     for (const image of output.images) {
-      if (images.length >= MAX_OUTPUT_IMAGES) break
       if (!isObject(image) || image.type !== 'output') continue
       if (typeof image.filename !== 'string' || image.filename.length === 0) continue
-      images.push({
+      yield {
         filename: image.filename,
         subfolder: typeof image.subfolder === 'string' ? image.subfolder : '',
-      })
+      }
     }
   }
+}
+
+/** @param {any} history - one `/history/{id}` entry or a tracked run. */
+export function collectOutputImages(history) {
+  const images = []
+  for (const image of outputImageEntries(history)) {
+    images.push(image)
+    if (images.length === MAX_OUTPUT_IMAGES) break
+  }
   return images
+}
+
+/** @param {unknown} value - a query or tool offset. */
+function clampOffset(value) {
+  const number = Number(value)
+  return Number.isSafeInteger(number) && number >= 0 ? number : 0
+}
+
+/**
+ * One page of saved images and videos. Temporary previews stay out of this list.
+ * @param {any} run - a tracked run with history outputs.
+ * @param {number} offset - zero-based start.
+ */
+function outputPage(run, offset) {
+  const items = listRunOutputs(run).filter(item => item.type === 'output')
+  const page = items.slice(offset, offset + OUTPUT_PAGE_SIZE).map(({ id, filename, subfolder, kind, mediaType }) => ({
+    id, filename, subfolder, kind, mediaType,
+  }))
+  return { items: page, offset, nextOffset: offset + page.length < items.length ? offset + page.length : null }
 }
 
 /**

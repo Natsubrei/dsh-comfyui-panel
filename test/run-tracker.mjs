@@ -61,13 +61,18 @@ function scripted(steps) {
   }
 }
 
-// Queued -> running -> completed, with the history outputs kept and no poll
-// left behind once the run settles.
+// Queued -> running -> completed, even after long periods in the queue.
+// History outputs are kept and no poll is left once the run settles.
 {
   const clock = createClock()
   const changes = []
+  const queued = { ok: true, status: 200, data: { queue_running: [], queue_pending: [[1, 'p1', {}, {}, []]] } }
+  const inProgress = { ok: true, status: 200, data: { queue_running: [[1, 'p1', {}, {}, []]], queue_pending: [] } }
   const script = scripted([
-    { ok: true, status: 200, data: { queue_running: [[1, 'p1', {}, {}, []]], queue_pending: [] } },
+    queued,
+    queued,
+    inProgress,
+    inProgress,
     { ok: true, status: 200, data: { queue_running: [], queue_pending: [] } },
     {
       ok: true,
@@ -100,18 +105,31 @@ function scripted(steps) {
   await clock.fire()
   assert.equal(script.calls.at(-1).path, '/queue')
   assert.equal(script.calls.at(-1).timeoutMs, 2500, 'a probe has its own read budget')
+  const longPeriod = 31 * 60 * 1000
+  clock.advance(longPeriod)
+  await clock.fire()
+  assert.equal(tracker.snapshot('p1').status, 'queued', 'a prompt still in the queue stays queued after 30 minutes')
+
+  await clock.fire()
   const running = tracker.snapshot('p1')
   assert.equal(running.status, 'running')
   assert.equal(running.startedAt, clock.now(), 'the first running tick starts the record')
   assert.equal(clock.pending(), 1, 'a running run keeps its timer')
 
+  clock.advance(longPeriod)
+  await clock.fire()
+  assert.equal(tracker.snapshot('p1').status, 'running', 'an active prompt stays running after another 30 minutes')
+  assert.equal(clock.pending(), 1)
+
+  clock.advance(longPeriod)
   await clock.fire()
   assert.deepEqual(script.calls.slice(-2).map(call => call.path), ['/queue', '/history/p1'])
   const settled = tracker.snapshot('p1')
   assert.equal(settled.status, 'completed')
   assert.equal(settled.outputs[7].images[0].filename, 'ComfyUI_0001_.png', 'history outputs survive')
   assert.equal(clock.pending(), 0, 'a settled run is not polled again')
-  assert.deepEqual(changes.map(record => record.status), ['queued', 'running', 'completed'])
+  assert.deepEqual(changes.map(record => record.status), ['queued', 'queued', 'running', 'completed'])
+  assert.equal(changes[1].observation, 'confirmed', 'a queue hit confirms the run without changing its status')
 
   const calls = script.calls.length
   await flush()
@@ -181,7 +199,7 @@ function scripted(steps) {
     {
       ok: true,
       status: 200,
-      data: { p3: { status: { status_str: 'error', messages: [['execution_error', { exception_message: 'CUDA out of memory' }]] }, outputs: {} } },
+      data: { p3: { status: { status_str: 'error', messages: [['execution_error', { node_id: '42:7', exception_message: 'CUDA out of memory' }]] }, outputs: {} } },
     },
     { ok: true, status: 200, data: { queue_running: [], queue_pending: [] } },
     {
@@ -199,6 +217,7 @@ function scripted(steps) {
   tracker.watch('s1', 'p3')
   await clock.fire()
   assert.equal(tracker.snapshot('p3').status, 'error')
+  assert.equal(tracker.snapshot('p3').node, '42:7')
   assert.equal(tracker.snapshot('p3').error, 'CUDA out of memory')
 
   tracker.watch('s1', 'p4')
@@ -209,11 +228,25 @@ function scripted(steps) {
   tracker.stop()
 }
 
-// Nobody can observe forever: past maxMs the run is lost, not failed, and the
-// tracker stops without spending another request.
+// The missing-run budget starts on an inconclusive poll and resets when the
+// queue confirms the prompt. Read failures and an empty history can span the
+// same period of uncertainty.
 {
   const clock = createClock()
-  const script = scripted([])
+  const emptyQueue = { ok: true, status: 200, data: { queue_running: [], queue_pending: [] } }
+  const emptyHistory = { ok: true, status: 200, data: {} }
+  const inProgress = { ok: true, status: 200, data: { queue_running: [[1, 'p5', {}, {}, []]], queue_pending: [] } }
+  const script = scripted([
+    emptyQueue, emptyHistory,
+    inProgress,
+    new Error('queue unavailable'),
+    emptyQueue, emptyHistory,
+    emptyQueue, new Error('history unavailable'),
+    emptyQueue, emptyHistory,
+    inProgress,
+    emptyQueue, emptyHistory,
+    emptyQueue, { ok: true, status: 200, data: { p5: { status: { status_str: 'success' }, outputs: {} } } },
+  ])
   const tracker = createRunTracker({
     fetchJson: script.fetchJson,
     intervalMs: 100,
@@ -223,13 +256,46 @@ function scripted(steps) {
     clearTimer: clock.clearTimer,
   })
   tracker.watch('s1', 'p5')
+  clock.advance(10000)
+  await clock.fire()
+  assert.equal(tracker.snapshot('p5').status, 'queued', 'the first miss starts the budget')
+
   clock.advance(5000)
   await clock.fire()
-  assert.equal(tracker.snapshot('p5').status, 'lost')
-  assert.equal(script.calls.length, 0, 'the budget is checked before the probe')
+  assert.equal(tracker.snapshot('p5').status, 'running', 'a confirmed queue hit wins when the budget has elapsed')
+
+  clock.advance(4000)
+  await clock.fire()
+  assert.equal(tracker.snapshot('p5').status, 'running', 'another miss gets a fresh budget')
+  assert.equal(tracker.snapshot('p5').error, 'queue unavailable')
+
+  clock.advance(4000)
+  await clock.fire()
+  assert.equal(tracker.snapshot('p5').status, 'running')
+  assert.equal(tracker.snapshot('p5').error, null)
+
+  clock.advance(1000)
+  await clock.fire()
+  assert.equal(tracker.snapshot('p5').status, 'lost', 'a full budget of inconclusive polls ends the watch')
+  assert.equal(tracker.snapshot('p5').error, 'history unavailable')
   assert.equal(clock.pending(), 0)
-  await flush()
-  assert.equal(script.calls.length, 0, 'a lost run is not polled again')
+
+  const stillLost = await tracker.refresh('p5')
+  assert.equal(stillLost.status, 'lost', 'an empty refresh leaves a lost run lost')
+  assert.equal(clock.pending(), 0)
+
+  const recovered = await tracker.refresh('p5')
+  assert.equal(recovered.status, 'running')
+  assert.equal(recovered.startedAt, stillLost.startedAt)
+  assert.equal(clock.pending(), 1, 'a confirmed refresh resumes polling')
+
+  await clock.fire()
+  assert.equal(tracker.snapshot('p5').status, 'running', 'a recovered run gets a fresh budget')
+  clock.advance(5000)
+  await clock.fire()
+  assert.equal(tracker.snapshot('p5').status, 'completed', 'confirmed history wins when the budget has elapsed')
+  assert.equal(clock.pending(), 0)
+  assert.equal(script.remaining(), 0)
   tracker.stop()
 }
 

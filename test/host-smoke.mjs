@@ -189,6 +189,8 @@ const mockHistory = {
 let promptIdToReturn = 'p1'
 /** Queue number the next /prompt call returns. ComfyUI does not send create_time here. */
 let promptNumberToReturn = 1
+/** Partial validation errors the upstream includes in an accepted response. */
+let promptNodeErrors = {}
 /** How many durable run-owner puts should fail before succeeding again. */
 let failRunOwnerPuts = 0
 /** Prompt ids read from /history, in order. */
@@ -283,7 +285,7 @@ const upstream = http.createServer((req, res) => {
         queuedBodies.push(null)
       }
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ prompt_id: promptIdToReturn, number: promptNumberToReturn, node_errors: {} }))
+      res.end(JSON.stringify({ prompt_id: promptIdToReturn, number: promptNumberToReturn, node_errors: promptNodeErrors }))
     })
     return
   }
@@ -1146,7 +1148,7 @@ assert.equal(interruptedBodies.at(-1)?.prompt_id, run.prompt_id)
 // A durable owner put that fails still returns the queued prompt id. The same
 // session's next save retries and then the owner is on disk.
 {
-  failRunOwnerPuts = 1
+  failRunOwnerPuts = 2
   promptIdToReturn = 'p-undurable'
   try {
     const queued = parse(await s1.tools.get('comfyui_run').execute({ wait: true, timeoutMs: 3000 }, exec))
@@ -1452,28 +1454,82 @@ assert.equal(interruptedBodies.length, beforeSettledCancel, 'a finished run is n
   ))
   assert.equal(synced.status, 200)
   const hostScope = addAgent(host, hostSession)
+  const readRun = async sessionId => {
+    const response = await host.fetches.get('/api/comfyui/state').fetch(new Request(
+      `http://127.0.0.1/api/comfyui/state?sessionId=${sessionId}`,
+    ))
+    assert.equal(response.status, 200)
+    return (await response.json()).run
+  }
+  assert.equal(await readRun(hostSession), null, 'the latest run is empty before the first submission')
   promptIdToReturn = 'p-host'
+  promptNodeErrors = {
+    5: { class_type: 'CheckpointLoaderSimple', dependent_outputs: ['9'], errors: [{ type: 'value_not_in_list' }] },
+  }
   mockQueue.queue_running = [[1, 'p-host', [], { dsh_session_id: hostSession }, []]]
   try {
     const queued = parse(await hostScope.tools.get('comfyui_run').execute({}, execOf(hostSession)))
     assert.equal(queued.prompt_id, 'p-host')
+    assert.equal(queued.queued, true)
+    assert.deepEqual(queued.node_errors, promptNodeErrors, 'an accepted prompt can skip invalid outputs')
+    assert.equal((await readRun(hostSession)).status, 'queued')
     const running = parse(await hostScope.tools.get('comfyui_progress').execute({}, execOf(hostSession)))
     assert.equal(running.panelConnected, false)
     assert.equal(running.hostRun.promptId, 'p-host')
     assert.equal(running.hostRun.status, 'running', 'the Host reads the queue when no panel is there')
     assert.equal(running.run.status, 'running', 'the host record is the latest run without panel events')
+    assert.equal((await readRun(hostSession)).status, 'running')
 
     mockQueue.queue_running = []
     mockHistory['p-host'] = {
       status: { status_str: 'success', completed: true, messages: [] },
-      outputs: { 7: { images: [{ filename: 'dsh-run_0001_.png', subfolder: '', type: 'output' }] } },
+      outputs: { 7: { images: [
+        { filename: 'dsh-run_0001_.png', subfolder: 'run #1', type: 'output' },
+        { filename: 'preview.png', subfolder: '', type: 'temp' },
+        { filename: 'metadata.txt', subfolder: '', type: 'output' },
+      ] } },
     }
     const finished = parse(await hostScope.tools.get('comfyui_progress').execute({}, execOf(hostSession)))
     assert.equal(finished.hostRun.status, 'completed')
     assert.equal(finished.hostRun.outputs[7].images[0].filename, 'dsh-run_0001_.png')
+    const historyReadsBefore = historyReads.length
+    const completed = await readRun(hostSession)
+    assert.equal(completed.promptId, 'p-host')
+    assert.equal(completed.status, 'completed')
+    assert.equal(completed.observation, 'confirmed')
+    assert.equal(completed.startedAt, running.run.startedAt)
+    assert.deepEqual(completed.items.map(item => item.filename), ['dsh-run_0001_.png'])
+    assert.equal(completed.items[0].kind, 'image')
+    assert.equal(completed.nextOffset, null)
+    assert.equal(historyReads.length, historyReadsBefore, 'state polling reads the tracker without probing upstream')
+    assert.notEqual((await readRun('s1'))?.promptId, 'p-host', 'the route reports only the named session’s run')
+
+    promptIdToReturn = 'p-host-wait'
+    mockHistory['p-host-wait'] = mockHistory['p-host']
+    const waited = parse(await hostScope.tools.get('comfyui_run').execute({ wait: true }, execOf(hostSession)))
+    assert.deepEqual(waited.node_errors, promptNodeErrors, 'waiting retains partial validation errors')
+
+    promptIdToReturn = 'p-host-error'
+    mockHistory['p-host-error'] = {
+      status: { status_str: 'error', messages: [['execution_error', { node_id: '4:7', exception_message: 'Incompatible image shape' }]] },
+      outputs: { 7: { images: [
+        ...Array.from({ length: 5 }, (_, i) => ({ filename: `unsupported-${i}.txt`, type: 'output' })),
+        ...Array.from({ length: 9 }, (_, i) => ({ filename: `image-${i}.png`, type: 'output' })),
+      ] } },
+    }
+    await hostScope.tools.get('comfyui_run').execute({ wait: true }, execOf(hostSession))
+    const failed = await readRun(hostSession)
+    assert.equal(failed.status, 'error')
+    assert.equal(failed.node, '4:7')
+    assert.equal(failed.error, 'Incompatible image shape')
+    assert.deepEqual(failed.items.map(item => item.filename), Array.from({ length: 8 }, (_, i) => `image-${i}.png`))
+    assert.equal(failed.nextOffset, 8)
   } finally {
     promptIdToReturn = 'p1'
+    promptNodeErrors = {}
     mockQueue.queue_running = []
+    delete mockHistory['p-host-wait']
+    delete mockHistory['p-host-error']
   }
 }
 
@@ -2632,6 +2688,30 @@ assert.throws(() => finiteSetting(Number.NaN, 5, 0, 50, 'maxRestarts'), /finite 
   // A seed the user edited since is the new base, not the remembered one.
   const edited = { ...stored, 8: { ...stored[8], inputs: { noise_seed: 100 } } }
   assert.equal(applySeedControls(workflow, edited, () => 0.5, cursor).seeds[8].value, 101)
+}
+
+// A restarted Host can name the latest owned run without the panel, and a
+// dependency check reports a missing class and a model that is not installed.
+{
+  // ComfyUI keeps history only while its own process runs; the restart test
+  // restores that entry for the new Host to read.
+  mockHistory['p-host-error'] = {
+    status: { status_str: 'error', messages: [['execution_error', { node_id: '4:7', exception_message: 'Incompatible image shape' }]] },
+    outputs: {},
+  }
+  const restarted = createHost(storage)
+  apply(restarted, { upstream: `http://127.0.0.1:${UPSTREAM_PORT}`, prefix: '/comfyui' })
+  const restored = await (await restarted.fetches.get('/api/comfyui/state').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/state?sessionId=s-host-run',
+  ))).json()
+  assert.equal(restored.runs[0]?.promptId, 'p-host-error')
+  assert.equal(restored.run.promptId, 'p-host-error')
+  assert.equal(restored.run.status, 'error')
+  assert.equal(restored.run.node, '4:7')
+  assert.equal(restored.run.observation, 'confirmed')
+  restarted.dispose()
+  delete mockHistory['p-host-error']
+
 }
 
 // ── Diagnostics: upstream down ────────────────────────────────────────────

@@ -70,6 +70,22 @@ window.__ModuleLoader__.load({
       runSeconds: '{{seconds}}s',
       runFailed: 'Run failed',
       runInterrupted: 'Run interrupted',
+      latestRun: 'Latest run',
+      runLoading: 'Checking the latest run…',
+      runReadFailed: 'Could not read the latest run. Retrying…',
+      runEmpty: 'Run this workflow in the editor or ask the assistant to run it.',
+      runActive: 'Workflow running',
+      runCompleted: 'Run completed',
+      runCancelled: 'Run cancelled',
+      runLost: 'ComfyUI no longer confirms this run',
+      runUnknown: 'Run status unavailable',
+      runChecking: 'Checking this run with ComfyUI…',
+      runUnreachable: 'ComfyUI is not answering. Still checking…',
+      runMissing: 'This run is not in the queue or history yet. Still checking…',
+      runNoImages: 'This run has no saved PNG, JPEG, or WebP images.',
+      runMore: 'More outputs',
+      runEarlier: 'Earlier runs',
+      runDownload: 'Download {{filename}}',
       runCancel: 'Cancel',
       runCancelling: 'Cancelling…',
       runCancelFailed: 'Could not cancel the run',
@@ -159,6 +175,7 @@ window.__ModuleLoader__.load({
       assistantJump: 'Jump to latest',
       copy: 'Copy',
       copied: 'Copied',
+      download: 'Download',
       codeBlock: 'code',
       retry: 'Retry',
     }
@@ -193,6 +210,22 @@ window.__ModuleLoader__.load({
       runSeconds: '{{seconds}} 秒',
       runFailed: '运行失败',
       runInterrupted: '运行已中断',
+      latestRun: '最近运行',
+      runLoading: '正在查看最近运行…',
+      runReadFailed: '暂时读不到最近运行，正在重试…',
+      runEmpty: '在编辑器中运行工作流，或请助手运行。',
+      runActive: '工作流运行中',
+      runCompleted: '运行完成',
+      runCancelled: '运行已取消',
+      runLost: 'ComfyUI 已无法确认这次运行',
+      runUnknown: '运行状态不可用',
+      runChecking: '正在向 ComfyUI 确认这次运行…',
+      runUnreachable: '暂时连不上 ComfyUI，正在继续确认…',
+      runMissing: '这次运行目前不在队列或历史里，正在继续确认…',
+      runNoImages: '这次运行没有保存 PNG、JPEG 或 WebP 图片。',
+      runMore: '更多产物',
+      runEarlier: '更早的运行',
+      runDownload: '下载 {{filename}}',
       runCancel: '取消',
       runCancelling: '正在取消…',
       runCancelFailed: '取消运行失败',
@@ -282,6 +315,7 @@ window.__ModuleLoader__.load({
       assistantJump: '回到最新',
       copy: '复制',
       copied: '已复制',
+      download: '下载',
       codeBlock: '代码',
       retry: '重试',
     }
@@ -290,6 +324,7 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-panel {
         position: relative;
         display: flex; flex-direction: column; height: 100%; min-height: 0;
+        container-type: inline-size;
         color: inherit;
         background: transparent;
         font: inherit;
@@ -331,6 +366,11 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-bar .dsh-comfyui-button[data-active="true"] {
         background: color-mix(in srgb, var(--ink) 10%, transparent);
       }
+      .dsh-comfyui-bar [data-tool="latest-run"] { display: flex; align-items: center; justify-content: center; gap: 5px; }
+      @container (max-width: 510px) {
+        .dsh-comfyui-bar .dsh-comfyui-button { padding-inline: 7px; }
+        .dsh-comfyui-bar [data-tool="latest-run"] span { display: none; }
+      }
       .dsh-comfyui-bar-sep {
         width: 1px; height: 14px; flex: 0 0 auto;
         margin: 0 3px;
@@ -349,7 +389,10 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-dot[data-status="ok"] { background: var(--dsw-alias-state-success-primary); }
       .dsh-comfyui-dot[data-status="warn"] { background: var(--dsw-alias-state-warn-primary); }
       .dsh-comfyui-dot[data-status="error"] { background: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-state { color: var(--dsw-alias-label-secondary); white-space: nowrap; }
+      .dsh-comfyui-state {
+        color: var(--dsw-alias-label-secondary); white-space: nowrap;
+        min-width: 0; overflow: hidden; text-overflow: ellipsis;
+      }
       .dsh-comfyui-state[data-tone="ok"] { color: var(--dsw-alias-label-primary); }
       .dsh-comfyui-state[data-tone="warn"] { color: var(--dsw-alias-state-warn-primary); }
       .dsh-comfyui-state[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
@@ -537,6 +580,35 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-sheet-head strong { flex: 1 1 auto; font-size: 13px; font-weight: 600; }
       .dsh-comfyui-sheet-saved { color: var(--dsw-alias-state-success-primary); font-size: 12px; line-height: 16px; }
       .dsh-comfyui-sheet-body { display: flex; flex-direction: column; gap: 10px; }
+      .dsh-comfyui-run-sheet {
+        z-index: 5;
+        width: min(420px, calc(100% - 32px)); max-height: calc(100% - 74px);
+        overflow-y: auto;
+      }
+      .dsh-comfyui-run-sheet .dsh-comfyui-sheet-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .dsh-comfyui-run-id {
+        font-size: 12px; color: var(--ink2);
+        overflow-wrap: anywhere; user-select: all;
+      }
+      .dsh-comfyui-run-images {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+        gap: 8px; margin: 0; padding: 0; list-style: none;
+      }
+      .dsh-comfyui-run-images li { min-width: 0; }
+      .dsh-comfyui-run-image {
+        display: flex; flex-direction: column; gap: 4px; padding: 6px;
+        border-radius: var(--r-md); background: var(--dsw-alias-bg-layer-2);
+        color: var(--ink); text-decoration: none; font-size: 12px;
+      }
+      .dsh-comfyui-run-image:hover span { text-decoration: underline; }
+      .dsh-comfyui-run-image img {
+        width: 100%; height: 90px; object-fit: contain;
+        border-radius: 4px; background: var(--dsw-alias-bg-base);
+      }
+      .dsh-comfyui-run-image span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dsh-comfyui-run-list, .dsh-comfyui-check-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+      .dsh-comfyui-run-list button, .dsh-comfyui-check-list li { text-align: start; }
+      .dsh-comfyui-run-list button[aria-current="true"] { color: var(--ink); }
       .dsh-comfyui-field { display: flex; flex-direction: column; gap: 6px; }
       .dsh-comfyui-field > span { color: var(--ink2, var(--dsw-alias-label-secondary)); font-size: 12px; line-height: 16px; }
       .dsh-comfyui-input {
@@ -1171,7 +1243,7 @@ window.__ModuleLoader__.load({
      * @param {object} props - the stats, the run, the plan, and the handlers.
      * @returns {any} the bar.
      */
-    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, serviceOpen, onService, onAction, onCancel, t }) {
+    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, serviceOpen, runOpen, runButtonRef, onService, onRun, onAction, onCancel, t }) {
       const counts = t('stats')
         .replace('{{nodes}}', String(stats.nodes))
         .replace('{{links}}', String(stats.links))
@@ -1230,6 +1302,30 @@ window.__ModuleLoader__.load({
             'aria-expanded': serviceOpen,
             onClick: onService,
           }, t('settings')),
+          h('button', {
+            className: 'dsh-comfyui-button',
+            'data-active': runOpen ? 'true' : 'false',
+            'data-tool': 'latest-run',
+            type: 'button',
+            'aria-haspopup': 'dialog',
+            'aria-expanded': runOpen,
+            'aria-label': t('latestRun'),
+            title: t('latestRun'),
+            ref: runButtonRef,
+            onClick: onRun,
+            onKeyDown: event => {
+              if (!runOpen || event.key !== 'Escape') return
+              event.stopPropagation()
+              onRun()
+            },
+          },
+            h('svg', {
+              width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none',
+              stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round',
+              'aria-hidden': 'true',
+            }, h('path', { d: 'M2 3.5v3h3M2.2 6.2a5.8 5.8 0 1 1 0 3.3M8 4.6v3.7l2.1 1.3' })),
+            h('span', null, t('latestRun')),
+          ),
           canCancel ? h('span', { key: 'sep', className: 'dsh-comfyui-bar-sep', 'aria-hidden': 'true' }) : null,
           canCancel ? h('button', {
             key: 'cancel',
@@ -1254,6 +1350,117 @@ window.__ModuleLoader__.load({
           'data-tabs': String(stats.tabs ?? 0),
           'data-synced': String(syncAt),
         }, statText),
+      )
+    }
+
+    /**
+     * @param {{run: any, runs?: {promptId: string}[], t: (key: string) => string, onSelect?: (id: string) => void, onMore?: (offset: number) => void}} props - the selected run and its siblings.
+     */
+    function RunSummary(props) {
+      const { run, t, onSelect = () => {}, onMore = () => {} } = props
+      if (run === null) return h('p', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runEmpty'))
+      const status = {
+        queued: 'queued', running: 'runActive', success: 'runCompleted', completed: 'runCompleted',
+        error: 'runFailed', interrupted: 'runInterrupted', cancelled: 'runCancelled', lost: 'runLost', unknown: 'runChecking',
+      }
+      const observation = { unreachable: 'runUnreachable', missing: 'runMissing' }
+      const node = run.node == null ? '' : t('runNode').replace('{{node}}', String(run.node))
+      const progress = run.status === 'running' ? runLabel(run, t) : run.status === 'error' ? node : ''
+      const notice = Object.hasOwn(observation, run.observation) ? t(observation[run.observation]) : ''
+      const listed = Array.isArray(props.runs) ? props.runs : []
+      const items = Array.isArray(run.items) ? run.items : []
+      return h('div', { className: 'dsh-comfyui-sheet-body' },
+        h('strong', { role: 'status' }, t(Object.hasOwn(status, run.status) ? status[run.status] : 'runUnknown')),
+        notice === '' ? null : h('span', { className: 'dsh-comfyui-sheet-hint' }, notice),
+        progress === '' ? null : h('span', { className: 'dsh-comfyui-sheet-hint' }, progress),
+        run.error == null ? null : h('div', { className: 'dsh-comfyui-sheet-message' }, run.error),
+        h('code', { className: 'dsh-comfyui-run-id', title: 'prompt_id' }, run.promptId),
+        listed.length > 1 ? h('div', { className: 'dsh-comfyui-run-list' },
+          h('span', { className: 'dsh-comfyui-sheet-hint' }, t('runEarlier')),
+          ...listed.filter(item => item.promptId !== run.promptId).map(item => h('button', {
+            key: item.promptId, type: 'button', className: 'dsh-comfyui-button',
+            onClick: () => onSelect(item.promptId),
+          }, item.promptId)),
+        ) : null,
+        items.length > 0 ? h('ul', { className: 'dsh-comfyui-run-images' }, items.map(item => {
+          const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: 'output' })}`
+          return h('li', { key: item.id }, h('a', {
+            className: 'dsh-comfyui-run-image', href: url, download: item.filename,
+            'aria-label': t('runDownload').replace('{{filename}}', () => item.filename),
+          },
+            item.kind === 'video' ? null : h('img', { src: `${url}&preview=webp`, alt: '', loading: 'lazy', onError: event => { event.currentTarget.hidden = true } }),
+            h('span', { title: item.filename }, item.filename),
+            h('span', { className: 'dsh-comfyui-sheet-hint' }, t('download')),
+          ))
+        })) : (run.status === 'completed' ? h('span', { className: 'dsh-comfyui-sheet-hint' }, t('runNoImages')) : null),
+        run.nextOffset == null ? null : h('button', { type: 'button', className: 'dsh-comfyui-button', onClick: () => onMore(run.nextOffset) }, t('runMore')),
+      )
+    }
+
+    /** @param {{sessionId: string, t: (key: string) => string, onClose: () => void}} props */
+    function LatestRunSheet({ sessionId, t, onClose }) {
+      const [promptId, setPromptId] = useState('')
+      const [offset, setOffset] = useState(0)
+      const [body, setBody] = useState(undefined)
+      const [readFailed, setReadFailed] = useState(false)
+      useEffect(() => {
+        const controller = new AbortController()
+        let timer
+        const poll = async () => {
+          try {
+            const params = new URLSearchParams({ sessionId })
+            if (promptId !== '') params.set('promptId', promptId)
+            if (offset > 0) params.set('offset', String(offset))
+            const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
+            const response = await fetch(`${STATE_URL}?${params}`, { cache: 'no-store', signal })
+            if (!response.ok) throw new Error(`HTTP ${response.status}`)
+            const next = await response.json()
+            if (next?.ok !== true || !Array.isArray(next.runs) || (next.run !== null && !Array.isArray(next.run?.items))) {
+              throw new Error('Missing run state')
+            }
+            if (!controller.signal.aborted) {
+              setBody(next)
+              setReadFailed(false)
+            }
+          } catch {
+            if (!controller.signal.aborted) setReadFailed(true)
+          } finally {
+            if (!controller.signal.aborted) timer = setTimeout(poll, 2000)
+          }
+        }
+        void poll()
+        return () => {
+          controller.abort()
+          clearTimeout(timer)
+        }
+      }, [offset, promptId, sessionId])
+      return h('div', {
+        className: 'dsh-comfyui-sheet dsh-comfyui-run-sheet',
+        role: 'dialog',
+        'aria-label': t('latestRun'),
+        onKeyDown: event => {
+          if (event.key !== 'Escape') return
+          event.stopPropagation()
+          onClose()
+        },
+      },
+        h('div', { className: 'dsh-comfyui-sheet-head' },
+          h('strong', null, t('latestRun')),
+          h('button', {
+            className: 'dsh-comfyui-button dsh-comfyui-icon', type: 'button',
+            autoFocus: true, 'aria-label': t('close'), onClick: onClose,
+          }, '\u00d7'),
+        ),
+        readFailed ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'status' }, t('runReadFailed')) : null,
+        body === undefined
+          ? (readFailed ? null : h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runLoading')))
+          : h(RunSummary, {
+            run: body.run,
+            runs: body.runs,
+            t,
+            onSelect: id => { setPromptId(id); setOffset(0) },
+            onMore: setOffset,
+          }),
       )
     }
 
@@ -1584,6 +1791,7 @@ window.__ModuleLoader__.load({
           return {
             kind,
             promptId,
+            node: typeof data.node_id === 'string' || Number.isSafeInteger(data.node_id) ? String(data.node_id) : node,
             error: typeof data.exception_message === 'string'
               ? data.exception_message
               : (typeof data.exception_type === 'string' ? data.exception_type : 'execution error'),
@@ -2831,7 +3039,10 @@ window.__ModuleLoader__.load({
       const serviceDraftRef = useRef({ loaded: false })
       const lastServiceHealthRef = useRef(null)
       const [service, setService] = useState(null)
-      const [serviceOpen, setServiceOpen] = useState(false)
+      const [sheet, setSheet] = useState(null)
+      const runButtonRef = useRef(null)
+      const serviceOpen = sheet === 'settings'
+      const runOpen = sheet === 'run'
       const [serviceCwd, setServiceCwd] = useState('')
       const [serviceAutoStart, setServiceAutoStart] = useState(false)
       const [serviceBusy, setServiceBusy] = useState(false)
@@ -3448,7 +3659,11 @@ window.__ModuleLoader__.load({
       const notOwnedHint = plan.healthy && !plan.owned ? t('serverExternalHint') : ''
       const dirHint = !plan.healthy && dir === '' ? t('serverPick') : ''
       const severity = service !== null && service.controllerError !== null && service.controllerError !== undefined
-      const closeService = () => setServiceOpen(false)
+      const closeService = () => setSheet(null)
+      const closeRun = () => {
+        setSheet(null)
+        runButtonRef.current?.focus()
+      }
       const serviceDialog = h('div', {
         className: 'dsh-comfyui-dialog-layer',
         onMouseDown: event => { if (event.target === event.currentTarget) closeService() },
@@ -3537,8 +3752,11 @@ window.__ModuleLoader__.load({
           run,
           plan,
           serviceOpen,
+          runOpen,
+          runButtonRef,
           t,
-          onService: () => setServiceOpen(current => !current),
+          onService: () => setSheet(current => current === 'settings' ? null : 'settings'),
+          onRun: () => setSheet(current => current === 'run' ? null : 'run'),
           onAction: action => { void serviceAction(action) },
           onCancel: () => { void cancelRun() },
         }),
@@ -3546,6 +3764,7 @@ window.__ModuleLoader__.load({
         // Explicit-only: an unhealthy upstream must not force this open, and it
         // floats, so opening it never resizes the canvas.
         serviceOpen ? serviceDialog : null,
+        runOpen ? h(LatestRunSheet, { sessionId, t, onClose: closeRun }) : null,
         h('div', { className: 'dsh-comfyui-stage' },
           h('iframe', {
             key: frameKey,
@@ -5274,7 +5493,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk },
+      __ops: { applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that

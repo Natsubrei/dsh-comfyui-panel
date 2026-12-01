@@ -557,12 +557,12 @@ const stage = (service, extra = {}) => overlayPlan({
     { kind: 'progress', promptId: 'p1', node: '9', value: 3, max: 20 },
   )
   assert.deepEqual(
-    mapApiEvent('execution_error', { prompt_id: 'p1', exception_message: 'out of memory' }),
-    { kind: 'execution_error', promptId: 'p1', error: 'out of memory' },
+    mapApiEvent('execution_error', { prompt_id: 'p1', node_id: 9, exception_message: 'out of memory' }),
+    { kind: 'execution_error', promptId: 'p1', node: '9', error: 'out of memory' },
   )
   assert.deepEqual(
     mapApiEvent('execution_error', { prompt_id: 'p1', exception_type: 'OOM' }),
-    { kind: 'execution_error', promptId: 'p1', error: 'OOM' },
+    { kind: 'execution_error', promptId: 'p1', node: null, error: 'OOM' },
     'an error without a message still says what kind it was',
   )
   assert.deepEqual(
@@ -1821,7 +1821,7 @@ const stage = (service, extra = {}) => overlayPlan({
 // pure, so it renders without a browser: the button belongs to a running
 // prompt, says what the request is doing, and goes away with the run.
 {
-  const { TopBar, barPlan, runLabel } = mod.__ops
+  const { TopBar, RunSummary, barPlan, runLabel } = mod.__ops
   const walk = node => {
     if (node === null || node === undefined || typeof node !== 'object') return []
     if (Array.isArray(node)) return node.flatMap(walk)
@@ -1867,15 +1867,35 @@ const stage = (service, extra = {}) => overlayPlan({
     cancel: 'none',
   }
 
-  // The popover is the same three buttons in every state, and Settings is a
-  // word rather than a glyph.
+  // Lifecycle and Settings stay available when the run details are open.
   {
-    const body = buttons(render(running))
-      .filter(button => typeof button.props.className === 'string'
-        && button.props.className.includes('dsh-comfyui-button')
-        && button.props['data-action'] !== 'cancel')
-    assert.deepEqual(body.map(button => button.children[0]), [en.serverStart, en.serverStop, en.settings])
-    assert.equal(body.some(button => button.props['aria-label'] === 'settings'), false, 'no icon-only Settings')
+    const body = buttons(render(running, { runOpen: true }))
+      .filter(button => button.props['data-action'] !== 'cancel')
+    assert.deepEqual(body.slice(0, 3).map(button => button.children[0]), [en.serverStart, en.serverStop, en.settings])
+    const latest = body.find(button => button.props['data-tool'] === 'latest-run')
+    assert.equal(latest?.props['aria-label'], en.latestRun)
+    assert.equal(latest?.props['aria-expanded'], true)
+  }
+  {
+    const filename = 'Taipei & 東京 #1.png'
+    const subfolder = 'day 1/選擇'
+    const summary = walk(RunSummary({ run: {
+      ...running, status: 'error', observation: 'unreachable', node: '3:7', error: '<renderer failure>', nextOffset: 8,
+      items: [{ id: 'img', filename, subfolder, kind: 'image' }, { id: 'clip', filename: 'clip.mp4', subfolder, kind: 'video' }],
+    }, runs: [], t: text, onSelect() {}, onMore() {} }))
+    assert.equal(summary.find(node => node.props.role === 'status')?.children[0], en.runFailed)
+    assert.ok(summary.some(node => node.children[0] === 'node 3:7'))
+    assert.ok(summary.some(node => node.children[0] === '<renderer failure>'))
+    assert.ok(summary.some(node => node.children[0] === en.runUnreachable))
+    assert.ok(summary.some(node => node.children[0] === en.runMore))
+    assert.equal(summary.filter(node => node.type === 'img').length, 1, 'a video has a download without a preview')
+    const link = summary.find(node => node.type === 'a')
+    const original = new URL(link.props.href, 'http://dsh.local')
+    const preview = new URL(summary.find(node => node.type === 'img').props.src, 'http://dsh.local')
+    assert.equal(original.pathname, '/comfyui/view')
+    assert.deepEqual(Object.fromEntries(original.searchParams), { filename, subfolder, type: 'output' })
+    assert.equal(preview.searchParams.get('preview'), 'webp')
+    assert.equal(link.props.download, filename)
   }
   {
     const tree = render(running)
