@@ -1,113 +1,23 @@
 # Checking the panel after a client change
 
-ComfyUI's frontend is a third-party surface: most mistakes here show up only in
-a browser. This is the whole loop — reload the plugin, run the headless check,
-then the manual pass for what that check cannot see.
+## Reload the existing instance
 
-## Reload the live plugin
+Refresh the DSH page and check the `dsh-comfyui-panel/client.js` bundle in the Network panel. The `/plugins/??…&rev=…` URL uses a revision derived from the plugin file’s metadata. Check that the response contains the edit.
 
-Host code reloads without restarting DSH: toggle the bundle off and on. HMR
-reconciles the profile and re-imports the changed module.
+If the Host code changed or the client response is stale, toggle the bundle off and back on in **Settings → Plugins**, then refresh. After moving the checkout, check that the registry points at the new path if the sidebar entry is missing. Restart the Host if it still serves the old module.
 
-```text
-plugin_manager set_bundle dsh-comfyui-panel enabled:false
-plugin_manager set_bundle dsh-comfyui-panel enabled:true
-```
+## Run the browser check
 
-Then check `plugin_manager list_plugins` for `enabled` and the version. Client
-changes still need a full page refresh (hard reload); `pnpm run dev:web` does
-not rebuild profile bundles by default. `package.json` is the source of truth
-for the version.
+Follow the [browser test guide](../test/ui/README.md) to run `npm run ui` and inspect `.ui-out/report.txt` and the screenshots. Use a disposable draft for canvas checks.
 
-The client half is served as one bundle,
-`/plugins/??…,dsh-comfyui-panel/client.js…&rev=<hash>`, where `rev` is a hash of
-that file's size and timestamps as the Host read it — of its metadata, not of
-its contents. That makes "did my edit reach the page?" one look: reload and find
-this URL in the Network panel. A `rev` that did not change while the file did
-means the Host still serves the previous copy, so toggle the bundle again; an
-edit present in the file and absent from the page is not a browser-cache
-problem.
+For one expression, use `npm run eval -- '<expression>'` with the same `--url` or `--cookie` options. `--panel` opens the editor in a scratch session. `--reuse-session` targets the session the browser opens, so that editor can sync over its existing mirror.
 
-The toggle also reconciles the client-module graph, which keys each package by
-the path the loader resolved when the plugin started. Move or rename the
-checkout and the client half drops out of the boot manifest: the Host tools keep
-working while the sidebar entry is gone. Toggle once more and reload; there is
-no full rescan, so a Host restart is the fallback.
+## Manual checks
 
-## Run the headless check
+1. Open **ComfyUI** and check that the digest includes the revision, graph counts, and workflow name if set. Zooming, panning, and resizing preserve the revision. One widget edit advances it once.
+2. Inspect the bottom bar at wide and narrow widths. Keep the editor’s own controls visible. **Start**, **Stop**, and **Settings** stay in place. **Cancel** appears for a cancellable run. Disabled controls explain why on hover.
+3. Open **Settings**. The sheet sits above the bar and leaves the canvas in place. Check directory, **Start with DSH**, and **Save**. Escape and outside clicks close it.
+4. Check the stopped stage with and without a configured directory. Verify the reason, folder or installation link, and any start error and log path. A start shows elapsed time. An editor that fails to boot within 45 seconds offers **Reload**. Stop then Start replaces the iframe without a browser navigation prompt.
+5. Ask the model to queue a run, then check its `comfyui_progress` result through completion. Also try sending a second turn during a live reply and check the sidebar icon in the real page. The automated check uses synthetic editor events for progress.
 
-`npm run ui` automates what a headless browser can see: the panel mounts, the
-editor boots, counters match the graph on screen, zooming is not an edit, a
-widget edit bumps the revision once, editor events reach the bar, the Host
-learned the socket id, and the panel frames the graph when the editor loads. It needs a running `dsh web`
-and an installed Chromium (`test/ui/README.md` has the address, cookie and
-library it wants), and it uses a **blank draft session** — created, or the one
-already open — so it never touches a conversation that has content.
-
-The check needs the address `dsh web` prints on start — its `?token=…` is the
-only one that authenticates — or a cookie from the browser. When neither is at
-hand, `test/ui/README.md` → **Machines without a browser or a token** covers
-both, in the order to try them: `~/.dsh/dsh.log` first (written only when the
-server was started through `scripts/dsh-web.sh`), then the `dsh web:` line or
-the `dsh-auth-…` cookie from the user; the same section handles `CHROME_BIN` and
-the browser's shared libraries.
-
-## Ask the page a question
-
-`npm run eval -- '<expression>'` (or `node scripts/panel-eval.mjs`) opens the
-GUI, evaluates one expression, and prints the result as JSON. It takes the same
-`--url` / `--cookie` / `DSH_WEB_COOKIE` as the check. `--panel` mounts the panel
-in a scratch session, for a question about the editor; `--reuse-session` mounts
-it in the session the GUI already has open — by the `AGENTS.md` gotcha about a
-second browser profile, that session is what the fresh editor syncs, so reuse it
-only when the question is about that session. Use this before writing a script
-for a single fact and before adding a temporary global to `client.js`: an
-expression cannot ship.
-
-## The manual pass
-
-What the headless check cannot see, in order:
-
-1. Hard-refresh the GUI, open **ComfyUI** in the left sidebar, and wait until the bar says **Running**.
-2. The header digest should read `ComfyUI: rev … · "name" · N nodes · … ·
-   panel open.` (the quoted part appears only when the workflow has a name).
-3. The bar sits over the bottom centre of the canvas — the one strip ComfyUI
-   leaves free — and it must not cover the frontend's own bottom-left settings
-   or its frame-rate readout. It is one flat row with no menu behind it: the
-   status dot and label (`Running` / `Stopped` / `External` / `Starting`), the
-   running prompt's node and steps, the preview thumbnail, then **Start**,
-   **Stop**, **Settings**, and **Cancel** while a run is active. Every command
-   is one click away; nothing appears or disappears with the state, and a
-   command that does not apply is grey and says why on hover (already running,
-   nothing running, started outside the plugin, waiting for the previous
-   request). There is no Fit — ComfyUI's zoom menu has one and the panel frames
-   the graph on load — no manual Sync (it syncs every second), and no Reload or
-   Open at all: Stop then Start is the recovery, and it replaces the editor.
-4. **Settings** opens as a sheet over the canvas, attached above the bar, and
-   holds configuration only: the directory, **Start with DSH**, Save. The folder
-   a portable build was unzipped into is accepted and saved as the `ComfyUI`
-   inside it, so there is no need to drill in. The state
-   is on the bar, not repeated here. Opening or closing it must not move or
-   resize the editor, and Escape or a click outside closes it. Stop then Start
-   must swap the iframe element rather than navigate it: no browser "leave this
-   page?" prompt, because a prompt means the panel navigated the frame and
-   ComfyUI's unsaved-changes guard fired.
-5. Zoom, pan, and resize the panel; `rev` must not change. Edit a widget in
-   the editor or let the model do it; the revision goes up by exactly one and a
-   short toast names what changed.
-6. Queue one run; `comfyui_progress` should go `queued` → `running` → success.
-   This one needs the model: the check does not queue runs.
-7. Stop the server and look at the stage: a card with the mark, `ComfyUI is
-   not running`, the reason, and the folder — no buttons, because the bar owns
-   Start and Settings. With no folder chosen, the card also links
-   `docs.comfy.org/installation`. A start that failed replaces the reason with
-   the error, and names the log when the error does not. Starting shows
-   `Starting ComfyUI Ns`; a frontend that never hands over `comfyAPI.app` within
-   45 s shows `The editor did not load` with Reload.
-8. If the bar reads `Running · Bridge error`, the state POST is failing: check
-   the Host log and `fetch('/api/comfyui/state?sessionId=…')` from the page
-   before touching panel code.
-
-When no browser can run (no `dsh web`, no Chromium), ask the user for a
-confirmation or a screenshot instead of guessing; say which of the steps above
-you could not run.
+If the bar shows `Running · Bridge error`, check the Host log and the `/api/comfyui/state` request in the page’s Network panel. If live verification is unavailable, record which checks could not run.

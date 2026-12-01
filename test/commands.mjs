@@ -66,4 +66,42 @@ import { createCommandChannel, takeCommand } from '../commands.js'
   await awaited
 }
 
+{
+  const channels = createCommandChannel()
+  const controller = new AbortController()
+  const options = { timeoutMs: 5000, what: 'edit', signal: controller.signal }
+  const queued = channels.ask('s', { id: 'queued' }, options)
+  controller.abort()
+  await assert.rejects(queued, { name: 'AbortError' })
+  await assert.rejects(channels.ask('s', { id: 'pre-aborted' }, options), /before it reached ComfyUI/)
+  const poll = channels.poll('s')
+  const next = channels.ask('s', { id: 'next' }, { timeoutMs: 5000, what: 'edit' })
+  assert.equal((await poll).body.command?.id, 'next', 'an aborted command cannot reach a later poll')
+  channels.answer('next', { ok: true })
+  await next
+}
+
+{
+  const channels = createCommandChannel()
+  const controller = new AbortController()
+  const poll = channels.poll('s')
+  const claimed = channels.ask('s', { id: 'claimed' }, { timeoutMs: 5000, what: 'edit', signal: controller.signal })
+  assert.equal((await poll).body.command?.id, 'claimed')
+  controller.abort()
+  await assert.rejects(claimed, /Check the editor state before retrying/)
+  assert.equal(channels.answer('claimed', { ok: true }), false)
+
+  const queued = channels.ask('s', { id: 'queued' }, { timeoutMs: 5000, what: 'edit' })
+  const inFlight = channels.ask('other', { id: 'in-flight' }, { timeoutMs: 5000, what: 'edit' })
+  await channels.poll('other')
+  const parked = channels.poll('other')
+  channels.close()
+  await assert.rejects(queued, /plugin was unloaded/)
+  await assert.rejects(inFlight, /unloaded after the panel took the command/)
+  assert.deepEqual(await parked, { body: { ok: true, command: null }, status: 200 })
+  assert.equal((await channels.poll('s')).status, 503)
+  assert.equal(channels.connected('other'), false)
+  await assert.rejects(channels.ask('s', { id: 'after-close' }, { timeoutMs: 5000, what: 'edit' }), /plugin was unloaded/)
+}
+
 console.log('commands test passed')

@@ -11,10 +11,38 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- `comfyui_outputs` returns images from an earlier run in the same session,
+  without queueing another prompt. It can report metadata, attach up to four
+  images, or save them in a new directory in the session workspace.
+
+### Changed
+
+- An edit stops at the first failure and reports the completed count, failure
+  index and reason, and either the revision the Host accepted or a sync error.
+- A confirmed queue deletion ends a waiting run and is remembered across Host
+  restarts when storage saves it. An interrupt request has its own pending
+  result. Progress and cancel only see prompts owned by the calling session.
+- The canvas session can report status and list workflows before its first
+  graph sync. Reading, editing, and running still wait for that sync.
+- The column beside the canvas follows the DSH session stream when the Host
+  provides one. A failed, cancelled, or queued turn is not shown as still
+  thinking.
+- The Chinese and English guides have a shorter quick start and new screenshots
+  of the panel, slash menu, and settings.
+
 ### Fixed
 
 - Concurrent requests share one ComfyUI desk session on first open. New switches
   the canvas and conversation only after the new session's agent is ready.
+- Cancelling a panel command removes it when the browser has not taken it yet.
+  Unloading the plugin ends commands and long-polls that are still waiting.
+- A profile without `storageDomain` no longer leaves the first panel open
+  waiting. Workflows stay in memory until the domain is available.
+- A late `execution_start` leaves a finished run in its terminal state.
+- After ComfyUI restarts, progress and cancel default to the new run even when
+  the server resets its queue numbering.
 
 ## [0.11.0] - 2026-11-18
 

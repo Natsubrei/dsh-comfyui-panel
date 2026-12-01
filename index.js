@@ -13,24 +13,23 @@
  * `/comfyui/` keeps `/comfyui/api/*` and `/comfyui/ws` on the DSH origin. That
  * is what lets the panel's parent page reach `window.comfyAPI.app.app`.
  *
- * Tools and the digest are registered through each Agent's own context, so a
- * session only sees them once a ComfyUI workflow has synced for that session.
+ * Tools and the digest are registered on each participating Agent's context.
  */
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
 import tls from 'node:tls'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { digestLine, layoutReport, projectFromWorkflow } from './projection.js'
-import { createWorkflowStore } from './storage.js'
+import { createWorkflowStore, RunOwnerNotDurable } from './storage.js'
 import { createServiceController, frontendReport } from './service.js'
 import { createCommandChannel } from './commands.js'
 import { createSessionStore, validWorkflowName } from './session-store.js'
-import { createRunTracker, queueHas, TERMINAL_RUN_STATUSES } from './run-tracker.js'
-import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage, transcriptRows } from './desk.js'
+import { createRunTracker, isQueue, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
+import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from './desk.js'
 
 export { takeCommand } from './commands.js'
 
@@ -53,7 +52,8 @@ export function apply(ctx, rawConfig = {}) {
   /** cached /object_info for comfyui_node_info */
   let objectInfoCache = { at: 0, data: null }
 
-  const store = createWorkflowStore(ctx, ctx.logger)
+  let deskId = null
+  const store = createWorkflowStore(ctx, ctx.logger, restoreWorkflows)
   const commands = createCommandChannel()
   const sessionStore = createSessionStore({
     logger: ctx.logger,
@@ -75,16 +75,17 @@ export function apply(ctx, rawConfig = {}) {
     probe: async () => (await readSystemStats()).ok === true,
     logger: ctx.logger,
   })
-  // A queued prompt's execution events only reach the panel's socket, so the
-  // Host follows the runs it started itself. `onChange` names the session that
-  // queued the prompt; `forget` drops that association when the agent goes.
+  /** @type {Map<string, Set<() => void>>} */
+  const runWaits = new Map()
   const tracker = createRunTracker({
     fetchJson,
     onChange: (record, sessionId) => {
-      if (typeof sessionId !== 'string') return
-      if (sessionStore.hasTools(sessionId)) sessionStore.mergeRun(sessionId, record)
+      if (sessionId !== null) sessionStore.mergeRun(sessionId, record)
+      if (record.status === 'cancelled') wakeRun(record.promptId)
     },
   })
+  /** @type {Map<string, Promise<any[] | null>>} */
+  const promptObservations = new Map()
 
   ctx.logger?.info(`dsh-comfyui: upstream ${upstream.href}, panel ${prefix}/`)
 
@@ -98,43 +99,40 @@ export function apply(ctx, rawConfig = {}) {
     return () => { void service.shutdown() }
   }, 'dsh-comfyui: process supervision')
 
-  // Load persisted workflows, then give already-open sessions their tools.
-  // The panel re-syncs within 30 s anyway; this covers a Host restart with the
-  // tab closed, where the workflow must still be readable and runnable.
-  ctx.effect(() => {
-    let disposed = false
-    void store.ready.then(({ sessions: records, settings: serviceSettings }) => {
-      if (disposed) return
-      for (const record of records) {
-        if (sessionStore.get(record.sessionId) !== undefined) continue
-        sessionStore.restore(record)
-        registerSessionTools(record.sessionId)
-      }
-      if (records.length > 0) ctx.logger?.info(`dsh-comfyui: restored ${records.length} workflow(s) from storage`)
-      if (serviceSettings !== null && !config.supervise.enabled) {
-        service.restore(serviceSettings)
-        if (serviceSettings.autoStart === true) {
-          void service.start().catch(error => ctx.logger?.warn(`dsh-comfyui: could not auto-start ComfyUI: ${String(error)}`))
-        }
-      }
-      // A ComfyUI left running by a previous Host (or started by hand in the
-      // configured checkout) is taken back by pid, so Stop and Restart keep
-      // working instead of pointing at a server no button can reach.
-      void service.adopt().catch(error => ctx.logger?.warn(`dsh-comfyui: could not adopt ComfyUI: ${String(error)}`))
-    }).catch(error => ctx.logger?.warn(`dsh-comfyui: could not restore workflows: ${String(error)}`))
-    return () => {
-      disposed = true
-      tracker.stop()
-      sessionStore.close()
-      void store.close()
+  // Restore saved canvases when storage opens, including after memory startup.
+  /** @param {{sessions: any[], settings: any, deskId: string | null}} restored */
+  function restoreWorkflows(restored) {
+    for (const record of restored.sessions) {
+      if (sessionStore.get(record.sessionId) !== undefined) continue
+      sessionStore.restore(record)
+      registerSessionTools(record.sessionId)
     }
+    if (deskId === null && restored.deskId !== null) deskId = restored.deskId
+    if (deskId !== null) registerSessionTools(deskId)
+    if (restored.sessions.length > 0) ctx.logger?.info(`dsh-comfyui: restored ${restored.sessions.length} workflow(s) from storage`)
+    if (restored.settings !== null && service.settings === null && !config.supervise.enabled) {
+      service.restore(restored.settings)
+      if (restored.settings.autoStart === true) {
+        void service.start().catch(error => ctx.logger?.warn(`dsh-comfyui: could not auto-start ComfyUI: ${String(error)}`))
+      }
+    }
+    void service.adopt().catch(error => ctx.logger?.warn(`dsh-comfyui: could not adopt ComfyUI: ${String(error)}`))
+  }
+
+  ctx.effect(() => () => {
+    tracker.stop()
+    commands.close()
+    sessionStore.close()
+    return store.close()
   }, 'dsh-comfyui: workflow persistence')
 
   // A session's Agent can appear after its panel has already synced (the tab is
   // open while the first message is being sent) or long after (resume).
   ctx.on('agent/created', ({ agent }) => {
     const sessionId = agent?.session?.id
-    if (typeof sessionId === 'string' && sessionStore.get(sessionId) !== undefined) registerSessionTools(sessionId)
+    if (typeof sessionId === 'string' && (sessionId === deskId || sessionStore.get(sessionId) !== undefined)) {
+      registerSessionTools(sessionId)
+    }
   })
   ctx.on('agent/disposed', ({ agent }) => {
     const sessionId = agent?.session?.id
@@ -369,7 +367,7 @@ export function apply(ctx, rawConfig = {}) {
     const synced = sessionStore.sync(sessionId, body)
     if (synced.ok === false) return json({ ok: false, error: synced.error }, 400)
     registerSessionTools(sessionId)
-    return json({ ok: true, ...summary(synced.state) })
+    return json({ ok: true, accepted: synced.accepted, ...summary(synced.state) })
   }
 
   function summary(state) {
@@ -408,12 +406,64 @@ export function apply(ctx, rawConfig = {}) {
     if (sessionId.length === 0) return json({ ok: false, error: 'sessionId is required' }, 400)
     const event = normalizeEvent(body?.event)
     if (event === null) return json({ ok: false, error: 'event.kind is not a known ComfyUI event' }, 400)
+    const { promptId } = event
+    if (promptId !== null) {
+      if (await store.runCancelled(promptId)) {
+        const owner = await store.runOwner(promptId)
+        if (owner !== sessionId) return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest })
+        sessionStore.mergeRun(sessionId, cancelledRecord(promptId))
+      } else {
+        const owner = await store.runOwner(promptId)
+        if (owner === null && sessionStore.get(sessionId) !== undefined) {
+          // A browser event identifies a candidate. ComfyUI's own queue or
+          // history must tie it to the socket this session synced.
+          const prompt = await observePrompt(promptId)
+          const metadata = prompt?.[3]
+          if ((metadata?.dsh_session_id == null || metadata.dsh_session_id === sessionId)
+            && sessionStore.isPanelClient(sessionId, metadata?.client_id)
+            && await claimOwner(sessionId, promptId)) {
+            trackRun(sessionId, promptId, {
+              at: event.at,
+              number: Number.isFinite(prompt[0]) ? prompt[0] : null,
+              createdAt: Number.isFinite(metadata.create_time) ? metadata.create_time : undefined,
+            })
+          } else {
+            return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest })
+          }
+        } else if (owner === sessionId) {
+          // After a restart the owner is still on disk, but a socket event is
+          // not a request to follow the run. A local submission already called
+          // watch, and an explicit progress or cancel calls it from refresh.
+          if (tracker.snapshot(promptId) !== null) trackRun(sessionId, promptId)
+        } else {
+          return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest })
+        }
+      }
+    }
     sessionStore.recordEvent(sessionId, event)
-    // The panel's Queue button only reaches the Host as events. Watching the
-    // prompt here keeps `hostRun` current once the panel is gone; `status` and
-    // `execution_cached` name no prompt to follow.
-    if (event.promptId !== null && TRACKED_EVENT_KINDS.has(event.kind)) trackRun(sessionId, event.promptId)
     return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest })
+  }
+
+  /** @param {string} promptId */
+  async function observePrompt(promptId) {
+    const pending = promptObservations.get(promptId)
+    if (pending !== undefined) return pending
+    const read = (async () => {
+      const queue = await fetchJson('/queue', 2500).catch(() => null)
+      if (queue?.ok === true) {
+        const entry = queuePrompt(queue.data?.queue_running, promptId) ?? queuePrompt(queue.data?.queue_pending, promptId)
+        if (entry !== null) return entry
+      }
+      const history = await fetchJson(`/history/${encodeURIComponent(promptId)}`, 2500).catch(() => null)
+      const entry = history?.ok === true ? history.data?.[promptId]?.prompt : null
+      return Array.isArray(entry) && entry[1] === promptId ? entry : null
+    })()
+    promptObservations.set(promptId, read)
+    try {
+      return await read
+    } finally {
+      promptObservations.delete(promptId)
+    }
   }
 
   const EVENT_KINDS = new Set([
@@ -428,8 +478,11 @@ export function apply(ctx, rawConfig = {}) {
     'execution_interrupted',
   ])
 
-  /** Event kinds that carry a live prompt the Host should follow itself. */
-  const TRACKED_EVENT_KINDS = new Set(['execution_start', 'executing', 'progress'])
+  /** Events that report a prompt's execution state. */
+  const TRACKED_EVENT_KINDS = new Set([
+    'execution_start', 'executing', 'progress', 'executed',
+    'execution_success', 'execution_error', 'execution_interrupted',
+  ])
 
   function normalizeEvent(raw) {
     if (!isObject(raw)) return null
@@ -438,7 +491,8 @@ export function apply(ctx, rawConfig = {}) {
     const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : null)
     return {
       kind: raw.kind,
-      promptId: text(raw.promptId, 128),
+      promptId: TRACKED_EVENT_KINDS.has(raw.kind) && typeof raw.promptId === 'string'
+        && raw.promptId.length > 0 && raw.promptId.length <= 128 ? raw.promptId : null,
       node: text(raw.node, 128),
       value: number(raw.value),
       max: number(raw.max),
@@ -556,25 +610,32 @@ export function apply(ctx, rawConfig = {}) {
    */
   function deskSessionId({ replace = false } = {}) {
     const operation = deskSessionQueue.then(async () => {
-      await store.ready
-      return ensureDeskSession({
+      const sessionId = await ensureDeskSession({
         read: async () => replace ? null : store.deskSession(),
         save: sessionId => store.saveDeskSession(sessionId),
         create: createDeskSession,
         resume: resumeDeskSession,
       })
+      deskId = sessionId
+      registerSessionTools(sessionId)
+      return sessionId
     })
     deskSessionQueue = operation.then(() => undefined, () => undefined)
     return operation
   }
 
   /**
-   * @param {Request} request - GET returns the desk session id.
+   * @param {Request} request - GET opens the desk, or reads its current id with `current=1`.
    * @returns {Promise<Response>} the id, or why it could not be created.
    */
   async function bridgeDesk(request) {
     if (request.method !== 'GET' && request.method !== 'POST') {
       return json({ ok: false, error: 'method not allowed' }, 405)
+    }
+    if (request.method === 'GET' && new URL(request.url).searchParams.get('current') === '1') {
+      // A healthy session stream still needs to see New from another page.
+      // Checking the binding must not create or reactivate an agent.
+      return json({ ok: true, sessionId: deskId, current: true })
     }
     try {
       if (request.method === 'POST') {
@@ -610,14 +671,18 @@ export function apply(ctx, rawConfig = {}) {
       return json({ ok: false, error: detail || 'The desk session is unavailable' }, 502)
     }
     const sessions = sessionController()
-    if (sessions === null || typeof sessions.events !== 'function') {
+    const readEvents = sessions?.events ?? sessions?.page
+    if (typeof readEvents !== 'function') {
       return json({ ok: false, error: 'No session service is available' }, 502)
     }
     try {
-      const page = await sessions.events({
+      const page = await readEvents.call(sessions, {
         address: { kind: 'session', sessionId },
         maxMessages: MAX_TRANSCRIPT,
       }, request.signal)
+      const state = typeof sessions.state === 'function'
+        ? await Promise.resolve().then(() => sessions.state({ sessionId }, request.signal)).catch(() => null)
+        : null
       // `hasMore` is the history page's own "older records exist". A page that
       // happens to hold 40 records is the whole session when `hasMore` is
       // false, and most of those records are not turns the column shows.
@@ -627,6 +692,18 @@ export function apply(ctx, rawConfig = {}) {
         sessionId,
         rows: transcriptRows(records),
         truncated: page?.hasMore === true,
+        cursor: page?.cursor ?? records.at(-1)?.event?.seq ?? -1,
+        turn: transcriptTurn(records),
+        state: state === null ? null : {
+          cursor: state.cursor,
+          running: state.running,
+          queue: Array.isArray(state.queue) ? state.queue.filter(item => item.placement !== 'context').map(item => ({
+            id: item.id,
+            rpcId: item.rpcId,
+            placement: item.placement,
+            content: Array.isArray(item.content) ? item.content.filter(part => part?.type === 'text') : [],
+          })) : null,
+        },
       })
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
@@ -648,15 +725,24 @@ export function apply(ctx, rawConfig = {}) {
     } catch {
       return json({ ok: false, error: 'invalid JSON body' }, 400)
     }
+    const requestId = body?.requestId === undefined ? randomUUID() : body.requestId
+    if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(requestId)) {
+      return json({ ok: false, error: 'invalid requestId' }, 400)
+    }
+    const expectedSessionId = body?.sessionId
+    if (expectedSessionId !== undefined && (typeof expectedSessionId !== 'string' || expectedSessionId.length === 0)) {
+      return json({ ok: false, error: 'invalid sessionId' }, 400)
+    }
     const result = await sendDeskMessage(body?.message, {
       sessionId: deskSessionId,
+      expectedSessionId,
       prompt: async (sessionId, text) => {
         const sessions = sessionController()
         if (sessions === null || typeof sessions.prompt !== 'function') {
           throw new Error('No session service is available')
         }
         await sessions.prompt({
-          requestId: randomUUID(),
+          requestId,
           sessionId,
           mode: 'queue',
           content: [{ type: 'text', text }],
@@ -734,23 +820,147 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   // ── Session tools ───────────────────────────────────────────────────────
-  // Tools and the digest live on each Agent's context. A session gets them
-  // once a workflow has synced for it (or was restored from storage), so
-  // unrelated sessions never see ComfyUI capabilities.
+  // The desk gets tools before its first sync so it can diagnose startup and
+  // discover saved workflows. Other sessions join when a canvas syncs or is restored.
 
   /**
-   * Start the Host's own poll for a prompt this session queued.
-   *
-   * A repeat call is a no-op: a prompt the tracker already holds, including
-   * one whose session was dropped by `forget`, is not watched again.
-   * @param {string} sessionId - the session that queued it.
-   * @param {string} promptId - the id ComfyUI returned.
-   * @returns {void}
+   * Register an owned prompt. Only an accepted submission or a first verified
+   * observation participates in default selection.
+   * @param {string} sessionId - the owning session.
+   * @param {string} promptId - the accepted prompt id.
+   * @param {import('./session-store.js').SubmissionOrder} [order]
+   * @param {import('./session-store.js').SubmissionTicket} [ticket] - taken before the prompt request, when this Host sent it.
    */
-  function trackRun(sessionId, promptId) {
-    if (typeof promptId !== 'string' || promptId.length === 0) return
-    if (tracker.snapshot(promptId) !== null) return
+  function trackRun(sessionId, promptId, order, ticket) {
+    if (order !== undefined) sessionStore.noteSubmission(sessionId, promptId, order, ticket)
     tracker.watch(sessionId, promptId)
+  }
+
+  /**
+   * @param {string} sessionId
+   * @param {string} promptId
+   * @returns {Promise<'owned' | 'conflict' | 'undurable'>}
+   */
+  async function claimRun(sessionId, promptId) {
+    try {
+      if (await store.saveRunOwner(sessionId, promptId) !== true) return 'conflict'
+      return 'owned'
+    } catch (error) {
+      if (error instanceof RunOwnerNotDurable) return 'undurable'
+      throw error
+    }
+  }
+
+  /**
+   * @param {string} sessionId
+   * @param {string} promptId
+   * @returns {Promise<boolean>} whether this session holds the prompt in memory or on disk.
+   */
+  async function claimOwner(sessionId, promptId) {
+    const claim = await claimRun(sessionId, promptId)
+    return claim === 'owned' || claim === 'undurable'
+  }
+
+  /**
+   * Remember a confirmed queue deletion. ComfyUI does not write history for it,
+   * so the owner record is what a restarted Host still has.
+   * @param {string} sessionId
+   * @param {string} promptId
+   * @returns {Promise<boolean>} whether the cancellation survived the storage write.
+   */
+  async function persistCancellation(sessionId, promptId) {
+    try {
+      return await store.saveRunCancellation(sessionId, promptId) && store.backend === 'storage'
+    } catch (error) {
+      if (error instanceof RunOwnerNotDurable) return false
+      throw error
+    }
+  }
+
+  /**
+   * @param {string} promptId
+   * @returns {import('./run-tracker.js').RunRecord}
+   */
+  function cancelledRecord(promptId) {
+    return {
+      promptId,
+      status: 'cancelled',
+      startedAt: null,
+      updatedAt: Date.now(),
+      node: null,
+      value: null,
+      max: null,
+      error: null,
+      outputs: null,
+    }
+  }
+
+  /** @param {string} promptId */
+  function wakeRun(promptId) {
+    const waits = runWaits.get(promptId)
+    if (waits === undefined) return
+    for (const wake of waits) wake()
+  }
+
+  /**
+   * @param {string} promptId
+   * @param {number} ms
+   * @param {AbortSignal | undefined} signal
+   * @returns {Promise<void>}
+   */
+  function pauseForRun(promptId, ms, signal) {
+    return new Promise(resolve => {
+      let found = runWaits.get(promptId)
+      if (found === undefined) {
+        found = new Set()
+        runWaits.set(promptId, found)
+      }
+      const waits = found
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', finish)
+        waits.delete(finish)
+        if (waits.size === 0) runWaits.delete(promptId)
+        resolve(undefined)
+      }
+      waits.add(finish)
+      const timer = setTimeout(finish, ms)
+      if (signal?.aborted) finish()
+      else signal?.addEventListener('abort', finish, { once: true })
+    })
+  }
+
+  /**
+   * @param {string} sessionId - the requesting session.
+   * @param {string | null} wanted - an explicit id, or null for the default.
+   * @returns {Promise<string | null>} an id owned by this session, if any.
+   */
+  async function requireRun(sessionId, wanted) {
+    const promptId = wanted ?? sessionStore.latestRun(sessionId).run?.promptId ?? null
+    return typeof promptId === 'string' && promptId.length > 0 && await store.runOwner(promptId) === sessionId ? promptId : null
+  }
+
+  /**
+   * @param {string} sessionId - the owning session.
+   * @param {string} promptId - an id already verified by `requireRun` or a Host submission.
+   * @param {() => boolean} [confirmDeletion] - whether an absent prompt can be confirmed as deleted.
+   */
+  async function refreshRun(sessionId, promptId, confirmDeletion) {
+    // Retry an owner or cancellation write that only reached memory. A domain
+    // that just finished opening may also have resolved an owner conflict.
+    if (!await claimOwner(sessionId, promptId)) return null
+    if (await store.runCancelled(promptId)) {
+      const record = cancelledRecord(promptId)
+      sessionStore.mergeRun(sessionId, record)
+      return record
+    }
+    trackRun(sessionId, promptId)
+    const record = await tracker.refresh(promptId, confirmDeletion)
+    if (record !== null) sessionStore.mergeRun(sessionId, record)
+    return record
   }
 
   function registerSessionTools(sessionId) {
@@ -771,6 +981,7 @@ export function apply(ctx, rawConfig = {}) {
       add(() => sessionCtx.tools.register(runTool(sessionId)))
       add(() => sessionCtx.tools.register(cancelTool(sessionId)))
       add(() => sessionCtx.tools.register(progressTool(sessionId)))
+      add(() => sessionCtx.tools.register(outputsTool(sessionId)))
       add(() => sessionCtx.tools.register(editTool(sessionId)))
       add(() => sessionCtx.tools.register(screenshotTool(sessionId)))
       add(() => sessionCtx.tools.register(nodeInfoTool()))
@@ -1082,6 +1293,8 @@ export function apply(ctx, rawConfig = {}) {
         // prompt ComfyUI rejects does not advance it.
         const cursor = sessionStore.seedCursor(sessionId)
         const { prompt, seeds } = applySeedControls(state.workflow, state.prompt, Math.random, cursor)
+        const submittedAt = Date.now()
+        const ticket = sessionStore.beginSubmission()
         const response = await fetchJson('/prompt', 15000, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -1106,20 +1319,40 @@ export function apply(ctx, rawConfig = {}) {
         }
         const promptId = response.data?.prompt_id
         if (typeof promptId !== 'string') throw new Error(`ComfyUI returned no prompt_id: ${JSON.stringify(response.data)}`)
-        trackRun(sessionId, promptId)
+        // The id is in ComfyUI's queue now. A conflicting owner is not this
+        // session's run. A durable put that fails still keeps the memory owner,
+        // and the id is returned so a later save from this session can retry.
+        const claim = await claimRun(sessionId, promptId)
+        if (claim === 'conflict') throw new Error('This ComfyUI prompt does not belong to this session.')
+        const accepted = response.data
+        const number = typeof accepted?.number === 'number' && Number.isFinite(accepted.number) ? accepted.number : null
+        const createdAt = typeof accepted?.create_time === 'number' && Number.isFinite(accepted.create_time) ? accepted.create_time : undefined
+        trackRun(sessionId, promptId, { at: submittedAt, number, createdAt }, ticket)
         // Only a queued prompt moves the seed walk forward.
         if (cursor.size > 0) sessionStore.commitSeedCursor(sessionId, cursor)
+        if (claim === 'undurable') {
+          return {
+            text: JSON.stringify({
+              prompt_id: promptId, queued: true, durable: false, sessionId, revision: state.revision, seeds,
+            }, null, 2),
+          }
+        }
         if (args?.wait !== true) {
           return { text: JSON.stringify({ prompt_id: promptId, queued: true, sessionId, revision: state.revision, seeds }, null, 2) }
         }
         const timeout = clamp(args?.timeoutMs ?? 120000, 1000, 300000)
         const deadline = Date.now() + timeout
         const timedOut = () => ({ text: JSON.stringify({ prompt_id: promptId, timedOut: true, seeds }, null, 2) })
+        const cancelledReply = () => ({ text: JSON.stringify({ prompt_id: promptId, cancelled: true, seeds }, null, 2) })
         for (;;) {
           if (exec.signal.aborted) throw new Error('comfyui_run was cancelled')
           if (Date.now() > deadline) return timedOut()
+          if (await store.runCancelled(promptId)) return cancelledReply()
           const record = await tracker.refresh(promptId).catch(() => null)
           if (exec.signal.aborted) throw new Error('comfyui_run was cancelled')
+          // Queue deletion never writes history. A confirmed cancel is the
+          // outcome; waiting for an entry that will not appear just times out.
+          if (record?.status === 'cancelled' || await store.runCancelled(promptId)) return cancelledReply()
           if (record !== null && TERMINAL_RUN_STATUSES.has(record.status)) {
             // `lost` means the tracker stopped looking. Do not claim images for a
             // run it no longer follows.
@@ -1148,30 +1381,51 @@ export function apply(ctx, rawConfig = {}) {
           }
           const waitMs = Math.min(1000, deadline - Date.now())
           if (waitMs <= 0) return timedOut()
-          await delay(waitMs)
+          await pauseForRun(promptId, waitMs, exec.signal)
         }
       },
     }
   }
 
+  /**
+   * @param {string | null | undefined} status - a panel or host run status.
+   * @returns {boolean} whether that status is a finished outcome.
+   */
+  function runHasEnded(status) {
+    return status === 'success' || (typeof status === 'string' && SETTLED_RUN_STATUSES.has(status))
+  }
+
+  /** @param {Record<string, unknown>} body */
+  function cancelReply(body) {
+    return { text: JSON.stringify(body, null, 2) }
+  }
+
   function cancelTool(sessionId) {
     return {
       name: 'comfyui_cancel',
-      description: 'Cancel the run this session queued, or the given prompt id. A prompt still waiting in the queue is removed from it; a running prompt is interrupted. Defaults to the latest run reported for this session. Cancelling a prompt that already finished is a no-op.',
+      description: 'Cancel the run this session queued, or a prompt id that belongs to this session. A prompt still waiting is deleted only once the queue and history both confirm the removal; a running prompt is interrupted, and that stays pending until history or a non-conflicting panel terminal state confirms it. Defaults to this session\'s latest submission. An explicit id from another session is refused. A prompt that already finished is left alone, and a prompt that is not in the queue is not interrupted.',
       parameters: {
         type: 'object',
-        properties: { promptId: { type: 'string', description: 'Optional prompt id to cancel; defaults to the latest run in this session.' } },
+        properties: { promptId: { type: 'string', description: 'Optional prompt id to cancel; defaults to this session\'s latest submission.' } },
         additionalProperties: false,
       },
       output: textOutput(),
       async execute(args) {
         const wanted = typeof args?.promptId === 'string' && args.promptId.length > 0 ? args.promptId : null
-        const promptId = wanted ?? sessionStore.latestRun(sessionId).run?.promptId ?? null
-        if (promptId === null || promptId.length === 0) throw new Error('No ComfyUI run to cancel in this session.')
-        // `/interrupt` only stops the prompt that is running, and it returns
-        // 200 even when this id is not the one running. A queued prompt has to
-        // leave the queue instead. A failed read, or an id in neither list, is
-        // not an interrupt.
+        const promptId = await requireRun(sessionId, wanted)
+        if (promptId === null) {
+          throw new Error(wanted === null
+            ? 'No ComfyUI run to cancel in this session.'
+            : 'This ComfyUI prompt does not belong to this session.')
+        }
+        // `/interrupt` stops whatever is running and returns 200 even when this
+        // id is not that prompt. Read the outcome first, and only then delete
+        // or interrupt the queue entry that is actually this prompt.
+        const observed = async () => {
+          const record = await refreshRun(sessionId, promptId).catch(() => null)
+          return sessionStore.runFor(sessionId, promptId)?.status ?? record?.status ?? null
+        }
+        if (runHasEnded(await observed())) return cancelReply({ cancelled: false, promptId, action: 'settled' })
         const queue = await fetchJson('/queue', 2500).catch(() => null)
         if (queue?.ok !== true) {
           throw new Error('ComfyUI queue could not be read, so the prompt was not cancelled.')
@@ -1185,10 +1439,17 @@ export function apply(ctx, rawConfig = {}) {
           if (removed?.ok !== true) {
             throw new Error(`ComfyUI did not remove the queued prompt (HTTP ${removed?.status ?? 'no response'}).`)
           }
-          return { text: JSON.stringify({ cancelled: true, promptId, action: 'deleted' }, null, 2) }
+          const record = await refreshRun(sessionId, promptId, () => true).catch(() => null)
+          const status = sessionStore.runFor(sessionId, promptId)?.status ?? record?.status ?? null
+          if (status === 'cancelled') {
+            const durable = await persistCancellation(sessionId, promptId)
+            return cancelReply({ cancelled: true, promptId, action: 'deleted', ...(durable ? {} : { durable: false }) })
+          }
+          if (runHasEnded(status)) return cancelReply({ cancelled: false, promptId, action: 'settled' })
+          return cancelReply({ cancelled: false, promptId, action: 'delete_unconfirmed' })
         }
         if (!queueHas(queue.data?.queue_running, promptId)) {
-          return { text: JSON.stringify({ cancelled: false, promptId, action: 'absent' }, null, 2) }
+          return cancelReply({ cancelled: false, promptId, action: 'absent' })
         }
         const response = await fetchJson('/interrupt', 10000, {
           method: 'POST',
@@ -1198,7 +1459,11 @@ export function apply(ctx, rawConfig = {}) {
         if (response.ok !== true) {
           throw new Error(`ComfyUI did not accept the interrupt (HTTP ${response.status}): ${JSON.stringify(response.data)}`)
         }
-        return { text: JSON.stringify({ cancelled: true, promptId, action: 'interrupted' }, null, 2) }
+        const record = await refreshRun(sessionId, promptId).catch(() => null)
+        const status = sessionStore.runFor(sessionId, promptId)?.status ?? record?.status ?? null
+        if (status === 'interrupted') return cancelReply({ cancelled: true, promptId, action: 'interrupted' })
+        if (runHasEnded(status)) return cancelReply({ cancelled: false, promptId, action: 'settled' })
+        return cancelReply({ cancelled: false, promptId, action: 'interrupt_requested', pending: true })
       },
     }
   }
@@ -1206,32 +1471,32 @@ export function apply(ctx, rawConfig = {}) {
   function progressTool(sessionId) {
     return {
       name: 'comfyui_progress',
-      description: 'Report the latest ComfyUI execution state for this session: panel events (current node, step progress, errors), the run record, the live queue snapshot, and `hostRun` — the Host\'s own tracking of a run started by comfyui_run, which keeps working after the panel closes and carries the output files. `history` is set only for a prompt id the Host is not already watching.',
+      description: 'Report the latest ComfyUI execution state for this session: panel events (current node, step progress, errors), the run record, the live queue snapshot, and `hostRun` — the Host\'s own tracking of a run started by comfyui_run, which keeps working after the panel closes and carries the output files. `history` is set only for a prompt id the Host is not already watching. An explicit prompt id must belong to this session; the default is this session\'s latest submission.',
       parameters: {
         type: 'object',
-        properties: { promptId: { type: 'string', description: 'Optional prompt id to inspect; defaults to the latest run.' } },
+        properties: { promptId: { type: 'string', description: 'Optional prompt id to inspect; defaults to this session\'s latest submission.' } },
         additionalProperties: false,
       },
       output: textOutput(),
       async execute(args) {
-        const latest = sessionStore.latestRun(sessionId)
         const wanted = typeof args?.promptId === 'string' && args.promptId.length > 0 ? args.promptId : null
-        const before = wanted === null ? latest.run : sessionStore.runFor(sessionId, wanted)
+        const promptId = await requireRun(sessionId, wanted)
+        if (wanted !== null && promptId === null) throw new Error('This ComfyUI prompt does not belong to this session.')
         // Poll now rather than waiting for the tracker's timer: the tool answer
         // must describe the run at the moment it was called. That refresh already
         // read history when the prompt left the queue, so a tracked prompt is
-        // not read again here. An id the tracker never watched still needs one
-        // history read, or a settled entry would stay invisible.
-        const watchedId = wanted ?? before?.promptId ?? null
-        const hostRun = watchedId === null ? null : await tracker.refresh(watchedId).catch(() => null)
-        const run = wanted === null ? sessionStore.latestRun(sessionId).run : sessionStore.runFor(sessionId, wanted)
+        // not read again here. An owned id the tracker never watched still needs
+        // one history read, or a settled entry would stay invisible.
+        const hostRun = promptId === null ? null : await refreshRun(sessionId, promptId).catch(() => null)
+        const latest = sessionStore.latestRun(sessionId)
+        const run = promptId === null ? null : sessionStore.runFor(sessionId, promptId)
         const queue = await fetchJson('/queue', 2500).catch(error => ({
           ok: false, status: 0, data: null, error: error.message,
         }))
         let history = null
-        if (wanted !== null && hostRun === null && (run === null || run.status === 'queued' || run.status === 'running')) {
-          const settled = await fetchJson(`/history/${encodeURIComponent(wanted)}`, 2500).catch(() => undefined)
-          if (settled?.ok === true && isObject(settled.data) && isObject(settled.data[wanted])) history = settled.data[wanted]
+        if (wanted !== null && promptId !== null && hostRun === null && (run === null || run.status === 'queued' || run.status === 'running')) {
+          const settled = await fetchJson(`/history/${encodeURIComponent(promptId)}`, 2500).catch(() => undefined)
+          if (settled?.ok === true && isObject(settled.data) && isObject(settled.data[promptId])) history = settled.data[promptId]
         }
         return {
           text: JSON.stringify({
@@ -1257,7 +1522,7 @@ export function apply(ctx, rawConfig = {}) {
   function editTool(sessionId) {
     return {
       name: 'comfyui_edit',
-      description: 'Edit the workflow open in this session\'s ComfyUI panel: add or remove nodes, move them, set widget values, and connect or disconnect inputs. Requires the panel to be open in this session. Call comfyui_graph_read first to see node ids and widget names (layout=true adds canvas boxes plus an overlap verdict), and comfyui_node_info to check class types and input names. Operations run in order, in one batch; the panel re-syncs the workflow afterwards and the result reports the node and link counts it ended with.',
+      description: 'Edit this session\'s synced workflow with its ComfyUI panel open. Call comfyui_graph_read for node ids, widget names, and optional layout, and comfyui_node_info for class types and input names. Edits run in order and stop at the first failure. The panel syncs the resulting graph, including any changes from the failed edit. The result reports the count of completed edits, the zero-based index of any failure, the node and link counts, and the Host revision or sync error.',
       parameters: {
         type: 'object',
         properties: {
@@ -1265,7 +1530,7 @@ export function apply(ctx, rawConfig = {}) {
             type: 'array',
             minItems: 1,
             maxItems: 128,
-            description: 'Ordered edits to apply inside the ComfyUI editor. Up to 128 fit in one batch, so a whole relayout or rebuild stays atomic.',
+            description: 'Up to 128 edits to apply in order inside the ComfyUI editor.',
             items: {
               type: 'object',
               properties: {
@@ -1304,26 +1569,34 @@ export function apply(ctx, rawConfig = {}) {
         additionalProperties: false,
       },
       output: textOutput(),
-      async execute(args) {
+      async execute(args, exec) {
         const operations = Array.isArray(args?.operations) ? args.operations : []
         if (operations.length === 0) throw new Error('operations must contain at least one edit')
+        if (sessionStore.get(sessionId) === undefined) {
+          throw new Error('No ComfyUI workflow has synced in this session. Return to ComfyUI and wait for Connected.')
+        }
         if (!commands.connected(sessionId)) {
           throw new Error('The ComfyUI editor is closed. Return to ComfyUI and retry.')
         }
         const id = randomUUID()
-        const answer = await commands.ask(sessionId, { id, operations, at: Date.now() }, { timeoutMs: 20000, what: 'edit' })
-        if (answer.ok !== true) throw new Error(`ComfyUI rejected the edit: ${answer.error ?? 'unknown error'}`)
+        const answer = await commands.ask(sessionId, { id, operations, at: Date.now() }, { timeoutMs: 20000, what: 'edit', signal: exec?.signal })
         const value = answer.value ?? null
+        const ok = answer.ok === true
+        if (!ok && !Number.isSafeInteger(value?.applied)) {
+          throw new Error(`ComfyUI rejected the edit: ${answer.error ?? 'unknown error'}`)
+        }
         return {
           text: JSON.stringify({
             id,
             sessionId,
-            applied: operations.length,
-            // The panel reports the size of the graph it ended with: a batch
-            // that half-applied (a rebuild that lost its links) is visible here
-            // rather than only in the next status read.
+            ok,
+            applied: value?.applied ?? operations.length,
+            failed: value?.failed ?? null,
             nodes: value?.nodes ?? null,
             links: value?.links ?? null,
+            revision: value?.revision ?? null,
+            syncError: value?.syncError ?? null,
+            error: ok ? undefined : answer.error,
             result: value,
           }, null, 2),
         }
@@ -1349,12 +1622,12 @@ export function apply(ctx, rawConfig = {}) {
         additionalProperties: false,
       },
       output: textOutput(),
-      async execute() {
+      async execute(_args, exec) {
         if (!commands.connected(sessionId)) {
           throw new Error('The ComfyUI editor is closed. Return to ComfyUI and retry.')
         }
         const id = randomUUID()
-        const answer = await commands.ask(sessionId, { id, kind: 'screenshot', at: Date.now() }, { timeoutMs: 15000, what: 'screenshot' })
+        const answer = await commands.ask(sessionId, { id, kind: 'screenshot', at: Date.now() }, { timeoutMs: 15000, what: 'screenshot', signal: exec?.signal })
         if (answer.ok !== true) throw new Error(`ComfyUI rejected the screenshot: ${answer.error ?? 'unknown error'}`)
         const value = answer.value ?? {}
         const dataUrl = typeof value.dataUrl === 'string' ? value.dataUrl : ''
@@ -1724,9 +1997,10 @@ export function apply(ctx, rawConfig = {}) {
       output: textOutput(),
       /**
        * @param {{ name?: unknown, source?: unknown }} args - the workflow to load and where to read it.
+       * @param {{ signal?: AbortSignal }} [exec]
        * @returns {Promise<{ text: string }>} the loaded workflow facts.
        */
-      async execute(args) {
+      async execute(args, exec) {
         const name = loadableWorkflowName(args?.name)
         const source = args?.source
         if (source !== undefined && source !== 'slot' && source !== 'comfyui') {
@@ -1761,7 +2035,7 @@ export function apply(ctx, rawConfig = {}) {
         const answer = await commands.ask(
           sessionId,
           { id, kind: 'workflow', workflow, name, at: Date.now() },
-          { timeoutMs: 20000, what: 'workflow load' },
+          { timeoutMs: 20000, what: 'workflow load', signal: exec?.signal },
         )
         if (answer.ok !== true) throw new Error(`ComfyUI rejected the workflow load: ${answer.error ?? 'unknown error'}`)
         const value = answer.value ?? {}
@@ -1817,11 +2091,12 @@ export function apply(ctx, rawConfig = {}) {
       output: textOutput(),
       /**
        * @param {{ name?: unknown, path?: unknown }} args - the tab to switch to, by label or path.
+       * @param {{ signal?: AbortSignal }} [exec]
        * @returns {Promise<{ text: string }>} the tab that is now active.
        */
-      async execute(args) {
+      async execute(args, exec) {
         const target = tabTarget(args)
-        const { id, value } = await askPanel(sessionId, { kind: 'switch-tab', ...target }, 'tab switch')
+        const { id, value } = await askPanel(sessionId, { kind: 'switch-tab', ...target }, 'tab switch', exec?.signal)
         if (typeof value.switched !== 'string' || typeof value.path !== 'string') {
           throw new Error('The panel did not confirm the tab switch. Hard-refresh the page so the panel learns the command, then retry.')
         }
@@ -1869,14 +2144,15 @@ export function apply(ctx, rawConfig = {}) {
       output: textOutput(),
       /**
        * @param {{ name?: unknown, path?: unknown, confirm?: unknown }} args - the tab to close and the user's consent.
+       * @param {{ signal?: AbortSignal }} [exec]
        * @returns {Promise<{ text: string }>} whether the tab closed or is waiting on the user.
        */
-      async execute(args) {
+      async execute(args, exec) {
         const target = tabTarget(args)
         if (args?.confirm !== true) {
           throw new Error('Closing a tab needs confirm: true, and only after the user asked for it. Ask them first, then retry.')
         }
-        const { id, value } = await askPanel(sessionId, { kind: 'close-tab', ...target }, 'tab close')
+        const { id, value } = await askPanel(sessionId, { kind: 'close-tab', ...target }, 'tab close', exec?.signal)
         if (typeof value.name !== 'string' || (value.status !== 'closed' && value.status !== 'awaiting-confirmation')) {
           throw new Error('The panel did not confirm the tab close. Hard-refresh the page so the panel learns the command, then retry.')
         }
@@ -1940,14 +2216,15 @@ export function apply(ctx, rawConfig = {}) {
    * @param {string} sessionId - the session whose panel runs the command.
    * @param {Record<string, unknown>} body - the command's `kind` and arguments.
    * @param {string} what - the operation's name, for the error messages.
+   * @param {AbortSignal} [signal] - the tool cancellation signal.
    * @returns {Promise<{id: string, value: any}>} the command id and what the panel answered.
    */
-  async function askPanel(sessionId, body, what) {
+  async function askPanel(sessionId, body, what, signal) {
     if (!commands.connected(sessionId)) {
       throw new Error('The ComfyUI editor is closed. Return to ComfyUI and retry.')
     }
     const id = randomUUID()
-    const answer = await commands.ask(sessionId, { id, ...body, at: Date.now() }, { timeoutMs: 20000, what })
+    const answer = await commands.ask(sessionId, { id, ...body, at: Date.now() }, { timeoutMs: 20000, what, signal })
     if (answer.ok !== true) throw new Error(`ComfyUI rejected the ${what}: ${answer.error ?? 'unknown error'}`)
     return { id, value: answer.value ?? {} }
   }
@@ -2081,6 +2358,43 @@ export function apply(ctx, rawConfig = {}) {
     }
   }
 
+  /** @param {string} sessionId - the session whose runs can be retrieved. */
+  function outputsTool(sessionId) {
+    return {
+      name: 'comfyui_outputs',
+      description: 'Retrieve outputs from a ComfyUI run owned by this session without generating again. Pass the prompt_id from comfyui_run or comfyui_progress. Returns output metadata and can attach or save up to four PNG, JPEG, or WebP images.',
+      parameters: {
+        type: 'object',
+        properties: {
+          promptId: { type: 'string', minLength: 1, maxLength: 128, description: 'The prompt id of a run in this session.' },
+          mode: { type: 'string', enum: ['metadata', 'attach', 'save'], description: 'Return metadata only, attach images to this conversation (default), or save them in a new directory in the session workspace.' },
+        },
+        required: ['promptId'],
+        additionalProperties: false,
+      },
+      output: runOutput(),
+      async execute(args, exec) {
+        const wanted = args?.promptId
+        if (typeof wanted !== 'string' || wanted.length === 0) throw new Error('promptId is required')
+        const promptId = await requireRun(sessionId, wanted)
+        if (promptId === null) throw new Error('This ComfyUI prompt does not belong to this session.')
+        const run = await refreshRun(sessionId, promptId)
+        const collected = collectOutputImages(run)
+        const report = { promptId, status: run?.status ?? 'unknown', outputs: run?.outputs ?? null }
+        if (args.mode === 'metadata' || collected.length === 0) return { text: JSON.stringify(report, null, 2) }
+        if (args.mode === 'save') {
+          const result = await saveOutputImages(collected, exec)
+          return { text: JSON.stringify({ ...report, ...result }, null, 2) }
+        }
+        const { images, skipped, note } = await attachOutputImages(collected, exec)
+        return {
+          text: JSON.stringify({ ...report, attached: images.length, skippedImages: skipped, imageNote: note }, null, 2),
+          ...(images.length > 0 ? { images } : {}),
+        }
+      },
+    }
+  }
+
   // ── Helpers ─────────────────────────────────────────────────────────────
 
   function textOutput() {
@@ -2159,37 +2473,72 @@ export function apply(ctx, rawConfig = {}) {
     /** @type {Array<{filename: string, reason: string}>} */
     const skipped = []
     for (const image of images) {
-      const result = await attachOutputImage(image, attachments)
-      if ('attachment' in result) stored.push(result)
-      else skipped.push({ filename: image.filename, reason: result.reason })
+      const result = await downloadOutputImage(image, exec?.signal)
+      if ('reason' in result) {
+        skipped.push({ filename: image.filename, reason: result.reason })
+        continue
+      }
+      try {
+        const attachment = await attachments.saveImage({ data: result.bytes, mediaType: result.mediaType, name: image.filename })
+        stored.push({ attachment })
+      } catch (error) {
+        skipped.push({ filename: image.filename, reason: `the attachment service refused it: ${error instanceof Error ? error.message : String(error)}` })
+      }
     }
     return { images: stored, skipped, note: null }
   }
 
   /**
-   * Fetch one output image through `/view` and commit it to the attachment store.
-   * @param {{filename: string, subfolder: string}} image - one history output entry.
-   * @param {{saveImage: (input: {data: Uint8Array, mediaType: string, name: string}) => Promise<any>}} attachments - the mounted attachment service.
-   * @returns {Promise<{attachment: any} | {reason: string}>} the stored reference, or why this image was skipped.
+   * Copy images into a fresh workspace directory so filenames cannot overwrite existing files.
+   * @param {Array<{filename: string, subfolder: string}>} images
+   * @param {any} exec
    */
-  async function attachOutputImage(image, attachments) {
+  async function saveOutputImages(images, exec) {
+    let directory = null
+    const saved = []
+    const skippedImages = []
+    for (const [index, image] of images.entries()) {
+      const result = await downloadOutputImage(image, exec?.signal)
+      if ('reason' in result) {
+        skippedImages.push({ filename: image.filename, reason: result.reason })
+        continue
+      }
+      try {
+        directory ??= await mkdtemp(join(sessionDirectory(exec), 'comfyui-'))
+        const name = basename(image.filename).replace(/[^\p{L}\p{N}._-]/gu, '_').slice(-120)
+        const path = join(directory, `${index + 1}-${name || 'image'}`)
+        await writeFile(path, result.bytes, { flag: 'wx' })
+        saved.push({ filename: image.filename, path, bytes: result.bytes.byteLength })
+      } catch (error) {
+        skippedImages.push({ filename: image.filename, reason: error instanceof Error ? error.message : String(error) })
+      }
+    }
+    return { saved, skippedImages }
+  }
+
+  /**
+   * Fetch a bounded output image through the same ComfyUI endpoint for both destinations.
+   * @param {{filename: string, subfolder: string}} image
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{bytes: Uint8Array, mediaType: string} | {reason: string}>}
+   */
+  async function downloadOutputImage(image, signal) {
+    signal?.throwIfAborted()
     const query = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder, type: 'output' })
-    /** @type {{ok: boolean, status: number, bytes?: Uint8Array, mediaType?: string, error?: string}} */
-    const fetched = await fetchBytes(`/view?${query.toString()}`, OUTPUT_IMAGE_TIMEOUT_MS).catch(error => ({
+    const fetched = await fetchBytes(`/view?${query.toString()}`, signal).catch(error => ({
       ok: false,
       status: 0,
+      bytes: undefined,
+      mediaType: undefined,
       error: error instanceof Error ? error.message : String(error),
     }))
-    if (fetched.ok !== true) {
+    signal?.throwIfAborted()
+    if (!fetched.ok || fetched.bytes === undefined) {
       return { reason: `could not read the image: ${fetched.error ?? `HTTP ${fetched.status}`}` }
     }
     const mediaType = outputImageMediaType(image.filename, fetched.mediaType)
     if (mediaType === undefined) return { reason: 'the image is not PNG, JPEG, or WebP' }
-    try {
-      return { attachment: await attachments.saveImage({ data: fetched.bytes, mediaType, name: image.filename }) }
-    } catch (error) {
-      return { reason: `the attachment service refused it: ${error instanceof Error ? error.message : String(error)}` }
-    }
+    return { bytes: fetched.bytes, mediaType }
   }
 
   /**
@@ -2281,17 +2630,18 @@ export function apply(ctx, rawConfig = {}) {
   /**
    * Request one binary path (with its query) from the ComfyUI upstream.
    * @param path - path and query below the upstream root, e.g. `/view?filename=a.png`.
-   * @param timeoutMs - abort budget in milliseconds.
-   * @param maxBytes - body cap; a longer response is abandoned instead of buffered.
+   * @param {AbortSignal} [signal] - caller cancellation in addition to the fetch budget.
    * @returns {Promise<{ok: boolean, status: number, bytes?: Uint8Array, mediaType?: string, error?: string}>} the outcome; `error` is set when the body was refused.
    */
-  async function fetchBytes(path, timeoutMs, maxBytes = MAX_OUTPUT_IMAGE_BYTES) {
+  async function fetchBytes(path, signal) {
+    const maxBytes = MAX_OUTPUT_IMAGE_BYTES
     const target = new URL(upstream.href)
     const basePath = target.pathname.replace(/\/+$/, '')
     const queryIndex = path.indexOf('?')
     target.pathname = `${basePath}${queryIndex === -1 ? path : path.slice(0, queryIndex)}`
     target.search = queryIndex === -1 ? '' : path.slice(queryIndex)
-    const response = await fetch(target, { signal: AbortSignal.timeout(timeoutMs) })
+    const budget = AbortSignal.timeout(OUTPUT_IMAGE_TIMEOUT_MS)
+    const response = await fetch(target, { signal: signal === undefined ? budget : AbortSignal.any([signal, budget]) })
     if (!response.ok) return { ok: false, status: response.status, error: `HTTP ${response.status}` }
     const declared = Number(response.headers.get('content-length') ?? '')
     if (Number.isFinite(declared) && declared > maxBytes) {

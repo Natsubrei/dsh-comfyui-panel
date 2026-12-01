@@ -1,36 +1,25 @@
 # Contributing
 
-Issues and pull requests are welcome. The maintainer notes in [AGENTS.md](AGENTS.md) cover reloading a live plugin, and [dev/release.md](dev/release.md) the release sequence; this file is the path that does not need that machine.
-
-## Checks
+## Run the checks
 
 ```bash
-npm install
-npm test
+npm ci
 npm run typecheck
+npm test
 ```
 
-`npm test` runs four layers in order: unit, module, the composed plugin, then the release checks. The file list is in `test/run.mjs`. It does not need ComfyUI or a running DSH.
+CI runs these checks on Linux and Windows with Node 22 and 24. `npm test` includes the real DSH contract when it finds a built Harness checkout at `../deepseek-harness` or `DSH_ROOT`. Run `npm run contract` to require that checkout explicitly. For test placement and browser checks, see [the test guide](test/README.md).
 
-Two checks stay local, and continuous integration skips both:
+## Update the docs
 
-- `npm run contract` needs a built DeepSeek Harness checkout at `../deepseek-harness` (or `DSH_ROOT`).
-- `npm run ui` needs a running `dsh web` and a Chromium-family browser. See [test/ui/README.md](test/ui/README.md).
+- Update the [Chinese README](README.md) and [English README](README_en.md) for a user-visible change. They also serve as localized plugin detail pages. Use absolute raw GitHub URLs for README images so they work on npm and in DSH.
+- Add one bullet per user-visible change under the appropriate [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) category in [Unreleased](CHANGELOG.md#unreleased). Omit empty categories.
+- For a new editor dependency, record how to verify it after an upgrade in the [ComfyUI integration notes](dev/comfyui-bridge.md). In the PR, say which frontend version you tested.
 
-A green pull request therefore does not prove the plugin still mounts on the current DSH or the current ComfyUI frontend. Say which frontend you ran against when the change touches the editor bridge ([dev/comfyui-bridge.md](dev/comfyui-bridge.md)).
+## Enable the local hook
 
-A change a user can see gets one bullet under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), in one of `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, or `Security`. Leave out an empty category. The file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Run `git config core.hooksPath .githooks` from a fresh clone to enable the pre-commit hook. It runs `npm test` and, when dependencies are installed, `npm run typecheck`.
 
-Both READMEs describe what a user sees: `README.md` is Simplified Chinese and the package's front page, `README_en.md` is English. Their pictures live in `docs/` and are embedded by absolute raw URL, so they render on npm and in the plugin page as well as on GitHub.
+The standard hygiene check rejects home-directory paths in the tree and commit history. The hook also sets `DSH_HYGIENE_STRICT=1`, which checks for the local account name and hostname as bare words. CI uses the standard check.
 
-A new ComfyUI frontend object or method is recorded in [dev/comfyui-bridge.md](dev/comfyui-bridge.md) in the same change. Those rules are in [CODING_STANDARDS.md](CODING_STANDARDS.md).
-
-## Hooks and hygiene
-
-A fresh clone does not install the pre-commit hook. Enable it with `git config core.hooksPath .githooks` if you want the same gate as this checkout.
-
-`npm test` rejects home-directory paths in the tree and in every commit. The hook also sets `DSH_HYGIENE_STRICT=1`, which rejects this machine's account name and hostname as bare words. Continuous integration does not set that variable. If the strict check fails because your account name is an ordinary word already in the source, that is the hook, not your change; `npm test` without the variable is the portable run.
-
-## Panel path
-
-`prefix` is fixed at `/comfyui`. The client hardcodes that path, and a different value fails plugin load. Changing it means changing the client and the Host together.
+Maintainers can find live checks in the [panel check guide](dev/panel-check.md) and publishing steps in the [release guide](dev/release.md).

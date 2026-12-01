@@ -124,7 +124,7 @@ function addAgent(host, sessionId) {
 }
 
 /** Storage medium shared across Host instances, like the JSON backend file. */
-function createStorage(state = { sessions: new Map(), workflows: new Map(), settings: new Map(), desk: new Map() }) {
+function createStorage(state = { sessions: new Map(), workflows: new Map(), settings: new Map(), desk: new Map(), run_owners: new Map() }) {
   const opened = []
   return {
     state,
@@ -139,7 +139,13 @@ function createStorage(state = { sessions: new Map(), workflows: new Map(), sett
           get: key => records.get(key),
           entries: () => records.entries(),
           get size() { return records.size },
-          async put(key, value) { records.set(key, value) },
+          async put(key, value) {
+            if (name === 'run_owners' && failRunOwnerPuts > 0) {
+              failRunOwnerPuts -= 1
+              throw new Error('run owner disk write failed')
+            }
+            records.set(key, value)
+          },
           async delete(key) { return records.delete(key) },
         }
       }
@@ -171,12 +177,22 @@ const deletedQueueBodies = []
 const upstreamCookies = []
 /** What the mock reports from /queue; the tracker test scripts a run here. */
 const mockQueue = { queue_running: [], queue_pending: [] }
+/** When false, a queue delete is acknowledged but the prompt stays queued. */
+let removeDeletedPrompts = true
+/** Optional hook invoked after a successful /interrupt, before the response ends. */
+let afterInterrupt = null
 /** What the mock reports from /history/{id}; the tracker test adds the settled run. */
 const mockHistory = {
   p1: { status: { status_str: 'success', completed: true, messages: [] }, outputs: {} },
 }
 /** The prompt id the next /prompt call returns. */
 let promptIdToReturn = 'p1'
+/** Queue number the next /prompt call returns. ComfyUI does not send create_time here. */
+let promptNumberToReturn = 1
+/** How many durable run-owner puts should fail before succeeding again. */
+let failRunOwnerPuts = 0
+/** Prompt ids read from /history, in order. */
+const historyReads = []
 /** The frontend version the mock /system_stats reports; one test changes it. */
 let frontendVersionToReport = '1.57.1'
 /** Query parameters the mock received on /view, newest last. */
@@ -267,7 +283,7 @@ const upstream = http.createServer((req, res) => {
         queuedBodies.push(null)
       }
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ prompt_id: promptIdToReturn, number: 1, node_errors: {} }))
+      res.end(JSON.stringify({ prompt_id: promptIdToReturn, number: promptNumberToReturn, node_errors: {} }))
     })
     return
   }
@@ -280,6 +296,7 @@ const upstream = http.createServer((req, res) => {
       } catch {
         interruptedBodies.push(null)
       }
+      afterInterrupt?.(interruptedBodies.at(-1))
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end('{}')
     })
@@ -306,10 +323,19 @@ const upstream = http.createServer((req, res) => {
     const chunks = []
     req.on('data', chunk => chunks.push(chunk))
     req.on('end', () => {
+      let body = null
       try {
-        deletedQueueBodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
       } catch {
-        deletedQueueBodies.push(null)
+        body = null
+      }
+      deletedQueueBodies.push(body)
+      if (removeDeletedPrompts && Array.isArray(body?.delete)) {
+        const ids = new Set(body.delete)
+        const keep = entry => !Array.isArray(entry) || !ids.has(entry[1])
+        // ComfyUI's queue delete drops a waiting prompt only. A running prompt
+        // stays, and the delete does not write history.
+        mockQueue.queue_pending = mockQueue.queue_pending.filter(keep)
       }
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end('{}')
@@ -323,6 +349,7 @@ const upstream = http.createServer((req, res) => {
   }
   if (req.url.startsWith('/history/')) {
     const promptId = decodeURIComponent(req.url.slice('/history/'.length))
+    historyReads.push(promptId)
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify(mockHistory[promptId] === undefined ? {} : { [promptId]: mockHistory[promptId] }))
     return
@@ -462,6 +489,21 @@ assert.equal(saved.hasPrompt, true)
 assert.equal(saved.hasProjection, true)
 assert.deepEqual(saved.selection, [7])
 assert.equal(saved.clientIdKnown, true, 'a sync that names the editor socket is reported as such')
+assert.equal(saved.accepted, true)
+
+// A slower snapshot from a second panel must not get the newer graph's revision as its receipt.
+{
+  const syncPanel = (pushedAt, workflow) => host.fetches.get('/api/comfyui/state').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/state',
+    { method: 'POST', body: JSON.stringify({ sessionId: 'state-race', pushedAt, workflow }) },
+  ))
+  const newer = await (await syncPanel(200, { nodes: [{ id: 1 }], links: [] })).json()
+  const older = await (await syncPanel(100, { nodes: [], links: [] })).json()
+  assert.equal(newer.accepted, true)
+  assert.equal(older.accepted, false)
+  assert.equal(older.revision, newer.revision)
+  assert.equal(older.nodes, 1)
+}
 
 const got = await host.fetches.get('/api/comfyui/state').fetch(
   new Request('http://127.0.0.1/api/comfyui/state?sessionId=s1'),
@@ -856,7 +898,10 @@ assert.ok(Array.isArray(runBody?.extra_data?.extra_pnginfo?.workflow?.nodes), 't
 assert.ok(runBody.extra_data.extra_pnginfo.workflow.nodes.length > 0)
 assert.equal(runBody.extra_data.dsh_session_id, 's1')
 assert.equal('prompt' in runBody.extra_data.extra_pnginfo, false, 'the API prompt stays out of the PNG metadata')
+assert.equal(storage.state.run_owners.get(run.prompt_id)?.sessionId, 's1', 'an accepted run is owned by the session that queued it')
 
+// History already says success, but the prompt is still in the running queue, so
+// the interrupt is only a request until a later read confirms it.
 mockQueue.queue_running = [[1, run.prompt_id, [], {}, []]]
 let cancelled
 try {
@@ -864,35 +909,74 @@ try {
 } finally {
   mockQueue.queue_running = []
 }
-assert.deepEqual(cancelled, { cancelled: true, promptId: run.prompt_id, action: 'interrupted' })
+assert.deepEqual(cancelled, { cancelled: false, promptId: run.prompt_id, action: 'interrupt_requested', pending: true })
 assert.equal(interruptedBodies.at(-1)?.prompt_id, run.prompt_id)
 
 // A prompt still waiting in the queue is removed, not interrupted: interrupting
-// it would stop whatever is running instead.
+// it would stop whatever is running instead. Removal counts only once the
+// prompt is gone from both the queue and history.
 {
   const before = interruptedBodies.length
-  mockQueue.queue_pending = [[1, 'p-pending', [], {}, []]]
+  promptIdToReturn = 'p-pending'
   try {
+    const queued = parse(await s1.tools.get('comfyui_run').execute({}, exec))
+    assert.equal(queued.prompt_id, 'p-pending')
+    mockQueue.queue_pending = [[1, 'p-pending', [], {}, []]]
     const deleted = parse(await s1.tools.get('comfyui_cancel').execute({ promptId: 'p-pending' }, exec))
     assert.deepEqual(deleted, { cancelled: true, promptId: 'p-pending', action: 'deleted' })
     assert.deepEqual(deletedQueueBodies.at(-1), { delete: ['p-pending'] })
     assert.equal(interruptedBodies.length, before, 'a queued prompt must not be interrupted')
   } finally {
+    promptIdToReturn = 'p1'
     mockQueue.queue_pending = []
   }
 }
 
-// A prompt that is already running still takes the interrupt path.
+// A delete the queue does not actually apply cannot be reported as cancelled.
+{
+  promptIdToReturn = 'p-stuck'
+  removeDeletedPrompts = false
+  try {
+    const queued = parse(await s1.tools.get('comfyui_run').execute({}, exec))
+    assert.equal(queued.prompt_id, 'p-stuck')
+    mockQueue.queue_pending = [[1, 'p-stuck', [], {}, []]]
+    const stuck = parse(await s1.tools.get('comfyui_cancel').execute({ promptId: 'p-stuck' }, exec))
+    assert.deepEqual(stuck, { cancelled: false, promptId: 'p-stuck', action: 'delete_unconfirmed' })
+  } finally {
+    removeDeletedPrompts = true
+    promptIdToReturn = 'p1'
+    mockQueue.queue_pending = []
+  }
+}
+
+// A running prompt is interrupted only once history records the interruption.
+// Asking again, after that, reports the run as already settled.
 {
   const before = interruptedBodies.length
-  mockQueue.queue_running = [[1, 'p-running', [], {}, []]]
+  promptIdToReturn = 'p-running'
   try {
+    const queued = parse(await s1.tools.get('comfyui_run').execute({}, exec))
+    assert.equal(queued.prompt_id, 'p-running')
+    mockQueue.queue_running = [[1, 'p-running', [], {}, []]]
+    afterInterrupt = () => {
+      mockQueue.queue_running = mockQueue.queue_running.filter(entry => entry[1] !== 'p-running')
+      mockHistory['p-running'] = {
+        status: { status_str: 'error', messages: [['execution_interrupted', { node_id: '7' }]] },
+        outputs: {},
+      }
+    }
     const interrupted = parse(await s1.tools.get('comfyui_cancel').execute({ promptId: 'p-running' }, exec))
     assert.deepEqual(interrupted, { cancelled: true, promptId: 'p-running', action: 'interrupted' })
     assert.equal(interruptedBodies.length, before + 1)
     assert.equal(interruptedBodies.at(-1)?.prompt_id, 'p-running')
+    const again = parse(await s1.tools.get('comfyui_cancel').execute({ promptId: 'p-running' }, exec))
+    assert.deepEqual(again, { cancelled: false, promptId: 'p-running', action: 'settled' })
+    assert.equal(interruptedBodies.length, before + 1, 'a settled run is not interrupted again')
   } finally {
+    afterInterrupt = null
+    promptIdToReturn = 'p1'
     mockQueue.queue_running = []
+    delete mockHistory['p-running']
   }
 }
 
@@ -915,6 +999,7 @@ assert.equal(interruptedBodies.at(-1)?.prompt_id, run.prompt_id)
     },
   ))
   assert.equal(synced.status, 200)
+  promptIdToReturn = 'p-cancel'
   const queued = parse(await sCancel.tools.get('comfyui_run').execute({}, execOf('s-cancel')))
   const evented = await host.fetches.get('/api/comfyui/events').fetch(new Request(
     'http://127.0.0.1/api/comfyui/events',
@@ -929,6 +1014,7 @@ assert.equal(interruptedBodies.at(-1)?.prompt_id, run.prompt_id)
   const defaulted = parse(await sCancel.tools.get('comfyui_cancel').execute({}, execOf('s-cancel')))
   assert.deepEqual(defaulted, { cancelled: false, promptId: queued.prompt_id, action: 'absent' })
   assert.equal(interruptedBodies.length, before, 'a prompt that is not running is not interrupted')
+  promptIdToReturn = 'p1'
 }
 
 // A session that synced a workflow but never ran anything has no run to
@@ -950,6 +1036,135 @@ assert.equal(interruptedBodies.at(-1)?.prompt_id, run.prompt_id)
   )
 }
 
+// POST /prompt carries a process-local number and no create_time. After the
+// process restarts, that number goes backwards; the default progress and
+// cancel target must follow the new run.
+{
+  promptIdToReturn = 'p-before-reset'
+  promptNumberToReturn = 40
+  try {
+    const first = parse(await s1.tools.get('comfyui_run').execute({}, exec))
+    assert.equal(first.prompt_id, 'p-before-reset')
+    promptIdToReturn = 'p-after-reset'
+    promptNumberToReturn = 1
+    const second = parse(await s1.tools.get('comfyui_run').execute({}, exec))
+    assert.equal(second.prompt_id, 'p-after-reset')
+    assert.equal('durable' in second, false)
+    const progress = parse(await s1.tools.get('comfyui_progress').execute({}, exec))
+    assert.equal(progress.run.promptId, 'p-after-reset', 'a restarted queue number does not keep the old run as the default')
+    const cancelled = parse(await s1.tools.get('comfyui_cancel').execute({}, exec))
+    assert.equal(cancelled.promptId, 'p-after-reset')
+    assert.equal(cancelled.action, 'absent')
+  } finally {
+    promptIdToReturn = 'p1'
+    promptNumberToReturn = 1
+  }
+}
+
+// Deleting a queued prompt ends a waiting comfyui_run immediately, and the
+// cancellation is still there after a Host restart because the queue write
+// does not create a history entry.
+{
+  promptIdToReturn = 'p-wait-cancel'
+  promptNumberToReturn = 6
+  mockQueue.queue_pending = [[6, 'p-wait-cancel', [], {}, []]]
+  const started = Date.now()
+  const waiting = s1.tools.get('comfyui_run').execute({ wait: true, timeoutMs: 4000 }, exec)
+  try {
+    const deadline = Date.now() + 2000
+    while (storage.state.run_owners.get('p-wait-cancel') === undefined) {
+      if (Date.now() > deadline) break
+      await delay(20)
+    }
+    failRunOwnerPuts = 1
+    const deleted = parse(await s1.tools.get('comfyui_cancel').execute({ promptId: 'p-wait-cancel' }, exec))
+    assert.deepEqual(deleted, { cancelled: true, promptId: 'p-wait-cancel', action: 'deleted', durable: false })
+    const finished = parse(await waiting)
+    assert.equal(finished.prompt_id, 'p-wait-cancel')
+    assert.equal(finished.cancelled, true)
+    assert.equal('timedOut' in finished, false)
+    assert.equal('history' in finished, false)
+    assert.ok(Date.now() - started < 3000, 'a confirmed delete ends the wait before the timeout')
+    assert.equal(mockHistory['p-wait-cancel'], undefined, 'queue deletion does not write history')
+    assert.equal(storage.state.run_owners.get('p-wait-cancel')?.status, undefined, 'the failed write did not persist the cancellation')
+    const progress = parse(await s1.tools.get('comfyui_progress').execute({ promptId: 'p-wait-cancel' }, exec))
+    assert.equal(progress.run.status, 'cancelled')
+    assert.equal(storage.state.run_owners.get('p-wait-cancel')?.status, 'cancelled', 'the next query retries the cancellation write')
+  } finally {
+    failRunOwnerPuts = 0
+    mockQueue.queue_pending = []
+    promptIdToReturn = 'p1'
+    promptNumberToReturn = 1
+  }
+}
+
+{
+  const revived = createHost(createStorage(storage.state))
+  apply(revived, { upstream: `http://127.0.0.1:${UPSTREAM_PORT}`, prefix: '/comfyui' })
+  const revivedScope = addAgent(revived, 's1')
+  try {
+    await delay(50)
+    const posted = await revived.fetches.get('/api/comfyui/state').fetch(new Request(
+      'http://127.0.0.1/api/comfyui/state?sessionId=s1',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: 's1', revision: 1, workflow, prompt: {}, semantic, clientId: '0f3c2b1a9d8e7f60' }),
+      },
+    ))
+    assert.equal(posted.status, 200)
+    const progress = parse(await revivedScope.tools.get('comfyui_progress').execute({ promptId: 'p-wait-cancel' }, exec))
+    assert.equal(progress.run.status, 'cancelled', 'a restarted Host still treats the deleted queue item as cancelled')
+    assert.equal(progress.hostRun.status, 'cancelled')
+    const again = parse(await revivedScope.tools.get('comfyui_cancel').execute({ promptId: 'p-wait-cancel' }, exec))
+    assert.deepEqual(again, { cancelled: false, promptId: 'p-wait-cancel', action: 'settled' })
+
+    storage.state.run_owners.set('p-stale', { sessionId: 's1' })
+    const seen = () => historyReads.filter(id => id === 'p-stale').length
+    const before = seen()
+    const evented = await revived.fetches.get('/api/comfyui/events').fetch(new Request(
+      'http://127.0.0.1/api/comfyui/events',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: 's1', event: { kind: 'execution_start', promptId: 'p-stale' } }),
+      },
+    ))
+    assert.equal(evented.status, 200)
+    const untouched = parse(await revivedScope.tools.get('comfyui_progress').execute({}, exec))
+    assert.notEqual(untouched.run?.promptId, 'p-stale')
+    await delay(2500)
+    assert.equal(seen(), before, 'a persisted owner does not start a background watch from a socket event')
+    const inspected = parse(await revivedScope.tools.get('comfyui_progress').execute({ promptId: 'p-stale' }, exec))
+    assert.equal(inspected.run.promptId, 'p-stale')
+    assert.ok(seen() > before, 'an explicit progress inspects the run')
+  } finally {
+    revived.dispose()
+  }
+}
+
+// A durable owner put that fails still returns the queued prompt id. The same
+// session's next save retries and then the owner is on disk.
+{
+  failRunOwnerPuts = 1
+  promptIdToReturn = 'p-undurable'
+  try {
+    const queued = parse(await s1.tools.get('comfyui_run').execute({ wait: true, timeoutMs: 3000 }, exec))
+    assert.equal(queued.prompt_id, 'p-undurable')
+    assert.equal(queued.queued, true)
+    assert.equal(queued.durable, false)
+    assert.equal('timedOut' in queued, false)
+    assert.equal('cancelled' in queued, false)
+    assert.equal(storage.state.run_owners.has('p-undurable'), false, 'the failed put does not land in the domain')
+    const progress = parse(await s1.tools.get('comfyui_progress').execute({ promptId: 'p-undurable' }, exec))
+    assert.equal(progress.run.promptId, 'p-undurable')
+    assert.equal(storage.state.run_owners.get('p-undurable')?.sessionId, 's1', 'the same owner can retry the save')
+  } finally {
+    failRunOwnerPuts = 0
+    promptIdToReturn = 'p1'
+  }
+}
+
 // Without a reported socket the Host falls back to its own client id.
 {
   const s3 = addAgent(host, 's3')
@@ -962,8 +1177,13 @@ assert.equal(interruptedBodies.at(-1)?.prompt_id, run.prompt_id)
     },
   ))
   assert.equal(posted.status, 200)
-  await s3.tools.get('comfyui_run').execute({}, execOf('s3'))
-  assert.match(queuedBodies.at(-1)?.client_id ?? '', /^dsh-comfyui-/)
+  promptIdToReturn = 'p-s3'
+  try {
+    await s3.tools.get('comfyui_run').execute({}, execOf('s3'))
+    assert.match(queuedBodies.at(-1)?.client_id ?? '', /^dsh-comfyui-/)
+  } finally {
+    promptIdToReturn = 'p1'
+  }
 }
 // The output-image collector is pure: only `type: 'output'` entries count, the
 // order is ComfyUI's, and no run carries more than four images.
@@ -1114,19 +1334,102 @@ assert.equal((await sendEvent({ kind: 'executing', promptId: 'p1', node: '7' }))
 assert.equal((await sendEvent({ kind: 'progress', promptId: 'p1', node: '7', value: 3, max: 12 })).status, 200)
 assert.equal((await sendEvent({ kind: 'not-a-real-event' })).status, 400)
 
-const progress = parse(await s1.tools.get('comfyui_progress').execute({}, exec))
-assert.equal(progress.run.status, 'running')
-assert.equal(progress.run.value, 3)
-assert.equal(progress.run.max, 12)
+const progress = parse(await s1.tools.get('comfyui_progress').execute({ promptId: 'p1' }, exec))
+assert.equal(progress.run.status, 'completed', 'a late execution_start cannot reopen a completed run')
+assert.equal(progress.hostRun.status, 'completed')
+assert.equal(progress.run.value, null)
 assert.equal(progress.queue.pending, 0)
-assert.equal(progress.hasPanelEvents, true)
+const beforeSettledCancel = interruptedBodies.length
+const settled = parse(await s1.tools.get('comfyui_cancel').execute({ promptId: 'p1' }, exec))
+assert.deepEqual(settled, { cancelled: false, promptId: 'p1', action: 'settled' })
+assert.equal(interruptedBodies.length, beforeSettledCancel, 'a finished run is not interrupted')
+
+// A run that is still in the queue keeps the panel's step counters. The default
+// target is this session's latest submission, not a prompt another session owns.
+{
+  promptIdToReturn = 'p-live'
+  mockQueue.queue_running = [[4, 'p-live', {}, { client_id: '0f3c2b1a9d8e7f60', dsh_session_id: 's1' }, []]]
+  try {
+    const queued = parse(await s1.tools.get('comfyui_run').execute({}, exec))
+    assert.equal(queued.prompt_id, 'p-live')
+    assert.equal((await sendEvent({ kind: 'progress', promptId: 'p-live', node: '7', value: 3, max: 12 })).status, 200)
+    const live = parse(await s1.tools.get('comfyui_progress').execute({}, exec))
+    assert.equal(live.run.promptId, 'p-live')
+    assert.equal(live.run.status, 'running')
+    assert.equal(live.run.value, 3)
+    assert.equal(live.run.max, 12)
+    assert.equal(live.hasPanelEvents, true)
+    assert.equal(live.hostRun.status, 'running')
+    assert.equal(live.queue.pending, 0)
+  } finally {
+    promptIdToReturn = 'p1'
+    mockQueue.queue_running = []
+  }
+}
+
+// A Run-button submission uses ComfyUI's queue timestamp rather than a Tool's
+// submission ticket. It becomes the default even if the process reset its number.
+{
+  promptIdToReturn = 'p-tool-before-panel-reset'
+  promptNumberToReturn = 50
+  try {
+    await s1.tools.get('comfyui_run').execute({}, exec)
+    mockQueue.queue_running = [[1, 'p-panel-after-reset', {}, { client_id: '0f3c2b1a9d8e7f60', create_time: Date.now() + 1 }, []]]
+    assert.equal((await sendEvent({ kind: 'execution_start', promptId: 'p-panel-after-reset' })).status, 200)
+    const progress = parse(await s1.tools.get('comfyui_progress').execute({}, exec))
+    assert.equal(progress.run.promptId, 'p-panel-after-reset')
+    const before = interruptedBodies.length
+    const cancelled = parse(await s1.tools.get('comfyui_cancel').execute({}, exec))
+    assert.equal(cancelled.promptId, 'p-panel-after-reset')
+    assert.deepEqual(interruptedBodies.slice(before), [{ prompt_id: 'p-panel-after-reset' }])
+  } finally {
+    mockQueue.queue_running = []
+    promptIdToReturn = 'p1'
+    promptNumberToReturn = 1
+  }
+}
 
 // A panel that attached after `execution_start` still has to show the run as
-// running rather than leave it "queued" until the success event lands.
-assert.equal((await sendEvent({ kind: 'progress', promptId: 'p2', node: '9', value: 1, max: 4 })).status, 200)
-const joined = parse(await s1.tools.get('comfyui_progress').execute({ promptId: 'p2' }, exec))
-assert.equal(joined.run.status, 'running', 'a progress event proves the run started')
-assert.ok(Number.isFinite(joined.run.startedAt), 'the record counts from the first event it saw')
+// running rather than leave it "queued" until the success event lands. The
+// queue entry's socket is what lets this session claim a prompt it did not submit.
+{
+  mockQueue.queue_pending = [[8, 'p2', {}, { client_id: '0f3c2b1a9d8e7f60' }, []]]
+  try {
+    assert.equal((await sendEvent({ kind: 'progress', promptId: 'p2', node: '9', value: 1, max: 4 })).status, 200)
+    const joined = parse(await s1.tools.get('comfyui_progress').execute({ promptId: 'p2' }, exec))
+    assert.equal(joined.run.status, 'running', 'a progress event proves the run started')
+    assert.ok(Number.isFinite(joined.run.startedAt), 'the record counts from the first event it saw')
+    assert.equal(joined.hostRun.status, 'queued')
+  } finally {
+    mockQueue.queue_pending = []
+  }
+}
+
+{
+  const synced = await host.fetches.get('/api/comfyui/state').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/state?sessionId=s2',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 's2', revision: 1, workflow, prompt: {}, semantic }),
+    },
+  ))
+  assert.equal(synced.status, 200)
+  const before = interruptedBodies.length
+  await assert.rejects(
+    s2.tools.get('comfyui_progress').execute({ promptId: 'p1' }, execOf('s2')),
+    /does not belong to this session/,
+  )
+  await assert.rejects(
+    s2.tools.get('comfyui_cancel').execute({ promptId: 'p1' }, execOf('s2')),
+    /does not belong to this session/,
+  )
+  await assert.rejects(
+    s1.tools.get('comfyui_progress').execute({ promptId: 'p-foreign' }, exec),
+    /does not belong to this session/,
+  )
+  assert.equal(interruptedBodies.length, before, 'another session must not interrupt this session\'s run')
+}
 
 // A run the Host queued is tracked without the panel. comfyui_progress drives
 // the poller, so the answer is immediate; the second call sees the history and
@@ -1190,12 +1493,13 @@ assert.ok(Number.isFinite(joined.run.startedAt), 'the record counts from the fir
         workflow,
         prompt: { 7: { class_type: 'KSampler', inputs: {} } },
         semantic,
+        clientId: 'aa11bb22cc33dd44',
       }),
     },
   ))
   assert.equal(synced.status, 200)
   const panelScope = addAgent(host, panelSession)
-  mockQueue.queue_pending = [[1, 'p-panel', [], { dsh_session_id: panelSession }, []]]
+  mockQueue.queue_pending = [[1, 'p-panel', [], { dsh_session_id: panelSession, client_id: 'aa11bb22cc33dd44' }, []]]
   try {
     const evented = await host.fetches.get('/api/comfyui/events').fetch(new Request(
       'http://127.0.0.1/api/comfyui/events',
@@ -1239,8 +1543,11 @@ assert.ok(Number.isFinite(joined.run.startedAt), 'the record counts from the fir
       },
     ))
     assert.equal(statused.status, 200)
-    const untracked = parse(await panelScope.tools.get('comfyui_progress').execute({ promptId: 'p-status-only' }, execOf(panelSession)))
-    assert.equal(untracked.hostRun, null, 'a status event names no run to follow')
+    await assert.rejects(
+      panelScope.tools.get('comfyui_progress').execute({ promptId: 'p-status-only' }, execOf(panelSession)),
+      /does not belong to this session/,
+      'a status event names no run to follow',
+    )
   } finally {
     delete mockHistory['p-panel']
     mockQueue.queue_pending = []
@@ -1290,10 +1597,70 @@ assert.equal((await answered.json()).accepted, true)
 const edited = parse(await editPromise)
 assert.equal(edited.applied, 1)
 assert.equal(edited.sessionId, 's1')
+assert.equal(edited.ok, true)
+assert.equal(edited.failed, null)
+assert.equal(edited.revision, null)
+assert.equal(edited.syncError, null)
 // The panel's end-of-edit counters ride along, so a batch that dropped every
 // link shows up in the tool result instead of the next status read.
 assert.equal(edited.nodes, 2)
 assert.equal(edited.links, 1)
+
+// A rejected batch can still have changed the graph. Keep its receipt in the tool response.
+{
+  const operations = [
+    { op: 'set_widget', id: 7, name: 'steps', value: 6 },
+    { op: 'remove_node', id: 99 },
+  ]
+  const edit = s1.tools.get('comfyui_edit').execute({ operations }, exec)
+  const { command } = await (await host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/commands/poll',
+    { method: 'POST', body: JSON.stringify({ sessionId: 's1', timeoutMs: 3000 }) },
+  ))).json()
+  const value = {
+    applied: 1, nodes: 2, links: 1, operations: [operations[0]],
+    failed: { index: 1, op: 'remove_node', error: 'Node 99 not found' }, revision: 42, syncError: null,
+  }
+  const error = 'Edit at index 1 failed: Node 99 not found'
+  const response = await host.fetches.get('/api/comfyui/commands/result').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/commands/result',
+    { method: 'POST', body: JSON.stringify({ sessionId: 's1', id: command.id, ok: false, value, error }) },
+  ))
+  assert.equal((await response.json()).accepted, true)
+  assert.deepEqual(parse(await edit), {
+    id: command.id, sessionId: 's1', ok: false, applied: 1, failed: value.failed,
+    nodes: 2, links: 1, revision: 42, syncError: null, error, result: value,
+  })
+}
+
+// Sync can fail after the canvas moved. The tool keeps that receipt instead of
+// throwing the sync away, so the caller can see the canvas may already differ.
+{
+  const operations = [
+    { op: 'set_widget', id: 7, name: 'steps', value: 6 },
+    { op: 'remove_node', id: 99 },
+  ]
+  const edit = s1.tools.get('comfyui_edit').execute({ operations }, exec)
+  const { command } = await (await host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/commands/poll',
+    { method: 'POST', body: JSON.stringify({ sessionId: 's1', timeoutMs: 3000 }) },
+  ))).json()
+  const syncError = 'The Host did not confirm the updated graph. Check the editor before retrying the edit (HTTP 500)'
+  const value = {
+    applied: 1, nodes: 2, links: 1, operations: [operations[0]],
+    failed: { index: 1, op: 'remove_node', error: 'Node 99 not found' }, revision: null, syncError,
+  }
+  const error = `Edit at index 1 failed: Node 99 not found. ${syncError}`
+  const response = await host.fetches.get('/api/comfyui/commands/result').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/commands/result',
+    { method: 'POST', body: JSON.stringify({ sessionId: 's1', id: command.id, ok: false, value, error }) },
+  ))
+  assert.equal((await response.json()).accepted, true)
+  assert.deepEqual(parse(await edit), {
+    id: command.id, sessionId: 's1', ok: false, applied: 1, failed: value.failed,
+    nodes: 2, links: 1, revision: null, syncError, error, result: value,
+  })
+}
 
 // Both command routes cap the body like the state, event and service bridges
 // do. A route without a cap reads whatever a client sends into memory, and the
@@ -1780,12 +2147,16 @@ host.services.set('sessionController', {
 })
 
 const readDesk = () => host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk'))
+const currentDesk = () => host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk?current=1'))
 const readDeskTranscript = () => host.fetches.get('/api/comfyui/desk/transcript').fetch(new Request('http://127.0.0.1/api/comfyui/desk/transcript'))
 const newDesk = () => host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk', {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ action: 'new' }),
 }))
+
+assert.deepEqual(await (await currentDesk()).json(), { ok: true, sessionId: null, current: true })
+assert.equal(deskCreated, 0, 'reading the current binding does not create a desk')
 
 // Concurrent first opens, including the transcript route, share one session.
 const firstDeskReads = await Promise.all([readDesk(), readDesk(), readDeskTranscript()])
@@ -1862,6 +2233,7 @@ await deskResuming
 const deskDuringSwitch = readDeskTranscript()
 await new Promise(resolve => setImmediate(resolve))
 const deskBeforeSwitch = storage.state.desk.get('session').sessionId
+assert.equal((await (await currentDesk()).json()).sessionId, 'desk-session-2', 'a pending New keeps the current binding')
 finishDeskResume()
 const [deskNew, deskSwitchedTranscript] = await Promise.all([deskSwitch, deskDuringSwitch])
 assert.equal(deskBeforeSwitch, 'desk-session-2')
@@ -1869,6 +2241,9 @@ assert.equal(deskNew.status, 200)
 assert.equal((await deskNew.json()).sessionId, 'desk-session-4')
 assert.equal((await deskSwitchedTranscript.json()).sessionId, 'desk-session-4')
 assert.equal(storage.state.desk.get('session').sessionId, 'desk-session-4')
+beforeDeskResume = () => assert.fail('reading the current binding must not resume the agent')
+assert.equal((await (await currentDesk()).json()).sessionId, 'desk-session-4')
+beforeDeskResume = () => {}
 
 const serviceGet = await host.fetches.get('/api/comfyui/service').fetch(new Request('http://127.0.0.1/api/comfyui/service'))
 const initialService = await serviceGet.json()
@@ -1920,8 +2295,55 @@ const stoppedExternal = await stopService.json()
 assert.equal(stopService.status, 400)
 assert.match(stoppedExternal.error, /started outside the plugin/)
 
+// The desk and saved slots work before optional storage is mounted.
+{
+  /** @type {(ctx: {storageDomain: ReturnType<typeof createStorage>}) => void} */
+  let mountStorage
+  const memoryHost = Object.assign(createHost(undefined), {
+    inject(_keys, callback) { mountStorage = callback },
+  })
+  /** @type {ReturnType<typeof addAgent> | undefined} */
+  let memoryScope
+  memoryHost.services.set('sessionController', {
+    async create() {
+      memoryScope = addAgent(memoryHost, 'memory-desk')
+      return { sessionId: 'memory-desk' }
+    },
+    async resolveAgent(sessionId) { return { agent: memoryHost.agents.get(sessionId) } },
+  })
+  apply(memoryHost, { upstream: `http://127.0.0.1:${UPSTREAM_PORT}`, prefix: '/comfyui' })
+  try {
+    const readMemoryDesk = () => memoryHost.fetches.get('/api/comfyui/desk').fetch(new Request('http://host/api/comfyui/desk'))
+    assert.equal((await (await readMemoryDesk()).json()).sessionId, 'memory-desk')
+    if (memoryScope === undefined) throw new Error('the memory desk did not register tools')
+    const memoryTools = /** @type {NonNullable<typeof memoryScope>} */ (memoryScope).tools
+    const memoryExec = execOf('memory-desk')
+    assert.equal(parse(await memoryTools.get('comfyui_status').execute({}, memoryExec)).persistence.backend, 'memory')
+    const listed = parse(await memoryTools.get('comfyui_workflow_list').execute({}, memoryExec))
+    assert.equal(listed.workflows.filter(item => item.source === 'slot').length, 0)
+    await assert.rejects(memoryTools.get('comfyui_graph_read').execute({}, memoryExec), /No ComfyUI workflow/)
+    const synced = await memoryHost.fetches.get('/api/comfyui/state').fetch(new Request('http://host/api/comfyui/state', {
+      method: 'POST', body: JSON.stringify({ sessionId: 'memory-desk', workflow, prompt: {} }),
+    }))
+    assert.equal(synced.status, 200)
+    const slot = parse(await memoryTools.get('comfyui_workflow_save').execute({ name: 'in-memory' }, memoryExec))
+    assert.equal(slot.persistence.backend, 'memory')
+    const saved = parse(await memoryTools.get('comfyui_workflow_list').execute({}, memoryExec))
+    assert.equal(saved.workflows.filter(item => item.source === 'slot' && item.name === 'in-memory').length, 1)
+    const late = createStorage()
+    mountStorage({ storageDomain: late })
+    assert.equal((await (await readMemoryDesk()).json()).sessionId, 'memory-desk')
+    assert.equal(late.state.desk.get('session').sessionId, 'memory-desk')
+    assert.ok(late.state.workflows.has('in-memory'))
+  } finally {
+    memoryHost.dispose()
+  }
+}
+
 // A second Host with the same medium restores the workflow and its tools.
 const host2 = createHost(createStorage(storage.state))
+host2.services.set('attachments', fakeAttachments)
+host2.services.set('llm', fakeLlm)
 const s1Again = addAgent(host2, 's1')
 apply(host2, { upstream: `http://127.0.0.1:${UPSTREAM_PORT}`, prefix: '/comfyui' })
 await delay(50)
@@ -1931,6 +2353,31 @@ assert.equal(restoredService.settings.cwd, comfyRoot)
 const restoredAgain = parse(await s1Again.tools.get('comfyui_graph_read').execute({}, exec))
 assert.ok(restoredAgain.revision >= 1)
 assert.equal(restoredAgain.nodes.find(node => node.id === 7).widgets.steps, 12)
+// Retrieve the earlier run by id after a Host restart, with no resubmission.
+mockHistory.p1.outputs = { 7: { images: OUTPUT_IMAGES } }
+const outputs = s1Again.tools.get('comfyui_outputs')
+const earlierSubmissions = queuedBodies.length
+const earlierDownloads = viewRequests.length
+const metadata = parse(await outputs.execute({ promptId: 'p1', mode: 'metadata' }, exec))
+assert.equal(metadata.status, 'completed')
+assert.deepEqual(metadata.outputs[7].images, OUTPUT_IMAGES)
+assert.equal(viewRequests.length, earlierDownloads)
+const attachments = await outputs.execute({ promptId: 'p1' }, exec)
+assert.equal(attachments.images.length, 4)
+const outputWorkspace = mkdtempSync(join(tmpdir(), 'dsh-comfyui-output-test-'))
+try {
+  const workspaceExec = { ...exec, agent: { ...exec.agent, session: { ...exec.agent.session, header: { cwd: outputWorkspace } } } }
+  const copy = parse(await outputs.execute({ promptId: 'p1', mode: 'save' }, workspaceExec))
+  assert.equal(copy.saved.length, 4)
+  for (const file of copy.saved) {
+    assert.ok(file.path.startsWith(join(outputWorkspace, 'comfyui-')))
+    assert.deepEqual(readFileSync(file.path), PNG_BYTES)
+  }
+} finally {
+  rmSync(outputWorkspace, { recursive: true, force: true })
+}
+assert.equal(queuedBodies.length, earlierSubmissions)
+
 // The persisted API prompt is still runnable without the panel.
 const rerun = parse(await s1Again.tools.get('comfyui_run').execute({}, exec))
 assert.equal(rerun.prompt_id, 'p1')

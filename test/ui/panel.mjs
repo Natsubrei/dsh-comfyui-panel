@@ -902,12 +902,36 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   const transcript = await browser.evaluate(`(async () => {
     const response = await fetch('/api/comfyui/desk/transcript')
     const body = await response.json().catch(() => null)
-    return JSON.stringify({ status: response.status, ok: body?.ok === true, rows: Array.isArray(body?.rows), sessionId: body?.sessionId ?? null })
+    return JSON.stringify({
+      status: response.status,
+      ok: body?.ok === true,
+      rows: Array.isArray(body?.rows),
+      sessionId: body?.sessionId ?? null,
+      cursor: body?.state?.cursor ?? null,
+      running: body?.state?.running ?? null,
+      queue: Array.isArray(body?.state?.queue),
+    })
   })()`, { awaitPromise: true })
   const transcriptFacts = JSON.parse(transcript)
   record('the column reads the transcript',
     transcriptFacts.status === 200 && transcriptFacts.ok && transcriptFacts.rows,
     `status ${String(transcriptFacts.status)}`)
+  record('the transcript carries session state',
+    typeof transcriptFacts.cursor === 'number' && typeof transcriptFacts.running === 'boolean' && transcriptFacts.queue === true,
+    `cursor ${String(transcriptFacts.cursor)} running ${String(transcriptFacts.running)}`)
+  const currentDesk = await browser.evaluate(`(async () => {
+    const response = await fetch('/api/comfyui/desk?current=1')
+    const body = await response.json().catch(() => null)
+    return JSON.stringify({
+      status: response.status,
+      current: body?.current === true,
+      sessionId: body?.sessionId ?? null,
+    })
+  })()`, { awaitPromise: true })
+  const currentFacts = JSON.parse(currentDesk)
+  record('the column can read the desk id without reopening it',
+    currentFacts.status === 200 && currentFacts.current === true && currentFacts.sessionId === transcriptFacts.sessionId,
+    `status ${String(currentFacts.status)} current ${String(currentFacts.current)}`)
 
   // Last, because it points the page at a new session and remounts the editor.
   await browser.click('.dsh-comfyui-dock-new')

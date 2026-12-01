@@ -35,9 +35,10 @@ const { applyOperation, coerceWidgetValue, en, zh, parseMarkdown, parseInline, r
 
 function makeGraph() {
   const nodes = new Map()
-  const links = []
+  const links = new Map()
   const graph = {
     links,
+    get _nodes() { return [...nodes.values()] },
     setDirtyCanvas() {},
     getNodeById: id => nodes.get(id),
     add: node => { nodes.set(node.id, node) },
@@ -53,9 +54,11 @@ function makeNode(graph, id, inputNames = [], widgets = []) {
     inputs: inputNames.map(name => ({ name, link: null })),
     widgets,
     connect(fromSlot, target, toSlot) {
-      target.inputs[toSlot].link = 1
-      graph.links.push([id, fromSlot, target.id, toSlot])
-      return true
+      const linkId = graph.links.size + 1
+      const link = { origin_id: id, origin_slot: fromSlot, target_id: target.id, target_slot: toSlot }
+      target.inputs[toSlot].link = linkId
+      graph.links.set(linkId, link)
+      return link
     },
   }
 }
@@ -69,10 +72,29 @@ const run = (graph, operation, LiteGraph = { createNode: () => null }) => applyO
   nodes.set(7, makeNode(graph, 7, ['positive', 'negative']))
   const byTo = run(graph, { op: 'connect', from: { id: 5, output: 0 }, to: { id: 7, input: 'positive' } })
   assert.equal(byTo.slot, 0)
-  assert.deepEqual(links, [[5, 0, 7, 0]])
+  assert.deepEqual(links.get(1), { origin_id: 5, origin_slot: 0, target_id: 7, target_slot: 0 })
   const byId = run(graph, { op: 'connect', id: 7, from: { id: 5, output: 1 }, to: { id: 7, input: 'negative' } })
   assert.equal(byId.slot, 1)
-  assert.deepEqual(links.at(-1), [5, 1, 7, 1])
+  assert.deepEqual(links.get(2), { origin_id: 5, origin_slot: 1, target_id: 7, target_slot: 1 })
+}
+
+// A frontend can reject a connection, redirect it, or return success without creating a link.
+{
+  const { graph, nodes, links } = makeGraph()
+  const source = makeNode(graph, 5)
+  const target = makeNode(graph, 7, ['positive', 'negative'])
+  nodes.set(5, source)
+  nodes.set(7, target)
+  const operation = { op: 'connect', from: { id: 5, output: 0 }, to: { id: 7, input: 'positive' } }
+  const connect = source.connect
+  for (const rejected of [() => null, () => true, (output, node) => connect(output, node, 1)]) {
+    source.connect = rejected
+    assert.throws(() => run(graph, operation), /did not connect 5:0 to 7\.positive/)
+  }
+  assert.equal(target.inputs[0].link, null)
+  assert.equal(links.size, 1, 'the redirected link exists on a different input')
+  source.connect = undefined
+  assert.throws(() => run(graph, operation), /cannot connect outputs/)
 }
 
 // A missing target explains which field it wanted.
@@ -92,6 +114,8 @@ const run = (graph, operation, LiteGraph = { createNode: () => null }) => applyO
   nodes.set(7, target)
   run(graph, { op: 'disconnect', to: { id: 7, input: 'positive' } })
   assert.equal(target.disconnected, 0)
+  target.inputs[0].link = 1
+  assert.throws(() => run(graph, { op: 'disconnect', to: { id: 7, input: 'positive' } }), /did not disconnect/)
   assert.throws(
     () => run(graph, { op: 'disconnect', id: 7, to: { id: 7, input: 'nope' } }),
     /has no input "nope"/,
@@ -118,6 +142,36 @@ const run = (graph, operation, LiteGraph = { createNode: () => null }) => applyO
 
 // add_node rejects a class the editor does not know.
 assert.throws(() => run(makeGraph().graph, { op: 'add_node', type: 'NoSuchNode' }), /Unknown node type/)
+
+// Validate every initial widget before adding the node or running any widget callbacks.
+{
+  const { graph, nodes } = makeGraph()
+  const widget = { name: 'steps', value: 12, callback: () => assert.fail('invalid add invoked a callback') }
+  const node = makeNode(graph, 7, [], [widget])
+  assert.throws(() => run(graph, {
+    op: 'add_node', type: 'Test', id: 7, widgets: { steps: 6, absent: 8 },
+  }, { createNode: () => node }), /has no widget "absent"/)
+  assert.equal(nodes.size, 0)
+  assert.equal(widget.value, 12)
+}
+
+// Graph-level refusals also fail the edit, even when the graph methods return without throwing.
+{
+  const { graph, nodes } = makeGraph()
+  const node = makeNode(graph, 7)
+  graph.add = () => {}
+  assert.throws(() => run(graph, { op: 'add_node', type: 'Test', id: 7 }, { createNode: () => node }), /did not add node 7/)
+  nodes.set(7, node)
+  const widget = { name: 'steps', value: 0, callback: () => assert.fail('a detached node ran its widget callback') }
+  const duplicate = makeNode(graph, 7, [], [widget])
+  assert.throws(() => run(graph, { op: 'add_node', type: 'Test', id: 7, widgets: { steps: 6 } }, {
+    createNode: () => duplicate,
+  }), /did not add node 7/)
+  assert.equal(nodes.get(7), node)
+  assert.equal(widget.value, 0)
+  graph.remove = () => {}
+  assert.throws(() => run(graph, { op: 'remove_node', id: 7 }), /did not remove node 7/)
+}
 
 // move_node changes `pos` and nothing else. Repositioning used to mean
 // remove+add, which silently dropped every link and widget value on the node.
@@ -777,24 +831,126 @@ const stage = (service, extra = {}) => overlayPlan({
 {
   const { applyEdits } = mod.__ops
   const { graph, nodes } = makeGraph()
-  const node = makeNode(graph, 7, [], [{ name: 'steps', value: 12 }])
+  const widget = { name: 'steps', value: 12 }
+  const node = makeNode(graph, 7, [], [widget])
   nodes.set(7, node)
-  graph._nodes = [node]
   const app = { rootGraph: graph }
   await assert.rejects(
     applyEdits(app, [{ op: 'set_widget', id: 7, name: 'steps', value: 6 }], {
       liteGraph: {},
-      sync: async () => false,
+      sync: async () => null,
     }),
-    /did not receive it/,
+    error => {
+      assert.ok(error instanceof Error && 'receipt' in error)
+      assert.deepEqual(error.receipt, {
+        applied: 1, nodes: 1, links: 0, operations: [{ op: 'set_widget', id: 7, name: 'steps', value: 6 }],
+        failed: null, revision: null, syncError: 'The Host did not confirm the updated graph. Check the editor before retrying the edit',
+      })
+      return true
+    },
   )
-  assert.equal(node.widgets[0].value, 6, 'the canvas keeps the edit the Host missed')
+  assert.equal(widget.value, 6, 'the canvas keeps the edit the Host missed')
   const landed = await applyEdits(app, [{ op: 'set_widget', id: 7, name: 'steps', value: 8 }], {
     liteGraph: {},
-    sync: async () => true,
+    sync: async () => 42,
   })
   assert.equal(landed.applied, 1)
-  assert.equal(node.widgets[0].value, 8)
+  assert.equal(landed.revision, 42)
+  assert.equal(widget.value, 8)
+}
+
+// A partial batch mirrors completed edits and changes from a failing callback.
+{
+  const { applyEdits } = mod.__ops
+  const { graph, nodes } = makeGraph()
+  const existing = makeNode(graph, 7, [], [{ name: 'steps', value: 12 }])
+  const brokenWidget = { name: 'steps', value: 2, callback: () => { throw new Error('initial widget callback failed') } }
+  const added = makeNode(graph, 8, [], [brokenWidget])
+  nodes.set(7, existing)
+  const operations = [
+    { op: 'set_widget', id: 7, name: 'steps', value: 6 },
+    { op: 'add_node', id: 8, type: 'Test', widgets: { steps: 8 } },
+    { op: 'remove_node', id: 7 },
+  ]
+  let synced = 0
+  await assert.rejects(applyEdits({ rootGraph: graph }, operations, {
+    liteGraph: { createNode: () => added },
+    sync: async () => {
+      synced += 1
+      assert.equal(nodes.get(7).widgets[0].value, 6)
+      assert.equal(nodes.get(8).widgets[0].value, 8)
+      return 43
+    },
+  }), error => {
+    assert.ok(error instanceof Error && 'receipt' in error)
+    assert.deepEqual(error.receipt, {
+      applied: 1, nodes: 2, links: 0, operations: [operations[0]],
+      failed: { index: 1, op: 'add_node', error: 'initial widget callback failed' }, revision: 43, syncError: null,
+    })
+    return true
+  })
+  assert.equal(synced, 1)
+}
+
+// A first edit can mutate the graph before throwing. Its failure and a failed
+// sync must both survive the reply even though no operation completed.
+{
+  const { applyEdits } = mod.__ops
+  const { graph, nodes } = makeGraph()
+  const widget = { name: 'steps', value: 2, callback: () => { throw new Error('widget callback failed') } }
+  nodes.set(7, makeNode(graph, 7, [], [widget]))
+  let synced = 0
+  await assert.rejects(applyEdits({ rootGraph: graph }, [{ op: 'set_widget', id: 7, name: 'steps', value: 6 }], {
+    liteGraph: {},
+    sync: async () => {
+      synced += 1
+      throw new Error('HTTP 500')
+    },
+  }), error => {
+    assert.ok(error instanceof Error && 'receipt' in error)
+    assert.deepEqual(error.receipt, {
+      applied: 0, nodes: 1, links: 0, operations: [],
+      failed: { index: 0, op: 'set_widget', error: 'widget callback failed' }, revision: null,
+      syncError: 'The Host did not confirm the updated graph. Check the editor before retrying the edit (HTTP 500)',
+    })
+    return true
+  })
+  assert.equal(synced, 1)
+  assert.equal(widget.value, 6)
+}
+
+// The first edit lands, a rejected connection is not a success, and a failed
+// sync still reports that the canvas may already differ from the Host.
+{
+  const { applyEdits } = mod.__ops
+  const { graph, nodes } = makeGraph()
+  const widget = { name: 'steps', value: 12 }
+  const source = makeNode(graph, 5)
+  const target = makeNode(graph, 7, ['positive'], [widget])
+  nodes.set(5, source)
+  nodes.set(7, target)
+  source.connect = () => null
+  await assert.rejects(applyEdits({ rootGraph: graph }, [
+    { op: 'set_widget', id: 7, name: 'steps', value: 6 },
+    { op: 'connect', from: { id: 5, output: 0 }, to: { id: 7, input: 'positive' } },
+    { op: 'remove_node', id: 7 },
+  ], {
+    liteGraph: {},
+    sync: async () => { throw new Error('HTTP 500') },
+  }), error => {
+    assert.ok(error instanceof Error && 'receipt' in error)
+    assert.equal(widget.value, 6, 'the completed edit stays on the canvas')
+    assert.equal(target.inputs[0].link, null, 'a rejected connection is not left as success')
+    assert.equal(nodes.has(7), true, 'operations after the failure do not run')
+    assert.deepEqual(error.receipt, {
+      applied: 1, nodes: 2, links: 0,
+      operations: [{ op: 'set_widget', id: 7, name: 'steps', value: 6 }],
+      failed: { index: 1, op: 'connect', error: 'ComfyUI did not connect 5:0 to 7.positive' },
+      revision: null,
+      syncError: 'The Host did not confirm the updated graph. Check the editor before retrying the edit (HTTP 500)',
+    })
+    return true
+  })
 }
 
 // The load is not done when the editor shows the graph: the Host has to have
@@ -1328,7 +1484,7 @@ const stage = (service, extra = {}) => overlayPlan({
         if (mine === 1) await new Promise(resolve => { release = resolve })
         // The slow response claims a higher revision. Adopting it after the
         // newer push would move the page counter backwards.
-        return { revision: mine === 1 ? 99 : 4, name: null }
+        return { accepted: mine !== 1, revision: mine === 1 ? 99 : 4, name: null }
       },
       now: () => 5,
     })
@@ -1338,12 +1494,26 @@ const stage = (service, extra = {}) => overlayPlan({
     const newer = sync.push(true)
     await new Promise(resolve => setImmediate(resolve))
     release?.()
-    assert.equal((await older).posted, true, 'the caller observes the newer push, whose body did land')
-    assert.equal((await newer).posted, true)
+    const stale = await older
+    assert.equal(stale.posted, true, 'the caller renders the newer push')
+    assert.equal(stale.hostRevision, null, 'the newer revision cannot confirm the discarded snapshot')
+    assert.equal((await newer).hostRevision, 4)
     assert.equal(bodies.length, 2)
     assert.ok(bodies[1].pushedAt > bodies[0].pushedAt, 'the later snapshot has the later stamp')
     assert.equal(bodies[1].workflow.nodes[0].id, 2)
     assert.equal(sync.snapshot().revision, 4, 'the late response does not move the counter backwards')
+  }
+
+  // Another panel's newer graph can win without replacing the local push.
+  {
+    const { sync, calls } = makeSync(makeState(), [
+      { accepted: false, revision: 8, name: 'other panel' },
+      { accepted: true, revision: 9, name: null },
+    ])
+    await assert.rejects(sync.push(true), /already received a newer workflow snapshot/)
+    assert.equal(sync.snapshot().at, 0)
+    assert.equal((await sync.push(false)).hostRevision, 9)
+    assert.equal(calls.length, 2, 'the next tick retries the discarded snapshot')
   }
 
   // A quiet tick used to bump the generation, so a post already in flight threw
@@ -1383,10 +1553,8 @@ const stage = (service, extra = {}) => overlayPlan({
     assert.equal(sync.snapshot().at, 7, 'the landed post still records its sync time')
   }
 
-  // The edit's push is still converting when the tick reads the canvas. The
-  // signature is not claimed yet, so the tick sends the edited graph, and the
-  // edit waits for that send instead of reporting success over a post that
-  // never happened.
+  // A tick can send a different graph while the edit's snapshot is still
+  // converting. The bar follows the tick, and the edit has no revision receipt.
   {
     /** @type {((value: any) => void) | undefined} */
     let release
@@ -1411,7 +1579,7 @@ const stage = (service, extra = {}) => overlayPlan({
       }),
       post: async payload => {
         bodies.push(payload)
-        return { revision: payload.revision, name: null }
+        return { accepted: true, revision: payload.revision, name: null }
       },
       now: () => 1,
     })
@@ -1419,8 +1587,10 @@ const stage = (service, extra = {}) => overlayPlan({
     state.workflow = { nodes: [{ id: 2, type: 'Test' }], links: [], extra: { ds: { scale: 1, offset: [0, 0] } } }
     const newer = sync.push(false)
     release?.(state.prompt)
-    assert.equal((await older).posted, true, 'the edit observes the push that lands')
-    assert.equal((await newer).posted, true)
+    const skipped = await older
+    assert.equal(skipped.posted, true, 'the bar observes the push that lands')
+    assert.equal(skipped.hostRevision, null, 'the edit snapshot was never posted')
+    assert.equal((await newer).hostRevision, 1)
     assert.equal(bodies.length, 1, 'the superseded conversion does not post the old graph')
     assert.equal(bodies[0].workflow.nodes[0].id, 2)
   }
@@ -1474,12 +1644,14 @@ const stage = (service, extra = {}) => overlayPlan({
     const state = makeState()
     const { sync, calls } = makeSync(state, [
       { revision: 49, name: null },
-      { revision: 49, name: null },
+      { accepted: true, revision: 49, name: null },
     ])
     const first = await sync.push(true)
     assert.equal(first.revision, 49)
+    assert.equal(first.hostRevision, null, 'an older Host revision does not prove acceptance')
     assert.equal(sync.snapshot().revision, 49)
-    await sync.push(true)
+    const second = await sync.push(true)
+    assert.equal(second.hostRevision, 49, 'a no-op sync keeps the acknowledged Host revision in the edit receipt')
     assert.equal(calls[1].revision, 50, 'the next body grows from the adopted number')
     assert.equal(sync.snapshot().revision, 50)
   }
@@ -1918,6 +2090,231 @@ const stage = (service, extra = {}) => overlayPlan({
 
   assert.deepEqual(slashMenu(catalog, 'zzz', t), [], 'no match is no menu')
   assert.deepEqual(slashMenu(undefined, '', t), [], 'an unread catalog is no menu')
+}
+
+// The right column's session stream. follow and observeState are simulated;
+// the Host route is the contract test. A stale remote sample must not hide a
+// newer transcript, and a healthy follow must not re-read that transcript.
+{
+  const { watchDesk } = mod.__ops
+  const queued = (text, id = 'q1') => ({
+    id, placement: 'queued', rpcId: 'rpc-' + id, content: [{ type: 'text', text }],
+  })
+  const hang = signal => new Promise(resolve => {
+    if (signal.aborted) resolve(undefined)
+    else signal.addEventListener('abort', () => resolve(undefined), { once: true })
+  })
+  const until = async predicate => {
+    const start = Date.now()
+    while (!predicate()) {
+      if (Date.now() - start > 1000) throw new Error('timed out waiting for a desk view')
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+  }
+  const snapshot = {
+    type: 'snapshot', cursor: 2, hasMore: false,
+    records: [{
+      type: 'event',
+      event: {
+        type: 'user/message', seq: 2,
+        data: { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] },
+      },
+    }],
+  }
+
+  {
+    const controller = new AbortController()
+    const views = []
+    /** @type {(value?: any) => void} */
+    let releaseStale = () => {}
+    const stale = new Promise(resolve => { releaseStale = resolve })
+    /** @type {(value?: any) => void} */
+    let markWaiting = () => {}
+    const waiting = new Promise(resolve => { markWaiting = resolve })
+    try {
+      watchDesk('ses-a', {
+        lookup: () => ({
+          observeState(_request, signal) {
+            return (async function* () {
+              markWaiting()
+              await stale
+              yield { cursor: 10, running: true, queue: [] }
+              await hang(signal)
+            })()
+          },
+        }),
+        load: async () => ({
+          ok: true, sessionId: 'ses-a', cursor: 12, turn: null,
+          rows: [{ id: '12', role: 'assistant', text: 'idle now' }],
+          state: { cursor: 12, running: false, queue: [queued('next')] },
+        }),
+        publish: view => { views.push(view) },
+        adopt: () => {},
+        retryMs: 1000,
+      }, controller.signal)
+      await waiting
+      await until(() => views.some(view => view.running === false && view.queue.some(row => row.text === 'next')))
+      const before = views.length
+      releaseStale()
+      await until(() => views.length > before)
+      const last = views.at(-1)
+      assert.equal(last.running, false, 'cursor 12 idle wins over a later cursor 10 running sample')
+      assert.equal(last.queue[0].text, 'next')
+      assert.equal(last.rows.at(-1).text, 'idle now')
+    } finally {
+      controller.abort()
+    }
+  }
+
+  {
+    const controller = new AbortController()
+    const views = []
+    /** @type {(value?: any) => void} */
+    let releaseHttp = () => {}
+    const httpGate = new Promise(resolve => { releaseHttp = resolve })
+    /** @type {(value?: any) => void} */
+    let markHttp = () => {}
+    const httpWaiting = new Promise(resolve => { markHttp = resolve })
+    /** @type {(value?: any) => void} */
+    let releaseRemote = () => {}
+    const remoteGate = new Promise(resolve => { releaseRemote = resolve })
+    try {
+      watchDesk('ses-a', {
+        lookup: () => ({
+          observeState(_request, signal) {
+            return (async function* () {
+              yield { cursor: 12, running: true, queue: [] }
+              await remoteGate
+              yield { cursor: 12, running: true, queue: [queued('from-remote', 'qr')] }
+              await hang(signal)
+            })()
+          },
+        }),
+        load: async () => {
+          markHttp()
+          await httpGate
+          return {
+            ok: true, sessionId: 'ses-a', rows: [], cursor: 12, turn: null,
+            state: { cursor: 12, running: false, queue: [queued('from-http', 'qh')] },
+          }
+        },
+        publish: view => { views.push(view) },
+        adopt: () => {},
+        retryMs: 1000,
+      }, controller.signal)
+      await until(() => views.some(view => view.running === true && view.queue.length === 0))
+      await httpWaiting
+      releaseHttp()
+      await until(() => views.at(-1)?.running === false && views.at(-1)?.queue[0]?.text === 'from-http')
+      releaseRemote()
+      await until(() => views.at(-1)?.running === true && views.at(-1)?.queue[0]?.text === 'from-remote')
+    } finally {
+      controller.abort()
+    }
+  }
+
+  {
+    const controller = new AbortController()
+    const views = []
+    let loads = 0
+    let adopted = null
+    /** @type {(value?: any) => void} */
+    let releaseSwitch = () => {}
+    const switched = new Promise(resolve => { releaseSwitch = resolve })
+    try {
+      watchDesk('ses-a', {
+        lookup: () => ({
+          follow(_request, signal) {
+            return (async function* () {
+              yield snapshot
+              await hang(signal)
+            })()
+          },
+          observeState(_request, signal) {
+            return (async function* () {
+              yield { cursor: 2, running: true, queue: [] }
+              await hang(signal)
+            })()
+          },
+        }),
+        load: async () => {
+          loads += 1
+          return { ok: true, sessionId: 'ses-a', rows: [], cursor: 2, state: null }
+        },
+        identify: async () => {
+          await switched
+          return 'ses-b'
+        },
+        publish: view => { views.push(view) },
+        adopt: id => { adopted = id },
+        retryMs: 15,
+      }, controller.signal)
+      await until(() => views.some(view => view.running === true && view.rows.some(row => row.text === 'hello')))
+      assert.equal(loads, 0, 'a healthy follow does not read the transcript')
+      releaseSwitch()
+      await until(() => adopted === 'ses-b')
+      assert.equal(loads, 0, 'a switched id does not read the transcript')
+    } finally {
+      controller.abort()
+    }
+  }
+
+  {
+    const controller = new AbortController()
+    const views = []
+    let adopted = null
+    try {
+      watchDesk('ses-a', {
+        lookup: () => ({}),
+        load: async () => ({
+          ok: true, sessionId: 'ses-b', cursor: 1,
+          rows: [{ id: '1', role: 'user', text: 'other window' }],
+          state: { cursor: 1, running: false, queue: [] },
+        }),
+        publish: view => { views.push(view) },
+        adopt: id => { adopted = id },
+        retryMs: 1000,
+      }, controller.signal)
+      await until(() => adopted === 'ses-b')
+      assert.equal(views.length, 0, 'a transcript for another session is not shown')
+    } finally {
+      controller.abort()
+    }
+  }
+
+  {
+    const controller = new AbortController()
+    let adopted = null
+    let declined = 0
+    let allow = false
+    try {
+      watchDesk('ses-a', {
+        lookup: () => ({
+          follow(_request, signal) {
+            return (async function* () {
+              yield snapshot
+              await hang(signal)
+            })()
+          },
+        }),
+        load: async () => { throw new Error('transcript must stay unread') },
+        identify: async () => 'ses-b',
+        publish: () => {},
+        adopt: () => {
+          if (!allow) { declined += 1; return false }
+          adopted = 'ses-b'
+          return true
+        },
+        retryMs: 15,
+      }, controller.signal)
+      await until(() => declined >= 1)
+      assert.equal(adopted, null, 'a declined adopt leaves the subscription on this session')
+      allow = true
+      await until(() => adopted === 'ses-b')
+    } finally {
+      controller.abort()
+    }
+  }
 }
 
 console.log('client ops test passed')

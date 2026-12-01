@@ -1,26 +1,32 @@
 # Starting ComfyUI from the profile
 
-The bottom toolbar and Settings are the usual way to start ComfyUI. The panel remembers the checkout and can start with DSH. That path needs no profile configuration. It is described in the README under **Settings**.
-
-A `supervise` block on the plugin row overrides the panel setup at startup. The block can name any command. The profile file is trusted configuration, not a panel field. See [SECURITY.md](../SECURITY.md).
+Use the panel’s **Settings** for everyday startup. For a custom command, environment, or restart policy, add `supervise` under the plugin’s `config` in the profile’s `cordis.patch.yml`. It takes precedence at startup and can run any command in this trusted profile file. See the [security policy](../SECURITY.md).
 
 ```yaml
-supervise:
-  enabled: true
-  command: /opt/ComfyUI/.venv/bin/python
-  args: [main.py, --listen, 127.0.0.1, --port, '8188']
-  cwd: /opt/ComfyUI
-  restartDelayMs: 5000
-  maxRestarts: 5
-  probeIntervalMs: 20000
-  startTimeoutMs: 120000
-  logPath: /var/log/comfyui/comfyui.log
+- insert:
+    - id: dsh-comfyui-panel
+      name: dsh-comfyui-panel
+      config:
+        upstream: http://127.0.0.1:8188
+        prefix: /comfyui
+        supervise:
+          enabled: true
+          command: /opt/ComfyUI/.venv/bin/python
+          args: [main.py, --listen, 127.0.0.1, --port, '8188']
+          cwd: /opt/ComfyUI
+          logPath: /var/log/comfyui/comfyui.log
 ```
 
-`cwd` is required when `enabled` is true. A missing value fails the plugin load
-instead of never starting ComfyUI. It is the process working directory as
-written, so name the checkout itself — a portable bundle's outer folder is not
-resolved here. The panel's own Settings field does accept that folder and stores
-the `ComfyUI` inside it. `command` defaults to `python3`. `args` defaults to `main.py --listen 127.0.0.1`.
+| Field | Default or requirement |
+| --- | --- |
+| `enabled` | `false`. Set `true` to use the profile settings at startup. |
+| `cwd` | Required when enabled. Use the actual ComfyUI working directory, including the inner `ComfyUI` directory for a portable build. |
+| `command`, `args` | `python3` and `[main.py, --listen, 127.0.0.1]`. Set `--port` to match `upstream` when using a different port. |
+| `env` | An optional map of environment overrides. Defaults to an empty map. |
+| `logPath` | `~/.dsh/comfyui/comfyui.log`. |
+| `restartDelayMs`, `maxRestarts` | `5000` ms and `5` attempts. |
+| `probeIntervalMs`, `startTimeoutMs` | `20000` ms between probes and `120000` ms to wait for startup. |
 
-An upstream that already answers `/system_stats` is adopted (`state: external`) rather than started again. Unloading the plugin stops only a process it started in this lifetime. An adopted server keeps running; the README section Limits says how to stop one.
+The plugin uses a healthy upstream without starting a duplicate. If it verifies that the listener belongs to `cwd`, it adopts the process and enables **Stop**. Otherwise the service shows as **External** and you stop it where it was launched. On unload, the plugin stops children it started during that load. Adopted and external processes keep running.
+
+Health checks use `/system_stats`. When heavy jobs make it slow to answer, adjust the startup or restart settings for the workload.

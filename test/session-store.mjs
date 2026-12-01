@@ -50,6 +50,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   )
   assert.equal(store.get('s-store').name, 'renamed', 'a refused sync does not consume the name')
 
+  store.noteSubmission('s-store', 'p7', { at: 10, number: 1 })
   store.recordEvent('s-store', {
     kind: 'execution_start', promptId: 'p7', node: null, value: null, max: null, queueRemaining: null, error: null, at: Date.now(),
   })
@@ -126,7 +127,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   assert.equal(store.sync('s-race', { revision: 1, pushedAt: 100, workflow: older, file: 'short' }).ok, true)
   assert.equal(store.sync('s-race', { revision: 2, pushedAt: 200, workflow: newer }).ok, true)
   const late = store.sync('s-race', { revision: 3, pushedAt: 100, workflow: older })
-  assert.equal(late.ok, true)
+  assert.ok(late.ok)
+  assert.equal(late.accepted, false)
   assert.equal(late.state.workflow.nodes[0].id, 2, 'a slower push does not replace the newer graph')
   const renamed = store.sync('s-race', {
     revision: 4,
@@ -138,6 +140,104 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   assert.equal(renamed.ok, true, 'a long editor file name does not refuse the graph')
   assert.equal(renamed.state.workflow.nodes[0].id, 3)
   assert.equal(renamed.state.name, 'short')
+  store.close()
+}
+
+{
+  const store = createSessionStore({
+    logger: { warn() {} },
+    releaseCommands: () => {},
+    persist: () => {},
+  })
+  const queued = promptId => ({
+    promptId, status: 'queued', startedAt: null, updatedAt: 1, node: null, value: null, max: null, error: null, outputs: null,
+  })
+  store.noteSubmission('s-order', 'first', { at: 10, number: 1 })
+  store.mergeRun('s-order', queued('first'))
+  store.noteSubmission('s-order', 'front', { at: 10, number: -4 })
+  store.mergeRun('s-order', queued('front'))
+  assert.equal(store.latestRun('s-order').run.promptId, 'front', 'a later |number| is a newer submission')
+  store.noteSubmission('s-order', 'older', { at: 50, number: 2 })
+  store.mergeRun('s-order', queued('older'))
+  assert.equal(store.latestRun('s-order').run.promptId, 'front', 'an earlier queue number does not take the default')
+  store.noteSubmission('s-order', 'by-time', { at: 1, number: 9, createdAt: 100 })
+  store.mergeRun('s-order', queued('by-time'))
+  assert.equal(store.latestRun('s-order').run.promptId, 'by-time')
+  store.noteSubmission('s-order', 'by-time-later', { at: 1, number: 1, createdAt: 200 })
+  store.mergeRun('s-order', queued('by-time-later'))
+  assert.equal(store.latestRun('s-order').run.promptId, 'by-time-later', 'create_time orders submissions when both are known')
+  store.noteSubmission('s-order', 'by-time-earlier', { at: 99, number: 20, createdAt: 50 })
+  store.mergeRun('s-order', queued('by-time-earlier'))
+  assert.equal(store.latestRun('s-order').run.promptId, 'by-time-later', 'an earlier create_time does not replace it')
+  store.recordEvent('s-order', {
+    kind: 'execution_success', promptId: 'by-time-later', node: null, value: 1, max: 1, queueRemaining: null, error: null, at: 5,
+  })
+  store.recordEvent('s-order', {
+    kind: 'execution_start', promptId: 'by-time-later', node: '1', value: null, max: null, queueRemaining: null, error: null, at: 6,
+  })
+  assert.equal(store.runFor('s-order', 'by-time-later').status, 'success', 'a late execution_start does not reopen a panel success')
+  store.recordEvent('s-order', {
+    kind: 'progress', promptId: 'front', node: '9', value: 3, max: 9, queueRemaining: null, error: null, at: 7,
+  })
+  assert.equal(store.runFor('s-order', 'front').value, 3)
+  store.mergeRun('s-order', { ...queued('front'), status: 'completed', outputs: { 1: { images: [{ filename: 'front.png' }] } } })
+  assert.equal(store.runFor('s-order', 'front').status, 'completed', 'a settled host record overrides panel progress')
+  assert.equal(store.runFor('s-order', 'front').value, null)
+  store.recordEvent('s-order', {
+    kind: 'execution_start', promptId: 'front', node: null, value: null, max: null, queueRemaining: null, error: null, at: 8,
+  })
+  assert.equal(store.runFor('s-order', 'front').status, 'completed', 'a late execution_start cannot reopen a completed host run')
+  store.close()
+}
+
+{
+  const store = createSessionStore({
+    logger: { warn() {} },
+    releaseCommands: () => {},
+    persist: () => {},
+  })
+  const queued = promptId => ({
+    promptId, status: 'queued', startedAt: null, updatedAt: 1, node: null, value: null, max: null, error: null, outputs: null,
+  })
+  const first = store.beginSubmission()
+  const second = store.beginSubmission()
+  store.noteSubmission('s-race', 'second', { at: 20, number: 4 }, second)
+  store.mergeRun('s-race', queued('second'))
+  store.noteSubmission('s-race', 'first', { at: 10, number: 2 }, first)
+  store.mergeRun('s-race', queued('first'))
+  assert.equal(store.latestRun('s-race').run.promptId, 'second', 'an earlier queue number that returns later does not become the default')
+  const early = store.beginSubmission()
+  store.noteSubmission('s-race', 'old-process', { at: 30, number: 9 }, early)
+  store.mergeRun('s-race', queued('old-process'))
+  assert.equal(store.latestRun('s-race').run.promptId, 'old-process')
+  const delayed = store.beginSubmission()
+  const restarted = store.beginSubmission()
+  store.noteSubmission('s-race', 'reset', { at: 5000, number: 1 }, restarted)
+  store.mergeRun('s-race', queued('reset'))
+  assert.equal(store.latestRun('s-race').run.promptId, 'reset', 'a restarted process does not lose to the previous high queue number')
+  store.noteSubmission('s-race', 'delayed', { at: 40, number: 10 }, delayed)
+  store.mergeRun('s-race', queued('delayed'))
+  assert.equal(store.latestRun('s-race').run.promptId, 'reset', 'an old process response cannot change the current generation')
+  store.noteSubmission('s-race', 'ancient', { at: 9000, number: 80, createdAt: 100 })
+  store.mergeRun('s-race', queued('ancient'))
+  assert.equal(store.latestRun('s-race').run.promptId, 'reset', 'an older create_time stays behind the new process')
+  store.close()
+}
+
+{
+  const store = createSessionStore({ releaseCommands() {}, persist() {} })
+  const queued = promptId => ({
+    promptId, status: 'queued', startedAt: null, updatedAt: 0, node: null, value: null, max: null, error: null,
+  })
+  const submit = (id, order, ticket) => {
+    store.noteSubmission('desk', id, order, ticket)
+    store.mergeRun('desk', queued(id))
+  }
+  submit('previous-tool-run', { at: 1000, number: 40 }, store.beginSubmission())
+  submit('new-panel-run', { at: 5010, number: 1, createdAt: 5000 })
+  assert.equal(store.latestRun('desk').run?.promptId, 'new-panel-run', 'a panel run after a restart becomes the default')
+  submit('delayed-panel-event', { at: 6000, number: 39, createdAt: 900 })
+  assert.equal(store.latestRun('desk').run?.promptId, 'new-panel-run', 'a delayed event for an older submission does not become the default')
   store.close()
 }
 

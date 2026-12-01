@@ -14,11 +14,11 @@
  * @typedef {{ ok: boolean, value?: any, error?: string | null }} PanelAnswer
  * @typedef {{ body: { ok: boolean, command?: QueuedCommand | null, error?: string }, status: number }} PollResult
  * @typedef {{
- *   ask: (sessionId: string, command: QueuedCommand & { id: string }, options: { timeoutMs: number, what: string }) => Promise<PanelAnswer>,
+ *   ask: (sessionId: string, command: QueuedCommand & { id: string }, options: { timeoutMs: number, what: string, signal?: AbortSignal }) => Promise<PanelAnswer>,
  *   poll: (sessionId: string, options?: { timeoutMs?: number, signal?: AbortSignal }) => Promise<PollResult>,
  *   answer: (id: string, result: { ok?: unknown, value?: unknown, error?: unknown }) => boolean,
- *   drop: (sessionId: string, id: string) => void,
  *   release: (sessionId: string) => void,
+ *   close: () => void,
  *   connected: (sessionId: string) => boolean,
  *   waiting: (sessionId: string) => boolean,
  * }} CommandChannel
@@ -56,8 +56,10 @@ export function takeCommand(queue, now = Date.now()) {
 export function createCommandChannel() {
   /** @type {Map<string, { queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void }>, lastPollAt: number }>} */
   const queues = new Map()
-  /** @type {Map<string, { resolve: (answer: PanelAnswer) => void, reject: (error: Error) => void, timer: ReturnType<typeof setTimeout>, sessionId: string }>} */
+  /** @type {Map<string, { finish: (outcome: PanelAnswer | ((claimed: boolean) => Error)) => void, sessionId: string }>} */
   const pending = new Map()
+  let closed = false
+  const closedMessage = 'The ComfyUI plugin was unloaded; reopen the panel and retry.'
 
   /**
    * @param {string} sessionId - the session whose panel polls.
@@ -94,35 +96,47 @@ export function createCommandChannel() {
    *
    * @param {string} sessionId - the session the command was queued for.
    * @param {string} id - the command id to forget.
+   * @returns {boolean} whether the command was still queued.
    */
   function drop(sessionId, id) {
-    const state = queues.get(sessionId)
-    if (state === undefined) return
-    const index = state.queue.findIndex(command => command.id === id)
-    if (index !== -1) state.queue.splice(index, 1)
+    const queue = queues.get(sessionId)?.queue
+    const index = queue?.findIndex(command => command.id === id) ?? -1
+    if (index === -1) return false
+    queue.splice(index, 1)
+    return true
   }
 
   /**
    * Queue one command for a session's panel and wait for its result.
    *
-   * The panel answers through `commands/result`; a panel that disappears after
-   * claiming the command is bounded by the timeout, and `release` rejects the
-   * wait when the owning agent goes away. `drop` runs with the timeout so a
-   * panel reconnecting later cannot apply an expired command.
+   * Cancellation retracts an unclaimed command. Once handed to the panel,
+   * the caller stops waiting and the panel can still finish and sync its work.
    *
    * @param {string} sessionId - the session whose panel should answer.
    * @param {QueuedCommand & { id: string }} command - command body; its `id` correlates the result.
-   * @param {{ timeoutMs: number, what: string }} options - how long to wait before giving up, and the short noun for the timeout message.
+   * @param {{ timeoutMs: number, what: string, signal?: AbortSignal }} options - wait budget, operation name and caller cancellation.
    * @returns {Promise<PanelAnswer>} the panel's answer.
    */
-  function ask(sessionId, command, { timeoutMs, what }) {
+  function ask(sessionId, command, { timeoutMs, what, signal }) {
+    if (closed) return Promise.reject(new Error(closedMessage))
+    if (signal?.aborted) return Promise.reject(new DOMException(`The ${what} was cancelled before it reached ComfyUI.`, 'AbortError'))
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const claimedHint = ' The panel may have acted on it. Check the editor state before retrying.'
+      /** @param {PanelAnswer | ((claimed: boolean) => Error)} outcome */
+      const finish = outcome => {
         pending.delete(command.id)
-        drop(sessionId, command.id)
-        reject(new Error(`The ComfyUI panel did not answer the ${what} in time. It may be reloading.`))
-      }, timeoutMs)
-      pending.set(command.id, { resolve, reject, timer, sessionId })
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+        const claimed = !drop(sessionId, command.id)
+        if (typeof outcome === 'function') reject(outcome(claimed))
+        else resolve(outcome)
+      }
+      const onAbort = () => finish(claimed => new DOMException(`The ${what} was cancelled.${claimed ? claimedHint : ''}`, 'AbortError'))
+      const timer = setTimeout(() => finish(claimed => new Error(
+        `The ComfyUI panel did not answer the ${what} in time.${claimed ? claimedHint : ''}`,
+      )), timeoutMs)
+      pending.set(command.id, { finish, sessionId })
+      signal?.addEventListener('abort', onAbort, { once: true })
       enqueue(sessionId, command)
     })
   }
@@ -133,9 +147,10 @@ export function createCommandChannel() {
    *
    * @param {string} sessionId - the session whose panel is polling.
    * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options] - the client's budget, clamped to 1-25 s, and the request's abort signal.
-   * @returns {Promise<PollResult>} the response body and its HTTP status; only an abort is a non-200.
+   * @returns {Promise<PollResult>} the response body and its HTTP status.
    */
   function poll(sessionId, options = {}) {
+    if (closed) return Promise.resolve({ body: { ok: false, error: closedMessage }, status: 503 })
     // Already aborted, and Node does not replay the abort event. This has to
     // run before `takeCommand`: a dead poll must not consume a queued command
     // and then return 499, or the tool times out and the edit is gone.
@@ -156,6 +171,7 @@ export function createCommandChannel() {
         if (settled) return
         settled = true
         clearTimeout(timer)
+        options.signal?.removeEventListener('abort', onAbort)
         const index = state.waiters.indexOf(waiter)
         if (index !== -1) state.waiters.splice(index, 1)
         resolve({ body, status })
@@ -163,7 +179,8 @@ export function createCommandChannel() {
       const timer = setTimeout(() => finish({ ok: true, command: null }, 200), budget)
       const waiter = { resolve: command => finish({ ok: true, command }, 200) }
       state.waiters.push(waiter)
-      options.signal?.addEventListener('abort', () => finish({ ok: false, error: 'poll aborted' }, 499))
+      const onAbort = () => finish({ ok: false, error: 'poll aborted' }, 499)
+      options.signal?.addEventListener('abort', onAbort, { once: true })
     })
   }
 
@@ -177,9 +194,7 @@ export function createCommandChannel() {
   function answer(id, result) {
     const waiting = pending.get(id)
     if (waiting === undefined) return false
-    pending.delete(id)
-    clearTimeout(waiting.timer)
-    waiting.resolve({
+    waiting.finish({
       ok: result?.ok !== false,
       value: result?.value ?? null,
       error: typeof result?.error === 'string' ? result.error.slice(0, 2000) : null,
@@ -200,6 +215,13 @@ export function createCommandChannel() {
    * @param {string} sessionId - the session whose agent was disposed.
    */
   function release(sessionId) {
+    for (const waiting of pending.values()) {
+      if (waiting.sessionId === sessionId) {
+        waiting.finish(claimed => new Error(claimed
+          ? 'The ComfyUI session closed after the panel took the command. Check the editor state before retrying.'
+          : 'The ComfyUI session closed before the panel answered; open the tab again and retry.'))
+      }
+    }
     const state = queues.get(sessionId)
     if (state !== undefined) {
       // Resolving a waiter with no command releases the open HTTP request so
@@ -207,12 +229,20 @@ export function createCommandChannel() {
       for (const waiter of [...state.waiters]) waiter.resolve(null)
       queues.delete(sessionId)
     }
-    for (const [id, waiting] of [...pending]) {
-      if (waiting.sessionId !== sessionId) continue
-      pending.delete(id)
-      clearTimeout(waiting.timer)
-      waiting.reject(new Error('The ComfyUI session closed before the panel answered; open the tab again and retry.'))
+  }
+
+  /** End outstanding Host and HTTP waits when the plugin unloads. */
+  function close() {
+    closed = true
+    for (const waiting of pending.values()) {
+      waiting.finish(claimed => new Error(claimed
+        ? 'The ComfyUI plugin was unloaded after the panel took the command. Check the editor state before retrying.'
+        : closedMessage))
     }
+    for (const state of queues.values()) {
+      for (const waiter of [...state.waiters]) waiter.resolve(null)
+    }
+    queues.clear()
   }
 
   /**
@@ -243,5 +273,5 @@ export function createCommandChannel() {
     return state !== undefined && state.waiters.length > 0
   }
 
-  return { ask, poll, answer, drop, release, connected, waiting }
+  return { ask, poll, answer, release, close, connected, waiting }
 }

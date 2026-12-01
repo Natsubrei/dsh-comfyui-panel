@@ -108,6 +108,7 @@ window.__ModuleLoader__.load({
       assistantFailed: 'The assistant did not answer',
       assistantEmpty: 'Say what to change. The model uses the tools on this canvas.',
       assistantClosed: 'The editor is still opening.',
+      assistantSessionChanged: 'The desk session changed. Send the draft when ready.',
       sectionAdd: 'Add',
       sectionCommands: 'Commands',
       commandGoal: 'Goal',
@@ -148,6 +149,13 @@ window.__ModuleLoader__.load({
       assistantHint: 'Enter sends, Shift+Enter adds a line.',
       assistantThinking: 'Thinking…',
       assistantWorking: 'Working',
+      assistantQueued: 'Queued',
+      assistantReconnecting: 'Reconnecting…',
+      assistantTurnFailed: 'Turn failed',
+      assistantTurnAborted: 'Turn cancelled',
+      assistantTurnBlocked: 'Turn blocked',
+      assistantTurnInterrupted: 'Turn interrupted',
+      assistantTurnMaxTokens: 'Output limit reached',
       assistantJump: 'Jump to latest',
       copy: 'Copy',
       copied: 'Copied',
@@ -223,6 +231,7 @@ window.__ModuleLoader__.load({
       assistantFailed: '助手没有回复',
       assistantEmpty: '直接说要改哪里。模型会用这张画布上的工具。',
       assistantClosed: '编辑器还在打开。',
+      assistantSessionChanged: '工作台会话已切换，草稿可重新发送。',
       sectionAdd: '添加',
       sectionCommands: '指令',
       commandGoal: '目标',
@@ -263,6 +272,13 @@ window.__ModuleLoader__.load({
       assistantHint: 'Enter 发送，Shift+Enter 换行。',
       assistantThinking: '正在思考…',
       assistantWorking: '处理中',
+      assistantQueued: '已排队',
+      assistantReconnecting: '正在重连…',
+      assistantTurnFailed: '本轮失败',
+      assistantTurnAborted: '本轮已取消',
+      assistantTurnBlocked: '本轮被阻止',
+      assistantTurnInterrupted: '本轮已中断',
+      assistantTurnMaxTokens: '已达输出上限',
       assistantJump: '回到最新',
       copy: '复制',
       copied: '已复制',
@@ -2098,10 +2114,17 @@ window.__ModuleLoader__.load({
         if (node === undefined || node === null) throw new Error(`Unknown node type "${operation.type}"`)
         if (Array.isArray(operation.pos)) node.pos = operation.pos
         if (Number.isInteger(operation.id)) node.id = operation.id
-        graph.add(node)
-        for (const [name, value] of Object.entries(operation.widgets ?? {})) {
+        const widgets = Object.entries(operation.widgets ?? {})
+        const requireWidget = name => {
           const widget = node.widgets?.find(candidate => candidate.name === name)
           if (widget === undefined) throw new Error(`Node ${node.id} (${operation.type}) has no widget "${name}"`)
+          return widget
+        }
+        for (const [name] of widgets) requireWidget(name)
+        graph.add(node)
+        if (findNode(graph, node.id) !== node) throw new Error(`ComfyUI did not add node ${node.id} (${operation.type})`)
+        for (const [name, value] of widgets) {
+          const widget = requireWidget(name)
           widget.value = coerceWidgetValue(widget, value)
           widget.callback?.(widget.value, app?.canvas, node)
         }
@@ -2132,6 +2155,7 @@ window.__ModuleLoader__.load({
       }
       if (op === 'remove_node') {
         graph.remove(node)
+        if (findNode(graph, node.id) != null) throw new Error(`ComfyUI did not remove node ${node.id}`)
         graph.setDirtyCanvas?.(true, true)
         return { op, id: operation.id }
       }
@@ -2149,11 +2173,25 @@ window.__ModuleLoader__.load({
         if (op === 'connect') {
           const source = findNode(graph, operation.from?.id)
           if (source === undefined || source === null) throw new Error(`Source node ${operation.from?.id} not found`)
-          source.connect(operation.from?.output ?? 0, node, slot)
-          return { op, from: operation.from, to: { id: node.id, input: operation.to?.input }, slot }
+          const output = operation.from?.output ?? 0
+          if (typeof source.connect !== 'function') throw new Error(`Source node ${source.id} cannot connect outputs`)
+          const accepted = source.connect(output, node, slot)
+          const connectedSlot = node.inputs?.findIndex(input => input.name === operation.to?.input)
+          const linkId = node.inputs?.[connectedSlot]?.link
+          const links = graph.links
+          const link = linkId == null ? undefined : links?.get?.(linkId) ?? links?.get?.(String(linkId)) ?? links?.[linkId]
+          if (!accepted || link == null
+            || String(link.origin_id) !== String(source.id) || link.origin_slot !== output
+            || String(link.target_id) !== String(node.id) || link.target_slot !== connectedSlot) {
+            throw new Error(`ComfyUI did not connect ${source.id}:${output} to ${node.id}.${operation.to?.input}`)
+          }
+          return { op, from: operation.from, to: { id: node.id, input: operation.to?.input }, slot: connectedSlot }
         }
         if (typeof node.disconnectInput === 'function') node.disconnectInput(slot)
         else if (inputs[slot]?.link !== null && inputs[slot]?.link !== undefined) graph.removeLink(inputs[slot].link)
+        if (node.inputs?.find(input => input.name === operation.to?.input)?.link != null) {
+          throw new Error(`ComfyUI did not disconnect ${node.id}.${operation.to?.input}`)
+        }
         graph.setDirtyCanvas?.(true, true)
         return { op, id: node.id, input: operation.to?.input }
       }
@@ -2161,37 +2199,72 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Apply a batch of edits and prove the Host received the graph.
-     *
-     * The canvas changes before the sync. A caller that ignores a failed sync
-     * tells the model the edit landed while the Host still mirrors the previous
-     * graph, which is the mistake `loadWorkflow` already refuses.
+     * @typedef {{applied: number, nodes: number, links: number, operations: any[],
+     *   failed: {index: number, op: string | null, error: string} | null,
+     *   revision: number | null, syncError: string | null}} EditReceipt
+     */
+
+    class EditBatchError extends Error {
+      /** @param {EditReceipt} receipt */
+      constructor(receipt) {
+        const failure = receipt.failed
+        super([
+          failure === null ? null : `Edit at index ${failure.index} failed: ${failure.error}`,
+          receipt.syncError,
+        ].filter(Boolean).join('. '))
+        this.receipt = receipt
+      }
+    }
+
+    /**
+     * Apply edits in order and sync the graph even if an operation fails after mutating it.
      * @param {any} app - the editor's `comfyAPI.app.app`.
      * @param {any[]} operations - the edit batch.
-     * @param {{ liteGraph: any, sync: () => Promise<boolean>, onApplied?: (summary: string, touched: Set<number>) => void }} hooks
-     *   `sync` reports whether the state POST landed. `onApplied` runs after the
-     *   canvas changes and before that proof, so a toast still shows when the
-     *   mirror fails.
-     * @returns {Promise<{applied: number, nodes: number, links: number, operations: any[]}>}
+     * @param {{liteGraph: any, sync: () => Promise<number | null>, onApplied?: (summary: string, touched: Set<number>) => void}} hooks
+     *   `sync` returns the revision acknowledged by the Host.
+     * @returns {Promise<EditReceipt>}
      */
     async function applyEdits(app, operations, { liteGraph, sync, onApplied }) {
       const graph = app.rootGraph ?? app.graph
-      if (graph === undefined || graph === null || liteGraph === undefined) throw new Error('ComfyUI graph is not ready')
+      if (graph === undefined || graph === null || liteGraph == null) throw new Error('ComfyUI graph is not ready')
       const applied = []
       const touched = new Set()
       const parts = []
-      for (const operation of operations) {
-        const result = applyOperation({ graph, LiteGraph: liteGraph, app, operation })
+      /** @type {EditReceipt['failed']} */
+      let failed = null
+      for (const [index, operation] of operations.entries()) {
+        let result
+        try {
+          result = applyOperation({ graph, LiteGraph: liteGraph, app, operation })
+        } catch (error) {
+          failed = { index, op: operation?.op ?? null, error: error instanceof Error ? error.message : String(error) }
+          break
+        }
         applied.push(result)
         const ids = [operation?.id, result?.id, operation?.to?.id, operation?.from?.id]
         for (const id of ids) if (Number.isSafeInteger(Number(id))) touched.add(Number(id))
         parts.push(describeOperation(operation, result))
       }
-      graph.setDirtyCanvas?.(true, true)
-      onApplied?.(parts.join(' · '), touched)
-      if (!(await sync())) throw new Error('The edit was applied, but the Host did not receive it; retry Sync')
-      const links = graph.links instanceof Map ? graph.links.size : Object.keys(graph.links ?? {}).length
-      return { applied: applied.length, nodes: graph._nodes?.length ?? 0, links, operations: applied }
+      const nodes = graph._nodes?.length ?? 0
+      const links = graph.links?.size ?? Object.keys(graph.links ?? {}).length
+      try {
+        graph.setDirtyCanvas?.(true, true)
+        if (parts.length > 0) onApplied?.(parts.join(' · '), touched)
+      } catch {
+        // A redraw or toast failure must not prevent the graph from syncing.
+      }
+      /** @type {EditReceipt} */
+      const receipt = { applied: applied.length, nodes, links, operations: applied, failed, revision: null, syncError: null }
+      const unconfirmed = 'The Host did not confirm the updated graph. Check the editor before retrying the edit'
+      try {
+        const revision = await sync()
+        if (Number.isSafeInteger(revision)) receipt.revision = revision
+        else receipt.syncError = unconfirmed
+      } catch (error) {
+        receipt.syncError = `${unconfirmed} (${error instanceof Error ? error.message : String(error)})`
+      }
+      if (failed !== null || receipt.syncError !== null) throw new EditBatchError(receipt)
+      return receipt
     }
 
     /**
@@ -2625,12 +2698,16 @@ window.__ModuleLoader__.load({
         // Assigned before `send` can await, so a push that loses the race waits
         // for this promise and never for itself.
         latest = run
+        // A newer push owns the bar, while an edit receipt needs the revision
+        // acknowledged for its own snapshot.
+        /** @param {number | null} [hostRevision] */
+        const latestView = async (hostRevision = null) => ({ ...await latest, hostRevision })
         void send().then(finish, fail)
         return run
 
         /**
          * Post this snapshot, or wait for the newer one that took the generation.
-         * @returns {Promise<any>} the result the caller should treat as its own.
+         * @returns {Promise<any>} the current bar state and this snapshot's acknowledged revision.
          */
         async function send() {
           let semantic = null
@@ -2649,10 +2726,8 @@ window.__ModuleLoader__.load({
           }
           // A newer push started while this one was converting the graph. Posting
           // this snapshot would store an older workflow under a higher revision.
-          // Leave the signature unset so the winner, or the next tick, still sees
-          // the change. The caller waits for that winner instead of being told
-          // the Host missed an edit the winner is about to send.
-          if (started !== generation) return latest
+          // Let the newer push render its result. This snapshot has no receipt.
+          if (started !== generation) return latestView()
           lastJson = json
           lastTabsJson = tabsJson
           onPost?.()
@@ -2679,16 +2754,15 @@ window.__ModuleLoader__.load({
               // tab opened over a saved slot should do.
               ...(renamed && editorName !== null ? { name: editorName } : {}),
             })
-            // The POST landed, but a newer snapshot has since taken over. Adopting
-            // this response would move the page counter backwards. The Host keeps
-            // the newer body because this one carries the earlier stamp, and the
-            // caller observes that newer push's result.
-            if (started !== generation) return latest
+            const savedRevision = Number.isSafeInteger(saved?.revision) ? saved.revision : null
+            const hostRevision = saved?.accepted === true ? savedRevision : null
+            // A response can arrive after a newer snapshot takes over the bar.
+            // Keep the acknowledgement for this push even in that case.
+            if (started !== generation) return latestView(hostRevision)
+            if (saved?.accepted === false) throw new Error('The Host already received a newer workflow snapshot')
             // The Host keeps the revision monotonic across page reloads, so adopt
-            // its number: showing the page-local counter made the panel say rev 14
-            // while the same workflow read rev 49 from the model side.
-            const persisted = Number.isSafeInteger(saved?.revision) ? saved.revision : revision
-            revision = Math.max(revision, persisted)
+            // its number even when an older Host lacks snapshot acknowledgement.
+            revision = Math.max(revision, savedRevision ?? revision)
             lastEditorName = editorName
             const hostName = typeof saved?.name === 'string' && saved.name.length > 0 ? saved.name : null
             // Only a name the Host *changed* is pushed into the editor: a steady
@@ -2705,6 +2779,7 @@ window.__ModuleLoader__.load({
             return {
               posted: true,
               revision,
+              hostRevision,
               name: displayName,
               nodes,
               links,
@@ -2713,10 +2788,8 @@ window.__ModuleLoader__.load({
               adoptName: hostRenamed && hostName !== null && hostName !== editorName ? hostName : null,
             }
           } catch (error) {
-            // A newer snapshot owns the outcome. This POST failed, but failing
-            // the caller would report a lost edit while that snapshot is still
-            // going out — and a retry would apply it twice.
-            if (started !== generation) return latest
+            // A newer push owns the bar. This POST has no acknowledgement.
+            if (started !== generation) return latestView()
             // The signature no longer matches what the Host holds, so the next
             // tick has to retry this graph instead of skipping it as unchanged.
             lastJson = ''
@@ -2956,36 +3029,42 @@ window.__ModuleLoader__.load({
         }
       }, [adoptWorkflowName])
 
-      const syncNow = useCallback(async (force = true) => {
+      const pushNow = useCallback(async (force) => {
         const app = readApp()
         if (app === null) {
           setStatus('loading')
           setMessage(t('bridgeUnavailable'))
-          return false
+          return { posted: false }
         }
         try {
           const result = await loop.push(force)
           applySync(app, result)
-          // `posted: false` here is a quiet tick, not a lost edit: a forced push
-          // that lost the race resolves with the newer push's result.
-          return result?.posted === true
+          return result
         } catch (error) {
           setStatus('error')
           setMessage(error instanceof Error ? error.message : String(error))
-          return false
+          throw error
         }
       }, [applySync, loop, readApp, t])
+
+      const syncNow = useCallback(async (force = true) => {
+        try {
+          return (await pushNow(force)).posted === true
+        } catch {
+          return false
+        }
+      }, [pushNow])
 
       const applyOperations = useCallback(async (app, operations) => {
         return applyEdits(app, operations, {
           liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
-          sync: () => syncNow(true),
+          sync: async () => (await pushNow(true)).hostRevision ?? null,
           onApplied: (summary, touched) => {
             setNotice({ text: `${t('modelEdited')}: ${summary}`, at: Date.now() })
             flashNodes(app, touched)
           },
         })
-      }, [syncNow, t])
+      }, [pushNow, t])
 
       const applyWorkflow = useCallback((app, workflow, name) => loadWorkflow(app, workflow, {
         fit: target => fitCanvas(target),
@@ -3050,7 +3129,13 @@ window.__ModuleLoader__.load({
                 const value = await commandRef.current(app, command)
                 payload = { sessionId, id: command.id, ok: true, value }
               } catch (error) {
-                payload = { sessionId, id: command.id, ok: false, error: error instanceof Error ? error.message : String(error) }
+                payload = {
+                  sessionId,
+                  id: command.id,
+                  ok: false,
+                  error: error instanceof Error ? error.message : String(error),
+                  ...(error instanceof EditBatchError ? { value: error.receipt } : {}),
+                }
               }
               await fetch(COMMAND_RESULT_URL, {
                 method: 'POST',
@@ -3492,13 +3577,6 @@ window.__ModuleLoader__.load({
 
     /** Locale bound in `apply`. The main panel renders after that assignment. */
     let deskT = key => key
-    /** The client remote, bound in apply; null when the Host has none. */
-    /**
-     * The three remote namespaces the column calls. Each is its own Cordis
-     * service (`remote.session`, not a field of `remote`); `apply` reads them
-     * with `ctx.get`, which does not require this plugin to inject them.
-     * @type {{ session: any, presets: any, commands: any }}
-     */
     /**
      * The client context, bound in `apply`. Remotes are read through it on
      * every use: the session and permission namespaces are registered by their
@@ -4031,13 +4109,384 @@ window.__ModuleLoader__.load({
       return { tone: outcome.kind === 'error' ? 'error' : 'ok', text: outcome.text }
     }
 
+    /** @typedef {import('./desk.js').DeskRow & { messageId?: string }} DockTranscriptRow */
+    /** @typedef {{ cursor: number, running: boolean, queue: readonly any[] | null }} DockSessionState */
+    /** @typedef {{ seq: number, running: boolean }} DockTurn */
+    /** @typedef {{ id: string, text: string, accepted: boolean }} DockSubmission */
+    /** @typedef {{ rows: DockTranscriptRow[], queue: DockTranscriptRow[], live: string, running: boolean, reconnecting: boolean, truncated: boolean, observed: Set<string> }} DockView */
+
+    const DOCK_HISTORY_LIMIT = 40
+    const dockTurnLabels = new Map([
+      ['error', 'assistantTurnFailed'], ['aborted', 'assistantTurnAborted'],
+      ['blocked', 'assistantTurnBlocked'], ['interrupted', 'assistantTurnInterrupted'],
+      ['max-tokens', 'assistantTurnMaxTokens'],
+    ])
+
+    /** @param {unknown} content - DSH message blocks. */
+    function dockText(content) {
+      return Array.isArray(content) ? content
+        .filter(block => block?.type === 'text' && typeof block.text === 'string')
+        .map(block => block.text).join('\n').trim() : ''
+    }
+
+    /** @param {unknown} value - one tool card detail. */
+    function dockToolText(value) {
+      const text = typeof value === 'string' ? value.trim() : ''
+      return text.length > 800 ? text.slice(0, 800) + '…' : text
+    }
+
     /**
-     * One row of the column: a bubble of markdown, or a tool card.
-     * @param {{ row: any, t: (key: string) => string }} props - the row and the locale.
+     * Fold one follow generation. A new snapshot replaces both the durable
+     * window and the transient attempt, even when the Host revision restarts.
+     */
+    function createDockHistory() {
+      /** @type {DockTranscriptRow[]} */
+      let rows = []
+      /** @type {Map<string, DockTranscriptRow>} */
+      const calls = new Map()
+      /** @type {Set<string>} */
+      const observed = new Set()
+      /** @type {DockTurn | null} */
+      let turn = null
+      let cursor = -1
+      let truncated = false
+      /** @type {number | undefined} */
+      let revision
+      /** @type {{ id: string, turn: number, step: number, after: number, next: number, text: string, settlement?: { seq: number, type: string } } | null} */
+      let attempt = null
+
+      const remember = id => {
+        if (typeof id !== 'string') return
+        observed.add(id)
+        if (observed.size > DOCK_HISTORY_LIMIT) observed.delete(observed.values().next().value)
+      }
+
+      /** @param {any} event - one durable DSH session event. */
+      function append(event) {
+        const { data, seq, time } = event
+        if (data === null || typeof data !== 'object') return
+        /** @type {DockTranscriptRow | undefined} */
+        let row
+        if (event.type === 'turn/start' || event.type === 'turn/end') {
+          turn = { seq, running: event.type === 'turn/start' }
+          const status = typeof data.reason === 'string' ? data.reason : data.reason?.kind
+          if (!turn.running && dockTurnLabels.has(status)) {
+            row = { id: String(seq), role: 'turn', status, text: typeof data.reason?.error?.message === 'string' ? data.reason.error.message : '' }
+          }
+        } else if (event.type === 'agent/inbox/spliced' && Array.isArray(data.inserted)) {
+          for (const item of data.inserted) remember(item?.source?.kind === 'user' ? item.source.rpcId : undefined)
+        } else if (event.type === 'user/message' || event.type === 'assistant/message') {
+          const message = data.message ?? data
+          const isUser = event.type === 'user/message'
+          if (isUser && message.source?.kind !== 'user') return
+          const rpcId = isUser ? message.source?.rpcId : undefined
+          remember(rpcId)
+          const text = dockText(message.content)
+          if (text === '') return
+          row = { id: String(seq), role: isUser ? 'user' : 'assistant', text }
+          if (typeof rpcId === 'string') row.rpcId = rpcId
+          if (isUser && typeof message.id === 'string') row.messageId = message.id
+          if (!isUser && typeof data.usage?.outputTokens === 'number') row.tokens = data.usage.outputTokens
+        } else if (event.type === 'tool/call') {
+          const name = typeof data.name === 'string' && data.name.length > 0 ? data.name : 'tool'
+          row = { id: String(seq), role: 'tool', name, text: name, status: 'running' }
+          const args = dockToolText(data.arguments)
+          if (args !== '' && !/^\{\s*\}$/u.test(args)) row.args = args
+          if (typeof data.callId === 'string') calls.set(data.callId, row)
+        } else if (event.type === 'tool/result') {
+          const callId = data.toolCallId ?? data.message?.source?.callId
+          const call = calls.get(callId)
+          if (call === undefined) return
+          const result = dockToolText(dockText(data.message?.content))
+          const status = data.isError === true || data.message?.isError === true ? 'error' : 'done'
+          const duration = typeof time === 'number' && typeof call.at === 'number' && time >= call.at
+            ? { durationMs: time - call.at } : {}
+          const finished = { ...call, ...duration, status, ...(result === '' ? {} : { result }) }
+          rows = rows.map(item => item === call ? finished : item)
+          calls.delete(callId)
+        }
+        if (row === undefined) return
+        if (typeof time === 'number') row.at = time
+        rows.push(row)
+        if (rows.length > DOCK_HISTORY_LIMIT) {
+          const first = rows.shift()
+          truncated = true
+          for (const [id, call] of calls) if (call === first) calls.delete(id)
+        }
+      }
+
+      /** @param {any} frame - one DSH session.follow frame. */
+      function accept(frame) {
+        if (frame.type === 'snapshot') {
+          rows = []
+          calls.clear()
+          observed.clear()
+          turn = null
+          cursor = frame.cursor
+          truncated = frame.hasMore === true
+          for (const record of frame.records) if (record.type === 'event') append(record.event)
+          revision = frame.assistantStream?.revision
+          const active = frame.assistantStream?.activeAttempt
+          attempt = active === undefined ? null : {
+            id: active.attemptId, turn: active.turn, step: active.step, after: active.startedAfterSeq, next: active.nextIndex,
+            text: active.stream.map(member => {
+              if (member.type === 'text-chunks') return member.texts.join('')
+              return member.type === 'chunk' && member.chunk?.type === 'text-delta' ? member.chunk.text : ''
+            }).join(''),
+          }
+        } else if (frame.type === 'event') {
+          const event = frame.event
+          if (event.seq <= cursor) return
+          if (event.seq !== cursor + 1) throw new Error('Session event sequence skipped')
+          cursor = event.seq
+          if (attempt !== null && (event.type === 'assistant/attempt' || event.type === 'assistant/message') &&
+            event.seq > attempt.after && event.data?.turn === attempt.turn && event.data?.step === attempt.step &&
+            (event.type !== 'assistant/message' || typeof event.surfaceOp !== 'object')) {
+            attempt.settlement = { seq: event.seq, type: event.type }
+            attempt.text = ''
+          }
+          append(event)
+        } else if (frame.type === 'assistant-stream') {
+          const live = frame.frame
+          if (live.revision !== (revision ?? 0) + 1) throw new Error('Assistant stream revision skipped')
+          revision = live.revision
+          if (live.type === 'start') {
+            if (attempt !== null) throw new Error('Assistant stream attempt did not end')
+            attempt = { id: live.attemptId, turn: live.turn, step: live.step, after: live.startedAfterSeq, next: 0, text: '' }
+          } else if (attempt !== null && attempt.id === live.attemptId) {
+            if (live.index !== attempt.next) throw new Error('Assistant stream chunk skipped')
+            if (live.type === 'chunk') {
+              attempt.next += 1
+              if (live.chunk?.type === 'text-delta') attempt.text += live.chunk.text
+            } else if (live.type === 'end') {
+              if (live.outcome.kind === 'committed' &&
+                (live.outcome.seq !== attempt.settlement?.seq || live.outcome.eventType !== attempt.settlement?.type)) {
+                throw new Error('Assistant stream settlement missing')
+              }
+              attempt = null
+            }
+          }
+        }
+      }
+
+      return {
+        accept,
+        read: () => ({ cursor, turn, rows: [...rows], truncated, live: attempt?.text.trim() ?? '', observed: new Set(observed) }),
+      }
+    }
+
+    /**
+     * Combine durable turn boundaries with the latest queue and running sample.
+     *
+     * A boundary newer than the sample wins. Otherwise the sample does, so an
+     * idle agent stops "thinking" after a failure, a cancel, or a line that is
+     * only queued — even when the log's last `turn/start` was never closed.
+     * @param {{ turn: DockTurn | null, rows: DockTranscriptRow[], truncated: boolean, live: string, observed: Set<string> }} history - the current transcript.
+     * @param {DockSessionState | null} state - complete sample from observeState or its fallback.
+     * @param {boolean} reconnecting - whether a previously opened stream is unavailable.
+     * @returns {DockView} the right column's current view.
+     */
+    function dockView(history, state, reconnecting) {
+      const { turn, rows, truncated, live, observed } = history
+      const admitted = new Set(rows.filter(row => row.role === 'user').flatMap(row => [row.rpcId, row.messageId].filter(Boolean)))
+      const queue = []
+      for (const item of state?.queue ?? []) {
+        if (!['queued', 'steering'].includes(item.placement) || admitted.has(item.rpcId) || admitted.has(item.id)) continue
+        const text = dockText(item.content)
+        if (text !== '') queue.push({ id: 'queue-' + item.id, role: 'user', text, status: 'queued', rpcId: item.rpcId })
+      }
+      const running = turn !== null && (state === null || turn.seq > state.cursor) ? turn.running : state?.running === true
+      return { rows, queue, running, reconnecting, truncated, live, observed }
+    }
+
+    /**
+     * Keep the DSH journal and state subscriptions scoped to this mounted desk.
+     * HTTP snapshots cover older DSH hosts and gaps while the carrier reconnects.
+     * A healthy journal stream does not re-read the transcript; `identify` checks
+     * only the desk session id, so another window's New is adopted without a
+     * second copy of the history.
+     * @param {string} sessionId - the desk session to display.
+     * @param {{ lookup: () => any, load: (signal: AbortSignal) => Promise<any>, publish: (view: DockView) => void, adopt: (id: string) => void | boolean, identify?: (signal: AbortSignal) => Promise<string | null>, retryMs?: number }} options - session I/O and the view destination. `adopt` returning false keeps this subscription.
+     * @param {AbortSignal} signal - the owner unmounted or changed sessions.
+     */
+    function watchDesk(sessionId, { lookup, load, publish, adopt, identify, retryMs = 2000 }, signal) {
+      let history = createDockHistory().read()
+      /** @type {DockSessionState | null} */
+      let remoteState = null
+      /** @type {DockSessionState | null} */
+      let httpState = null
+      let remoteStamp = 0
+      let httpStamp = 0
+      let stateStamp = 0
+      let native = false
+      let openedNative = false
+      let replaced = false
+      let polling = false
+      let identifying = false
+      const alive = () => !signal.aborted && !replaced
+      /**
+       * The sample the column should trust.
+       *
+       * While the journal stream is up, observeState is live and the transcript
+       * is not polled. While it is down, a newer cursor wins, so a stale
+       * `running` sample cannot hide a later idle transcript. The same cursor
+       * keeps whichever sample arrived later: a queue or running change does
+       * not move the cursor.
+       * @returns {DockSessionState | null} the sample to fold into the view.
+       */
+      const preferredState = () => {
+        if (remoteState === null) return httpState
+        if (httpState === null || native) return remoteState
+        const remoteCursor = typeof remoteState.cursor === 'number' ? remoteState.cursor : -1
+        const httpCursor = typeof httpState.cursor === 'number' ? httpState.cursor : -1
+        if (httpCursor !== remoteCursor) return httpCursor > remoteCursor ? httpState : remoteState
+        return httpStamp >= remoteStamp ? httpState : remoteState
+      }
+      const show = () => {
+        if (alive()) publish(dockView(history, preferredState(), openedNative && !native))
+      }
+      /** @param {DockSessionState | null} state - one observeState or state() sample. */
+      const rememberRemote = state => {
+        remoteState = state
+        remoteStamp = ++stateStamp
+      }
+      /** @param {DockSessionState | null} state - one transcript `state` sample. */
+      const rememberHttp = state => {
+        httpState = state
+        httpStamp = ++stateStamp
+      }
+      const pause = () => new Promise(resolve => {
+        if (signal.aborted) { resolve(undefined); return }
+        const finish = () => {
+          clearTimeout(timer)
+          signal.removeEventListener('abort', finish)
+          resolve(undefined)
+        }
+        const timer = setTimeout(finish, retryMs)
+        signal.addEventListener('abort', finish, { once: true })
+      })
+      const poll = async () => {
+        if (!alive() || native || polling) return
+        polling = true
+        try {
+          const body = await load(signal)
+          if (!alive() || native || body?.ok !== true) return
+          if (typeof body.sessionId === 'string' && body.sessionId !== sessionId) {
+            if (adopt(body.sessionId) === false) return
+            replaced = true
+            return
+          }
+          if (!Array.isArray(body.rows)) return
+          const cursor = typeof body.cursor === 'number' ? body.cursor : history.cursor
+          if (cursor < history.cursor) return
+          history = {
+            cursor, rows: body.rows, truncated: body.truncated === true, turn: body.turn ?? null, live: '',
+            observed: new Set(body.rows.map(row => row.rpcId).filter(id => typeof id === 'string')),
+          }
+          rememberHttp(body.state ?? null)
+          show()
+        } catch { /* the next retry reads a fresh snapshot */ }
+        finally { polling = false }
+      }
+      const checkIdentity = async () => {
+        if (!alive() || !native || identifying || typeof identify !== 'function') return
+        identifying = true
+        try {
+          const found = await identify(signal)
+          if (!alive() || !native) return
+          if (typeof found === 'string' && found.length > 0 && found !== sessionId) {
+            if (adopt(found) === false) return
+            replaced = true
+          }
+        } catch { /* the next interval reads the id again */ }
+        finally { identifying = false }
+      }
+      const watchIdentity = async () => {
+        if (typeof identify !== 'function') return
+        while (alive()) {
+          if (native) await checkIdentity()
+          if (alive()) await pause()
+        }
+      }
+      const follow = async () => {
+        let assistantStream = true
+        while (alive()) {
+          const remote = lookup()
+          if (typeof remote?.follow === 'function') {
+            const journal = createDockHistory()
+            try {
+              const request = { address: { kind: 'session', sessionId }, maxMessages: DOCK_HISTORY_LIMIT }
+              const frames = remote.follow(assistantStream ? { ...request, assistantStream: true } : request, signal)
+              for await (const frame of frames) {
+                if (!alive()) return
+                if (!native && frame.type !== 'snapshot') throw new Error('Session follow did not open with a snapshot')
+                journal.accept(frame)
+                native = true
+                openedNative = true
+                httpState = null
+                history = journal.read()
+                show()
+              }
+            } catch (error) {
+              const code = /** @type {{ code?: string } | null} */ (error)?.code
+              if (assistantStream && !native && (code === 'gateway/input-invalid' || code === 'gateway/arguments-invalid')) {
+                assistantStream = false
+                continue
+              }
+            }
+            native = false
+            history = { ...history, live: '' }
+            show()
+          }
+          await poll()
+          if (alive()) await pause()
+        }
+      }
+      const observeState = async () => {
+        let useStream = true
+        while (alive()) {
+          const remote = lookup()
+          try {
+            if (useStream && typeof remote?.observeState === 'function') {
+              for await (const state of remote.observeState({ sessionId }, signal)) {
+                if (!alive()) return
+                rememberRemote(state)
+                show()
+              }
+            } else if (typeof remote?.state === 'function') {
+              const result = await remote.state({ sessionId }, signal)
+              if (!alive()) return
+              rememberRemote(result?.ok === true ? result.value : null)
+              show()
+            }
+          } catch (error) {
+            const code = /** @type {{ code?: string } | null} */ (error)?.code
+            if (code === 'gateway/method-unavailable' || code === 'gateway/lookup-not-found' || code === 'gateway/invocation-unavailable') useStream = false
+            remoteState = null
+            show()
+          }
+          if (alive()) await pause()
+        }
+      }
+      void follow()
+      void observeState()
+      void watchIdentity()
+      return { refresh: poll }
+    }
+
+    /**
+     * One row of the column: a bubble of markdown, a turn outcome, or a tool card.
+     * @param {{ row: DockTranscriptRow, t: (key: string) => string }} props - the row and the locale.
      * @returns {any} the row.
      */
     function DockRow({ row, t }) {
       const [expanded, setExpanded] = useState(false)
+      if (row.role === 'turn') {
+        const label = dockTurnLabels.get(row.status)
+        return h('div', { className: 'dsh-comfyui-dock-note', 'data-role': 'turn', 'data-status': row.status, 'data-tone': row.status === 'aborted' ? 'ok' : 'error' },
+          label === undefined ? null : h('strong', null, t(label)),
+          row.text === '' ? null : h('div', null, row.text))
+      }
       if (row.role === "tool") {
         const status = row.status === "error" ? t("toolFailed") : row.status === "done" ? t("toolDone") : t("toolRunning")
         const timing = typeof row.durationMs === "number" ? " · " + formatDuration(row.durationMs) : ""
@@ -4072,31 +4521,32 @@ window.__ModuleLoader__.load({
       }
       const stamp = typeof row.at === "number" ? formatClock(row.at) : ""
       const tokens = typeof row.tokens === "number" ? t("tokens").replace("{{count}}", String(row.tokens)) : ""
-      return h("div", { className: "dsh-comfyui-dock-row", "data-role": row.role },
+      return h("div", { className: "dsh-comfyui-dock-row", "data-role": row.role, 'data-status': row.status },
         h("div", { className: "dsh-comfyui-dock-msg" }, renderMarkdown(row.text, t)),
         h("div", { className: "dsh-comfyui-dock-meta" },
           stamp.length > 0 ? h("span", null, stamp) : null,
           tokens.length > 0 ? h("span", null, tokens) : null,
-          row.role === "assistant" ? h(CopyRow, { text: row.text, t }) : null))
+          row.status === 'queued' ? h('span', null, t('assistantQueued')) : null,
+          row.status === 'sending' ? h('span', null, t('assistantSending')) : null,
+          row.role === "assistant" && row.status !== 'streaming' ? h(CopyRow, { text: row.text, t }) : null))
     }
 
     /**
      * The session's composer. A line is admitted to the desk session, not answered here.
-     * @param {{ t: (key: string) => string, sessionId: string | null, onSession: (sessionId: string) => void }} props - locale, the desk session, and how a replacement is adopted.
+     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, onToggle: () => void, carry: { text: string, message: string } | null, onSession: (sessionId: string, carry?: { text: string, message: string }) => void }} props - the dock's session and layout controls.
      * @returns {any} the column.
      */
-    function AssistantDock({ t, sessionId, onSession }) {
-      const [rows, setRows] = useState([])
-      const [pending, setPending] = useState(null)
-      const [draft, setDraft] = useState('')
+    function AssistantDock({ t, sessionId, open, onToggle, carry, onSession }) {
+      /** @type {[DockView, (view: DockView) => void]} */
+      const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
+      /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
+      const [pending, setPending] = useState([])
+      const [draft, setDraft] = useState(carry?.text ?? '')
       const [busy, setBusy] = useState(false)
-      /** @type {[null | { message: string, text: string }, any]} */
-      const [error, setError] = useState(null)
-      const [open, setOpen] = useState(true)
+      /** @type {[null | { message: string, text: string, requestId?: string }, any]} */
+      const [error, setError] = useState(carry === null ? null : { message: carry.message, text: '' })
       /** Whether the log follows new turns; a reader who scrolled up keeps their place. */
       const [stick, setStick] = useState(true)
-      /** Whether the session holds more turns than the column was given. */
-      const [truncated, setTruncated] = useState(false)
       /** Which menu page is open: null, "root", "model", or "preset". */
       const [menu, setMenu] = useState(null)
       /** Full access waits for the same confirmation the native picker shows. */
@@ -4119,57 +4569,75 @@ window.__ModuleLoader__.load({
       /** Which row of the `/` menu is highlighted, and whether Esc closed it. */
       const [slashIndex, setSlashIndex] = useState(0)
       const [slashDismissed, setSlashDismissed] = useState(false)
-      /** The newest read wins; an older poll must not overwrite it. */
-      const readAt = useRef(0)
-      /**
-       * A choice just made. The projection it writes lags the call that made
-       * it, so the next read would paint the previous value back. Hold the
-       * choice until a read agrees with it.
-       */
       const held = useRef({ model: null, preset: null })
-      useEffect(() => {
-        // A held choice belongs to the session that made it; a new conversation
-        // must not inherit it.
+      const follow = useRef(null)
+      const busyRef = useRef(false)
+      busyRef.current = busy
+      // Bumped when the session prop changes, so a frame already in flight from
+      // the previous follow cannot publish into the next conversation.
+      const epoch = useRef(0)
+      // Drop the previous session's rows before paint. The first id arrives
+      // with nothing local to discard; a later switch must not keep it, and a
+      // carried draft is the line the session change failed to admit.
+      const [boundSession, setBoundSession] = useState(sessionId)
+      if (boundSession !== sessionId) {
+        const previous = boundSession
+        setBoundSession(sessionId)
+        epoch.current += 1
         held.current = { model: null, preset: null }
-      }, [sessionId])
-      const load = useCallback(async () => {
-        const stamp = Date.now()
-        if (stamp < readAt.current) return
-        readAt.current = stamp
-        const response = await fetch(DESK_TRANSCRIPT_URL).catch(() => null)
-        if (response === null) return
-        const body = await response.json().catch(() => null)
-        if (readAt.current !== stamp) return
-        if (body?.ok === true && typeof body.sessionId === 'string' && body.sessionId !== sessionId) {
-          onSession(body.sessionId)
+        if (previous !== null) {
+          setView(dockView(createDockHistory().read(), null, false))
+          setPending(() => [])
+          setBusy(false)
+          setStick(true)
+          if (carry !== null && carry !== undefined) {
+            setDraft(typeof carry.text === 'string' ? carry.text : '')
+            setError({ message: typeof carry.message === 'string' ? carry.message : '', text: '' })
+          } else {
+            setError(null)
+          }
         }
-        if (body?.ok === true && Array.isArray(body.rows)) {
-          setRows(body.rows)
-          setTruncated(body.truncated === true)
-          setPending(current => {
-            if (current === null) return null
-            return body.rows.some(row => row.role === 'user' && row.text === current.text) ? null : current
-          })
-        }
-      }, [onSession, sessionId])
-      // A user turn with no answer behind it is the model working, not a stall:
-      // this column is the only place a turn shows up.
-      const lastRole = rows.length === 0 ? null : rows[rows.length - 1].role
-      const awaiting = pending !== null || lastRole === 'user'
-      const thinking = awaiting || busy
+      }
       useEffect(() => {
-        if (sessionId === null || !open) return undefined
-        void load()
-        // While a reply is due, read faster: three seconds of silence reads as
-        // "nothing happened" exactly when the model is slow.
-        const timer = setInterval(() => { void load() }, thinking ? 1200 : 3000)
-        return () => { clearInterval(timer) }
-      }, [load, sessionId, open, thinking])
+        if (sessionId === null) return undefined
+        const generation = epoch.current
+        const controller = new AbortController()
+        const current = () => epoch.current === generation
+        let identityProbe = true
+        follow.current = watchDesk(sessionId, {
+          lookup: () => deskRemote('session'),
+          load: async signal => (await fetch(DESK_TRANSCRIPT_URL, { signal })).json(),
+          publish: next => { if (current()) setView(next) },
+          adopt: id => {
+            if (!current() || busyRef.current) return false
+            onSession(id)
+            return true
+          },
+          // `?current=1` reads the bound id. `current: true` marks a Host that
+          // does not resume an agent for that read. An older answer stops the
+          // poll; focus and a chat 409 still notice a switch.
+          identify: async signal => {
+            if (identityProbe === false) return null
+            const body = await (await fetch(DESK_URL + '?current=1', { signal })).json()
+            if (body?.current !== true) {
+              identityProbe = false
+              return null
+            }
+            return body?.ok === true && typeof body.sessionId === 'string' ? body.sessionId : null
+          },
+        }, controller.signal)
+        return () => controller.abort()
+      }, [sessionId, onSession])
+      const pendingVisible = item => !view.observed.has(item.id) && !view.queue.some(row => row.rpcId === item.id)
+      useEffect(() => {
+        setPending(current => current.some(item => !pendingVisible(item)) ? current.filter(pendingVisible) : current)
+      }, [view])
+      const thinking = !view.reconnecting && view.running
       useEffect(() => {
         const log = logRef.current
         if (log === null || !open || !stick) return
         log.scrollTop = log.scrollHeight
-      }, [rows, pending, open, stick, thinking])
+      }, [view, pending, open, stick])
       const onScroll = event => {
         const log = event.currentTarget
         setStick(log.scrollHeight - log.scrollTop - log.clientHeight < 64)
@@ -4182,10 +4650,13 @@ window.__ModuleLoader__.load({
       /**
        * Admit one line to the desk session.
        * @param {string} message - the trimmed text.
-       * @param {{ retry?: boolean }} [options] - a retry keeps the draft as it is.
+       * @param {{ retry?: boolean, requestId?: string }} [options] - retries keep the draft and request identity.
        * @returns {Promise<void>}
        */
-      const admit = useCallback(async (message, { retry = false } = {}) => {
+      const admit = useCallback(async (message, options = /** @type {{ retry?: boolean, requestId?: string }} */ ({})) => {
+        const { retry = false, requestId } = options
+        const generation = epoch.current
+        const current = () => epoch.current === generation
         if (busy || message.length === 0) return
         if (sessionId === null) {
           setError({ message: t('assistantClosed'), text: message })
@@ -4204,6 +4675,7 @@ window.__ModuleLoader__.load({
           setError(null)
           if (!retry) setDraft('')
           const result = await remoteCall(() => commands.execute(sessionId, message.trim(), []))
+          if (!current()) return
           setBusy(false)
           const outcome = commandOutcome(result)
           if (outcome !== null) setNote(outcome)
@@ -4211,41 +4683,46 @@ window.__ModuleLoader__.load({
             setError({ message: result?.error?.message ?? t('commandFailed'), text: message })
             if (retry) setDraft(message)
           }
-          // A command can change what the session holds (`/compact` rewrites its
-          // history), so the column reads again instead of waiting for its poll.
-          void load()
+          void follow.current?.refresh()
           return
+        }
+        const id = requestId ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+        const failed = detail => {
+          setPending(current => current.filter(item => item.id !== id))
+          setDraft(current => current === '' ? message : current)
+          setError({ message: detail || t('assistantFailed'), text: message, requestId: id })
         }
         setBusy(true)
         setError(null)
         setStick(true)
-        setPending({ text: message })
+        setPending(current => [...current, { id, text: message, accepted: false }])
         if (!retry) setDraft('')
         try {
           const response = await fetch(DESK_CHAT_URL, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ message }),
+            body: JSON.stringify({ message, sessionId, requestId: id }),
           })
+          if (!current()) return
           const body = await response.json().catch(() => null)
-          if (body?.ok !== true) {
-            setPending(null)
-            setDraft(message)
-            setError({
-              message: typeof body?.error === 'string' && body.error.length > 0 ? body.error : t('assistantFailed'),
-              text: message,
-            })
+          if (!current()) return
+          if (response.status === 409 && typeof body?.sessionId === 'string' && body.sessionId !== sessionId) {
+            setPending(current => current.filter(item => item.id !== id))
+            setDraft(current => current === '' ? message : current)
+            setError({ message: t('assistantSessionChanged'), text: '' })
+            onSession(body.sessionId, { text: message, message: t('assistantSessionChanged') })
+          } else if (body?.ok !== true) {
+            failed(typeof body?.error === 'string' ? body.error : '')
           } else {
-            void load()
+            setPending(current => current.map(item => item.id === id ? { ...item, accepted: true } : item))
+            void follow.current?.refresh()
           }
         } catch {
-          setPending(null)
-          setDraft(message)
-          setError({ message: t('assistantFailed'), text: message })
+          if (current()) failed('')
         } finally {
-          setBusy(false)
+          if (current()) setBusy(false)
         }
-      }, [busy, load, sessionId, t])
+      }, [busy, onSession, sessionId, t])
       const remoteCall = async fn => {
         try {
           return await fn()
@@ -4537,6 +5014,7 @@ window.__ModuleLoader__.load({
       }
       const startNew = () => {
         if (busy) return
+        const generation = epoch.current
         setBusy(true)
         setError(null)
         fetch(DESK_URL, {
@@ -4546,10 +5024,8 @@ window.__ModuleLoader__.load({
         })
           .then(response => response.json())
           .then(body => {
+            if (epoch.current !== generation) return
             if (body?.ok === true && typeof body.sessionId === 'string') {
-              setRows([])
-              setPending(null)
-              setStick(true)
               onSession(body.sessionId)
             } else {
               setError({
@@ -4558,11 +5034,21 @@ window.__ModuleLoader__.load({
               })
             }
           })
-          .catch(() => setError({ message: t('assistantFailed'), text: '' }))
-          .finally(() => setBusy(false))
+          .catch(() => {
+            if (epoch.current === generation) setError({ message: t('assistantFailed'), text: '' })
+          })
+          .finally(() => {
+            if (epoch.current === generation) setBusy(false)
+          })
       }
-      const shown = pending === null ? rows : [...rows, { id: 'pending', role: 'user', text: pending.text }]
-      const hint = thinking && lastRole !== 'assistant' ? t('assistantThinking') : ''
+      const shown = [...view.rows]
+      if (view.live !== '') shown.push({ id: 'live', role: 'assistant', text: view.live, status: 'streaming' })
+      shown.push(...view.queue)
+      for (const item of pending.filter(pendingVisible)) {
+        shown.push({ id: 'pending-' + item.id, role: 'user', text: item.text, status: item.accepted ? 'queued' : 'sending' })
+      }
+      const displayedError = error?.requestId !== undefined && !pendingVisible({ id: error.requestId }) ? null : error
+      const badge = view.reconnecting ? 'assistantReconnecting' : thinking ? 'assistantWorking' : view.queue.length > 0 ? 'assistantQueued' : null
       // The `/` menu is a leading-token trigger, the way the native composer's
       // is: it belongs to the command name being typed and closes when the
       // reader types past it into the argument.
@@ -4589,12 +5075,12 @@ window.__ModuleLoader__.load({
         h('header', { className: 'dsh-comfyui-dock-head' },
           h('div', { className: 'dsh-comfyui-dock-title' },
             h('strong', null, t('assistant')),
-            thinking ? h('span', { className: 'dsh-comfyui-dock-badge' }, t('assistantWorking')) : null,
+            badge === null ? null : h('span', { className: 'dsh-comfyui-dock-badge', role: 'status' }, t(badge)),
           ),
           h('button', {
             type: 'button',
             className: 'dsh-comfyui-dock-new',
-            disabled: busy,
+            disabled: busy || sessionId === null,
             onClick: startNew,
           }, t('assistantNew')),
           h('button', {
@@ -4602,7 +5088,7 @@ window.__ModuleLoader__.load({
             className: 'dsh-comfyui-dock-toggle',
             'aria-label': open ? t('assistantClose') : t('assistant'),
             title: open ? t('assistantClose') : t('assistant'),
-            onClick: () => setOpen(value => !value),
+            onClick: onToggle,
           }, open ? h('svg', {
             width: 17, height: 17, viewBox: '0 0 16 16', fill: 'none',
             stroke: 'currentColor', strokeWidth: 1.2,
@@ -4613,20 +5099,20 @@ window.__ModuleLoader__.load({
           ) : t('assistant')),
         ),
         open ? h('div', { className: 'dsh-comfyui-dock-log', ref: logRef, onScroll },
-          truncated && shown.length > 0
+          view.truncated && shown.length > 0
             ? h('p', { className: 'dsh-comfyui-dock-truncated' }, t('truncated'))
             : null,
-          shown.length === 0 && !thinking
+          shown.length === 0 && !thinking && !view.reconnecting
             ? h('div', { className: 'dsh-comfyui-dock-emptyblock' },
               h('p', { className: 'dsh-comfyui-dock-empty' }, t('assistantEmpty')),
               h('p', { className: 'dsh-comfyui-dock-hint' }, t('assistantHint')))
             : shown.map(row => h(DockRow, { key: row.id, row, t })),
-          thinking ? h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'assistant', 'data-thinking': 'true' },
+          thinking && view.live === '' ? h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'assistant', 'data-thinking': 'true' },
             h('div', { className: 'dsh-comfyui-thinking' },
               h('span', { className: 'dsh-comfyui-thinking-dot' }),
               h('span', { className: 'dsh-comfyui-thinking-dot' }),
               h('span', { className: 'dsh-comfyui-thinking-dot' }),
-              h('span', { className: 'dsh-comfyui-thinking-label' }, hint.length > 0 ? hint : t('assistantSending')))) : null,
+              h('span', { className: 'dsh-comfyui-thinking-label' }, t('assistantThinking')))) : null,
         ) : null,
         open ? h('button', {
           type: 'button',
@@ -4637,13 +5123,13 @@ window.__ModuleLoader__.load({
         open && note !== null
           ? h('div', { className: 'dsh-comfyui-dock-note', 'data-tone': note.tone }, note.text)
           : null,
-        open && error !== null ? h('div', { className: 'dsh-comfyui-dock-error' },
-          h('span', { className: 'dsh-comfyui-dock-error-text' }, error.message),
-          error.text.length > 0 && !busy
+        open && displayedError !== null ? h('div', { className: 'dsh-comfyui-dock-error' },
+          h('span', { className: 'dsh-comfyui-dock-error-text' }, displayedError.message),
+          displayedError.text.length > 0 && !busy
             ? h('button', {
               type: 'button',
               className: 'dsh-comfyui-dock-retry',
-              onClick: () => { void admit(error.text, { retry: true }) },
+              onClick: () => { void admit(displayedError.text, { retry: true, requestId: displayedError.requestId }) },
             }, t('retry'))
             : null) : null,
         open ? h('div', {
@@ -4743,20 +5229,29 @@ window.__ModuleLoader__.load({
     }
     /** Main column: the editor for the desk session, and that session's composer. */
     function Desk() {
-      const [sessionId, setSessionId] = useState(null)
+      const [{ sessionId, carry }, setSession] = useState({ sessionId: null, carry: null })
+      const [open, setOpen] = useState(true)
       const [failed, setFailed] = useState(null)
+      const onSession = useCallback((id, draft = null) => {
+        setSession(current => current.sessionId === sessionId && id !== sessionId ? { sessionId: id, carry: draft } : current)
+      }, [sessionId])
       useEffect(() => {
-        let gone = false
-        fetch(DESK_URL)
+        const controller = new AbortController()
+        const read = () => fetch(DESK_URL, { signal: controller.signal })
           .then(response => response.json())
           .then(body => {
-            if (gone) return
-            if (body?.ok === true && typeof body.sessionId === 'string') setSessionId(body.sessionId)
+            if (controller.signal.aborted) return
+            if (body?.ok === true && typeof body.sessionId === 'string') onSession(body.sessionId)
             else setFailed(typeof body?.error === 'string' ? body.error : deskT('assistantFailed'))
           })
-          .catch(() => { if (!gone) setFailed(deskT('assistantFailed')) })
-        return () => { gone = true }
-      }, [])
+          .catch(() => { if (!controller.signal.aborted) setFailed(deskT('assistantFailed')) })
+        if (sessionId === null) void read()
+        window.addEventListener('focus', read)
+        return () => {
+          controller.abort()
+          window.removeEventListener('focus', read)
+        }
+      }, [onSession, sessionId])
       return h('div', { className: 'dsh-comfyui-desk' },
         sessionId === null
           ? h('div', { className: 'dsh-comfyui-panel' },
@@ -4764,7 +5259,14 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsh-comfyui-notice' }, failed ?? deskT('loading')),
           )
           : h(ComfyPanel, { key: sessionId, sessionId, t: deskT }),
-        h(AssistantDock, { t: deskT, sessionId, onSession: setSessionId }),
+        h(AssistantDock, {
+          t: deskT,
+          sessionId,
+          open,
+          onToggle: () => setOpen(value => !value),
+          carry,
+          onSession,
+        }),
       )
     }
 
@@ -4772,7 +5274,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu },
+      __ops: { applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that

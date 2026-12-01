@@ -19,6 +19,7 @@ const LAYERS = [
   ['module', [
     'test/commands.mjs',
     'test/session-store.mjs',
+    'test/storage.mjs',
     'test/run-tracker.mjs',
     'test/service-controller.mjs',
     'test/client-ops.mjs',

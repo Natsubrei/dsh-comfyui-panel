@@ -8,6 +8,9 @@
  * three sides of `apply()` each deleting their own map entry.
  */
 import { sanitizeSemantic, stripViewState } from './projection.js'
+import { SETTLED_RUN_STATUSES } from './run-tracker.js'
+
+const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
 
 /**
  * @typedef {object} SessionState
@@ -84,15 +87,25 @@ import { sanitizeSemantic, stripViewState } from './projection.js'
  * @property {PanelEvent | null} latest - the last event the panel reported.
  * @property {Map<string, RunRecord>} runs - runs built from those events.
  * @property {Map<string, RunRecord>} hostRuns - runs the Host polled itself.
- * @property {string | null} hostLatest - the newest host-tracked prompt.
+ * @property {{ promptId: string, order: SubmissionOrder } | null} submission - the newest known submission.
+ *
+ * @typedef {{ at: number, number: number | null, createdAt?: number, base?: number }} SubmissionOrder
+ *
+ * One ComfyUI process shares a `base`. `beginSubmission` captures the counter
+ * before a request is sent, so responses that return out of order stay in that
+ * process instead of looking like a restart.
+ * @typedef {{ generationId: number, base: number | undefined, highAtStart: number }} SubmissionTicket
  *
  * @typedef {Map<string, { from: number, used: number }>} SeedCursor
  *
  * @typedef {object} SessionStore
  * @property {(sessionId: string) => SessionState | undefined} get
  * @property {(record: PersistedSession) => void} restore
- * @property {(sessionId: string, body: StateSyncBody) => { ok: true, state: SessionState } | { ok: false, error: string }} sync
+ * @property {(sessionId: string, body: StateSyncBody) => { ok: true, accepted: boolean, state: SessionState } | { ok: false, error: string }} sync
  * @property {(sessionId: string, name: string) => void} rename
+ * @property {(sessionId: string, clientId: unknown) => boolean} isPanelClient
+ * @property {() => SubmissionTicket} beginSubmission
+ * @property {(sessionId: string, promptId: string, order: SubmissionOrder, ticket?: SubmissionTicket) => void} noteSubmission
  * @property {(sessionId: string, event: PanelEvent) => void} recordEvent
  * @property {(sessionId: string, record: RunRecord) => void} mergeRun
  * @property {(sessionId: string) => { latest: PanelEvent | null, run: RunRecord | null }} latestRun
@@ -126,6 +139,13 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
   const sessionTools = new Map()
   /** @type {Map<string, ReturnType<typeof setTimeout>>} */
   const persistTimers = new Map()
+  /**
+   * Queue numbers restart with the ComfyUI process. The generation is the
+   * process currently issuing numbers; `high` is the largest `|number|` it
+   * has issued.
+   * @type {{ id: number, base: number | undefined, high: number }}
+   */
+  let generation = { id: 0, base: undefined, high: 0 }
 
   /**
    * The record the tools read, or undefined before the first sync.
@@ -149,7 +169,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
    *
    * @param {string} sessionId - the session that synced.
    * @param {StateSyncBody} body - the parsed bridge body.
-   * @returns {{ ok: true, state: SessionState } | { ok: false, error: string }} the stored record, or why the body was refused.
+   * @returns {{ ok: true, accepted: boolean, state: SessionState } | { ok: false, error: string }} the current record and whether this snapshot was accepted, or why the body was refused.
    */
   function sync(sessionId, body) {
     // View-only canvas state (zoom/pan) is not an edit; drop it before the
@@ -164,7 +184,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     // the newer push already stored — the page will not send it again.
     const pushedAt = typeof body?.pushedAt === 'number' && Number.isFinite(body.pushedAt) ? body.pushedAt : null
     if (previous !== undefined && pushedAt !== null && previous.pushedAt != null && pushedAt < previous.pushedAt) {
-      return { ok: true, state: previous }
+      return { ok: true, accepted: false, state: previous }
     }
     // The panel reports the name its editor would save under, but only when
     // that name changed: a canvas whose frontend has no file yet sends no
@@ -260,7 +280,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     }
     sessions.set(sessionId, state)
     if (changed || renamed) schedulePersist(sessionId)
-    return { ok: true, state }
+    return { ok: true, accepted: true, state }
   }
 
   /**
@@ -321,136 +341,153 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
   }
 
   /**
-   * Fold one panel event into the session's run record.
-   * @param {string} sessionId - the session the event was reported for.
+   * @param {string} sessionId - the session that synced the editor.
+   * @param {unknown} clientId - the socket identified by an upstream queue or history entry.
+   */
+  function isPanelClient(sessionId, clientId) {
+    if (typeof clientId !== 'string' || sessions.get(sessionId)?.clientId !== clientId) return false
+    for (const [otherId, state] of sessions) {
+      if (otherId !== sessionId && state.clientId === clientId) return false
+    }
+    return true
+  }
+
+  /** @param {string} sessionId */
+  function runBucket(sessionId) {
+    let bucket = progress.get(sessionId)
+    if (bucket === undefined) {
+      bucket = { latest: null, runs: new Map(), hostRuns: new Map(), submission: null }
+      progress.set(sessionId, bucket)
+    }
+    return bucket
+  }
+
+  /**
+   * Capture the process generation before a prompt request is sent.
+   * @returns {SubmissionTicket} the counter a later response must be stamped with.
+   */
+  function beginSubmission() {
+    return { generationId: generation.id, base: generation.base, highAtStart: generation.high }
+  }
+
+  /**
+   * Assign the process `base` for one submission.
+   *
+   * A response that was already in flight keeps the generation it started in,
+   * even when its queue number is lower than one recorded while it waited.
+   * A number that goes backwards after that high water was already visible is
+   * a new ComfyUI process: its `base` is this submission's own time, so it
+   * sorts after the previous process instead of losing to a stale number.
+   * @param {SubmissionOrder} order - host stamp plus whatever ComfyUI returned.
+   * @param {SubmissionTicket} [ticket] - taken at send time; observations omit it.
+   * @returns {SubmissionOrder} the order, with `base` set.
+   */
+  function stampOrder(order, ticket) {
+    const number = typeof order.number === 'number' && Number.isFinite(order.number) ? order.number : null
+    const abs = number === null ? null : Math.abs(number)
+    const time = order.createdAt ?? order.at
+    if (order.createdAt !== undefined && generation.base !== undefined && order.createdAt < generation.base) {
+      return { ...order, number, base: order.createdAt }
+    }
+    if (ticket !== undefined && order.createdAt === undefined && generation.id > 1 && ticket.generationId < generation.id) {
+      return { ...order, number, base: ticket.base ?? order.at }
+    }
+    if (generation.base === undefined) {
+      generation = { id: 1, base: time, high: abs ?? 0 }
+    } else if (abs !== null && abs > generation.high) {
+      generation.high = abs
+    } else if (ticket !== undefined && abs !== null && abs < generation.high
+      && ticket.generationId === generation.id && ticket.highAtStart >= generation.high) {
+      generation = { id: generation.id + 1, base: time, high: abs }
+    }
+    return { ...order, number, base: generation.base }
+  }
+
+  /**
+   * @param {string} sessionId - the owning session.
+   * @param {string} promptId - the accepted or first verified prompt.
+   * @param {SubmissionOrder} order - submission metadata from ComfyUI when available.
+   * @param {SubmissionTicket} [ticket] - present when this Host sent the prompt.
+   */
+  function noteSubmission(sessionId, promptId, order, ticket) {
+    const stamped = stampOrder(order, ticket)
+    const bucket = runBucket(sessionId)
+    const previous = bucket.submission
+    if (previous === null || submissionOrder(stamped, previous.order) >= 0) {
+      bucket.submission = { promptId, order: stamped }
+    }
+  }
+
+  /**
+   * Fold one verified panel event into the run record.
+   * @param {string} sessionId - the owning session.
    * @param {PanelEvent} event - a normalized event.
    */
   function recordEvent(sessionId, event) {
-    let bucket = progress.get(sessionId)
-    if (bucket === undefined) {
-      bucket = { latest: null, runs: new Map(), hostRuns: new Map(), hostLatest: null }
-      progress.set(sessionId, bucket)
+    const bucket = runBucket(sessionId)
+    if (event.promptId === null) {
+      bucket.latest = event
+      return
     }
+    const host = bucket.hostRuns.get(event.promptId)
+    if (host !== undefined && SETTLED_RUN_STATUSES.has(host.status)) return
+    const previous = bucket.runs.get(event.promptId)
+    if (previous !== undefined && PANEL_TERMINAL_STATUSES.has(previous.status)) return
+    const status = event.kind === 'execution_success' ? 'success'
+      : event.kind === 'execution_error' ? 'error'
+        : event.kind === 'execution_interrupted' ? 'interrupted' : 'running'
     bucket.latest = event
-    if (event.promptId === null) return
-    let run = bucket.runs.get(event.promptId)
-    if (run === undefined) {
-      run = {
-        promptId: event.promptId,
-        status: 'queued',
-        startedAt: null,
-        updatedAt: event.at,
-        node: null,
-        value: null,
-        max: null,
-        error: null,
-      }
-      bucket.runs.set(event.promptId, run)
-    }
-    run.updatedAt = event.at
-    if (event.kind === 'execution_start') {
-      run.status = 'running'
-      run.startedAt ??= event.at
-    } else if (event.kind === 'execution_success') {
-      run.status = 'success'
-      run.value = null
-      run.max = null
-    } else if (event.kind === 'execution_error') {
-      run.status = 'error'
-      run.error = event.error
-    } else if (event.kind === 'execution_interrupted') {
-      run.status = 'interrupted'
-    } else if (event.kind === 'executing') {
-      // A run can be joined after `execution_start` went out: the panel was
-      // reloading, or the editor's socket reconnected mid-run. Anything that
-      // only happens during a run proves it is running, so the record does not
-      // keep claiming "queued" until the success event arrives.
-      if (run.status === 'queued') {
-        run.status = 'running'
-        run.startedAt ??= event.at
-      }
-      run.node = event.node
-    } else if (event.kind === 'progress' || event.kind === 'executed') {
-      if (run.status === 'queued') {
-        run.status = 'running'
-        run.startedAt ??= event.at
-      }
-      run.node = event.node ?? run.node
-      if (event.kind === 'progress') {
-        run.value = event.value
-        run.max = event.max
-      }
-    }
-    while (bucket.runs.size > 20) {
-      const oldest = bucket.runs.keys().next().value
-      bucket.runs.delete(oldest)
-    }
+    rememberRun(bucket, bucket.runs, {
+      promptId: event.promptId,
+      status,
+      startedAt: previous?.startedAt ?? (status === 'running' ? event.at : null),
+      updatedAt: event.at,
+      node: event.kind === 'executing' ? event.node : (event.node ?? previous?.node ?? null),
+      value: event.kind === 'progress' ? event.value : (status === 'success' ? null : (previous?.value ?? null)),
+      max: event.kind === 'progress' ? event.max : (status === 'success' ? null : (previous?.max ?? null)),
+      error: status === 'error' ? event.error : null,
+    })
   }
 
   /**
-   * Fold a host-tracked run into the session, beside the panel's own records.
-   *
-   * The panel stays canonical where it reported the same prompt: a run built
-   * from its events keeps its node and step fields, and `runFor` returns it.
-   * The host record fills `latestRun` only when the panel reported no run, so a
-   * closed panel does not make a session look like it never started one.
-   *
-   * @param {string} sessionId - the session that queued the run.
+   * @param {string} sessionId - the owning session.
    * @param {RunRecord} record - the tracker's current record.
    */
   function mergeRun(sessionId, record) {
-    if (!isObject(record) || typeof record.promptId !== 'string' || record.promptId.length === 0) return
-    let bucket = progress.get(sessionId)
-    if (bucket === undefined) {
-      bucket = { latest: null, runs: new Map(), hostRuns: new Map(), hostLatest: null }
-      progress.set(sessionId, bucket)
-    }
-    const previous = bucket.hostRuns.get(record.promptId)
-    bucket.hostRuns.set(record.promptId, {
-      promptId: record.promptId,
-      status: typeof record.status === 'string' ? record.status : (previous?.status ?? 'queued'),
-      startedAt: typeof record.startedAt === 'number' ? record.startedAt : (previous?.startedAt ?? null),
-      updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : Date.now(),
-      node: record.node ?? previous?.node ?? null,
-      value: record.value ?? previous?.value ?? null,
-      max: record.max ?? previous?.max ?? null,
-      error: record.error ?? null,
-      outputs: record.outputs ?? previous?.outputs ?? null,
-    })
-    // "Latest" means the most recently started run, so only the first record
-    // for a prompt can claim it: a slow poll for an older run must not make
-    // that run the default again. Every watch emits its queued record before
-    // the next watch starts, which keeps this order equal to start order.
-    if (previous === undefined) bucket.hostLatest = record.promptId
-    while (bucket.hostRuns.size > 20) {
-      const oldest = bucket.hostRuns.keys().next().value
-      bucket.hostRuns.delete(oldest)
-    }
-    if (!bucket.hostRuns.has(bucket.hostLatest)) bucket.hostLatest = null
+    const bucket = runBucket(sessionId)
+    rememberRun(bucket, bucket.hostRuns, record)
   }
 
   /**
-   * The last event the panel reported, with the run it belongs to.
    * @param {string} sessionId - the session to read.
-   * @returns {{ latest: PanelEvent | null, run: RunRecord | null }} the latest event and its run.
+   * @returns {{ latest: PanelEvent | null, run: RunRecord | null }} the last accepted panel event and the newest submission's state.
    */
   function latestRun(sessionId) {
     const bucket = progress.get(sessionId)
-    if (bucket === undefined) return { latest: null, run: null }
-    let run = bucket.latest?.promptId == null ? null : (bucket.runs.get(bucket.latest.promptId) ?? null)
-    if (run === null && bucket.hostLatest !== null) run = bucket.hostRuns.get(bucket.hostLatest) ?? null
-    return { latest: bucket.latest, run }
+    const promptId = bucket?.submission?.promptId
+    return { latest: bucket?.latest ?? null, run: promptId === undefined ? null : runFor(sessionId, promptId) }
   }
 
   /**
    * @param {string} sessionId - the session to read.
    * @param {string} promptId - the run to look up.
-   * @returns {RunRecord | null} that run, when the panel or the Host reported one.
+   * @returns {RunRecord | null} the strongest state observed for the prompt.
    */
   function runFor(sessionId, promptId) {
     const bucket = progress.get(sessionId)
-    if (bucket === undefined) return null
-    return bucket.runs.get(promptId) ?? bucket.hostRuns.get(promptId) ?? null
+    const panel = bucket?.runs.get(promptId) ?? null
+    const host = bucket?.hostRuns.get(promptId) ?? null
+    if (panel === null || host === null) return panel ?? host
+    if (SETTLED_RUN_STATUSES.has(host.status)) {
+      return {
+        ...host,
+        startedAt: panel.startedAt ?? host.startedAt,
+        node: panel.node ?? host.node,
+        value: host.status === 'completed' ? null : panel.value,
+        max: host.status === 'completed' ? null : panel.max,
+      }
+    }
+    return { ...panel, startedAt: panel.startedAt ?? host.startedAt }
   }
 
   /**
@@ -527,6 +564,9 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     restore,
     sync,
     rename,
+    isPanelClient,
+    beginSubmission,
+    noteSubmission,
     recordEvent,
     mergeRun,
     latestRun,
@@ -538,6 +578,43 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     release,
     close,
   }
+}
+
+/**
+ * `number` is ComfyUI's submission sequence. A front-of-queue prompt uses its
+ * negative value, and the counter restarts when the process does. `base` is a
+ * millisecond origin shared by one process, so numbers still order concurrent
+ * out-of-order responses, while a later base beats a stale high number.
+ * When an editor run supplies `create_time`, compare it with the other run's
+ * submission time if needed. This also orders an editor run submitted after
+ * a restart that the Host has not yet seen through its own `/prompt` call.
+ * @param {SubmissionOrder} a
+ * @param {SubmissionOrder} b
+ */
+function submissionOrder(a, b) {
+  if (a.base !== undefined && b.base !== undefined && a.base !== b.base) {
+    return a.base - b.base
+  }
+  if (a.createdAt !== undefined || b.createdAt !== undefined) {
+    const elapsed = (a.createdAt ?? a.at) - (b.createdAt ?? b.at)
+    if (elapsed !== 0) return elapsed
+  }
+  if (a.number !== null && b.number !== null && a.number !== b.number) {
+    return Math.abs(a.number) - Math.abs(b.number)
+  }
+  return a.at - b.at
+}
+
+/**
+ * @param {RunBucket} bucket
+ * @param {Map<string, RunRecord>} records
+ * @param {RunRecord} record
+ */
+function rememberRun(bucket, records, record) {
+  records.set(record.promptId, record)
+  if (records.size <= 20) return
+  const oldest = [...records.keys()].find(id => id !== bucket.submission?.promptId)
+  if (oldest !== undefined) records.delete(oldest)
 }
 
 /**

@@ -3,7 +3,7 @@
  * into it are the whole interface. The Host services are fakes.
  */
 import assert from 'node:assert/strict'
-import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows } from '../desk.js'
+import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from '../desk.js'
 
 {
   const calls = []
@@ -174,5 +174,32 @@ import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows 
   assert.equal(trimmed.length, 40)
   assert.equal(trimmed[0].id, '6')
   assert.equal(trimmed.at(-1).id, '45')
+}
+
+{
+  // A failed or cancelled turn is a note, not an open reply. A later boundary
+  // wins, and a clean ending leaves no note while still closing the turn.
+  const records = [
+    { type: 'event', event: { type: 'turn/start', seq: 1, data: { turn: 1 } } },
+    { type: 'event', event: { type: 'user/message', seq: 2, data: {
+      role: 'user', source: { kind: 'user', rpcId: 'req-1' },
+      content: [{ type: 'text', text: 'set steps to 20' }],
+    } } },
+    { type: 'event', event: { type: 'turn/end', seq: 3, data: {
+      turn: 1, reason: { kind: 'error', error: { message: 'the model refused' } },
+    } } },
+    { type: 'event', event: { type: 'turn/start', seq: 4, data: { turn: 2 } } },
+    { type: 'event', event: { type: 'turn/end', seq: 5, data: { turn: 2, reason: { kind: 'aborted' } } } },
+    { type: 'event', event: { type: 'turn/start', seq: 6, data: { turn: 3 } } },
+    { type: 'event', event: { type: 'turn/end', seq: 7, data: { turn: 3, reason: { kind: 'completed' } } } },
+  ]
+  assert.deepEqual(transcriptRows(records), [
+    { id: '2', role: 'user', text: 'set steps to 20', rpcId: 'req-1' },
+    { id: '3', role: 'turn', status: 'error', text: 'the model refused' },
+    { id: '5', role: 'turn', status: 'aborted', text: '' },
+  ])
+  assert.deepEqual(transcriptTurn(records), { seq: 7, running: false })
+  assert.deepEqual(transcriptTurn(records.slice(0, 1)), { seq: 1, running: true })
+  assert.equal(transcriptTurn([]), null)
 }
 console.log('desk test passed')

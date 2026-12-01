@@ -147,6 +147,7 @@ const tables = new Map([
   ['workflows', new Map()],
   ['settings', new Map()],
   ['desk', new Map()],
+  ['run_owners', new Map()],
 ])
 /** @type {any} */
 let openedSpec
@@ -201,12 +202,13 @@ const post = (path, body) => shared.fetch(new Request(`http://host${path}`, {
  * @param {string} name - registered tool name.
  * @param {Record<string, unknown>} args - tool arguments.
  * @param {string} callId - correlation id for the batch.
+ * @param {AbortSignal} [signal] - cancellation or the default test budget.
  * @returns {Promise<any>} the canonical execution result.
  */
-async function callTool(name, args, callId) {
+async function callTool(name, args, callId, signal = AbortSignal.timeout(5000)) {
   const batch = await ctx.tools.execute({
     calls: [{ type: 'tool-call', id: callId, name, arguments: JSON.stringify(args) }],
-    signal: AbortSignal.timeout(5000),
+    signal,
     agent,
   })
   const outcome = batch.results[0]
@@ -252,6 +254,7 @@ try {
     'comfyui_edit',
     'comfyui_graph_read',
     'comfyui_node_info',
+    'comfyui_outputs',
     'comfyui_progress',
     'comfyui_run',
     'comfyui_screenshot',
@@ -389,6 +392,20 @@ try {
     /confirm/,
   )
 
+  const controller = new AbortController()
+  const cancelledEdit = callTool('comfyui_edit', { operations: [{ op: 'remove_node', id: 1 }] }, 'contract-edit-abort', controller.signal)
+  const cancelled = assert.rejects(cancelledEdit, /abort|cancel/i)
+  await new Promise(resolve => setImmediate(resolve))
+  controller.abort()
+  await cancelled
+  const afterCancellation = await post('/api/comfyui/commands/poll', { sessionId: SESSION_ID, timeoutMs: 1000 })
+  assert.equal((await afterCancellation.json()).command, null, 'DSH tool cancellation retracts a queued edit')
+
+  await assert.rejects(
+    callTool('comfyui_outputs', { promptId: 'unowned', mode: 'metadata' }, 'contract-outputs-unowned'),
+    /session/i,
+  )
+
   // ── The digest lands in the agent's runtime context, not the global one ──
   const assembly = await ctx.systemPrompt.assemble({ scope: agent })
   const snapshot = renderContextSnapshot(assembly)
@@ -440,6 +457,66 @@ try {
   assert.equal(deskNoTranscript.status, 502)
   assert.match(deskNoTranscriptBody.error, /No session service is available/)
 
+  // The read-only binding. Native follow is simulated in client-ops; this is
+  // the real route, and it must not create or resume a session to answer.
+  const currentBefore = await shared.fetch(new Request('http://host/api/comfyui/desk?current=1'), ctx.connection.browserPeer)
+  assert.equal(currentBefore.status, 200)
+  assert.deepEqual(await currentBefore.json(), { ok: true, sessionId: null, current: true })
+
+  const deskCalls = []
+  let deskRunning = false
+  ctx.provide('sessionController', {
+    async create() {
+      deskCalls.push('create')
+      return { sessionId: 'contract-desk' }
+    },
+    async resolveAgent(sessionId) {
+      deskCalls.push('resolve')
+      return { agent: { id: sessionId } }
+    },
+    async rename() {
+      return { title: 'ComfyUI', seq: 1 }
+    },
+    async events() {
+      return { hasMore: false, cursor: 12, records: [] }
+    },
+    async state() {
+      return {
+        cursor: 12,
+        running: deskRunning,
+        queue: [
+          {
+            id: 'msg-1', rpcId: 'rpc-1', placement: 'queued',
+            content: [{ type: 'text', text: 'queued line' }, { type: 'image' }],
+          },
+          { id: 'ctx-1', placement: 'context', content: [{ type: 'text', text: 'hidden' }] },
+        ],
+      }
+    },
+  })
+  const deskOpened = await shared.fetch(new Request('http://host/api/comfyui/desk'), ctx.connection.browserPeer)
+  const deskOpenedBody = await deskOpened.json()
+  assert.equal(deskOpened.status, 200)
+  assert.equal(deskOpenedBody.sessionId, 'contract-desk')
+  const resumesAfterOpen = deskCalls.filter(call => call === 'resolve').length
+  assert.ok(resumesAfterOpen >= 1)
+  const currentBound = await shared.fetch(new Request('http://host/api/comfyui/desk?current=1'), ctx.connection.browserPeer)
+  assert.deepEqual(await currentBound.json(), { ok: true, sessionId: 'contract-desk', current: true })
+  assert.equal(deskCalls.filter(call => call === 'resolve').length, resumesAfterOpen, 'current=1 must not resume the agent')
+  const deskState = await shared.fetch(new Request('http://host/api/comfyui/desk/transcript'), ctx.connection.browserPeer)
+  const deskStateBody = await deskState.json()
+  assert.equal(deskState.status, 200)
+  assert.equal(deskStateBody.sessionId, 'contract-desk')
+  assert.equal(deskStateBody.state.cursor, 12)
+  assert.equal(deskStateBody.state.running, false)
+  assert.deepEqual(deskStateBody.state.queue, [{
+    id: 'msg-1', rpcId: 'rpc-1', placement: 'queued', content: [{ type: 'text', text: 'queued line' }],
+  }])
+  deskRunning = true
+  const deskRunningBody = await (await shared.fetch(new Request('http://host/api/comfyui/desk/transcript'), ctx.connection.browserPeer)).json()
+  assert.equal(deskRunningBody.state.running, true)
+  assert.equal(deskRunningBody.state.cursor, 12)
+
   const statusResponse = await shared.fetch(new Request(
     'http://host/api/comfyui/service',
   ), ctx.connection.browserPeer)
@@ -448,13 +525,25 @@ try {
   assert.equal(statusBody.settings.cwd, tempDir)
   assert.equal(statusBody.health, false)
 
+  const claimPoll = post('/api/comfyui/commands/poll', { sessionId: SESSION_ID, timeoutMs: 1000 })
+  await new Promise(resolve => setImmediate(resolve))
+  const claimedEdit = callTool('comfyui_edit', { operations: [{ op: 'remove_node', id: 1 }] }, 'contract-edit-unload')
+  const rejectedEdit = assert.rejects(claimedEdit, /unloaded after the panel took the command/)
+  assert.ok((await (await claimPoll).json()).command?.id)
+  const parked = post('/api/comfyui/commands/poll', { sessionId: SESSION_ID, timeoutMs: 25000 })
+  await new Promise(resolve => setImmediate(resolve))
+  await pluginFiber.dispose()
+  await rejectedEdit
+  assert.equal((await (await parked).json()).command, null, 'unload releases delivered fetches')
+  assert.deepEqual(ctx.tools.schemas(agent).map(tool => tool.name), [])
+
   // The temp fixture must not be handed to a real supervisor by accident.
   assert.ok(tempDir.startsWith(resolve(tmpdir()) + sep))
   console.log('dsh contract test passed')
 } finally {
   if (workflowDir !== undefined) await rm(workflowDir, { recursive: true, force: true })
   if (tempDir !== undefined) await rm(tempDir, { recursive: true, force: true })
-  await pluginFiber.dispose().catch(() => {})
+  await Promise.resolve(pluginFiber.dispose()).catch(() => {})
   await scopeFiber.dispose().catch(() => {})
   await connectionFiber.dispose().catch(() => {})
   await executorFiber.dispose().catch(() => {})

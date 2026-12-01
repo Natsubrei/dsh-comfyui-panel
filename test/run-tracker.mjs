@@ -317,4 +317,75 @@ function scripted(steps) {
   assert.equal(queueHas('prompt-a', 'prompt-a'), false)
 }
 
+// Deleting a prompt that never started is cancelled only when the caller
+// confirms and both queue and history are empty. A prompt that already
+// started stays running until history says otherwise.
+{
+  const clock = createClock()
+  let confirms = 0
+  const script = scripted([
+    { ok: true, status: 200, data: { queue_running: [], queue_pending: [[1, 'p-del', {}, {}, []]] } },
+    { ok: true, status: 200, data: { queue_running: [], queue_pending: [] } },
+    { ok: true, status: 200, data: {} },
+    { ok: true, status: 200, data: { queue_running: [], queue_pending: [] } },
+    { ok: true, status: 200, data: {} },
+    { ok: true, status: 200, data: { queue_running: [[2, 'p-ran', {}, {}, []]], queue_pending: [] } },
+    { ok: true, status: 200, data: { queue_running: [], queue_pending: [] } },
+    { ok: true, status: 200, data: {} },
+  ])
+  const tracker = createRunTracker({
+    fetchJson: script.fetchJson,
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+  })
+  const confirm = () => { confirms += 1; return true }
+  tracker.watch('s1', 'p-del')
+  assert.equal((await tracker.refresh('p-del')).status, 'queued')
+  const removed = await tracker.refresh('p-del', confirm)
+  assert.equal(removed.status, 'cancelled')
+  assert.equal(confirms, 1)
+  assert.equal(clock.pending(), 0, 'a confirmed deletion stops the poll')
+
+  tracker.watch('s1', 'p-quiet')
+  const quiet = await tracker.refresh('p-quiet', () => { confirms += 1; return false })
+  assert.equal(quiet.status, 'queued', 'absence without confirmation stays queued')
+  assert.equal(confirms, 2)
+  assert.equal(clock.pending(), 1)
+
+  tracker.watch('s1', 'p-ran')
+  assert.equal((await tracker.refresh('p-ran')).status, 'running')
+  const ran = await tracker.refresh('p-ran', confirm)
+  assert.equal(ran.status, 'running', 'a prompt that already started is not cancelled just because it left the queue')
+  assert.equal(confirms, 2, 'deletion is not asked for a prompt that already started')
+  assert.equal(clock.pending(), 2)
+  tracker.stop()
+}
+
+// A confirmed cancellation stays cancelled. Queue deletion does not write
+// history, and a later poll must not turn the absence back into "queued".
+{
+  const clock = createClock()
+  const script = scripted([
+    { ok: true, status: 200, data: { queue_running: [], queue_pending: [[1, 'p-stay', {}, {}, []]] } },
+    { ok: true, status: 200, data: { queue_running: [], queue_pending: [] } },
+    { ok: true, status: 200, data: {} },
+    { ok: true, status: 200, data: { queue_running: [[1, 'p-stay', {}, {}, []]], queue_pending: [] } },
+  ])
+  const tracker = createRunTracker({
+    fetchJson: script.fetchJson,
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+  })
+  tracker.watch('s1', 'p-stay')
+  assert.equal((await tracker.refresh('p-stay')).status, 'queued')
+  assert.equal((await tracker.refresh('p-stay', () => true)).status, 'cancelled')
+  assert.equal(clock.pending(), 0, 'cancellation stops the poll')
+  const again = await tracker.refresh('p-stay', () => true)
+  assert.equal(again.status, 'cancelled', 'a later refresh does not reopen a cancelled run')
+  assert.equal(script.remaining(), 1, 'a settled cancellation is not polled again')
+  tracker.stop()
+}
+
 console.log('run tracker test passed')

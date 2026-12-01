@@ -1,11 +1,11 @@
-## Changelog
+## Summary
 
-- [ ] A change a user can see is one bullet under `## [Unreleased]` in `CHANGELOG.md`, in `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, or `Security`. Not applicable.
-
-## Frontend
-
-- [ ] A new ComfyUI frontend object or method is recorded in `dev/comfyui-bridge.md` in this change. Not applicable.
+<!-- Describe what changed and how it affects users. -->
 
 ## Checks
 
-- [ ] `npm test` passed.
+- [ ] `npm run typecheck` and `npm test` passed.
+- [ ] User-visible changes update both READMEs and `CHANGELOG.md` under `[Unreleased]`.
+- [ ] New editor dependencies include upgrade checks in `dev/comfyui-bridge.md`.
+
+<!-- Mark conditional items N/A when they do not apply. -->

@@ -1,23 +1,14 @@
 /**
- * Host-side truth for a run this plugin queued.
- *
- * ComfyUI sends execution events only to the socket that queued the prompt,
- * and that socket belongs to the panel. Once the panel closes, nothing reports
- * the run's state to the Host. This tracker polls `/queue` and `/history/{id}`
- * for the prompts `comfyui_run` queued, so `comfyui_progress` can still answer
- * after the panel is gone.
- *
- * A tick reads the queue first: an entry in `queue_running` is `running`, one
- * in `queue_pending` is `queued`. A prompt in neither is looked up in history,
- * whose record ends the run as `completed`, `error`, or `interrupted`. A failed
- * queue read keeps the last status, records the error, and retries on the next
- * tick. `maxMs` is a budget on watching, not on the run: when it expires the
- * record becomes `lost`, meaning the Host stopped looking, not that the run
- * disappeared.
+ * Host-side execution state for prompts owned by a session. The panel receives
+ * execution events while its socket is open. Queue and history polling can
+ * follow the same prompt after the panel closes.
  */
 
-/** Statuses after which a tracked prompt needs no more polls. */
-export const TERMINAL_RUN_STATUSES = new Set(['completed', 'error', 'interrupted', 'lost'])
+/** Outcomes confirmed by history or by verifying deletion from the queue. */
+export const SETTLED_RUN_STATUSES = new Set(['completed', 'error', 'interrupted', 'cancelled'])
+
+/** Statuses that end the automatic watch. An explicit refresh can recover a lost run. */
+export const TERMINAL_RUN_STATUSES = new Set([...SETTLED_RUN_STATUSES, 'lost'])
 
 /** One queue or history read. */
 const PROBE_TIMEOUT_MS = 2500
@@ -41,7 +32,7 @@ const PROBE_TIMEOUT_MS = 2500
  * @property {RunRecord} record
  * @property {number} deadline
  * @property {any} timer
- * @property {boolean} terminal
+ * @property {any} history
  * @property {string} signature
  * @property {Promise<void>} chain
  */
@@ -61,8 +52,9 @@ const PROBE_TIMEOUT_MS = 2500
  * @typedef {object} RunTracker
  * @property {(sessionId: string, promptId: string) => void} watch - start watching one queued prompt; repeat calls are no-ops.
  * @property {(sessionId: string) => void} forget - clear that session's association. Polling continues; later `onChange` calls pass a null session id.
- * @property {(promptId: string) => Promise<RunRecord | null>} refresh - poll once now and return the record; no network after the run ended or the tracker stopped.
+ * @property {(promptId: string, confirmDeletion?: () => boolean) => Promise<RunRecord | null>} refresh - poll once now. A pending deletion can be confirmed when both queue and history are empty for the prompt.
  * @property {(promptId: string) => RunRecord | null} snapshot - the last observed record, without polling.
+ * @property {(promptId: string) => any} history - the cached raw history entry, when observed.
  * @property {() => void} stop - cancel every timer.
  */
 
@@ -114,7 +106,7 @@ export function createRunTracker(options) {
       record,
       deadline: at + maxMs,
       timer: null,
-      terminal: false,
+      history: null,
       signature: '',
       chain: Promise.resolve(),
     }
@@ -143,17 +135,16 @@ export function createRunTracker(options) {
   }
 
   /**
-   * Bring one watched run up to date without waiting for its timer. Terminal
-   * and stopped records are returned as-is: their state cannot change.
+   * Bring one watched run up to date without waiting for its timer.
    * @param {string} promptId - the prompt to poll.
+   * @param {() => boolean} [confirmDeletion] - may the caller confirm an absent prompt was deleted while queued?
    * @returns {Promise<RunRecord | null>} the record after the poll, or null when this prompt was never watched.
    */
-  async function refresh(promptId) {
+  async function refresh(promptId, confirmDeletion) {
     const entry = entries.get(promptId)
     if (entry === undefined) return null
-    if (!stopped && !entry.terminal) {
-      await enqueue(entry).catch(() => {})
-      if (!stopped && !entry.terminal) schedule(entry)
+    if (!stopped && !SETTLED_RUN_STATUSES.has(entry.record.status)) {
+      await enqueue(entry, { manual: true, confirmDeletion }).catch(() => {})
     }
     return clone(entry.record)
   }
@@ -181,10 +172,11 @@ export function createRunTracker(options) {
    * Serialize work for one prompt: a timer tick and a `refresh` must not read
    * the upstream at the same time and overwrite each other's result.
    * @param {RunEntry} entry - the watched run.
+   * @param {{ manual?: boolean, confirmDeletion?: () => boolean }} [options] - explicit refresh and deletion checks.
    * @returns {Promise<void>} the queued probe.
    */
-  function enqueue(entry) {
-    const next = entry.chain.then(() => probe(entry), () => probe(entry))
+  function enqueue(entry, options) {
+    const next = entry.chain.then(() => probe(entry, options))
     entry.chain = next.then(() => undefined, () => undefined)
     return next
   }
@@ -193,7 +185,7 @@ export function createRunTracker(options) {
    * @param {RunEntry} entry - the watched run.
    */
   function schedule(entry) {
-    if (stopped || entry.terminal || entry.timer !== null) return
+    if (stopped || TERMINAL_RUN_STATUSES.has(entry.record.status) || entry.timer !== null) return
     entry.timer = setTimer(() => {
       entry.timer = null
       void enqueue(entry)
@@ -205,75 +197,64 @@ export function createRunTracker(options) {
   /**
    * One poll: queue first, history only when the prompt is in neither queue.
    * @param {RunEntry} entry - the watched run.
+   * @param {{ manual?: boolean, confirmDeletion?: () => boolean }} [options]
    */
-  async function probe(entry) {
-    if (stopped || entry.terminal) return
+  async function probe(entry, { manual = false, confirmDeletion } = {}) {
     const record = entry.record
+    if (stopped || SETTLED_RUN_STATUSES.has(record.status)) return
     const at = now()
-    // The budget bounds watching, so do not spend a request on a run the
-    // tracker is about to stop following.
-    if (at >= entry.deadline) {
+    record.updatedAt = at
+    if (!manual && at >= entry.deadline) {
       record.status = 'lost'
-      record.updatedAt = at
       finish(entry)
       return
     }
     const queue = await read('/queue')
-    if (stopped || entry.terminal) return
-    if (queue.ok !== true) {
-      // A read failure is not a run failure. Keep the last status and retry;
-      // `error` says the Host's information is stale.
-      record.error = queue.error ?? `HTTP ${queue.status}`
-      record.updatedAt = at
+    if (stopped) return
+    if (queue.ok !== true || !isQueue(queue.data)) {
+      record.error = queue.error ?? (queue.ok ? 'Invalid ComfyUI queue' : `HTTP ${queue.status}`)
       publish(entry)
       return
     }
     const location = queueLocation(queue.data, record.promptId)
-    if (location === 'running') {
-      record.status = 'running'
-      record.startedAt ??= at
+    if (location !== null) {
+      if (location === 'running') record.startedAt ??= at
+      record.status = record.startedAt === null ? location : 'running'
       record.error = null
-      record.updatedAt = at
-      publish(entry)
-      return
-    }
-    if (location === 'queued') {
-      record.status = 'queued'
-      record.error = null
-      record.updatedAt = at
       publish(entry)
       return
     }
     const history = await read(`/history/${encodeURIComponent(record.promptId)}`)
-    if (stopped || entry.terminal) return
-    if (history.ok !== true) {
-      record.error = history.error ?? `HTTP ${history.status}`
-      record.updatedAt = at
+    if (stopped) return
+    if (history.ok !== true || !isObject(history.data)) {
+      record.error = history.error ?? (history.ok ? 'Invalid ComfyUI history' : `HTTP ${history.status}`)
       publish(entry)
       return
     }
-    const settled = isObject(history.data) ? history.data[record.promptId] : null
-    if (!isObject(settled)) {
-      // The prompt left the queue but history has not caught up (or a queued
-      // prompt was cancelled, which ComfyUI does not archive). Keep the last
-      // status and look again next tick.
-      record.error = null
-      record.updatedAt = at
-      publish(entry)
+    const settled = history.data[record.promptId]
+    if (isObject(settled)) {
+      entry.history = settled
+      record.outputs = settled.outputs ?? null
+      record.status = historyStatus(settled.status)
+      record.error = record.status === 'error' ? historyError(settled.status) : null
+      finish(entry)
       return
     }
-    record.outputs = settled.outputs ?? null
-    record.status = historyStatus(settled.status)
-    record.error = record.status === 'error' ? historyError(settled.status) : null
-    record.updatedAt = at
-    finish(entry)
+    // A normal absence can be temporary. After deleting a pending prompt,
+    // absence from both endpoints confirms deletion if it never ran.
+    record.error = null
+    if (!Object.hasOwn(history.data, record.promptId) && record.startedAt === null && confirmDeletion?.() === true) {
+      record.status = 'cancelled'
+      finish(entry)
+    } else {
+      publish(entry)
+    }
   }
 
   /**
    * @param {RunEntry} entry - the watched run that settled.
    */
   function finish(entry) {
-    entry.terminal = true
     if (entry.timer !== null) {
       clearTimer(entry.timer)
       entry.timer = null
@@ -310,7 +291,14 @@ export function createRunTracker(options) {
     }
   }
 
-  return { watch, forget, refresh, snapshot, stop }
+  return {
+    watch,
+    forget,
+    refresh,
+    snapshot,
+    history: promptId => structuredClone(entries.get(promptId)?.history ?? null),
+    stop,
+  }
 }
 
 /** Return a copy: a reader must not be able to mutate the tracked record. */
@@ -330,15 +318,26 @@ function queueLocation(data, promptId) {
   return null
 }
 
+/** @param {any} data - a `/queue` response body. */
+export function isQueue(data) {
+  return isObject(data) && Array.isArray(data.queue_running) && Array.isArray(data.queue_pending)
+}
+
 /**
  * ComfyUI queue entries are `[number, prompt_id, prompt, extra_data, outputs]`.
  * @param {any} list - `queue_running` or `queue_pending`.
  * @param {string} promptId - the prompt to find.
- * @returns {boolean} whether the list holds it.
+ */
+export function queuePrompt(list, promptId) {
+  return Array.isArray(list) ? list.find(entry => Array.isArray(entry) && entry[1] === promptId) ?? null : null
+}
+
+/**
+ * @param {any} list - `queue_running` or `queue_pending`.
+ * @param {string} promptId - the prompt to find.
  */
 export function queueHas(list, promptId) {
-  if (!Array.isArray(list)) return false
-  return list.some(entry => Array.isArray(entry) && entry[1] === promptId)
+  return queuePrompt(list, promptId) !== null
 }
 
 /**
