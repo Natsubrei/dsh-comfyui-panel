@@ -36,6 +36,8 @@ If DSH was already running, restart it after the CLI install and refresh the bro
 
 Open **Latest run** in the bottom toolbar (a clock icon on narrow canvases) for this session’s ten most recent runs. It shows status, the failed node and reason, and distinguishes an unreachable ComfyUI, a run still being confirmed, and a run that can no longer be confirmed. Each page downloads up to eight saved images or videos. Images include a preview. These runs remain available after DSH restarts. The checklist button beside it checks the current workflow for missing nodes and models.
 
+![Latest run sheet showing a completed run, its output preview, and a download link](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
+
 **New** switches both the canvas and the conversation. The previous session keeps its history. If you collapse the sidebar, reopen it from the tab on the right edge of the canvas. Click the model or permission above the input to switch it. Enabling `danger-full-access` requires confirmation.
 
 Type `/` to open the command menu. Use the arrow keys to select and Escape to close it. Commands that take arguments fill the input for you to finish. Other commands run immediately.

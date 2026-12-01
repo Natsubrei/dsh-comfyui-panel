@@ -36,6 +36,8 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 点底栏的 **最近运行**（窄画布上显示为时钟图标），查看当前会话最近十次任务。它显示状态、失败节点和原因，并能区分 ComfyUI 暂时没有响应、任务仍在确认，以及已经无法确认。每页可下载八个已保存的图片或视频，图片带预览。DSH 重启后仍会找回这些任务。旁边的清单按钮可以检查当前工作流是否缺少节点或模型。
 
+![最近运行面板：运行完成状态、产物缩略图和下载入口](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
+
 右栏的 **新建** 会切换画布和对话，原会话保留历史。收起后，点画布右缘的标签恢复。点击输入框上方的模型或权限标签可切换设置，启用 `danger-full-access` 需要确认。
 
 输入 `/` 打开命令菜单。用方向键选择，按 Escape 关闭。需要参数的命令会填入输入框，其他命令直接执行。
