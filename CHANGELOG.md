@@ -11,6 +11,16 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- **Latest run** keeps this session’s ten most recent runs across a DSH restart. It shows whether ComfyUI is unreachable, still being checked, or no longer confirms the run, and downloads saved images and videos.
+- **Check workflow** reports missing node types and model inputs for the current workflow or a saved slot. Importing a workflow runs the same check.
+
+### Fixed
+
+- Continue following long queued and running prompts. The 30-minute `lost` threshold applies while ComfyUI cannot confirm the prompt.
+- Include `node_errors` in `comfyui_run` results when ComfyUI accepts a prompt with some invalid outputs.
+
 ## [0.12.0] - 2026-12-01
 
 ### Added

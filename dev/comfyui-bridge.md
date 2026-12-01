@@ -53,7 +53,11 @@ For modified-dot debugging, call `tab.changeTracker.captureCanvasState()`. The f
 
 ComfyUI sends execution events to the client associated with the queued prompt. Each sync reports the editor’s `app.api.clientId`, falling back to the iframe’s `window.name` or `sessionStorage`. `comfyui_run` uses that id as `client_id`. A different id leaves the editor without run progress, preview, and history updates even when the PNG reaches disk.
 
-The parent subscribes to the editor’s `api` `EventTarget` and forwards run events to the Host. It resubscribes when that object changes after a reload. A second WebSocket with the same client id would replace the editor connection. `mapApiEvent` normalizes `executing` (a node id), `status` (queue state), and the other event bodies.
+The parent subscribes to the editor’s `api` `EventTarget` and forwards run events to the Host. It resubscribes when that object changes after a reload. A second WebSocket with the same client id would replace the editor connection. `mapApiEvent` normalizes `executing` (a node id), `status` (queue state), and the other event bodies. Runtime failures carry a `node_id` in `execution_error`, including the copy in history.
+
+**Latest run** uses `/history/{prompt_id}` from the Host tracker. Saved files come from `outputs[*].images`, `gifs`, and `videos`. A preview fetches `/view` with `filename`, `subfolder`, `type=output`, and `preview=webp`. Download uses the same route without the preview parameter. Videos, including `SaveVideo` results stored in `images`, are downloaded without a preview.
+
+**Check workflow** reads `/object_info/{class}` for each active node type. An HTTP 200 empty object means that class is not installed. Model lists come from combo inputs on known core loaders.
 
 ## Verify after a frontend upgrade
 
@@ -61,6 +65,6 @@ The parent subscribes to the editor’s `api` `EventTarget` and forwards run eve
 2. Serialize a panned graph. Confirm `extra.ds` is present and pan and zoom leave the Host revision unchanged. Verify initial framing with a populated graph and no toast with an empty graph.
 3. In a scratch workflow, connect compatible slots with `comfyui_edit` and inspect all four endpoint fields on the input’s link. Verify that incompatible slots report a failed edit.
 4. Open a saved workflow and a temporary tab. Check `openWorkflows`, which tab `isActive` reports, and whether switching repaints the canvas and preserves edits. Verify the save prompt for a dirty file and the active tab after closing its neighbor.
-5. Queue a real run from the model and inspect the editor and Host progress for the same prompt. Follow the [manual panel checks](panel-check.md#manual-checks).
+5. Queue a real run from the model and inspect the editor and Host progress for the same prompt. Open **Latest run**, check its preview, and download an original PNG. For an execution error, verify that the sheet reports the node and the exception. Follow the [manual panel checks](panel-check.md#manual-checks).
 
 If a member moved, search the installed frontend’s `comfyui_frontend_package/static/assets/` bundle by symbol. In 1.57.1, `activeWorkflow` and `openWorkflows` are in `executionErrorStore-*.js`, `loadGraphData` is in `app-*.js`, and the save dialog is in `dialogService-*.js`. Bundle hashes vary between builds. For minified files, inspect a small slice around the matching symbol instead of printing the entire line.

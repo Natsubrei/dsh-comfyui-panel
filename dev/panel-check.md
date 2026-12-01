@@ -19,5 +19,6 @@ For one expression, use `npm run eval -- '<expression>'` with the same `--url` o
 3. Open **Settings**. The sheet sits above the bar and leaves the canvas in place. Check directory, **Start with DSH**, and **Save**. Escape and outside clicks close it.
 4. Check the stopped stage with and without a configured directory. Verify the reason, folder or installation link, and any start error and log path. A start shows elapsed time. An editor that fails to boot within 45 seconds offers **Reload**. Stop then Start replaces the iframe without a browser navigation prompt.
 5. Ask the model to queue a run, then check its `comfyui_progress` result through completion. Also try sending a second turn during a live reply and check the sidebar icon in the real page. The automated check uses synthetic editor events for progress.
+6. Open **Latest run**. Check a completed image and video run, download one original, switch to an earlier run, and page past eight outputs. Restart the Host and confirm the same run is still listed. Open the checklist button and confirm it names a missing node or model after importing a workflow that needs one.
 
 If the bar shows `Running · Bridge error`, check the Host log and the `/api/comfyui/state` request in the page’s Network panel. If live verification is unavailable, record which checks could not run.
