@@ -11,6 +11,10 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- Drag the Assistant sidebar divider or use the arrow keys to resize it. Reopening the sidebar restores the chosen width.
+
 ## [0.13.0] - 2026-12-02
 
 ### Added

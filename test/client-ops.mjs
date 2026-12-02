@@ -31,7 +31,13 @@ const mod = registered.factory(dependency => {
   if (dependency === 'react') return fakeReact
   throw new Error(`unexpected dependency "${dependency}"`)
 })
-const { applyOperation, coerceWidgetValue, en, zh, parseMarkdown, parseInline, renderInline, renderMarkdown } = mod.__ops
+const { applyOperation, coerceWidgetValue, en, zh, parseMarkdown, parseInline, renderInline, renderMarkdown, dockWidthBounds } = mod.__ops
+
+// The divider fits the desk, which can be narrower than the browser viewport.
+assert.deepEqual(dockWidthBounds(1200), { min: 280, max: 720 })
+assert.deepEqual(dockWidthBounds(760), { min: 280, max: 428 })
+assert.deepEqual(dockWidthBounds(320), { min: 138, max: 154 })
+assert.deepEqual(dockWidthBounds(0), { min: 0, max: 0 })
 
 function makeGraph() {
   const nodes = new Map()

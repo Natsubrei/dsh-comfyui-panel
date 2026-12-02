@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const load = require
     const React = load('react')
     const h = React.createElement
-    const { useCallback, useEffect, useRef, useState } = React
+    const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React
 
     const NS = 'dshComfyUI'
     const PANEL_KEY = 'comfyui'
@@ -36,6 +36,13 @@ window.__ModuleLoader__.load({
     const COMMAND_POLL_URL = '/api/comfyui/commands/poll'
     const COMMAND_RESULT_URL = '/api/comfyui/commands/result'
     const SERVICE_URL = '/api/comfyui/service'
+    const DOCK_ID = 'dsh-comfyui-assistant'
+    const DOCK_HANDLE_WIDTH = 12
+    const DOCK_DEFAULT_WIDTH = 336
+    const DOCK_MIN_WIDTH = 280
+    const DOCK_MAX_WIDTH = 720
+    const CANVAS_MIN_WIDTH = 320
+    const DOCK_KEY_STEP = 16
 
     const en = {
       title: 'ComfyUI',
@@ -127,6 +134,7 @@ window.__ModuleLoader__.load({
       barUnknown: 'Checking',
       assistant: 'Assistant',
       assistantClose: 'Collapse',
+      assistantResize: 'Resize assistant sidebar',
       assistantNew: 'New',
       assistantPlaceholder: 'Say what to change',
       assistantSend: 'Send',
@@ -277,6 +285,7 @@ window.__ModuleLoader__.load({
       barUnknown: '检查中',
       assistant: '助手',
       assistantClose: '收起',
+      assistantResize: '调整助手栏宽度',
       assistantNew: '新建',
       assistantPlaceholder: '说要改什么',
       assistantSend: '发送',
@@ -674,10 +683,32 @@ window.__ModuleLoader__.load({
         font-size: 14px; line-height: 22px;
       }
       .dsh-comfyui-desk > .dsh-comfyui-panel { flex: 1 1 auto; min-width: 0; }
+      .dsh-comfyui-dock-resize {
+        position: relative; z-index: 1;
+        flex: 0 0 ${DOCK_HANDLE_WIDTH}px; min-width: 0;
+        display: grid; place-items: center;
+        cursor: col-resize; touch-action: none;
+        background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
+      }
+      .dsh-comfyui-dock-resize::after {
+        content: ''; width: 4px; height: 32px; border-radius: 2px;
+        background: var(--ink2);
+      }
+      @media (pointer: coarse) {
+        .dsh-comfyui-dock-resize::before { content: ''; position: absolute; inset: 0 -8px; }
+      }
+      .dsh-comfyui-dock-resize:is(:hover, :focus-visible)::after,
+      .dsh-comfyui-desk[data-resizing] .dsh-comfyui-dock-resize::after {
+        background: var(--dsw-alias-brand-primary);
+      }
+      .dsh-comfyui-dock-resize:focus-visible {
+        outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: -1px;
+      }
+      .dsh-comfyui-desk[data-resizing] { cursor: col-resize; user-select: none; }
+      .dsh-comfyui-desk[data-resizing] .dsh-comfyui-frame { pointer-events: none; }
       .dsh-comfyui-dock {
-        flex: 0 0 336px; width: 336px; min-width: 0; min-height: 0;
+        flex: 0 0 auto; min-width: 0; min-height: 0;
         display: flex; flex-direction: column;
-        border-left: .5px solid var(--line);
         background: color-mix(in srgb, var(--card) 62%, transparent);
         backdrop-filter: blur(28px) saturate(160%);
       }
@@ -685,10 +716,13 @@ window.__ModuleLoader__.load({
         flex: 0 0 auto; display: flex; align-items: center;
         padding: 14px 16px 8px 18px;
       }
-      .dsh-comfyui-dock-head strong { font-size: 15px; line-height: 22px; font-weight: 600; }
+      .dsh-comfyui-dock-head strong {
+        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        font-size: 15px; line-height: 22px; font-weight: 600;
+      }
       .dsh-comfyui-dock-head { justify-content: space-between; }
       .dsh-comfyui-dock.is-closed {
-        flex-basis: 0; width: 0; border-left: 0; overflow: visible;
+        flex-basis: 0; overflow: visible;
         /* A zero-width dock still had its own backdrop root, and the tab's
            glass inside it sampled that instead of the canvas: the tab painted
            dark while the toolbar painted light. */
@@ -702,7 +736,7 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-dock.is-closed .dsh-comfyui-dock-head strong,
       .dsh-comfyui-dock.is-closed .dsh-comfyui-dock-new { display: none; }
       .dsh-comfyui-dock-new {
-        margin-left: auto;
+        flex: 0 0 auto; margin-left: auto;
         height: 28px; padding: 0 10px; border: 0; border-radius: 8px;
         background: transparent; color: var(--ink2, var(--dsw-alias-label-secondary));
         cursor: pointer; font: inherit; font-size: 13px;
@@ -710,7 +744,7 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-dock-new:hover { color: var(--ink, var(--dsw-alias-label-primary)); }
       .dsh-comfyui-dock-new:disabled { opacity: .45; cursor: default; }
       .dsh-comfyui-dock-toggle {
-        width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-md, 12px);
+        flex: 0 0 auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-md, 12px);
         display: grid; place-items: center;
         background: transparent; color: var(--ink2, var(--dsw-alias-label-secondary));
         cursor: pointer;
@@ -758,7 +792,8 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-dock-row[data-role="user"] { align-items: flex-end; }
       .dsh-comfyui-dock-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
       .dsh-comfyui-dock-badge {
-        flex: 0 0 auto; padding: 1px 7px; border-radius: 999px;
+        min-width: 0; padding: 1px 7px; border-radius: 999px;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         background: color-mix(in srgb, var(--primary) 14%, transparent);
         color: var(--primary);
         font-size: 11px; line-height: 16px; letter-spacing: .02em;
@@ -1005,7 +1040,7 @@ window.__ModuleLoader__.load({
         flex: 1 1 auto; min-width: 0; box-sizing: border-box;
         height: 32px; max-height: 120px;
         resize: none; padding: 5px 0; border: 0; border-radius: 0;
-        background: transparent; overflow: hidden;
+        background: transparent; overflow-y: auto;
         color: var(--ink);
         font: inherit; font-size: 14px; line-height: 22px;
       }
@@ -4840,10 +4875,10 @@ window.__ModuleLoader__.load({
 
     /**
      * The session's composer. A line is admitted to the desk session, not answered here.
-     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, onToggle: () => void, carry: { text: string, message: string } | null, onSession: (sessionId: string, carry?: { text: string, message: string }) => void }} props - the dock's session and layout controls.
+     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, width: number, onToggle: () => void, carry: { text: string, message: string } | null, onSession: (sessionId: string, carry?: { text: string, message: string }) => void }} props - the dock's session and layout controls.
      * @returns {any} the column.
      */
-    function AssistantDock({ t, sessionId, open, onToggle, carry, onSession }) {
+    function AssistantDock({ t, sessionId, open, width, onToggle, carry, onSession }) {
       /** @type {[DockView, (view: DockView) => void]} */
       const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
       /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
@@ -4872,7 +4907,15 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer)
       }, [note])
       const logRef = useRef(null)
-      const inputRef = useRef(null)
+      const inputRef = useRef(/** @type {HTMLTextAreaElement | null} */ (null))
+      useLayoutEffect(() => {
+        const field = inputRef.current
+        if (field === null) return
+        field.style.overflowY = 'hidden'
+        field.style.height = 'auto'
+        field.style.height = `${field.scrollHeight}px`
+        field.style.overflowY = ''
+      }, [draft, open, width])
       /** Which row of the `/` menu is highlighted, and whether Esc closed it. */
       const [slashIndex, setSlashIndex] = useState(0)
       const [slashDismissed, setSlashDismissed] = useState(false)
@@ -5376,7 +5419,9 @@ window.__ModuleLoader__.load({
         return undefined
       }, [slashOpen, loadOptions])
       return h('aside', {
+        id: DOCK_ID,
         className: open ? 'dsh-comfyui-dock' : 'dsh-comfyui-dock is-closed',
+        style: open ? { flexBasis: width } : undefined,
         'aria-label': t('assistant'),
       },
         h('header', { className: 'dsh-comfyui-dock-head' },
@@ -5468,9 +5513,6 @@ window.__ModuleLoader__.load({
               setDraft(event.target.value)
               setSlashIndex(0)
               setSlashDismissed(false)
-              const field = event.target
-              field.style.height = 'auto'
-              field.style.height = Math.min(field.scrollHeight, 120) + 'px'
             },
             onKeyDown: event => {
               if (slashOpen) {
@@ -5534,11 +5576,75 @@ window.__ModuleLoader__.load({
         ) : null,
       )
     }
+    /** @param {number} deskWidth @returns {{ min: number, max: number }} */
+    function dockWidthBounds(deskWidth) {
+      const available = Math.max(0, deskWidth - DOCK_HANDLE_WIDTH)
+      const min = Math.min(DOCK_MIN_WIDTH, Math.floor(available * 0.45))
+      // Reserve room for the canvas, scaling its minimum down on narrow desks.
+      const canvasMin = Math.min(CANVAS_MIN_WIDTH, Math.floor(available / 2))
+      return { min, max: Math.min(DOCK_MAX_WIDTH, available - canvasMin) }
+    }
+
     /** Main column: the editor for the desk session, and that session's composer. */
     function Desk() {
       const [{ sessionId, carry }, setSession] = useState({ sessionId: null, carry: null })
       const [open, setOpen] = useState(true)
       const [failed, setFailed] = useState(null)
+      const [deskWidth, setDeskWidth] = useState(null)
+      const [preferredWidth, setPreferredWidth] = useState(DOCK_DEFAULT_WIDTH)
+      const [resizing, setResizing] = useState(false)
+      const deskRef = useRef(/** @type {HTMLDivElement | null} */ (null))
+      const drag = useRef(/** @type {{ id: number, x: number, width: number } | null} */ (null))
+      const { min, max } = deskWidth === null
+        ? { min: DOCK_MIN_WIDTH, max: DOCK_MAX_WIDTH }
+        : dockWidthBounds(deskWidth)
+      const width = Math.max(min, Math.min(max, preferredWidth))
+      useLayoutEffect(() => {
+        const desk = deskRef.current
+        if (desk === null) return undefined
+        const measure = () => setDeskWidth(desk.clientWidth)
+        measure()
+        const observer = new ResizeObserver(measure)
+        observer.observe(desk)
+        return () => observer.disconnect()
+      }, [])
+      /** @param {number} next */
+      function resize(next) {
+        setPreferredWidth(Math.max(min, Math.min(max, Math.round(next))))
+      }
+      /** @param {PointerEvent & { currentTarget: HTMLElement }} event */
+      function startResize(event) {
+        if (event.button !== 0 || drag.current !== null) return
+        event.preventDefault()
+        event.currentTarget.focus({ preventScroll: true })
+        event.currentTarget.setPointerCapture(event.pointerId)
+        drag.current = { id: event.pointerId, x: event.clientX, width }
+        setResizing(true)
+      }
+      /** @param {PointerEvent} event */
+      function moveResize(event) {
+        const start = drag.current
+        if (start?.id === event.pointerId) resize(start.width + start.x - event.clientX)
+      }
+      function endResize() {
+        drag.current = null
+        setResizing(false)
+      }
+      /** @param {PointerEvent} event */
+      function finishPointerResize(event) {
+        if (drag.current?.id === event.pointerId) endResize()
+      }
+      /** @param {KeyboardEvent} event */
+      function resizeWithKey(event) {
+        switch (event.key) {
+          case 'ArrowLeft': resize(width + DOCK_KEY_STEP); break
+          case 'ArrowRight': resize(width - DOCK_KEY_STEP); break
+          case 'Home': resize(min); break
+          case 'End': resize(max); break
+          default: return
+        }
+        event.preventDefault()
+      }
       const onSession = useCallback((id, draft = null) => {
         setSession(current => current.sessionId === sessionId && id !== sessionId ? { sessionId: id, carry: draft } : current)
       }, [sessionId])
@@ -5559,18 +5665,44 @@ window.__ModuleLoader__.load({
           window.removeEventListener('focus', read)
         }
       }, [onSession, sessionId])
-      return h('div', { className: 'dsh-comfyui-desk' },
+      return h('div', {
+        className: 'dsh-comfyui-desk',
+        ref: deskRef,
+        'data-resizing': resizing ? '' : undefined,
+      },
         sessionId === null
           ? h('div', { className: 'dsh-comfyui-panel' },
             h('style', null, CSS),
             h('div', { className: 'dsh-comfyui-notice' }, failed ?? deskT('loading')),
           )
           : h(ComfyPanel, { key: sessionId, sessionId, t: deskT }),
+        open ? h('div', {
+          className: 'dsh-comfyui-dock-resize',
+          role: 'separator',
+          tabIndex: 0,
+          'aria-label': deskT('assistantResize'),
+          title: deskT('assistantResize'),
+          'aria-orientation': 'vertical',
+          'aria-controls': DOCK_ID,
+          'aria-valuemin': min,
+          'aria-valuemax': max,
+          'aria-valuenow': width,
+          onPointerDown: startResize,
+          onPointerMove: moveResize,
+          onPointerUp: finishPointerResize,
+          onPointerCancel: finishPointerResize,
+          onLostPointerCapture: finishPointerResize,
+          onKeyDown: resizeWithKey,
+        }) : null,
         h(AssistantDock, {
           t: deskT,
           sessionId,
           open,
-          onToggle: () => setOpen(value => !value),
+          width,
+          onToggle: () => {
+            endResize()
+            setOpen(value => !value)
+          },
           carry,
           onSession,
         }),
@@ -5581,7 +5713,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk },
+      __ops: { applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that

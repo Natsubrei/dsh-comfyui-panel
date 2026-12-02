@@ -28,6 +28,7 @@ export const DOM = {
   panel: '.dsh-comfyui-panel',
   hero: '[data-slot^="conversation.hero"]',
   frame: '.dsh-comfyui-frame',
+  dockResize: '.dsh-comfyui-dock-resize',
   stats: '.dsh-comfyui-stats',
   expand: '[data-sidebar-right-expand]',
   session: '[data-conversation-session]',
@@ -447,8 +448,52 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     Array.isArray(flip) && flip.length === 2 && Math.abs(flip[0] + 1) < 0.01 && Math.abs(flip[1]) < 0.01,
     Array.isArray(flip) ? `matrix(${flip.join(', ')}, …)` : 'no icon')
 
+  const dockSize = () => browser.evaluate(`(() => {
+    const handle = document.querySelector('${DOM.dockResize}')
+    const dock = document.querySelector('.dsh-comfyui-dock')
+    const frame = document.querySelector('${DOM.frame}')
+    if (!handle || !dock || !frame) return null
+    return {
+      width: dock.getBoundingClientRect().width,
+      canvas: frame.getBoundingClientRect().width,
+      min: Number(handle.getAttribute('aria-valuemin')),
+      max: Number(handle.getAttribute('aria-valuemax')),
+      dragging: getComputedStyle(frame).pointerEvents === 'none',
+    }
+  })()`)
+  /** @param {number} delta - pointer movement in CSS pixels. */
+  const dragDivider = async delta => {
+    const { x, y } = await browser.pointOf(DOM.dockResize)
+    await browser.move(x, y)
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 })
+    try {
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + delta, y, buttons: 1 })
+    } finally {
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + delta, y, button: 'left', buttons: 0, clickCount: 1 })
+    }
+  }
+  const initialDock = await dockSize()
+  let resizedDock = null
+  if (initialDock !== null) {
+    // Drag left onto the iframe when space allows it. Pointer capture must
+    // continue to deliver events while the mouse is over the canvas.
+    const grow = initialDock.max - initialDock.width
+    const shrink = initialDock.width - initialDock.min
+    const delta = grow >= Math.min(shrink, 32) ? -Math.min(grow, 32) : Math.min(shrink, 32)
+    await dragDivider(delta)
+    resizedDock = await dockSize()
+    const change = resizedDock === null ? 0 : resizedDock.width - initialDock.width
+    record('dragging the divider transfers width between the assistant and canvas',
+      delta !== 0 && resizedDock !== null && Math.abs(change + delta) <= 1
+        && Math.abs(resizedDock.canvas - initialDock.canvas + change) <= 1 && !resizedDock.dragging,
+      `${initialDock.width}px → ${resizedDock?.width ?? 'missing'}px`)
+  } else {
+    record('dragging the divider transfers width between the assistant and canvas', false, 'resize divider is missing')
+  }
+
   await browser.click('.dsh-comfyui-dock-toggle')
   await sleep(300)
+  record('the divider is removed when the assistant is collapsed', (await dockSize()) === null)
   const tab = await browser.evaluate(`(() => {
     const button = document.querySelector('.dsh-comfyui-dock.is-closed .dsh-comfyui-dock-toggle')
     if (button === null) return null
@@ -491,6 +536,23 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   }
   const reopened = await browser.evaluate(`document.querySelector('.dsh-comfyui-dock:not(.is-closed) .dsh-comfyui-dock-input') !== null`)
   record('the tab opens the column', reopened === true, '')
+  const reopenedDock = await dockSize()
+  record('reopening restores the resized width', resizedDock !== null && reopenedDock?.width === resizedDock.width)
+  if (initialDock !== null && reopenedDock !== null) {
+    /** @param {'Home' | 'End'} key */
+    const pressResizeKey = async key => {
+      await browser.evaluate(`document.querySelector('${DOM.dockResize}').focus()`)
+      await browser.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key })
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key })
+    }
+    await pressResizeKey('End')
+    const widest = await dockSize()
+    await pressResizeKey('Home')
+    const narrowest = await dockSize()
+    record('the keyboard can reach both width limits',
+      widest !== null && widest.width === widest.max && narrowest !== null && narrowest.width === narrowest.min)
+    if (narrowest !== null && initialDock.width !== narrowest.width) await dragDivider(narrowest.width - initialDock.width)
+  }
 
   // The two chips are the only place the session's model and permission show,
   // and the remotes that answer them register after this plugin's own `apply`.

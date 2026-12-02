@@ -38,7 +38,7 @@ Open **Latest run** in the bottom toolbar (a clock icon on narrow canvases) for 
 
 ![Latest run sheet showing a completed run, its output preview, and a download link](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 
-**New** switches both the canvas and the conversation. The previous session keeps its history. If you collapse the sidebar, reopen it from the tab on the right edge of the canvas. Click the model or permission above the input to switch it. Enabling `danger-full-access` requires confirmation.
+Drag the divider on the left edge of the Assistant sidebar to resize it, or focus the divider with Tab and use the left and right arrow keys. **New** switches both the canvas and the conversation. The previous session keeps its history. If you collapse the sidebar, the tab on the right edge of the canvas reopens it at the previous width. Click the model or permission above the input to switch it. Enabling `danger-full-access` requires confirmation.
 
 Type `/` to open the command menu. Use the arrow keys to select and Escape to close it. Commands that take arguments fill the input for you to finish. Other commands run immediately.
 

@@ -38,7 +38,7 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 ![最近运行面板：运行完成状态、产物缩略图和下载入口](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 
-右栏的 **新建** 会切换画布和对话，原会话保留历史。收起后，点画布右缘的标签恢复。点击输入框上方的模型或权限标签可切换设置，启用 `danger-full-access` 需要确认。
+拖动助手栏左缘的分隔线可以调整宽度。用 Tab 聚焦分隔线后，也可以按左右方向键调整。右栏的 **新建** 会切换画布和对话，原会话保留历史。收起后，点画布右缘的标签即可按原宽度恢复。点击输入框上方的模型或权限标签可切换设置，启用 `danger-full-access` 需要确认。
 
 输入 `/` 打开命令菜单。用方向键选择，按 Escape 关闭。需要参数的命令会填入输入框，其他命令直接执行。
 
