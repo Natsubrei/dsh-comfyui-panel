@@ -3,7 +3,7 @@
  * Re-take the README screenshots from this checkout.
  *
  * The pictures in `docs/` show the real panel, so they go stale whenever the
- * bottom bar, the sheets, or the surrounding DSH chrome change. Re-deriving the
+ * toolbar, the sheets, or the surrounding DSH chrome change. Re-deriving the
  * capture by hand is slow and easy to get wrong: a fresh DSH home needs a
  * workspace before a session exists, `/object_info` style probes and a real
  * render need a reachable ComfyUI, and opening a workflow in the editor adds a
@@ -15,8 +15,8 @@
  * connects to `--upstream` instead, drives a headless browser, and writes:
  *
  *   panel.png      the whole page at the native viewport (1440x900 by default)
- *   settings.png   the settings sheet and the bottom bar, 2x region capture
- *   latest-run.png the latest run sheet and the bottom bar, 2x region capture
+ *   settings.png   the settings sheet and toolbar controls, 2x region capture
+ *   latest-run.png the latest run sheet and toolbar controls, 2x region capture
  *
  * Usage:
  *   node scripts/capture-readme.mjs --workflow path/to/workflow.json \
@@ -27,7 +27,7 @@
  * workflow is a ComfyUI *UI* workflow (not the API prompt) and is loaded into
  * the editor. With `--comfyui`, its latest run sheet is filled by running that
  * workflow once; its saved files go to the throwaway home and disappear with
- * it. With `--upstream`, the bar reports External and only the first two
+ * it. With `--upstream`, the toolbar reports External and only the first two
  * pictures are written, because that server's files and port stay untouched.
  * `--keep` keeps the throwaway home for debugging.
  */
@@ -341,13 +341,13 @@ async function runWorkflow(browser) {
  */
 async function fillExampleDirectory(browser) {
   await browser.evaluate(`(() => {
-    const field = document.querySelector('.dsh-comfyui-dialog-layer .dsh-comfyui-input')
+    const field = document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-input')
     if (field === null) return
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(EXAMPLE_DIRECTORY)})
     field.dispatchEvent(new Event('input', { bubbles: true }))
     document.activeElement?.blur()
   })()`)
-  await browser.waitFor(`document.querySelector('.dsh-comfyui-dialog-layer .dsh-comfyui-input')?.value === ${JSON.stringify(EXAMPLE_DIRECTORY)}`, { label: 'the example directory', timeout: 5000 })
+  await browser.waitFor(`document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-input')?.value === ${JSON.stringify(EXAMPLE_DIRECTORY)}`, { label: 'the example directory', timeout: 5000 })
 }
 
 /** Cut the release pictures. */
@@ -476,21 +476,21 @@ async function main() {
     await browser.screenshot(join(options.out, 'panel.png'))
     console.log(`panel.png: ${String(layout.width)}x${String(layout.height)}`)
 
+    // Use the same canvas width for the Settings and Latest run captures.
+    if (await browser.evaluate(`document.querySelector('.dsh-comfyui-assistant-toggle[aria-expanded="true"]') !== null`)) {
+      await clickVisibleButton(browser, 'Assistant')
+      await browser.waitFor(`document.querySelector('.dsh-comfyui-dock[hidden]') !== null`, { label: 'the collapsed Assistant' })
+    }
     await clickVisibleButton(browser, 'Settings')
-    await browser.waitFor(`document.querySelector('.dsh-comfyui-dialog-layer .dsh-comfyui-sheet') !== null`, { label: 'the settings sheet', timeout: 10_000 })
+    const settingsSelector = '.dsh-comfyui-settings-sheet'
+    await browser.waitFor(`document.querySelector('${settingsSelector}') !== null`, { label: 'the settings sheet', timeout: 10_000 })
     await fillExampleDirectory(browser)
     await browser.move(200, 700)
     await sleep(900)
-    const settings = await captureRegion(browser, join(options.out, 'settings.png'), ['.dsh-comfyui-dialog-layer .dsh-comfyui-sheet', '.dsh-comfyui-bar'])
+    const settings = await captureRegion(browser, join(options.out, 'settings.png'), [settingsSelector, '.dsh-comfyui-bar-controls', '.dsh-comfyui-assistant-toggle'])
     console.log(`settings.png: ${String(settings.width * REGION_SCALE)}x${String(settings.height * REGION_SCALE)} (2x region)`)
-    // The dialog layer closes on a mousedown whose target is the layer itself.
-    await browser.evaluate(`(() => {
-      const layer = document.querySelector('.dsh-comfyui-dialog-layer')
-      if (layer === null) return false
-      layer.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
-      return true
-    })()`)
-    await browser.waitFor(`document.querySelector('.dsh-comfyui-dialog-layer') === null`, { label: 'the settings sheet to close', timeout: 5000 })
+    await browser.click(`${settingsSelector} .dsh-comfyui-icon`)
+    await browser.waitFor(`document.querySelector('${settingsSelector}') === null`, { label: 'the settings sheet to close', timeout: 5000 })
 
     if (state.workflowLoaded && state.managed) {
       let promptId = ''
@@ -506,7 +506,7 @@ async function main() {
           await browser.waitFor(`document.querySelector('.dsh-comfyui-run-sheet a[download] img')?.naturalWidth > 0`, { label: 'the completed output preview', timeout: RUN_TIMEOUT_MS })
           await browser.move(200, 700)
           await sleep(900)
-          const latest = await captureRegion(browser, join(options.out, 'latest-run.png'), ['.dsh-comfyui-run-sheet', '.dsh-comfyui-bar'])
+          const latest = await captureRegion(browser, join(options.out, 'latest-run.png'), ['.dsh-comfyui-run-sheet', '.dsh-comfyui-bar-controls'])
           state.latestRun = true
           console.log(`latest-run.png: ${String(latest.width * REGION_SCALE)}x${String(latest.height * REGION_SCALE)} (2x region)`)
         } catch (error) {

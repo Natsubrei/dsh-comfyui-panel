@@ -57,7 +57,7 @@ The parent subscribes to the editor’s `api` `EventTarget` and forwards run eve
 
 **Latest run** uses `/history/{prompt_id}` from the Host tracker. Saved files come from `outputs[*].images`, `gifs`, and `videos`. A preview fetches `/view` with `filename`, `subfolder`, `type=output`, and `preview=webp`. Download uses the same route without the preview parameter. Videos, including `SaveVideo` results stored in `images`, are downloaded without a preview.
 
-**Check workflow** reads `/object_info/{class}` for each active node type. An HTTP 200 empty object means that class is not installed. Model lists come from combo inputs on known core loaders.
+`comfyui_workflow_check` reads `/object_info/{class}` for each active node type. An HTTP 200 empty object means that class is not installed. Model lists come from combo inputs on known core loaders.
 
 ## Verify after a frontend upgrade
 

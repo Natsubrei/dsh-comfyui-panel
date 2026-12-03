@@ -29,16 +29,18 @@ dsh plugin --profile web add dsh-comfyui-panel
 ## 快速上手
 
 1. 从 DSH 左侧栏打开 **ComfyUI**。
-2. 等底部工具栏显示 **运行中**（Running）或 **外部运行**（External）。还没启动时，可从底栏打开 **设置**（Settings），选择 ComfyUI 目录，保存后点 **启动**。默认地址是 `http://127.0.0.1:8188`，端口不同见 [设置](#设置)。
-3. 在右栏描述要做什么。例如「把采样步数改成 20，运行并把结果发给我」。模型会使用同一会话的画布和工具。
+2. 等画布上方的工具栏显示 **服务在线**（Server online）或 **外部运行**（External）。还没启动时，可在工具栏打开 **设置**（Settings），选择 ComfyUI 目录，保存后点 **启动**。默认地址是 `http://127.0.0.1:8188`，端口不同见 [设置](#设置)。
+3. 在助手栏底部的输入框描述要做什么。例如「把采样步数改成 20，运行并把结果发给我」。模型会使用同一会话的画布和工具。
 
-![ComfyUI 工作流画布、底部工具栏和右侧对话栏](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
+工作台外框跟随 DSH 的浅色或深色主题。画布上方显示工作流名称、节点数、同步时间和服务状态。点击顶栏右侧的助手图标展开或收起对话。窄屏默认给画布留出整栏宽度，助手展开在画布上方。ComfyUI 编辑器的配色在编辑器自己的外观设置中选择。
 
-点底栏的 **最近运行**（窄画布上显示为时钟图标），查看当前会话最近十次任务。它显示状态、失败节点和原因，并能区分 ComfyUI 暂时没有响应、任务仍在确认，以及已经无法确认。每页可下载八个已保存的图片或视频，图片带预览。DSH 重启后仍会找回这些任务。旁边的清单按钮可以检查当前工作流是否缺少节点或模型。
+![ComfyUI 工作流画布、顶部工具栏和右侧对话栏](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
+
+点工具栏的 **最近运行**，查看当前会话最近十次任务。它显示状态、失败节点和原因，并能区分 ComfyUI 暂时没有响应、任务仍在确认，以及已经无法确认。每页可下载八个已保存的图片或视频，图片带预览。DSH 重启后仍会找回这些任务。窄屏下，工具栏会换行并保留按钮文字。
 
 ![最近运行面板：运行完成状态、产物缩略图和下载入口](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 
-拖动助手栏左缘的分隔线可以调整宽度。用 Tab 聚焦分隔线后，也可以按左右方向键调整。右栏的 **新建** 会切换画布和对话，原会话保留历史。收起后，点画布右缘的标签即可按原宽度恢复。点击输入框上方的模型或权限标签可切换设置，启用 `danger-full-access` 需要确认。
+拖动助手栏左缘的分隔线可以调整宽度。用 Tab 聚焦分隔线后，也可以按左右方向键调整。右栏的 **新建** 会切换画布和对话，原会话保留历史。收起后，再点顶栏的助手图标即可按原宽度恢复。点击输入框上方的模型或权限标签可切换设置，启用 `danger-full-access` 需要确认。
 
 输入 `/` 打开命令菜单。用方向键选择，按 Escape 关闭。需要参数的命令会填入输入框，其他命令直接执行。
 
@@ -75,10 +77,10 @@ dsh plugin --profile web add dsh-comfyui-panel
 ## 设置
 
 - **使用已启动的 ComfyUI**。面板直接使用 `upstream` 上的服务。ComfyUI Desktop 若使用其他端口，按下方配置更改地址。
-- **让面板启动 ComfyUI**。在底部 **设置** 中选择含 `main.py` 的目录。Windows 便携版选择解压后的外层目录。保存后可用底部工具栏启停，也可勾选 **随 DSH 启动**。
+- **让面板启动 ComfyUI**。在顶部工具栏的 **设置** 中选择含 `main.py` 的目录。Windows 便携版选择解压后的外层目录。保存后可用顶部工具栏启停，也可勾选 **随 DSH 启动**。启动失败时，画布中央的状态卡片会显示失败摘要和可复制的日志路径。
 - **接管已启动的进程**。面板在 Linux 上用 `/proc` 或 `lsof` 核对进程的工作目录。无法确认归属时会显示 **外部运行**，请从原来的启动位置停止服务。Windows 上已启动的服务也按外部进程处理。
 
-![底部工具栏上方的设置窗口，显示 ComfyUI 目录、随 DSH 启动和保存按钮](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
+![画布右上角的设置浮层，沿用「最近运行」面板的样式，显示 ComfyUI 目录、随 DSH 启动和保存按钮](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
 
 自定义地址时，在 profile 的 `cordis.patch.yml` 里使用相同的 `id` 覆盖插件行。补丁会替换 `config`，`prefix` 固定为 `/comfyui`。
 

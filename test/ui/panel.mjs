@@ -406,9 +406,9 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   await shoot('01-panel.png')
   record('panel mounts in the sidebar', true, 'ComfyUI tab rendered')
 
-  // Page: the column, and the tab that brings it back. These do not touch the graph.
+  // Page: the column, and its toolbar toggle. These do not touch the graph.
   const dockOpen = await browser.evaluate(`(() => {
-    const aside = document.querySelector('.dsh-comfyui-dock:not(.is-closed)')
+    const aside = document.querySelector('.dsh-comfyui-dock:not([hidden])')
     const composer = document.querySelector('.dsh-comfyui-dock-input')
     return aside !== null && composer !== null
   })()`)
@@ -435,18 +435,26 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
       : !composer.empty ? 'the field was not empty'
         : `${composer.top.toFixed(1)} px apart, ${composer.height.toFixed(1)} px taller`)
 
-  // The dock is on the right of the canvas, so the divider in the collapse
-  // icon belongs on the right. The glyph is a window with its sidebar; drawn
-  // once and reused, it points at a sidebar this page does not have.
-  const flip = await browser.evaluate(`(() => {
-    const svg = document.querySelector('.dsh-comfyui-dock:not(.is-closed) .dsh-comfyui-dock-toggle svg')
-    if (svg === null) return null
-    const parts = getComputedStyle(svg).transform.match(/-?[\\d.]+/gu)
-    return parts === null ? null : parts.map(Number).slice(0, 2)
+  const assistantToggle = '.dsh-comfyui-assistant-toggle'
+  const toggleGeometry = () => browser.evaluate(`(() => {
+    const button = document.querySelector('${assistantToggle}')
+    const bar = button?.closest('.dsh-comfyui-bar')
+    if (!bar) return null
+    const { x, y, width, height, right } = button.getBoundingClientRect()
+    const controlled = document.getElementById(button.getAttribute('aria-controls'))
+    return {
+      x, y, width, height, text: button.textContent.trim(),
+      label: button.getAttribute('aria-label'),
+      expanded: button.getAttribute('aria-expanded'),
+      atRight: Math.abs(bar.getBoundingClientRect().right - right) <= 1,
+      controlsDock: controlled?.matches('.dsh-comfyui-dock'),
+      reachable: button.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+    }
   })()`)
-  record('the collapse icon points at the right side',
-    Array.isArray(flip) && flip.length === 2 && Math.abs(flip[0] + 1) < 0.01 && Math.abs(flip[1]) < 0.01,
-    Array.isArray(flip) ? `matrix(${flip.join(', ')}, …)` : 'no icon')
+  const openToggle = await toggleGeometry()
+  record('the Assistant toggle sits at the right of the toolbar',
+    openToggle?.atRight && openToggle.controlsDock && openToggle.reachable
+      && openToggle.height >= 32 && openToggle.text === '' && openToggle.label === 'Assistant' && openToggle.expanded === 'true')
 
   const dockSize = () => browser.evaluate(`(() => {
     const handle = document.querySelector('${DOM.dockResize}')
@@ -491,51 +499,17 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     record('dragging the divider transfers width between the assistant and canvas', false, 'resize divider is missing')
   }
 
-  await browser.click('.dsh-comfyui-dock-toggle')
-  await sleep(300)
+  await browser.click(assistantToggle)
+  await browser.waitFor(`document.querySelector('.dsh-comfyui-dock[hidden]') !== null`, { label: 'collapsed Assistant' })
   record('the divider is removed when the assistant is collapsed', (await dockSize()) === null)
-  const tab = await browser.evaluate(`(() => {
-    const button = document.querySelector('.dsh-comfyui-dock.is-closed .dsh-comfyui-dock-toggle')
-    if (button === null) return null
-    const rect = button.getBoundingClientRect()
-    const stage = document.querySelector('.dsh-comfyui-stage')
-    return {
-      x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, w: rect.width, h: rect.height,
-      text: (button.textContent ?? '').trim(),
-      // The glass has to sample the canvas. A backdrop-filter left on the
-      // zero-width dock makes the tab paint the dock's own dark layer while
-      // its background-color still reads as the glass.
-      filter: getComputedStyle(button.closest('.dsh-comfyui-dock')).backdropFilter,
-      bg: getComputedStyle(button).backgroundColor,
-      canvas: stage === null ? '' : getComputedStyle(stage).backgroundColor,
-    }
-  })()`)
-  record('collapsing leaves a reopen tab',
-    tab !== null && tab.w >= 16 && tab.h >= 48 && tab.text.length > 0,
-    tab === null ? 'no tab' : `${tab.text} ${String(Math.round(tab.w))}×${String(Math.round(tab.h))}`)
-  record('the reopen tab is glass, not the canvas',
-    tab !== null && tab.filter === 'none' && tab.bg !== '' && tab.bg !== tab.canvas,
-    tab === null ? 'no tab' : `filter ${tab.filter}; tab ${tab.bg}; canvas ${tab.canvas}`)
-  if (tab !== null) {
-    await browser.move(tab.x, tab.y)
-    await sleep(200)
-    const hovered = await browser.evaluate(`(() => {
-      const button = document.querySelector('.dsh-comfyui-dock.is-closed .dsh-comfyui-dock-toggle')
-      if (button === null) return null
-      const rect = button.getBoundingClientRect()
-      const bg = getComputedStyle(button).backgroundColor
-      return { w: rect.width, h: rect.height, bg }
-    })()`)
-    const opaque = hovered !== null && hovered.bg !== 'transparent' && !/rgba\([^)]*,\s*0(?:\.0+)?\s*\)/u.test(hovered.bg)
-    record('the reopen tab stays visible on hover',
-      hovered !== null && hovered.w >= 16 && hovered.h >= 48 && opaque,
-      hovered === null ? 'the tab disappeared' : hovered.bg)
-    await shoot('02-collapsed.png')
-    await browser.clickAt(tab.x, tab.y)
-    await sleep(300)
-  }
-  const reopened = await browser.evaluate(`document.querySelector('.dsh-comfyui-dock:not(.is-closed) .dsh-comfyui-dock-input') !== null`)
-  record('the tab opens the column', reopened === true, '')
+  const closedToggle = await toggleGeometry()
+  record('the same toolbar button can reopen the Assistant',
+    openToggle !== null && closedToggle?.reachable && closedToggle.expanded === 'false'
+      && closedToggle.text === '' && closedToggle.label === openToggle.label
+      && Math.abs(closedToggle.x - openToggle.x) <= 1 && Math.abs(closedToggle.y - openToggle.y) <= 1)
+  await shoot('02-collapsed.png')
+  await browser.click(assistantToggle)
+  await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-input') !== null`, { label: 'reopened Assistant' })
   const reopenedDock = await dockSize()
   record('reopening restores the resized width', resizedDock !== null && reopenedDock?.width === resizedDock.width)
   if (initialDock !== null && reopenedDock !== null) {
@@ -569,79 +543,127 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     Array.isArray(chips) && chips.length === 2 && chips.every(text => text.length > 0),
     Array.isArray(chips) ? chips.join(' · ') : 'the chips never left their placeholders')
 
-  // The toolbar must not sit in a ComfyUI corner, and Settings must open as a
-  // sheet attached to it rather than take a row from the canvas.
   const geometry = await browser.evaluate(`(() => {
     const bar = document.querySelector('.dsh-comfyui-bar')
     const stage = document.querySelector('.dsh-comfyui-stage')
-    if (bar === null || stage === null) return null
-    const pill = bar.getBoundingClientRect()
+    const dock = document.querySelector('.dsh-comfyui-dock:not([hidden])')
+    const desk = document.querySelector('.dsh-comfyui-desk')
+    if (!bar || !stage || !dock || !desk) return null
+    const toolbar = bar.getBoundingClientRect()
     const canvas = stage.getBoundingClientRect()
-    return { dx: Math.abs((pill.x + pill.width / 2) - (canvas.x + canvas.width / 2)), stage: canvas.height }
+    const aside = dock.getBoundingClientRect()
+    const outer = desk.getBoundingClientRect()
+    const insets = [toolbar.left - outer.left, toolbar.top - outer.top,
+      outer.right - toolbar.right, outer.bottom - canvas.bottom]
+    return { clearance: canvas.top - toolbar.bottom, height: canvas.height, width: canvas.width, dockWidth: aside.width, insets,
+      aligned: Math.abs(toolbar.left - canvas.left) <= 1 && Math.abs(toolbar.right - aside.right) <= 1
+        && Math.abs(canvas.top - aside.top) <= 1 }
   })()`)
-  record('the toolbar sits in the bottom centre', geometry !== null && geometry.dx <= 8,
-    geometry === null ? 'no bar' : `${(geometry.dx).toFixed(0)} px off centre`)
+  record('the shared toolbar aligns with both panes and keeps the outer inset compact',
+    geometry !== null && geometry.aligned && geometry.clearance >= 0
+      && geometry.insets.every(inset => inset >= 0 && inset <= 6),
+    geometry === null ? 'missing panes' : `insets ${geometry.insets.join(', ')} px`)
 
-  const buttons = await browser.evaluate(`(() => {
+  const toolbarButtons = () => browser.evaluate(`(() => {
     const bar = document.querySelector('.dsh-comfyui-bar')
     if (bar === null) return null
-    return [...bar.querySelectorAll('button')].map(button => ({
-      text: button.getAttribute('aria-label') ?? button.textContent.trim(), disabled: button.disabled,
-    }))
+    const { left, right } = bar.getBoundingClientRect()
+    return [...bar.querySelectorAll('button')].map(button => {
+      const bounds = button.getBoundingClientRect()
+      return {
+        text: button.innerText.trim(), label: button.getAttribute('aria-label') ?? '',
+        disabled: button.disabled, icon: button.querySelector('svg') !== null,
+        assistant: button.classList.contains('dsh-comfyui-assistant-toggle'),
+        cancel: button.dataset.action === 'cancel',
+        fits: bounds.width > 0 && bounds.left >= left && bounds.right <= right,
+      }
+    })
   })()`)
-  record('the toolbar offers the lifecycle controls, settings, latest run and workflow check',
-    Array.isArray(buttons) && buttons.length === 5
-      && buttons[0].text === 'Start' && buttons[0].disabled === true
-      && buttons[1].text === 'Stop' && buttons[1].disabled === false
-      && buttons[2].text === 'Settings' && buttons[2].disabled === false
-      && buttons[3].text === 'Latest run' && buttons[3].disabled === false
-      && buttons[4].text === 'Check workflow' && buttons[4].disabled === false,
+  const labels = ['Start', 'Stop', 'Settings', 'Latest run']
+  const hasTextButtons = buttons => {
+    if (buttons === null || !buttons.every(button => button.fits)) return false
+    const fixed = buttons.filter(button => !button.cancel && !button.assistant)
+    const assistant = buttons.filter(button => button.assistant)
+    return fixed.length === labels.length
+      && fixed.every((button, index) => button.text === labels[index] && !button.icon)
+      && assistant.length === 1 && assistant[0].text === '' && assistant[0].icon && assistant[0].label === 'Assistant'
+  }
+  const buttons = await toolbarButtons()
+  record('the toolbar shows text controls and an icon-only Assistant',
+    hasTextButtons(buttons) && buttons.every((button, index) => button.disabled === (index === 0)),
     Array.isArray(buttons) ? buttons.map(button => `${button.text}${button.disabled ? ' (off)' : ''}`).join(' · ') : 'no bar')
   await shoot('01c-toolbar.png')
 
-  await browser.click('[data-tool="server"]')
-  await sleep(250)
-  const sheet = await browser.evaluate(`(() => {
-    const card = document.querySelector('.dsh-comfyui-sheet')
+  const settingsButton = '[data-tool="server"]'
+  const sheetGeometry = (selector = '.dsh-comfyui-settings-sheet') => browser.evaluate(`(() => {
+    const card = document.querySelector(${JSON.stringify(selector)})
     const stage = document.querySelector('.dsh-comfyui-stage')
     if (card === null || stage === null) return null
     const box = card.getBoundingClientRect()
-    return { w: box.width, h: box.height, stage: stage.getBoundingClientRect().height }
+    const canvas = stage.getBoundingClientRect()
+    const top = box.top - canvas.top
+    const right = canvas.right - box.right
+    const style = getComputedStyle(card)
+    const heading = getComputedStyle(card.querySelector('.dsh-comfyui-sheet-head'))
+    return { w: box.width, h: box.height, canvasWidth: canvas.width, canvasHeight: canvas.height,
+      frameStyle: [style.padding, style.borderRadius, style.rowGap, heading.borderBottom].join('|'),
+      dockWidth: document.querySelector('.dsh-comfyui-dock').getBoundingClientRect().width,
+      inTopRight: top > 0 && top <= 12 && right > 0 && right <= 12
+        && box.left >= canvas.left && box.bottom <= canvas.bottom }
   })()`)
+  await browser.click(settingsButton)
+  await sleep(250)
+  const sheet = await sheetGeometry()
   await shoot('01b-settings.png')
-  record('settings opens as a sheet over the canvas',
-    sheet !== null && sheet.w > 200 && Math.abs(sheet.stage - (geometry?.stage ?? 0)) < 1,
-    sheet === null ? 'no sheet' : `${(sheet.w).toFixed(0)}×${(sheet.h).toFixed(0)}, canvas ${(sheet.stage).toFixed(0)}`)
+  record('settings opens in the top right of the canvas without resizing either pane',
+    sheet !== null && geometry !== null && sheet.w > 200 && sheet.inTopRight
+      && sheet.canvasHeight === geometry.height && sheet.canvasWidth === geometry.width && sheet.dockWidth === geometry.dockWidth,
+    sheet === null ? 'no sheet' : `${sheet.w.toFixed(0)}×${sheet.h.toFixed(0)}`)
 
   // "Start with DSH" and Save answer two questions about the same draft, so
   // they share one row instead of stacking two heights.
   const foot = await browser.evaluate(`(() => {
-    const card = document.querySelector('.dsh-comfyui-sheet')
-    if (card === null) return null
-    const check = card.querySelector('.dsh-comfyui-sheet-foot .dsh-comfyui-check')
-    const save = card.querySelector('.dsh-comfyui-sheet-foot button')
+    const footer = document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-sheet-foot')
+    if (footer === null) return null
+    const check = footer.querySelector('.dsh-comfyui-check')
+    const save = footer.querySelector('button')
     if (check === null || save === null) return null
     const a = check.getBoundingClientRect()
     const b = save.getBoundingClientRect()
     return {
       gap: Math.abs((a.top + a.height / 2) - (b.top + b.height / 2)),
       overlap: Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top),
+      border: getComputedStyle(footer).borderTopWidth,
     }
   })()`)
-  record('the checkbox and Save share one row',
-    foot !== null && foot.gap <= 6 && foot.overlap > 0,
+  record('the checkbox and Save share one row without a divider above them',
+    foot !== null && foot.gap <= 6 && foot.overlap > 0 && foot.border === '0px',
     foot === null
       ? 'the checkbox is not in the footer'
       : `${foot.gap.toFixed(1)} px apart, ${foot.overlap.toFixed(1)} px of shared height`)
 
-  await browser.click('.dsh-comfyui-sheet-head .dsh-comfyui-icon')
-  await sleep(200)
-  const sheetGone = await browser.evaluate(`document.querySelector('.dsh-comfyui-sheet') === null`)
-  record('the sheet closes', sheetGone === true, '')
+  const settingsFocused = await browser.evaluate(`document.activeElement?.closest('.dsh-comfyui-settings-sheet') != null`)
+  await browser.evaluate(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  const settingsClosed = await browser.evaluate(`document.querySelector('.dsh-comfyui-sheet') === null && document.activeElement?.matches('${settingsButton}')`)
+  record('Escape closes settings and refocuses the toolbar', settingsFocused === true && settingsClosed === true, '')
+  if (settingsClosed) {
+    await browser.click(settingsButton)
+    const outside = await browser.evaluate(`(() => {
+      const stage = document.querySelector('.dsh-comfyui-stage').getBoundingClientRect()
+      return { x: stage.left + 12, y: stage.bottom - 12 }
+    })()`)
+    await browser.clickAt(outside.x, outside.y)
+    record('clicking outside Settings dismisses it', await sheetGeometry() === null)
+  }
 
   const latestButton = '[data-tool="latest-run"]'
   const latestSheet = '.dsh-comfyui-run-sheet'
+  if (settingsClosed) await browser.click(settingsButton)
   await browser.click(latestButton)
+  const latest = await sheetGeometry(latestSheet)
+  record('the toolbar switches directly from settings to latest run', await sheetGeometry() === null && latest !== null)
+  record('Settings and Latest run share the same width, frame and heading styles',
+    sheet !== null && latest !== null && sheet.w === latest.w && sheet.frameStyle === latest.frameStyle)
   const runSheetReady = await browser.waitFor(`(() => {
     const sheet = document.querySelector('${latestSheet}')
     return sheet !== null && sheet.querySelector('strong[role="status"], p[role="status"]') !== null
@@ -968,6 +990,19 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   await browser.evaluate(`document.querySelector('[data-action="cancel"]')?.click()`)
   await sleep(400)
   const cancelLabelBusy = await browser.evaluate(`document.querySelector('[data-action="cancel"]')?.textContent ?? ''`)
+  const busyBarFits = await browser.evaluate(`(() => {
+    const bar = document.querySelector('.dsh-comfyui-bar')
+    const panel = bar?.closest('.dsh-comfyui-desk')
+    if (!panel) return false
+    const { left, right } = bar.getBoundingClientRect()
+    const canvas = panel.getBoundingClientRect()
+    return left >= canvas.left && right <= canvas.right
+      && [...bar.querySelectorAll('button')].every(button => {
+        const box = button.getBoundingClientRect()
+        return box.left >= left && box.right <= right
+      })
+  })()`)
+  record('the toolbar keeps every button inside the workbench while cancelling', busyBarFits === true, '')
   // The fallback timer is 10 s; this wait proves the button re-enables even
   // though no interruption event ever arrives.
   await sleep(10_500)
@@ -1015,6 +1050,47 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   record('the column can read the desk id without reopening it',
     currentFacts.status === 200 && currentFacts.current === true && currentFacts.sessionId === transcriptFacts.sessionId,
     `status ${String(currentFacts.status)} current ${String(currentFacts.current)}`)
+
+  const viewport = { width: browser.width, height: browser.height }
+  await browser.viewport(440, viewport.height)
+  try {
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-desk[data-compact] .dsh-comfyui-dock[hidden]') !== null`,
+      { label: 'the collapsed Assistant in compact view' })
+    record('the compact toolbar keeps the text controls and Assistant icon visible', hasTextButtons(await toolbarButtons()))
+    const canvasWidth = () => browser.evaluate(`document.querySelector('.dsh-comfyui-stage')?.getBoundingClientRect().width ?? 0`)
+    const before = await canvasWidth()
+    const compactClosed = await toggleGeometry()
+    await browser.click(assistantToggle)
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-input') !== null`, { label: 'compact Assistant composer' })
+    const compactOpen = await toggleGeometry()
+    record('the compact Assistant overlays the canvas and leaves its toggle accessible',
+      before > 0 && await canvasWidth() === before && (await dockSize()) === null
+        && compactClosed !== null && compactOpen?.reachable && compactOpen.expanded === 'true'
+        && Math.abs(compactClosed.x - compactOpen.x) <= 1 && Math.abs(compactClosed.y - compactOpen.y) <= 1)
+    await browser.click(settingsButton)
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-settings-sheet') !== null`, { label: 'compact Settings' })
+    const compactSheet = await sheetGeometry()
+    await shoot('01d-settings-compact.png')
+    record('compact Settings stays in the top right of the canvas',
+      compactSheet !== null && compactSheet.inTopRight && compactSheet.canvasWidth === before
+        && (await toggleGeometry())?.expanded === 'false')
+    await browser.click(assistantToggle)
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-input') !== null`, { label: 'compact Assistant after Settings' })
+    record('the compact Assistant closes the Settings sheet', await sheetGeometry() === null)
+    await browser.viewport(viewport.width, viewport.height)
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-desk:not([data-compact])') !== null`,
+      { label: 'the expanded workbench' })
+    await browser.click(settingsButton)
+    await browser.viewport(440, viewport.height)
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-desk[data-compact] .dsh-comfyui-dock-input') !== null`,
+      { label: 'the restored compact Assistant' })
+    record('restoring the compact Assistant after resizing dismisses Settings', await sheetGeometry() === null)
+    await browser.click(assistantToggle)
+  } finally {
+    await browser.viewport(viewport.width, viewport.height)
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-desk:not([data-compact]) .dsh-comfyui-dock-new') !== null`,
+      { label: 'the restored two-pane workbench' })
+  }
 
   // Last, because it points the page at a new session and remounts the editor.
   await browser.click('.dsh-comfyui-dock-new')

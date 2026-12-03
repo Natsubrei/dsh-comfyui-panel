@@ -169,16 +169,6 @@ export function apply(ctx, rawConfig = {}) {
 
   ctx.effect(() => {
     const dispose = ctx.connection.fetch.register({
-      path: '/api/comfyui/dependencies',
-      methods: ['GET'],
-      requestBody: 'buffered',
-      fetch: request => bridgeDependencies(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: dependency check route')
-
-  ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
       path: '/api/comfyui/events',
       methods: ['POST'],
       requestBody: 'buffered',
@@ -419,16 +409,6 @@ export function apply(ctx, rawConfig = {}) {
       // state POST returns them too, so the panel's own bar can name the tab.
       tabs: state.tabs ?? [],
     }
-  }
-
-  /** @param {Request} request */
-  async function bridgeDependencies(request) {
-    const sessionId = new URL(request.url).searchParams.get('sessionId') ?? ''
-    if (sessionId === '') return json({ ok: false, error: 'sessionId is required' }, 400)
-    const state = sessionStore.get(sessionId)
-    if (state === undefined) return json({ ok: true, report: null })
-    const report = await checkDependencies(state, request.signal)
-    return json({ ok: true, revision: state.revision, report })
   }
 
   /**

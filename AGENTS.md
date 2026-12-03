@@ -29,7 +29,7 @@ The ComfyUI UI workflow is canonical. Keep plugin state in the Host’s `dsh_com
 ## Verification by change
 
 - **Client**. Follow the [live panel check](dev/panel-check.md) for reload, browser automation, and manual checks. A fresh browser profile can sync its own graph over the session mirror. Run checks in a disposable draft.
-- **README pictures**. After a bottom-bar or sheet change, re-capture with `npm run shot:readme` and follow the [screenshot recipe](dev/panel-check.md#readme-screenshots).
+- **README pictures**. After a toolbar or sheet change, re-capture with `npm run shot:readme` and follow the [screenshot recipe](dev/panel-check.md#readme-screenshots).
 - **Layout**. Open the PNG from `comfyui_screenshot` or `npm run shot -- workflow.json` and inspect it. Use `comfyui_graph_read layout=true` for overlap pairs.
 - **Types**. Give functions meaningful JSDoc `@param` and `@returns` types so `checkJs` can catch bad calls.
 - **Parallel suites**. Host smoke binds five consecutive ports. Assign each worktree its own block, for example `DSH_COMFYUI_TEST_PORT=19188 npm test`.

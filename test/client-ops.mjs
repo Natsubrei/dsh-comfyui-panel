@@ -385,8 +385,7 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(result.hint, en.notRunningPick)
 }
 
-// A failed start names the error on the card. The log path is a second line
-// only when the error does not already include it.
+// A failed start keeps the supervisor summary and the log path readable separately.
 {
   const result = stage({
     ...stopped,
@@ -403,10 +402,16 @@ const stage = (service, extra = {}) => overlayPlan({
   const result = stage({
     ...stopped,
     state: 'failed',
-    lastError: 'ComfyUI exited 5 times; see /var/log/comfyui.log',
+    lastError: 'ComfyUI exited 5 times (last code 1); see /var/log/comfyui.log',
     logPath: '/var/log/comfyui.log',
   })
-  assert.equal(result.log, '')
+  assert.equal(result.hint, 'ComfyUI exited 5 times (last code 1)')
+  assert.equal(result.log, '/var/log/comfyui.log')
+}
+{
+  const result = stage({ ...stopped, state: 'failed', logPath: '/var/log/comfyui.log' })
+  assert.equal(result.hint, en.serverStartFailedHint)
+  assert.equal(result.log, '/var/log/comfyui.log')
 }
 
 // Starting is a progress report, not a clickable Start.
@@ -469,7 +474,10 @@ const stage = (service, extra = {}) => overlayPlan({
     onReload() {},
     ...extra,
   }))
-  const textOf = node => (Array.isArray(node) ? node.map(textOf).join('') : (node.children ?? []).map(child => (typeof child === 'string' ? child : textOf(child))).join(''))
+  const textOf = node => {
+    if (typeof node === 'string') return node
+    return (Array.isArray(node) ? node : node?.children ?? []).map(textOf).join('')
+  }
   const buttons = tree => tree.filter(node => node.type === 'button')
 
   // Stopped: the title, the reason, and the folder. No buttons — the bar
@@ -505,8 +513,7 @@ const stage = (service, extra = {}) => overlayPlan({
     assert.equal(tree.some(node => node.type === 'a'), false)
   }
 
-  // Failed: the title is the failure, the hint is the error, and the log path
-  // sits beside the folder.
+  // Failed: the card shows the summary and the log path as separate lines.
   {
     const tree = render(stage({
       ...stopped,
@@ -514,10 +521,12 @@ const stage = (service, extra = {}) => overlayPlan({
       lastError: 'spawn python ENOENT',
       logPath: '/var/log/comfyui.log',
     }))
-    assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-title').children[0], en.serverStartFailed)
+    assert.equal(tree.find(node => node.type === 'h2').children[0], en.serverStartFailed)
     assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-hint').children[0], 'spawn python ENOENT')
-    const notes = tree.filter(node => node.props.className === 'dsh-comfyui-empty-note').map(node => node.children[0])
-    assert.deepEqual(notes, ['/opt/ComfyUI', '/var/log/comfyui.log'])
+    assert.equal(tree.find(node => node.type === 'code').children[0], '/var/log/comfyui.log')
+    assert.equal(textOf(tree[0]), `${en.serverStartFailed}spawn python ENOENT/var/log/comfyui.log`)
+    assert.ok(!textOf(tree[0]).includes('/opt/ComfyUI'))
+    assert.ok(tree.some(node => node.props.className === 'dsh-comfyui-empty-card'))
     assert.equal(buttons(tree).length, 0)
   }
 
@@ -1877,9 +1886,14 @@ const stage = (service, extra = {}) => overlayPlan({
   {
     const body = buttons(render(running, { runOpen: true }))
       .filter(button => button.props['data-action'] !== 'cancel')
-    assert.deepEqual(body.slice(0, 3).map(button => button.children[0]), [en.serverStart, en.serverStop, en.settings])
+    assert.equal(body.length, 5)
+    assert.deepEqual(body.slice(0, 4).map(button => button.children), [
+      [en.serverStart], [en.serverStop], [en.settings], [en.latestRun],
+    ])
+    const assistant = body.at(-1)
+    assert.equal(assistant?.props['aria-label'], en.assistant)
+    assert.equal(assistant?.children[0]?.type, 'svg')
     const latest = body.find(button => button.props['data-tool'] === 'latest-run')
-    assert.equal(latest?.props['aria-label'], en.latestRun)
     assert.equal(latest?.props['aria-expanded'], true)
   }
   {
@@ -1902,6 +1916,8 @@ const stage = (service, extra = {}) => overlayPlan({
     assert.deepEqual(Object.fromEntries(original.searchParams), { filename, subfolder, type: 'output' })
     assert.equal(preview.searchParams.get('preview'), 'webp')
     assert.equal(link.props.download, filename)
+    const caption = link.children.find(node => node?.props?.className === 'dsh-comfyui-run-file')
+    assert.deepEqual(caption?.children?.map(node => node.children?.[0]), [filename, en.download], 'the filename and download stay on one row')
   }
   {
     const tree = render(running)

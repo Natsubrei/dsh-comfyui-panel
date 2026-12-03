@@ -12,7 +12,7 @@ CI runs these checks on Linux and Windows with Node 22 and 24. `npm test` includ
 
 ## Update the docs
 
-- Update the [Chinese README](README.md) and [English README](README_en.md) for a user-visible change. They also serve as localized plugin detail pages. Use absolute raw GitHub URLs for README images so they work on npm and in DSH. Refresh the pictures when the bottom bar or a sheet changes: [README screenshots](dev/panel-check.md#readme-screenshots).
+- Update the [Chinese README](README.md) and [English README](README_en.md) for a user-visible change. They also serve as localized plugin detail pages. Use absolute raw GitHub URLs for README images so they work on npm and in DSH. Refresh the pictures when the toolbar or a sheet changes: [README screenshots](dev/panel-check.md#readme-screenshots).
 - Add one bullet per user-visible change under the appropriate [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) category in [Unreleased](CHANGELOG.md#unreleased). Omit empty categories.
 - For a new editor dependency, record how to verify it after an upgrade in the [ComfyUI integration notes](dev/comfyui-bridge.md). In the PR, say which frontend version you tested.
 

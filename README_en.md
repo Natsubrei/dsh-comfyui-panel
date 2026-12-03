@@ -29,16 +29,18 @@ If DSH was already running, restart it after the CLI install and refresh the bro
 ## Quick start
 
 1. Open **ComfyUI** from the DSH left sidebar.
-2. Wait for **Running** or **External** in the bottom toolbar. To start ComfyUI from the panel, open **Settings**, select the ComfyUI directory, click **Save**, then **Start**. The default address is `http://127.0.0.1:8188`. See [Settings](#settings) to change ports.
-3. Describe what you want in the conversation on the right. For example, “Set the sampling steps to 20, run it, and send me the result.” The model uses the canvas and tools in that session.
+2. Wait for **Server online** or **External** in the toolbar above the canvas. To start ComfyUI from the panel, open **Settings**, select the ComfyUI directory, click **Save**, then **Start**. The default address is `http://127.0.0.1:8188`. See [Settings](#settings) to change ports.
+3. In the input at the bottom of the Assistant sidebar, describe what you want. For example, “Set the sampling steps to 20, run it, and send me the result.” The model uses the canvas and tools in that session.
 
-![ComfyUI workflow canvas, bottom toolbar, and right conversation sidebar](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
+The workbench frame follows DSH’s light or dark theme. The toolbar above the canvas shows the workflow name, graph counts, sync time, and server status. Select the Assistant icon at the right end of the toolbar to show or hide the conversation. On narrow screens, the Assistant opens over the full-width canvas. Choose the editor’s palette in ComfyUI’s own appearance settings.
 
-Open **Latest run** in the bottom toolbar (a clock icon on narrow canvases) for this session’s ten most recent runs. It shows status, the failed node and reason, and distinguishes an unreachable ComfyUI, a run still being confirmed, and a run that can no longer be confirmed. Each page downloads up to eight saved images or videos. Images include a preview. These runs remain available after DSH restarts. The checklist button beside it checks the current workflow for missing nodes and models.
+![ComfyUI workflow canvas, top toolbar, and right conversation sidebar](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
+
+Open **Latest run** in the top toolbar for this session’s ten most recent runs. It shows status, the failed node and reason, and distinguishes an unreachable ComfyUI, a run still being confirmed, and a run that can no longer be confirmed. Each page downloads up to eight saved images or videos. Images include a preview. These runs remain available after DSH restarts. On narrow screens, the toolbar wraps and keeps the button labels visible.
 
 ![Latest run sheet showing a completed run, its output preview, and a download link](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 
-Drag the divider on the left edge of the Assistant sidebar to resize it, or focus the divider with Tab and use the left and right arrow keys. **New** switches both the canvas and the conversation. The previous session keeps its history. If you collapse the sidebar, the tab on the right edge of the canvas reopens it at the previous width. Click the model or permission above the input to switch it. Enabling `danger-full-access` requires confirmation.
+Drag the divider on the left edge of the Assistant sidebar to resize it, or focus the divider with Tab and use the left and right arrow keys. **New** switches both the canvas and the conversation. The previous session keeps its history. After collapsing the sidebar, select the Assistant icon again to restore it at the previous width. Click the model or permission above the input to switch it. Enabling `danger-full-access` requires confirmation.
 
 Type `/` to open the command menu. Use the arrow keys to select and Escape to close it. Commands that take arguments fill the input for you to finish. Other commands run immediately.
 
@@ -75,10 +77,10 @@ While the panel is open, the Host also tracks runs started from the ComfyUI edit
 ## Settings
 
 - **Use a running ComfyUI server.** The panel uses the server at `upstream`. If ComfyUI Desktop uses a different port, set the address below.
-- **Start ComfyUI from the panel.** In **Settings** on the bottom toolbar, choose the directory containing `main.py`. For Windows portable, choose the outer folder you extracted. After saving, use the toolbar to start or stop the server, or enable **Start with DSH**.
+- **Start ComfyUI from the panel.** In **Settings** on the top toolbar, choose the directory containing `main.py`. For Windows portable, choose the outer folder you extracted. After saving, use the toolbar to start or stop the server, or enable **Start with DSH**. If startup fails, a centered card on the canvas shows the failure summary and a selectable log path.
 - **Adopt a running process.** On Linux, the panel checks the process’s working directory using `/proc` or `lsof`. If it cannot verify the process, the toolbar shows **External**. Stop an external process where it was launched. A server already running on Windows also stays external.
 
-![Settings above the bottom toolbar, showing the ComfyUI directory, Start with DSH, and Save](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
+![Settings in the top-right corner of the canvas, styled like Latest run, with the ComfyUI directory, Start with DSH, and Save](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
 
 To change the address, use the same `id` to override the plugin row in the profile’s `cordis.patch.yml`. The patch replaces `config`, and `prefix` is fixed at `/comfyui`.
 

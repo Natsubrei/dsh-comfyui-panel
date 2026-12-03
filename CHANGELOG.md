@@ -15,6 +15,19 @@ the version bump.
 
 - Drag the Assistant sidebar divider or use the arrow keys to resize it. Reopening the sidebar restores the chosen width.
 
+### Changed
+
+- Frame the editor and Assistant as separate panes on a shared workbench. The toolbar above the canvas shows the workflow name and server controls, and the run sheet shows each output preview above its filename, ahead of the prompt id. The Assistant opens over the canvas on narrow screens and leaves the transcript blank until there is a conversation.
+- Tighten the workbench frame, use neutral tones for the ComfyUI mark and frame, and move the Assistant toggle to the right end of the shared toolbar.
+- Center the content of the stopped, failed, and stalled cards. A failed start shows its log path separately.
+- Give Settings and Latest run the same panel width, frame, and header. The Settings directory field and action row have no divider between them.
+- Use a text label for Latest run, and keep toolbar labels visible when the bar wraps. The Assistant toggle is an icon.
+- Keep a run output’s filename and download link on one line. A long name is truncated.
+
+### Removed
+
+- The **Check workflow** toolbar button. `comfyui_workflow_check` and workflow import still report missing nodes and models.
+
 ## [0.13.0] - 2026-12-02
 
 ### Added

@@ -37,11 +37,13 @@ window.__ModuleLoader__.load({
     const COMMAND_RESULT_URL = '/api/comfyui/commands/result'
     const SERVICE_URL = '/api/comfyui/service'
     const DOCK_ID = 'dsh-comfyui-assistant'
+    const SETTINGS_ID = 'dsh-comfyui-settings'
     const DOCK_HANDLE_WIDTH = 12
     const DOCK_DEFAULT_WIDTH = 336
     const DOCK_MIN_WIDTH = 280
     const DOCK_MAX_WIDTH = 720
     const CANVAS_MIN_WIDTH = 320
+    const DESK_SPLIT_MIN_WIDTH = CANVAS_MIN_WIDTH + DOCK_MIN_WIDTH + DOCK_HANDLE_WIDTH
     const DOCK_KEY_STEP = 16
 
     const en = {
@@ -58,12 +60,12 @@ window.__ModuleLoader__.load({
       syncedAt: 'synced {{time}}',
       syncPending: 'syncing…',
       notRunning: 'ComfyUI is not running',
-      notRunningHint: 'Start the server from the bottom toolbar; the editor appears here once it is ready.',
-      notRunningPick: 'Open ComfyUI first — the desktop app or a portable build — or pick its folder in Settings and start it from the bottom toolbar.',
+      notRunningHint: 'Click Start in the toolbar above. The editor appears when the server is ready.',
+      notRunningPick: 'Open ComfyUI, or choose its folder in Settings and click Start in the toolbar above.',
       installHint: 'No ComfyUI yet?',
       installLink: 'Install it',
       editorStalled: 'The editor did not load',
-      editorStalledHint: 'ComfyUI answers, but the frontend never exposed its editor. Reload it, or start the server again from Settings.',
+      editorStalledHint: 'The server is responding, but the editor did not finish loading.',
       noSession: 'No session',
       stats: '{{nodes}} nodes · {{links}} links',
       statsTitle: '{{nodes}} nodes · {{links}} links · rev {{revision}}',
@@ -93,16 +95,6 @@ window.__ModuleLoader__.load({
       runMore: 'More outputs',
       runEarlier: 'Earlier runs',
       runDownload: 'Download {{filename}}',
-      checkWorkflow: 'Check workflow',
-      checkAgain: 'Check again',
-      checkLoading: 'Checking this workflow…',
-      checkEmpty: 'Sync a workflow before checking it.',
-      checkClear: 'This workflow can run on the current ComfyUI.',
-      checkMissing: 'Something this workflow needs is not on the current ComfyUI.',
-      checkUnverified: 'Some checks could not be completed.',
-      checkReadFailed: 'The check could not be completed. Retry.',
-      missingNode: 'Missing node {{type}}',
-      missingModel: '{{input}} is not available: {{value}}',
       runCancel: 'Cancel',
       runCancelling: 'Cancelling…',
       runCancelFailed: 'Could not cancel the run',
@@ -121,26 +113,25 @@ window.__ModuleLoader__.load({
       serverSaved: 'Saved',
       serverFailed: 'Could not control ComfyUI',
       serverStartFailed: 'ComfyUI did not start',
+      serverStartFailedHint: 'Check the startup log for details.',
       serverExternalHint: 'This ComfyUI was not started by the plugin, so Stop and Restart are unavailable. Restart it where it was launched.',
       serverNotOwned: 'Not managed by this plugin',
       serverPick: 'Pick the ComfyUI folder, then start it here.',
       settings: 'Settings',
       close: 'Close',
-      barRunning: 'Running',
+      barRunning: 'Server online',
       barExternal: 'External',
       barStopped: 'Stopped',
       barStarting: 'Starting',
       barFailed: 'Start failed',
       barUnknown: 'Checking',
       assistant: 'Assistant',
-      assistantClose: 'Collapse',
       assistantResize: 'Resize assistant sidebar',
       assistantNew: 'New',
       assistantPlaceholder: 'Say what to change',
       assistantSend: 'Send',
       assistantSending: 'Sending…',
       assistantFailed: 'The assistant did not answer',
-      assistantEmpty: 'Say what to change. The model uses the tools on this canvas.',
       assistantClosed: 'The editor is still opening.',
       assistantSessionChanged: 'The desk session changed. Send the draft when ready.',
       sectionAdd: 'Add',
@@ -180,7 +171,6 @@ window.__ModuleLoader__.load({
       toolResult: 'Result',
       tokens: '{{count}} tokens',
       truncated: 'Showing the latest 40 turns; earlier ones live in the session.',
-      assistantHint: 'Enter sends, Shift+Enter adds a line.',
       assistantThinking: 'Thinking…',
       assistantWorking: 'Working',
       assistantQueued: 'Queued',
@@ -211,12 +201,12 @@ window.__ModuleLoader__.load({
       syncedAt: '已同步 {{time}}',
       syncPending: '同步中…',
       notRunning: 'ComfyUI 未运行',
-      notRunningHint: '在底部工具栏点击「启动」，服务就绪后编辑器会显示在这里。',
-      notRunningPick: '先打开 ComfyUI（桌面版或便携版）；也可以在「设置」里选目录，再从底部工具栏启动。',
+      notRunningHint: '点击上方工具栏的「启动」，服务就绪后即可打开编辑器。',
+      notRunningPick: '请先打开 ComfyUI，也可以在上方工具栏的「设置」里选择目录，再点击「启动」。',
       installHint: '还没装 ComfyUI？',
       installLink: '安装方式',
       editorStalled: '编辑器没有加载出来',
-      editorStalledHint: 'ComfyUI 有响应，但前端一直没有交出编辑器。可以重新加载；如果仍不行，到「设置」里重启服务。',
+      editorStalledHint: 'ComfyUI 服务有响应，但编辑器未完成加载。',
       noSession: '无会话',
       stats: '{{nodes}} 个节点 · {{links}} 条连线',
       statsTitle: '{{nodes}} 个节点 · {{links}} 条连线 · rev {{revision}}',
@@ -244,16 +234,6 @@ window.__ModuleLoader__.load({
       runMore: '更多产物',
       runEarlier: '更早的运行',
       runDownload: '下载 {{filename}}',
-      checkWorkflow: '检查工作流',
-      checkAgain: '重新检查',
-      checkLoading: '正在检查这个工作流…',
-      checkEmpty: '先同步一个工作流，再检查它。',
-      checkClear: '当前 ComfyUI 可以运行这个工作流。',
-      checkMissing: '当前 ComfyUI 缺少这个工作流需要的内容。',
-      checkUnverified: '有些检查暂时无法完成。',
-      checkReadFailed: '检查没有完成，请重试。',
-      missingNode: '缺少节点 {{type}}',
-      missingModel: '{{input}} 不可用：{{value}}',
       runCancel: '取消',
       runCancelling: '正在取消…',
       runCancelFailed: '取消运行失败',
@@ -272,26 +252,25 @@ window.__ModuleLoader__.load({
       serverSaved: '已保存',
       serverFailed: '无法控制 ComfyUI',
       serverStartFailed: '启动失败',
+      serverStartFailedHint: '请查看启动日志。',
       serverExternalHint: '这个 ComfyUI 不是插件启动的，停止和重启不可用；请到启动它的地方重启。',
       serverNotOwned: '不归本插件管理',
       serverPick: '选好 ComfyUI 目录后，在这里启动它。',
       settings: '设置',
       close: '关闭',
-      barRunning: '运行中',
+      barRunning: '服务在线',
       barExternal: '外部运行',
       barStopped: '未启动',
       barStarting: '启动中',
       barFailed: '启动失败',
       barUnknown: '检查中',
       assistant: '助手',
-      assistantClose: '收起',
       assistantResize: '调整助手栏宽度',
       assistantNew: '新建',
       assistantPlaceholder: '说要改什么',
       assistantSend: '发送',
       assistantSending: '发送中…',
       assistantFailed: '助手没有回复',
-      assistantEmpty: '直接说要改哪里。模型会用这张画布上的工具。',
       assistantClosed: '编辑器还在打开。',
       assistantSessionChanged: '工作台会话已切换，草稿可重新发送。',
       sectionAdd: '添加',
@@ -331,7 +310,6 @@ window.__ModuleLoader__.load({
       toolResult: '结果',
       tokens: '{{count}} token',
       truncated: '只显示最近 40 条，更早的记录在会话里。',
-      assistantHint: 'Enter 发送，Shift+Enter 换行。',
       assistantThinking: '正在思考…',
       assistantWorking: '处理中',
       assistantQueued: '已排队',
@@ -351,110 +329,120 @@ window.__ModuleLoader__.load({
 
     const CSS = `
       .dsh-comfyui-panel {
-        position: relative;
-        display: flex; flex-direction: column; height: 100%; min-height: 0;
+        grid-area: 2 / 1;
+        display: flex; flex-direction: column; min-width: 0; min-height: 0;
         container-type: inline-size;
         color: inherit;
         background: transparent;
         font: inherit;
       }
       .dsh-comfyui-bar {
-        /* ComfyUI owns every corner: tabs top-left, Run top-right, its settings
-           and frame-rate readout bottom-left, zoom bottom-right. The bottom
-           centre belongs to none of them, so the toolbar sits there, over the
-           canvas, without pushing it anywhere. */
-        position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
-        z-index: 4;
-        display: flex; align-items: center; gap: 4px;
-        max-width: calc(100% - 24px);
-        padding: 4px;
-        border: .5px solid var(--line, var(--dsw-alias-border-l1));
-        border-radius: 999px;
-        background: var(--glass, var(--dsw-alias-bg-layer-1));
-        backdrop-filter: blur(24px) saturate(160%);
-        box-shadow: var(--dsw-elevation-soft);
-        font-size: 13px; line-height: 20px;
-        color: var(--ink2);
+        grid-area: 1 / 1 / 2 / -1;
+        display: grid; grid-template-columns: minmax(148px, 1fr) minmax(0, max-content) auto;
+        align-items: center; gap: 6px 8px;
+        min-height: 52px; padding: 2px 0 6px;
+        box-sizing: border-box;
+        color: var(--ink);
+        font-size: 13px; line-height: 18px;
+      }
+      .dsh-comfyui-bar-title {
+        display: flex; align-items: center; gap: 11px;
+        min-width: 0;
+      }
+      .dsh-comfyui-bar-mark {
+        display: grid; place-items: center; flex: 0 0 auto;
+        width: 34px; height: 34px; border-radius: var(--r-md);
+        border: 1px solid var(--line);
+        background: var(--surface); color: var(--ink);
+      }
+      .dsh-comfyui-bar-title h1 {
+        margin: 0;
+        font-size: 21px; line-height: 26px; font-weight: 650; letter-spacing: -.025em;
+      }
+      .dsh-comfyui-bar-title div { min-width: 0; }
+      .dsh-comfyui-bar-title h1, .dsh-comfyui-bar-title p {
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .dsh-comfyui-bar-title p {
+        margin: 2px 0 0;
+        color: var(--ink2); font-size: 12px; line-height: 16px;
+      }
+      .dsh-comfyui-bar-controls {
+        min-width: 0;
+        display: flex; align-items: center; justify-content: flex-end; gap: 8px;
       }
       .dsh-comfyui-status {
-        display: flex; align-items: center; gap: 6px;
-        min-width: 0; padding: 0 8px 0 6px;
+        display: flex; align-items: center; gap: 7px;
+        min-width: 0; max-width: 340px;
       }
-      .dsh-comfyui-actions { display: flex; align-items: center; gap: 2px; }
+      .dsh-comfyui-state-chip {
+        --state-color: var(--dsw-alias-state-idle-primary);
+        display: flex; align-items: center; gap: 7px;
+        min-width: 0; min-height: 30px; padding: 0 10px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--state-color) 11%, var(--surface));
+      }
+      .dsh-comfyui-state-chip[data-tone="ok"] { --state-color: var(--dsw-alias-state-success-primary); }
+      .dsh-comfyui-state-chip[data-tone="warn"] { --state-color: var(--dsw-alias-state-warn-primary); }
+      .dsh-comfyui-state-chip[data-tone="error"] { --state-color: var(--dsw-alias-state-error-primary); }
+      .dsh-comfyui-actions {
+        display: flex; align-items: center; gap: 2px;
+        padding: 3px;
+        border: 1px solid var(--line); border-radius: 12px;
+        background: var(--surface);
+      }
       .dsh-comfyui-bar .dsh-comfyui-button {
-        height: 28px; padding: 0 12px; border-radius: 999px;
-        color: var(--ink, var(--dsw-alias-label-primary));
+        height: 32px; padding: 0 10px; border-radius: 8px;
+        color: var(--ink); font-weight: 500; white-space: nowrap;
       }
-      .dsh-comfyui-bar .dsh-comfyui-button:hover:not(:disabled) {
-        background: color-mix(in srgb, var(--ink) 10%, transparent);
-      }
-      .dsh-comfyui-bar .dsh-comfyui-button:disabled {
-        color: var(--ink2, var(--dsw-alias-label-secondary));
-        opacity: .6;
-      }
+      .dsh-comfyui-bar [data-action="start"]:not(:disabled) { background: var(--primary); color: var(--on-primary); }
+      .dsh-comfyui-bar [data-action="start"]:hover:not(:disabled) { background: var(--primary-hover); }
       .dsh-comfyui-bar .dsh-comfyui-button[data-active="true"] {
-        background: color-mix(in srgb, var(--ink) 10%, transparent);
+        background: var(--active);
       }
-      .dsh-comfyui-bar [data-tool="latest-run"] { display: flex; align-items: center; justify-content: center; gap: 5px; }
-      @container (max-width: 510px) {
-        .dsh-comfyui-bar .dsh-comfyui-button { padding-inline: 7px; }
-        .dsh-comfyui-bar [data-tool="latest-run"] span { display: none; }
+      .dsh-comfyui-bar .dsh-comfyui-button[data-active="true"]:hover {
+        background: var(--hover);
       }
-      .dsh-comfyui-bar-sep {
-        width: 1px; height: 14px; flex: 0 0 auto;
-        margin: 0 3px;
-        background: color-mix(in srgb, var(--ink) 22%, transparent);
+      .dsh-comfyui-bar .dsh-comfyui-button:disabled { color: var(--ink2); }
+      .dsh-comfyui-bar-sep { width: 1px; height: 16px; flex: 0 0 auto; margin: 0 3px; background: var(--line); }
+      .dsh-comfyui-bar .dsh-comfyui-assistant-toggle {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 38px; height: 38px; padding: 0;
+        border: 1px solid var(--line); background: var(--surface);
+      }
+      .dsh-comfyui-assistant-toggle[aria-expanded="true"] {
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      @container (max-width: 850px) {
+        .dsh-comfyui-bar { grid-template-columns: minmax(0, 1fr) auto; }
+        .dsh-comfyui-bar-controls { grid-area: 2 / 1 / 3 / -1; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
+        .dsh-comfyui-bar .dsh-comfyui-assistant-toggle { grid-area: 1 / 2; }
+        .dsh-comfyui-actions { margin-inline-start: auto; }
+      }
+      @container (max-width: 540px) {
+        .dsh-comfyui-bar .dsh-comfyui-button:not(.dsh-comfyui-assistant-toggle) { padding-inline: 8px; }
+        .dsh-comfyui-bar-sep { display: none; }
+        .dsh-comfyui-actions { flex-wrap: wrap; min-width: 0; }
       }
       .dsh-comfyui-visually-hidden {
         position: absolute; width: 1px; height: 1px; overflow: hidden;
         clip-path: inset(50%); white-space: nowrap;
       }
-      .dsh-comfyui-bar .dsh-comfyui-icon { width: 28px; padding: 0; }
       .dsh-comfyui-dot {
         width: 7px; height: 7px; border-radius: 50%;
-        background: var(--dsw-alias-state-idle-primary);
+        background: var(--state-color);
         flex: 0 0 auto;
       }
-      .dsh-comfyui-dot[data-status="ok"] { background: var(--dsw-alias-state-success-primary); }
-      .dsh-comfyui-dot[data-status="warn"] { background: var(--dsw-alias-state-warn-primary); }
-      .dsh-comfyui-dot[data-status="error"] { background: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-state {
-        color: var(--dsw-alias-label-secondary); white-space: nowrap;
-        min-width: 0; overflow: hidden; text-overflow: ellipsis;
+      .dsh-comfyui-state, .dsh-comfyui-run {
+        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
-      .dsh-comfyui-state[data-tone="ok"] { color: var(--dsw-alias-label-primary); }
-      .dsh-comfyui-state[data-tone="warn"] { color: var(--dsw-alias-state-warn-primary); }
-      .dsh-comfyui-state[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-run {
-        min-width: 0; overflow: hidden; text-overflow: ellipsis;
-        color: var(--dsw-alias-state-warn-primary);
-        white-space: nowrap;
-      }
+      .dsh-comfyui-state { font-weight: 600; }
+      .dsh-comfyui-run { color: var(--ink2); font-variant-numeric: tabular-nums; }
+      .dsh-comfyui-run[data-tone="error"] { color: var(--dsw-alias-state-error-primary); font-weight: 500; }
       .dsh-comfyui-preview {
         width: 26px; height: 20px; flex: 0 0 auto;
-        object-fit: cover; border-radius: 3px;
-        border: 1px solid var(--dsw-alias-border-l1);
-      }
-      .dsh-comfyui-stats {
-        /* basis 0, not auto: the line only wraps when the buttons themselves
-           stop fitting, otherwise the counters truncate instead. */
-        flex: 1 1 0; min-width: 0; text-align: right;
-        color: var(--dsw-alias-label-secondary);
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      }
-      /* The lifecycle controls sit next to the state they act on, so the bar
-         reads "Running [Stop] [Restart]   counters │ sync reload open gear".
-         Order inside a bar is not decoration: the most-clicked control stays
-         on the first line even when the bar wraps, and the panel utilities
-         keep the corner because they are the least-used and the least
-         dangerous to hit by accident. */
-      .dsh-comfyui-actions {
-        display: flex; align-items: center; gap: 4px; flex: 0 0 auto;
-        margin-left: 2px;
-      }
-      .dsh-comfyui-bar-divider { margin-left: 2px; padding: 0 12px 0 10px; }
-      .dsh-comfyui-bar-divider[data-active="true"] {
-        background: var(--dsw-alias-bg-layer-2); color: var(--ink);
+        object-fit: cover; border-radius: 5px;
+        border: 1px solid var(--line);
       }
       .dsh-comfyui-button {
         height: 32px; padding: 0 12px; border-radius: var(--r-md, 12px); cursor: pointer;
@@ -480,14 +468,17 @@ window.__ModuleLoader__.load({
         width: 24px; padding: 0;
         display: inline-flex; align-items: center; justify-content: center;
       }
-      .dsh-comfyui-icon[data-active="true"] {
-        background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
-      }
       .dsh-comfyui-button:focus-visible {
         outline: 1px solid var(--dsw-alias-brand-primary);
         outline-offset: 2px;
       }
-      .dsh-comfyui-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
+      .dsh-comfyui-stage {
+        position: relative;
+        flex: 1 1 auto; min-height: 0; display: flex;
+        overflow: clip;
+        border: 1px solid var(--line); border-radius: var(--r-lg);
+        background: var(--surface);
+      }
       .dsh-comfyui-frame { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; background: var(--dsw-alias-bg-base); }
       .dsh-comfyui-overlay {
         position: absolute; inset: 0; z-index: 1;
@@ -506,70 +497,51 @@ window.__ModuleLoader__.load({
         font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         pointer-events: none;
       }
-      .dsh-comfyui-empty {
-        flex-direction: column; gap: 0;
-        background:
-          radial-gradient(120% 80% at 50% 8%, color-mix(in srgb, var(--card) 70%, transparent) 0%, transparent 62%),
-          var(--dsw-alias-bg-base);
-      }
+      .dsh-comfyui-empty { padding: 12px; }
       .dsh-comfyui-empty-card {
-        display: flex; flex-direction: column; align-items: center; gap: 14px;
-        width: min(420px, calc(100% - 48px));
-        padding: 40px 36px 34px;
+        box-sizing: border-box;
+        display: flex; flex-direction: column; align-items: center; gap: 8px;
+        width: min(420px, 100%); max-height: 100%; overflow: auto;
+        padding: 20px 16px;
+        border: 1px solid var(--line); border-radius: var(--r-lg);
+        background: var(--surface);
         text-align: center;
-        border: .5px solid var(--line, var(--dsw-alias-border-l1));
-        border-radius: 24px;
-        background: color-mix(in srgb, var(--card) 62%, transparent);
-        backdrop-filter: blur(30px) saturate(160%);
-        box-shadow: 0 20px 60px color-mix(in srgb, #000 10%, transparent);
       }
       .dsh-comfyui-empty-mark {
-        display: grid; place-items: center;
-        width: 68px; height: 68px; border-radius: 22px;
-        margin-bottom: 2px;
-        background: linear-gradient(180deg, color-mix(in srgb, var(--card) 92%, transparent), color-mix(in srgb, var(--card) 60%, transparent));
-        box-shadow:
-          inset 0 0 0 .5px var(--line, var(--dsw-alias-border-l1)),
-          0 10px 30px color-mix(in srgb, #000 12%, transparent);
+        display: grid; place-items: center; flex: 0 0 auto;
+        width: 34px; height: 34px; border-radius: var(--r-md);
+        color: var(--ink); background: var(--card);
       }
       .dsh-comfyui-empty-title {
-        color: var(--dsw-alias-label-primary);
-        font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: -.01em;
+        margin: 0; color: var(--ink);
+        font-size: 17px; line-height: 23px; font-weight: 650;
       }
       .dsh-comfyui-empty-hint {
-        max-width: 292px; line-height: 1.6;
-        overflow-wrap: anywhere;
-        color: var(--dsw-alias-label-secondary);
+        margin: 0; max-width: 100%;
+        line-height: 19px; overflow-wrap: anywhere;
+        color: var(--ink2);
       }
       .dsh-comfyui-empty-link {
         color: var(--dsw-alias-brand-primary, var(--ink));
         text-decoration: underline; text-underline-offset: 3px;
       }
       .dsh-comfyui-empty-link:hover { text-decoration-thickness: 2px; }
-      .dsh-comfyui-empty-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-      .dsh-comfyui-empty-actions .dsh-comfyui-button { height: 36px; padding: 0 18px; border-radius: 10px; }
-      .dsh-comfyui-empty-actions .dsh-comfyui-button[data-variant="quiet"] {
-        box-shadow: inset 0 0 0 .5px var(--line, var(--dsw-alias-border-l1));
-      }
-      .dsh-comfyui-empty-note {
-        max-width: 100%; margin-top: 2px;
-        padding: 5px 11px;
-        border-radius: 9px;
-        border: .5px solid var(--line, var(--dsw-alias-border-l1));
-        background: color-mix(in srgb, var(--dsw-alias-bg-base) 62%, transparent);
-        color: var(--ink2, var(--dsw-alias-label-secondary));
+      .dsh-comfyui-empty-actions { margin-top: 4px; }
+      .dsh-comfyui-empty-note, .dsh-comfyui-empty-log {
+        display: block; max-width: 100%;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px; line-height: 16px;
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        font-size: 12px; line-height: 17px;
+        overflow-wrap: anywhere; user-select: text;
       }
+      .dsh-comfyui-empty-log { color: var(--ink); }
       .dsh-comfyui-loading {
         display: flex; align-items: center; gap: 10px;
         padding: 10px 20px;
         border: .5px solid var(--line, var(--dsw-alias-border-l1));
         border-radius: 999px;
-        background: var(--glass, var(--dsw-alias-bg-layer-1));
-        backdrop-filter: blur(24px) saturate(160%);
+        background: var(--surface);
         box-shadow: var(--dsw-elevation-soft);
+        font-variant-numeric: tabular-nums;
       }
       .dsh-comfyui-spinner {
         width: 14px; height: 14px; border-radius: 50%;
@@ -588,77 +560,109 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-state-error-primary);
         border-color: var(--dsw-alias-state-error-primary);
       }
-      .dsh-comfyui-dialog-layer { position: absolute; inset: 0; z-index: 5; }
+      .dsh-comfyui-sheets {
+        position: absolute; inset: 0; z-index: 3;
+        display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+        align-items: start; justify-items: end;
+        padding: 10px;
+        pointer-events: none;
+      }
       .dsh-comfyui-sheet {
-        /* Same glass and radius as the pill it grows out of: a panel control,
-           not a modal dropped on top of the canvas. */
-        position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%);
+        z-index: 1;
         box-sizing: border-box;
         display: flex; flex-direction: column; gap: 14px;
-        width: min(340px, calc(100% - 32px));
+        width: min(420px, 100%); max-height: 100%; min-height: 0;
+        overflow: auto; overscroll-behavior: contain;
         padding: 16px;
-        border: .5px solid var(--line, var(--dsw-alias-border-l1));
-        border-radius: 18px;
-        background: var(--glass, var(--dsw-alias-bg-layer-1));
-        backdrop-filter: blur(28px) saturate(160%);
-        box-shadow: 0 16px 44px color-mix(in srgb, #000 22%, transparent);
+        border: 1px solid var(--line);
+        border-radius: var(--r-lg);
+        background: var(--surface);
+        box-shadow: var(--dsw-elevation-soft);
         color: var(--ink);
         font-size: 13px; line-height: 19px;
+        pointer-events: auto;
       }
-      .dsh-comfyui-sheet-head { display: flex; align-items: center; gap: 8px; }
-      .dsh-comfyui-sheet-head strong { flex: 1 1 auto; font-size: 13px; font-weight: 600; }
+      .dsh-comfyui-sheet-head {
+        display: flex; align-items: center; gap: 8px;
+        margin: -4px 0 0; padding-bottom: 8px;
+        border-bottom: 1px solid var(--line);
+      }
+      .dsh-comfyui-sheet-head strong { flex: 1 1 auto; font-size: 15px; font-weight: 600; }
+      .dsh-comfyui-sheet-head .dsh-comfyui-button { width: 32px; font-size: 19px; }
+      .dsh-comfyui-settings-backdrop { position: absolute; inset: 0; pointer-events: auto; }
       .dsh-comfyui-sheet-saved { color: var(--dsw-alias-state-success-primary); font-size: 12px; line-height: 16px; }
       .dsh-comfyui-sheet-body { display: flex; flex-direction: column; gap: 10px; }
-      .dsh-comfyui-run-sheet {
-        z-index: 5;
-        width: min(420px, calc(100% - 32px)); max-height: calc(100% - 74px);
-        overflow-y: auto;
+      .dsh-comfyui-run-result {
+        align-self: flex-start;
+        padding: 3px 8px; border-radius: 6px;
+        background: var(--hover); font-size: 12px; font-weight: 600;
       }
-      .dsh-comfyui-run-sheet .dsh-comfyui-sheet-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .dsh-comfyui-run-result:is([data-status="success"], [data-status="completed"]) {
+        background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 13%, var(--surface));
+      }
+      .dsh-comfyui-run-result[data-status="error"] { color: var(--dsw-alias-state-error-primary); }
       .dsh-comfyui-run-id {
-        font-size: 12px; color: var(--ink2);
+        font-size: 11px; color: var(--ink2);
         overflow-wrap: anywhere; user-select: all;
       }
       .dsh-comfyui-run-images {
-        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
-        gap: 8px; margin: 0; padding: 0; list-style: none;
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+        gap: 10px; margin: 0; padding: 0; list-style: none;
       }
       .dsh-comfyui-run-images li { min-width: 0; }
       .dsh-comfyui-run-image {
-        display: flex; flex-direction: column; gap: 4px; padding: 6px;
-        border-radius: var(--r-md); background: var(--dsw-alias-bg-layer-2);
+        display: flex; flex-direction: column; gap: 6px; min-width: 0;
+        padding: 8px;
+        border: 1px solid var(--line); border-radius: var(--r-md);
+        background: var(--dsw-alias-bg-base);
         color: var(--ink); text-decoration: none; font-size: 12px;
       }
-      .dsh-comfyui-run-image:hover span { text-decoration: underline; }
+      .dsh-comfyui-run-image:hover { border-color: var(--dsw-alias-brand-primary); }
+      .dsh-comfyui-run-image:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
       .dsh-comfyui-run-image img {
-        width: 100%; height: 90px; object-fit: contain;
-        border-radius: 4px; background: var(--dsw-alias-bg-base);
+        width: 100%; height: 124px; object-fit: contain;
+        border-radius: 6px; background: var(--card);
       }
-      .dsh-comfyui-run-image span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .dsh-comfyui-run-list, .dsh-comfyui-check-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-      .dsh-comfyui-run-list button, .dsh-comfyui-check-list li { text-align: start; }
-      .dsh-comfyui-run-list button[aria-current="true"] { color: var(--ink); }
+      .dsh-comfyui-run-images li:only-child img { height: 176px; }
+      .dsh-comfyui-run-file {
+        display: flex; align-items: baseline; justify-content: space-between;
+        gap: 8px; min-width: 0;
+      }
+      .dsh-comfyui-run-file > span:first-child {
+        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .dsh-comfyui-run-image .dsh-comfyui-sheet-hint {
+        flex: none; color: var(--ink); white-space: nowrap;
+        text-decoration: underline; text-underline-offset: 2px;
+      }
+      .dsh-comfyui-run-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+      .dsh-comfyui-run-list button {
+        text-align: start; overflow-wrap: anywhere;
+        border-radius: 8px; background: var(--dsw-alias-bg-base);
+        height: auto; min-height: 32px; padding-block: 4px;
+      }
       .dsh-comfyui-field { display: flex; flex-direction: column; gap: 6px; }
-      .dsh-comfyui-field > span { color: var(--ink2, var(--dsw-alias-label-secondary)); font-size: 12px; line-height: 16px; }
+      .dsh-comfyui-field > span { color: var(--ink); font-size: 12px; line-height: 16px; font-weight: 500; }
       .dsh-comfyui-input {
-        height: 32px; padding: 0 10px;
-        border-radius: 9px;
-        border: .5px solid var(--line, var(--dsw-alias-border-l1));
-        background: color-mix(in srgb, var(--dsw-alias-bg-base) 86%, transparent);
-        color: var(--dsw-alias-label-primary);
+        height: 36px; min-width: 0; padding: 0 10px;
+        border-radius: 8px; border: 1px solid var(--line);
+        background: var(--dsw-alias-bg-base);
+        color: var(--ink);
         font: inherit; font-size: 12px;
       }
       .dsh-comfyui-input:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
       .dsh-comfyui-check {
         display: flex; align-items: center; gap: 8px; cursor: pointer;
-        color: var(--ink2, var(--dsw-alias-label-secondary));
+        color: var(--ink2);
       }
+      .dsh-comfyui-check input { margin: 0; accent-color: var(--dsw-alias-brand-primary); }
       .dsh-comfyui-sheet-foot {
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
       }
-      .dsh-comfyui-sheet-foot .dsh-comfyui-button { height: 30px; padding: 0 14px; border-radius: 9px; }
-      .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 16px; }
-      .dsh-comfyui-sheet-hint { color: var(--ink2, var(--dsw-alias-label-secondary)); font-size: 12px; line-height: 16px; }
+      .dsh-comfyui-sheet-foot .dsh-comfyui-button { height: 34px; padding: 0 14px; border-radius: 8px; }
+      .dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; font-size: 12px; line-height: 17px; overflow-wrap: anywhere; }
+      .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; }
+      .dsh-comfyui-sheet-hint { color: var(--ink2); }
       .dsh-comfyui-desk {
         --ink: var(--dsw-alias-label-primary);
         --ink2: var(--dsw-alias-label-secondary);
@@ -670,29 +674,32 @@ window.__ModuleLoader__.load({
         --hover: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
         --active: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-bg-layer-2));
         --card: var(--dsw-alias-bg-layer-2);
-        --glass: color-mix(in srgb, var(--card) 72%, transparent);
+        --surface: var(--dsw-alias-bg-layer-1);
         --r-md: var(--dsw-radius-md, 12px);
         --r-lg: var(--dsw-radius-lg, 16px);
-        --r-panel: var(--dsw-radius-panel, 28px);
         position: relative;
-        display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0;
+        box-sizing: border-box;
+        display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+        width: 100%; height: 100%; min-width: 0; min-height: 0;
+        container-type: inline-size;
+        padding: 6px;
         overflow: clip;
-        background: var(--dsw-alias-bg-base);
+        background: color-mix(in srgb, var(--ink) 3%, var(--dsw-alias-bg-base));
         color: var(--ink);
         font-family: var(--dsw-font-family, system-ui, sans-serif);
         font-size: 14px; line-height: 22px;
       }
-      .dsh-comfyui-desk > .dsh-comfyui-panel { flex: 1 1 auto; min-width: 0; }
+      .dsh-comfyui-desk[data-split] {
+        grid-template-columns: minmax(0, 1fr) ${DOCK_HANDLE_WIDTH}px auto;
+      }
       .dsh-comfyui-dock-resize {
-        position: relative; z-index: 1;
-        flex: 0 0 ${DOCK_HANDLE_WIDTH}px; min-width: 0;
+        position: relative; z-index: 1; grid-area: 2 / 2;
         display: grid; place-items: center;
         cursor: col-resize; touch-action: none;
-        background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
       }
       .dsh-comfyui-dock-resize::after {
-        content: ''; width: 4px; height: 32px; border-radius: 2px;
-        background: var(--ink2);
+        content: ''; width: 3px; height: 28px; border-radius: 2px;
+        background: color-mix(in srgb, var(--ink2) 56%, transparent);
       }
       @media (pointer: coarse) {
         .dsh-comfyui-dock-resize::before { content: ''; position: absolute; inset: 0 -8px; }
@@ -707,86 +714,36 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-desk[data-resizing] { cursor: col-resize; user-select: none; }
       .dsh-comfyui-desk[data-resizing] .dsh-comfyui-frame { pointer-events: none; }
       .dsh-comfyui-dock {
-        flex: 0 0 auto; min-width: 0; min-height: 0;
+        box-sizing: border-box;
+        grid-area: 2 / 3; min-width: 0; min-height: 0;
         display: flex; flex-direction: column;
-        background: color-mix(in srgb, var(--card) 62%, transparent);
-        backdrop-filter: blur(28px) saturate(160%);
+        border: 1px solid var(--line); border-radius: var(--r-lg);
+        background: var(--surface);
+      }
+      .dsh-comfyui-dock[hidden] { display: none; }
+      .dsh-comfyui-desk[data-compact] > .dsh-comfyui-dock {
+        grid-area: 2 / 1; justify-self: end; z-index: 6;
+        width: min(${DOCK_DEFAULT_WIDTH}px, 100%);
+        box-shadow: var(--dsw-elevation-soft);
       }
       .dsh-comfyui-dock-head {
-        flex: 0 0 auto; display: flex; align-items: center;
-        padding: 14px 16px 8px 18px;
+        flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+        margin: 0 14px; padding: 14px 0 12px;
+        border-bottom: 1px solid var(--line);
       }
       .dsh-comfyui-dock-head strong {
         min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        font-size: 15px; line-height: 22px; font-weight: 600;
+        font-size: 16px; line-height: 22px; font-weight: 650;
       }
-      .dsh-comfyui-dock-head { justify-content: space-between; }
-      .dsh-comfyui-dock.is-closed {
-        flex-basis: 0; overflow: visible;
-        /* A zero-width dock still had its own backdrop root, and the tab's
-           glass inside it sampled that instead of the canvas: the tab painted
-           dark while the toolbar painted light. */
-        backdrop-filter: none;
-        background: transparent;
-      }
-      .dsh-comfyui-dock.is-closed .dsh-comfyui-dock-head {
-        position: absolute; right: 0; top: 50%; transform: translateY(-50%);
-        padding: 0; z-index: 5;
-      }
-      .dsh-comfyui-dock.is-closed .dsh-comfyui-dock-head strong,
-      .dsh-comfyui-dock.is-closed .dsh-comfyui-dock-new { display: none; }
       .dsh-comfyui-dock-new {
         flex: 0 0 auto; margin-left: auto;
-        height: 28px; padding: 0 10px; border: 0; border-radius: 8px;
-        background: transparent; color: var(--ink2, var(--dsw-alias-label-secondary));
-        cursor: pointer; font: inherit; font-size: 13px;
-      }
-      .dsh-comfyui-dock-new:hover { color: var(--ink, var(--dsw-alias-label-primary)); }
-      .dsh-comfyui-dock-new:disabled { opacity: .45; cursor: default; }
-      .dsh-comfyui-dock-toggle {
-        flex: 0 0 auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-md, 12px);
-        display: grid; place-items: center;
-        background: transparent; color: var(--ink2, var(--dsw-alias-label-secondary));
-        cursor: pointer;
-        font: inherit;
-      }
-      /* The dock sits to the right of the canvas, so the divider in this icon
-         belongs on the right; the glyph is a window with its sidebar. */
-      .dsh-comfyui-dock-toggle svg { transform: rotate(180deg); }
-      .dsh-comfyui-dock-toggle:hover {
-        background: color-mix(in srgb, var(--ink, var(--dsw-alias-label-primary)) 10%, transparent);
-        color: var(--ink, var(--dsw-alias-label-primary));
-      }
-      .dsh-comfyui-dock.is-closed .dsh-comfyui-dock-toggle {
-        width: auto; height: auto; min-height: 72px; padding: 14px 9px;
-        writing-mode: vertical-rl;
-        border: .5px solid var(--line, var(--dsw-alias-border-l1));
-        border-right: 0; border-radius: 999px 0 0 999px;
-        /* The same glass as the toolbar over the canvas: the tab sits on the
-           same surface and read as a solid white slab beside it. */
-        background: var(--glass, var(--dsw-alias-bg-layer-1));
-        backdrop-filter: blur(24px) saturate(160%);
-        color: var(--ink, var(--dsw-alias-label-primary));
-        font-size: 13px; line-height: 20px; letter-spacing: .04em;
-        box-shadow: var(--dsw-elevation-soft);
-      }
-      .dsh-comfyui-dock.is-closed .dsh-comfyui-dock-toggle:hover {
-        /* The same wash the toolbar's buttons use, laid over the glass instead
-           of replacing it: a translucent-only fill let the canvas through. */
-        background:
-          linear-gradient(color-mix(in srgb, var(--ink, var(--dsw-alias-label-primary)) 10%, transparent), color-mix(in srgb, var(--ink, var(--dsw-alias-label-primary)) 10%, transparent)),
-          var(--glass, var(--dsw-alias-bg-layer-1));
+        border: 1px solid var(--line); border-radius: 8px;
+        font-size: 13px;
       }
       .dsh-comfyui-dock-log {
         flex: 1 1 auto; min-height: 0; overflow: auto;
         display: flex; flex-direction: column; gap: 14px;
-        padding: 6px 18px 12px;
-      }
-      .dsh-comfyui-dock-log:has(.dsh-comfyui-dock-empty) { justify-content: center; }
-      .dsh-comfyui-dock-empty {
-        margin: 0; padding: 0 4px 28px;
-        color: var(--ink3);
-        font-size: 25px; line-height: 36px; font-weight: 300;
+        padding: 16px;
       }
       .dsh-comfyui-dock-row { display: flex; flex-direction: column; align-items: flex-start; }
       .dsh-comfyui-dock-row[data-role="user"] { align-items: flex-end; }
@@ -889,9 +846,6 @@ window.__ModuleLoader__.load({
       @media (prefers-reduced-motion: reduce) {
         .dsh-comfyui-thinking-dot { animation: none; opacity: .55; }
       }
-      .dsh-comfyui-dock-emptyblock { padding: 0 4px 24px; }
-      .dsh-comfyui-dock-emptyblock .dsh-comfyui-dock-empty { padding: 0 0 8px; }
-      .dsh-comfyui-dock-hint { margin: 0; color: var(--ink3); font-size: 12px; line-height: 18px; }
       .dsh-comfyui-dock-jump {
         align-self: center; margin: -4px 0 8px;
         padding: 4px 12px; border: .5px solid var(--line); border-radius: 999px;
@@ -1010,32 +964,29 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-dock-note[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
       .dsh-comfyui-dock-controls {
         flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
-        margin: 0 12px 6px; min-height: 22px;
+        margin: 0 12px 7px; min-height: 24px;
       }
       .dsh-comfyui-dock-chip {
-        /* 30/70 of the row; shrinkable so the 6px gap does not overflow it. */
-        flex: 0 1 30%; min-width: 0; max-width: 30%;
+        flex: 0 1 auto; min-width: 0; max-width: 50%;
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        padding: 1px 9px; border: .5px solid var(--line); border-radius: 999px;
-        background: transparent; color: var(--ink2);
-        cursor: pointer; font: inherit; font-size: 11.5px; line-height: 17px;
+        padding: 2px 9px; border: 1px solid var(--line); border-radius: 8px;
+        background: var(--dsw-alias-bg-base); color: var(--ink2);
+        cursor: pointer; font: inherit; font-size: 11.5px; line-height: 18px;
       }
-      .dsh-comfyui-dock-chip[data-kind="model"] { flex-basis: 70%; max-width: 70%; }
-      .dsh-comfyui-dock-chip:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 25%, transparent); }
+      .dsh-comfyui-dock-chip[data-kind="model"] { max-width: 65%; }
+      .dsh-comfyui-dock-chip:hover { color: var(--ink); background: var(--hover); }
+      .dsh-comfyui-dock-chip:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
       .dsh-comfyui-dock-form {
         position: relative;
         /* Centred, not bottom-aligned: an empty field is one line tall, and
            flex-end left the round send button sitting below that line. */
         flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
-        margin: 0 12px 12px; padding: 6px 8px 6px 14px;
-        border-radius: var(--r-panel);
-        background: var(--card);
-        box-shadow: var(--dsw-elevation-soft);
-        transition: box-shadow .2s ease;
+        margin: 0 12px 12px; padding: 6px 8px 6px 12px;
+        border: 1px solid var(--line); border-radius: var(--r-lg);
+        background: var(--dsw-alias-bg-base);
+        transition: border-color .15s ease;
       }
-      .dsh-comfyui-dock-form:focus-within {
-        box-shadow: 0 0 0 1px var(--ink, var(--dsw-alias-label-primary)), var(--dsw-elevation-soft);
-      }
+      .dsh-comfyui-dock-form:focus-within { border-color: var(--dsw-alias-brand-primary); }
       .dsh-comfyui-dock-input {
         flex: 1 1 auto; min-width: 0; box-sizing: border-box;
         height: 32px; max-height: 120px;
@@ -1048,12 +999,11 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-send {
         width: 32px; height: 32px; flex: 0 0 auto;
         display: grid; place-items: center;
-        border: 0; border-radius: 50%; padding: 0; cursor: pointer;
+        border: 0; border-radius: 8px; padding: 0; cursor: pointer;
         background: var(--primary); color: var(--on-primary);
-        transition: opacity .15s, transform .2s ease;
       }
-      .dsh-comfyui-send:not(:disabled):hover { transform: translateY(-1px); }
-      .dsh-comfyui-send:disabled { opacity: .28; cursor: default; }
+      .dsh-comfyui-send:not(:disabled):hover { background: var(--primary-hover); }
+      .dsh-comfyui-send:disabled { background: var(--card); color: var(--ink3); cursor: default; }
       .dsh-comfyui-send:focus-visible {
         outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px;
       }
@@ -1174,21 +1124,22 @@ window.__ModuleLoader__.load({
       // `=== false`, not `!healthy`: a snapshot without a health field (an older
       // Host) must fall through to the spinner, not claim the server is down.
       if (known && service.health === false && !starting) {
-        // A start that already failed has a sentence; "not running, click
-        // Start" sent people back to the same button. The log path is only
-        // added when that sentence does not already name it.
         const failed = state === 'failed'
         const error = failed && typeof service.lastError === 'string' ? service.lastError.trim() : ''
-        const logPath = failed && typeof service.logPath === 'string' ? service.logPath.trim() : ''
+        const log = failed && typeof service.logPath === 'string' ? service.logPath.trim() : ''
+        // Keep compatibility with supervisor snapshots that append the log to the error.
+        const suffix = `; see ${log}`
+        const summary = log !== '' && error.endsWith(suffix) ? error.slice(0, -suffix.length) : error
+        const hint = failed
+          ? summary || (log === '' ? '' : t('serverStartFailedHint'))
+          : t(needDir ? 'notRunningPick' : 'notRunningHint')
         return {
-          stage: 'stopped',
+          stage: 'stopped', failed, hint, log,
           title: failed ? t('serverStartFailed') : t('notRunning'),
-          hint: error !== '' ? error : (needDir ? t('notRunningPick') : t('notRunningHint')),
           seconds: 0,
           canStart: !needDir,
           needDir,
-          dir: String(dir ?? '').trim(),
-          log: logPath !== '' && !error.includes(logPath) ? logPath : '',
+          dir: failed ? '' : String(dir ?? '').trim(),
         }
       }
       if (starting) {
@@ -1231,15 +1182,12 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The overlay that covers the editor area. Pure markup over an
-     * `overlayPlan` result so the stopped / starting / stalled faces can be
-     * rendered and asserted in `test/client-ops.mjs` without a browser.
-     */
-    /**
-     * What covers the canvas until the editor can paint. A stopped server gets
-     * the why and the folder; the commands live in the bar underneath, so this
-     * card holds no buttons — duplicating Start here only asked which one was
-     * the real one.
+     * What covers the canvas until the editor can paint.
+     *
+     * A stopped server and a failed start use the centered card. The directory
+     * and the log path are lines in that card, not controls in the toolbar. A
+     * stalled editor offers Reload. The markup follows `overlayPlan`, so
+     * `test/client-ops.mjs` can render it without a browser.
      *
      * @param {{ stage: any, t: (key: string) => string, onReload: () => void }} props - the plan, the locale, and the recovery action a stalled editor needs.
      * @returns {any} the overlay, or `null` when the editor is up.
@@ -1258,13 +1206,11 @@ window.__ModuleLoader__.load({
       const note = stopped && typeof stage.dir === 'string' && stage.dir !== '' ? stage.dir : ''
       return h('div', { className: 'dsh-comfyui-overlay dsh-comfyui-empty' },
         h('div', { className: 'dsh-comfyui-empty-card' },
-          h('span', { className: 'dsh-comfyui-empty-mark' }, h(PanelIcon, { size: 34 })),
-          h('span', { className: 'dsh-comfyui-empty-title' }, stage.title),
-          stage.hint === '' ? null : h('span', { className: 'dsh-comfyui-empty-hint' }, stage.hint),
-          // Someone with no checkout has no folder to type: the card is the
-          // only place that can name where one comes from.
-          stage.needDir === true
-            ? h('span', { className: 'dsh-comfyui-empty-hint' },
+          h('span', { className: 'dsh-comfyui-empty-mark' }, h(PanelIcon, { size: 20 })),
+          h('h2', { className: 'dsh-comfyui-empty-title' }, stage.title),
+          stage.hint === '' ? null : h('p', { className: 'dsh-comfyui-empty-hint' }, stage.hint),
+          stopped && stage.needDir
+            ? h('p', { className: 'dsh-comfyui-empty-hint' },
               t('installHint'), ' ',
               h('a', {
                 className: 'dsh-comfyui-empty-link',
@@ -1273,9 +1219,9 @@ window.__ModuleLoader__.load({
                 rel: 'noreferrer',
               }, t('installLink')))
             : null,
-          note === '' ? null : h('span', { className: 'dsh-comfyui-empty-note', title: note }, note),
+          note === '' ? null : h('code', { className: 'dsh-comfyui-empty-note' }, note),
           typeof stage.log === 'string' && stage.log !== ''
-            ? h('span', { className: 'dsh-comfyui-empty-note', title: stage.log }, stage.log)
+            ? h('code', { className: 'dsh-comfyui-empty-log' }, stage.log)
             : null,
           stopped ? null : h('div', { className: 'dsh-comfyui-empty-actions' },
             h('button', {
@@ -1298,16 +1244,12 @@ window.__ModuleLoader__.load({
      * @param {object} props - the stats, the run, the plan, and the handlers.
      * @returns {any} the bar.
      */
-    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, serviceOpen, runOpen, checkOpen, runButtonRef, onService, onRun, onCheck, onAction, onCancel, t }) {
+    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, serviceOpen, runOpen, assistantOpen, onSheet, onAction, onCancel, onToggleAssistant, t }) {
       const counts = t('stats')
         .replace('{{nodes}}', String(stats.nodes))
         .replace('{{links}}', String(stats.links))
-      // The name leads: it is the one fact the panel and the model have to agree
-      // on, and a bar that shows only counts reads the same for every workflow.
-      const name = typeof stats.name === 'string' && stats.name.length > 0 ? stats.name : ''
-      const statText = [name === '' ? '' : `「${name}」`, counts, syncLabel].filter(part => part.length > 0).join(' · ')
-      // The revision is bookkeeping for the Host and the model, not a number
-      // a ComfyUI user can act on; keep it in the tooltip instead of the bar.
+      const name = typeof stats.name === 'string' ? stats.name : ''
+      // Revision stays in the tooltip alongside the synced graph name.
       const statTitle = t('statsTitle')
         .replace('{{nodes}}', String(stats.nodes))
         .replace('{{links}}', String(stats.links))
@@ -1315,108 +1257,102 @@ window.__ModuleLoader__.load({
       const canCancel = run !== null && run !== undefined
         && run.status === 'running'
         && typeof run.promptId === 'string' && run.promptId.length > 0
-      return h('div', { className: 'dsh-comfyui-bar' },
-        // State first, then the commands: the label is what the eye lands on,
-        // and the buttons sit where the thumb reaches next.
-        h('div', {
-          className: 'dsh-comfyui-status',
-          title: [plan.chipTitle, statText].filter(part => part.length > 0).join(' · '),
-        },
-        h('span', { className: 'dsh-comfyui-dot', 'data-status': plan.tone }),
-        h('span', { className: 'dsh-comfyui-state', 'data-tone': plan.tone }, plan.label),
-        runText === '' ? null : h('span', {
-          className: 'dsh-comfyui-run',
-          title: filesTitle === '' ? runText : filesTitle,
-        }, runText),
-        previewUrl ? h('img', {
-          className: 'dsh-comfyui-preview',
-          src: previewUrl,
-          alt: '',
-          title: previewTitle,
-        }) : null,
-        ),
-        h('span', { className: 'dsh-comfyui-bar-sep', 'aria-hidden': 'true' }),
-        h('div', { className: 'dsh-comfyui-actions' },
-          plan.actions.map(action => h('button', {
-            key: action.action,
-            className: 'dsh-comfyui-button',
-            type: 'button',
-            disabled: action.disabled,
-            title: action.title,
-            onClick: () => onAction(action.action),
-          }, action.label)),
-          h('span', { className: 'dsh-comfyui-bar-sep', 'aria-hidden': 'true' }),
-          // Words, not a gear: it sits in the same row as the two commands, so
-          // it reads as one of them.
-          h('button', {
-            className: 'dsh-comfyui-button',
-            'data-active': serviceOpen ? 'true' : 'false',
-            'data-tool': 'server',
-            type: 'button',
-            title: t('settings'),
-            'aria-expanded': serviceOpen,
-            onClick: onService,
-          }, t('settings')),
-          h('button', {
-            className: 'dsh-comfyui-button',
-            'data-active': runOpen ? 'true' : 'false',
-            'data-tool': 'latest-run',
-            type: 'button',
-            'aria-haspopup': 'dialog',
-            'aria-expanded': runOpen,
-            'aria-label': t('latestRun'),
-            title: t('latestRun'),
-            ref: runButtonRef,
-            onClick: onRun,
-            onKeyDown: event => {
-              if (!runOpen || event.key !== 'Escape') return
-              event.stopPropagation()
-              onRun()
-            },
-          },
-            h('svg', {
-              width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none',
-              stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round',
-              'aria-hidden': 'true',
-            }, h('path', { d: 'M2 3.5v3h3M2.2 6.2a5.8 5.8 0 1 1 0 3.3M8 4.6v3.7l2.1 1.3' })),
-            h('span', null, t('latestRun')),
+      return h('header', { className: 'dsh-comfyui-bar' },
+        h('div', { className: 'dsh-comfyui-bar-title' },
+          h('span', { className: 'dsh-comfyui-bar-mark' }, h(PanelIcon, { size: 22 })),
+          h('div', null,
+            h('h1', { title: name || undefined }, name || t('title')),
+            syncAt > 0 ? h('p', { title: statTitle }, [name === '' ? '' : t('title'), counts, syncLabel].filter(Boolean).join(' · ')) : null,
           ),
-          h('button', {
-            className: 'dsh-comfyui-button dsh-comfyui-icon',
-            'data-active': checkOpen ? 'true' : 'false',
-            'data-tool': 'dependencies',
-            type: 'button',
-            'aria-haspopup': 'dialog',
-            'aria-expanded': checkOpen,
-            'aria-label': t('checkWorkflow'),
-            title: t('checkWorkflow'),
-            onClick: onCheck,
-          },
-            h('svg', {
-              width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none',
-              stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round',
-              'aria-hidden': 'true',
-            },
-              h('path', { d: 'M3 4.5h10M3 8h10M3 11.5h6' }),
-              h('path', { d: 'm10.2 10.4 1.2 1.2 2.2-2.4' }),
+        ),
+        h('div', { className: 'dsh-comfyui-bar-controls' },
+          h('div', { className: 'dsh-comfyui-status', title: plan.chipTitle },
+            h('span', { className: 'dsh-comfyui-state-chip', 'data-tone': plan.tone },
+              h('span', { className: 'dsh-comfyui-dot', 'data-status': plan.tone, 'aria-hidden': 'true' }),
+              h('span', { className: 'dsh-comfyui-state' }, plan.label),
             ),
+            runText === '' ? null : h('span', {
+              className: 'dsh-comfyui-run',
+              'data-tone': run?.status === 'error' || run?.cancel === 'failed' ? 'error' : undefined,
+              title: filesTitle === '' ? runText : filesTitle,
+            }, runText),
+            previewUrl ? h('img', {
+              className: 'dsh-comfyui-preview',
+              src: previewUrl,
+              alt: '',
+              title: previewTitle,
+            }) : null,
           ),
-          canCancel ? h('span', { key: 'sep', className: 'dsh-comfyui-bar-sep', 'aria-hidden': 'true' }) : null,
-          canCancel ? h('button', {
-            key: 'cancel',
-            className: 'dsh-comfyui-button',
-            'data-action': 'cancel',
-            type: 'button',
-            disabled: run.cancel === 'busy',
-            onClick: onCancel,
-          }, cancelLabel(run, t)) : null,
+          h('div', { className: 'dsh-comfyui-actions' },
+            plan.actions.map(action => h('button', {
+              key: action.action,
+              className: 'dsh-comfyui-button',
+              'data-action': action.action,
+              type: 'button',
+              disabled: action.disabled,
+              title: action.title,
+              onClick: () => onAction(action.action),
+            }, action.label)),
+            h('span', { className: 'dsh-comfyui-bar-sep', 'aria-hidden': 'true' }),
+            h('button', {
+              className: 'dsh-comfyui-button',
+              'data-active': serviceOpen ? 'true' : 'false',
+              'data-tool': 'server',
+              type: 'button',
+              title: t('settings'),
+              'aria-haspopup': 'dialog',
+              'aria-expanded': serviceOpen,
+              'aria-controls': serviceOpen ? SETTINGS_ID : undefined,
+              onClick: event => onSheet('settings', event.currentTarget),
+            }, t('settings')),
+            h('button', {
+              className: 'dsh-comfyui-button',
+              'data-active': runOpen ? 'true' : 'false',
+              'data-tool': 'latest-run',
+              type: 'button',
+              'aria-haspopup': 'dialog',
+              'aria-expanded': runOpen,
+              title: t('latestRun'),
+              onClick: event => onSheet('run', event.currentTarget),
+              onKeyDown: event => {
+                if (!runOpen || event.key !== 'Escape') return
+                event.stopPropagation()
+                onSheet('run', event.currentTarget)
+              },
+            }, t('latestRun')),
+            canCancel ? h('span', { key: 'sep', className: 'dsh-comfyui-bar-sep', 'aria-hidden': 'true' }) : null,
+            canCancel ? h('button', {
+              key: 'cancel',
+              className: 'dsh-comfyui-button',
+              'data-action': 'cancel',
+              type: 'button',
+              disabled: run.cancel === 'busy',
+              onClick: onCancel,
+            }, cancelLabel(run, t)) : null,
+          ),
         ),
-        // The counters are also the only machine-readable state the panel
-        // publishes, so the headless UI check reads them instead of parsing
-        // localized bar text. They stay out of the visual: the tooltip says
-        // the same thing, and the canvas needs the pixels.
+        h('button', {
+          type: 'button',
+          className: 'dsh-comfyui-button dsh-comfyui-assistant-toggle',
+          'data-active': assistantOpen ? 'true' : 'false',
+          'aria-controls': DOCK_ID,
+          'aria-expanded': assistantOpen,
+          'aria-label': t('assistant'),
+          title: t('assistant'),
+          onClick: onToggleAssistant,
+        },
+          h('svg', {
+            width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none',
+            stroke: 'currentColor', strokeWidth: 1.2, 'aria-hidden': 'true',
+          },
+            h('rect', { x: 1.5, y: 1.5, width: 13, height: 13, rx: 1 }),
+            h('path', { d: 'M10.5 1.5v13' }),
+          ),
+        ),
+        // The browser check reads these attributes without parsing localized text.
         h('span', {
           className: 'dsh-comfyui-stats dsh-comfyui-visually-hidden',
+          'aria-hidden': 'true',
           title: statTitle,
           'data-workflow-name': name,
           'data-nodes': String(stats.nodes),
@@ -1424,7 +1360,7 @@ window.__ModuleLoader__.load({
           'data-revision': String(stats.revision),
           'data-tabs': String(stats.tabs ?? 0),
           'data-synced': String(syncAt),
-        }, statText),
+        }),
       )
     }
 
@@ -1445,10 +1381,25 @@ window.__ModuleLoader__.load({
       const listed = Array.isArray(props.runs) ? props.runs : []
       const items = Array.isArray(run.items) ? run.items : []
       return h('div', { className: 'dsh-comfyui-sheet-body' },
-        h('strong', { role: 'status' }, t(Object.hasOwn(status, run.status) ? status[run.status] : 'runUnknown')),
+        h('strong', { className: 'dsh-comfyui-run-result', role: 'status', 'data-status': run.status },
+          t(Object.hasOwn(status, run.status) ? status[run.status] : 'runUnknown')),
         notice === '' ? null : h('span', { className: 'dsh-comfyui-sheet-hint' }, notice),
         progress === '' ? null : h('span', { className: 'dsh-comfyui-sheet-hint' }, progress),
         run.error == null ? null : h('div', { className: 'dsh-comfyui-sheet-message' }, run.error),
+        items.length > 0 ? h('ul', { className: 'dsh-comfyui-run-images' }, items.map(item => {
+          const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: 'output' })}`
+          return h('li', { key: item.id }, h('a', {
+            className: 'dsh-comfyui-run-image', href: url, download: item.filename,
+            'aria-label': t('runDownload').replace('{{filename}}', () => item.filename),
+          },
+            item.kind === 'video' ? null : h('img', { src: `${url}&preview=webp`, alt: '', loading: 'lazy', onError: event => { event.currentTarget.hidden = true } }),
+            h('span', { className: 'dsh-comfyui-run-file' },
+              h('span', { title: item.filename }, item.filename),
+              h('span', { className: 'dsh-comfyui-sheet-hint' }, t('download')),
+            ),
+          ))
+        })) : (run.status === 'completed' ? h('span', { className: 'dsh-comfyui-sheet-hint' }, t('runNoImages')) : null),
+        run.nextOffset == null ? null : h('button', { type: 'button', className: 'dsh-comfyui-button', onClick: () => onMore(run.nextOffset) }, t('runMore')),
         h('code', { className: 'dsh-comfyui-run-id', title: 'prompt_id' }, run.promptId),
         listed.length > 1 ? h('div', { className: 'dsh-comfyui-run-list' },
           h('span', { className: 'dsh-comfyui-sheet-hint' }, t('runEarlier')),
@@ -1457,18 +1408,6 @@ window.__ModuleLoader__.load({
             onClick: () => onSelect(item.promptId),
           }, item.promptId)),
         ) : null,
-        items.length > 0 ? h('ul', { className: 'dsh-comfyui-run-images' }, items.map(item => {
-          const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: 'output' })}`
-          return h('li', { key: item.id }, h('a', {
-            className: 'dsh-comfyui-run-image', href: url, download: item.filename,
-            'aria-label': t('runDownload').replace('{{filename}}', () => item.filename),
-          },
-            item.kind === 'video' ? null : h('img', { src: `${url}&preview=webp`, alt: '', loading: 'lazy', onError: event => { event.currentTarget.hidden = true } }),
-            h('span', { title: item.filename }, item.filename),
-            h('span', { className: 'dsh-comfyui-sheet-hint' }, t('download')),
-          ))
-        })) : (run.status === 'completed' ? h('span', { className: 'dsh-comfyui-sheet-hint' }, t('runNoImages')) : null),
-        run.nextOffset == null ? null : h('button', { type: 'button', className: 'dsh-comfyui-button', onClick: () => onMore(run.nextOffset) }, t('runMore')),
       )
     }
 
@@ -1536,50 +1475,6 @@ window.__ModuleLoader__.load({
             onSelect: id => { setPromptId(id); setOffset(0) },
             onMore: setOffset,
           }),
-      )
-    }
-
-    /** @param {{sessionId: string, t: (key: string) => string, onClose: () => void}} props */
-    function DependencySheet({ sessionId, t, onClose }) {
-      const [report, setReport] = useState(undefined)
-      const [failed, setFailed] = useState(false)
-      const [attempt, setAttempt] = useState(0)
-      useEffect(() => {
-        const controller = new AbortController()
-        void (async () => {
-          try {
-            const response = await fetch(`/api/comfyui/dependencies?${new URLSearchParams({ sessionId })}`, {
-              cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
-            })
-            const body = await response.json()
-            if (!response.ok || body?.ok !== true) throw new Error('Missing dependency report')
-            if (!controller.signal.aborted) { setReport(body.report); setFailed(false) }
-          } catch {
-            if (!controller.signal.aborted) setFailed(true)
-          }
-        })()
-        return () => controller.abort()
-      }, [attempt, sessionId])
-      const status = { clear: 'checkClear', missing: 'checkMissing', unverified: 'checkUnverified' }
-      return h('div', {
-        className: 'dsh-comfyui-sheet dsh-comfyui-run-sheet', role: 'dialog', 'aria-label': t('checkWorkflow'),
-        onKeyDown: event => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } },
-      },
-        h('div', { className: 'dsh-comfyui-sheet-head' },
-          h('strong', null, t('checkWorkflow')),
-          h('button', { className: 'dsh-comfyui-button dsh-comfyui-icon', type: 'button', autoFocus: true, 'aria-label': t('close'), onClick: onClose }, '\u00d7'),
-        ),
-        failed ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'status' }, t('checkReadFailed')) : null,
-        report === undefined ? (failed ? null : h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('checkLoading')))
-          : report === null ? h('p', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('checkEmpty'))
-            : h('div', { className: 'dsh-comfyui-sheet-body' },
-              h('strong', { role: 'status' }, t(status[report.status] ?? 'checkUnverified')),
-              h('ul', { className: 'dsh-comfyui-check-list' },
-                ...report.missingNodes.map(item => h('li', { key: `node-${item.nodeId}` }, t('missingNode').replace('{{type}}', item.type))),
-                ...report.missingModels.map(item => h('li', { key: `${item.nodeId}-${item.input}` }, t('missingModel').replace('{{input}}', item.input).replace('{{value}}', item.value))),
-              ),
-            ),
-        h('button', { type: 'button', className: 'dsh-comfyui-button', onClick: () => { setReport(undefined); setFailed(false); setAttempt(value => value + 1) } }, t('checkAgain')),
       )
     }
 
@@ -3128,7 +3023,7 @@ window.__ModuleLoader__.load({
       return { push, snapshot, reset, adopt }
     }
 
-    function ComfyPanel({ sessionId, t }) {
+    function ComfyPanel({ sessionId, t, compact, assistantOpen, onToggleAssistant }) {
       const iframeRef = useRef(null)
       const appRef = useRef(null)
       const lastForcedAtRef = useRef(0)
@@ -3159,10 +3054,14 @@ window.__ModuleLoader__.load({
       const lastServiceHealthRef = useRef(null)
       const [service, setService] = useState(null)
       const [sheet, setSheet] = useState(null)
-      const runButtonRef = useRef(null)
+      const sheetTriggerRef = useRef(/** @type {HTMLButtonElement | null} */ (null))
       const serviceOpen = sheet === 'settings'
       const runOpen = sheet === 'run'
-      const checkOpen = sheet === 'check'
+      useLayoutEffect(() => {
+        // Returning to a compact desk can restore its previously open Assistant.
+        // A sheet open beside it would then cover that overlay, so close either one.
+        if (compact && assistantOpen && sheet !== null) setSheet(null)
+      }, [compact, assistantOpen, sheet])
       const [serviceCwd, setServiceCwd] = useState('')
       const [serviceAutoStart, setServiceAutoStart] = useState(false)
       const [serviceBusy, setServiceBusy] = useState(false)
@@ -3765,102 +3664,99 @@ window.__ModuleLoader__.load({
 
       if (sessionId === undefined || sessionId === null) {
         return h('div', { className: 'dsh-comfyui-panel' },
-          h('style', null, CSS),
           h('div', { className: 'dsh-comfyui-notice' }, t('noSession')),
         )
       }
 
-      // The lifecycle switch lives on the pill; this dialog is configuration and
-      // diagnostics, so there is exactly one place that decides whether Start is
-      // clickable. It floats over the canvas instead of taking a row from it.
+      // Server actions and the Settings trigger share the workbench header.
       const plan = barPlan({ status, service, busy: serviceBusy, dir: serviceCwd, t })
       const stage = overlayPlan({ status, service, bootSeconds, dir: serviceCwd, t })
       const dir = serviceCwd.trim()
       const notOwnedHint = plan.healthy && !plan.owned ? t('serverExternalHint') : ''
       const dirHint = !plan.healthy && dir === '' ? t('serverPick') : ''
       const severity = service !== null && service.controllerError !== null && service.controllerError !== undefined
-      const closeService = () => setSheet(null)
-      const closeRun = () => {
+      const closeSheet = () => {
         setSheet(null)
-        runButtonRef.current?.focus()
+        sheetTriggerRef.current?.focus()
       }
       const serviceDialog = h('div', {
-        className: 'dsh-comfyui-dialog-layer',
-        onMouseDown: event => { if (event.target === event.currentTarget) closeService() },
-      },
-        h('div', {
-          className: 'dsh-comfyui-sheet',
-          role: 'dialog',
-          'aria-label': t('settings'),
+        className: 'dsh-comfyui-sheet dsh-comfyui-settings-sheet',
+        id: SETTINGS_ID,
+        role: 'dialog',
+        'aria-label': t('settings'),
+        onKeyDown: event => {
+          if (event.key !== 'Escape') return
+          event.stopPropagation()
+          closeSheet()
         },
-          h('div', { className: 'dsh-comfyui-sheet-head' },
-            h('strong', null, t('settings')),
-            // Beside the title, where a save is answered, and only for a moment:
-            // the dialog stays open and the note must not keep saying it.
-            serviceNote?.tone === 'ok'
-              ? h('span', { className: 'dsh-comfyui-sheet-saved' }, serviceNote.text)
-              : null,
-            h('button', {
-              className: 'dsh-comfyui-button dsh-comfyui-icon',
-              type: 'button',
-              title: t('close'),
-              'aria-label': t('close'),
-              onClick: closeService,
-            }, '\u00d7'),
+      },
+        h('div', { className: 'dsh-comfyui-sheet-head' },
+          h('strong', null, t('settings')),
+          // Beside the title, where a save is answered, and only for a moment:
+          // the dialog stays open and the note must not keep saying it.
+          serviceNote?.tone === 'ok'
+            ? h('span', { className: 'dsh-comfyui-sheet-saved' }, serviceNote.text)
+            : null,
+          h('button', {
+            className: 'dsh-comfyui-button dsh-comfyui-icon',
+            type: 'button',
+            title: t('close'),
+            'aria-label': t('close'),
+            autoFocus: true,
+            onClick: closeSheet,
+          }, '\u00d7'),
+        ),
+        h('div', { className: 'dsh-comfyui-sheet-body' },
+          notOwnedHint === '' ? null : h('div', { className: 'dsh-comfyui-sheet-hint' }, notOwnedHint),
+          h('label', { className: 'dsh-comfyui-field' },
+            h('span', null, t('serverDir')),
+            h('input', {
+              className: 'dsh-comfyui-input',
+              value: serviceCwd,
+              placeholder: t('serverDirHint'),
+              spellCheck: false,
+              disabled: serviceBusy,
+              onChange: event => {
+                setServiceCwd(/** @type {HTMLInputElement} */ (event.target).value)
+                // A saved note describes the values that were sent; editing one
+                // makes it stale.
+                setServiceNote(current => (current?.tone === 'ok' ? null : current))
+              },
+            }),
           ),
-          h('div', { className: 'dsh-comfyui-sheet-body' },
-            notOwnedHint === '' ? null : h('div', { className: 'dsh-comfyui-sheet-hint' }, notOwnedHint),
-            h('label', { className: 'dsh-comfyui-field' },
-              h('span', null, t('serverDir')),
-              h('input', {
-                className: 'dsh-comfyui-input',
-                value: serviceCwd,
-                placeholder: t('serverDirHint'),
-                spellCheck: false,
-                disabled: serviceBusy,
-                onChange: event => {
-                  setServiceCwd(/** @type {HTMLInputElement} */ (event.target).value)
-                  // A saved note describes the values that were sent; editing one
-                  // makes it stale.
-                  setServiceNote(current => (current?.tone === 'ok' ? null : current))
-                },
-              }),
-            ),
-            dirHint === '' ? null : h('div', { className: 'dsh-comfyui-sheet-hint' }, dirHint),
-            serviceNote?.tone === 'error'
-              ? h('div', { className: 'dsh-comfyui-sheet-message' }, serviceNote.text)
-              : null,
-            severity ? h('div', { className: 'dsh-comfyui-sheet-message' }, String(service.controllerError)) : null,
-            service !== null && typeof service.lastError === 'string' && service.lastError !== ''
-              ? h('div', { className: 'dsh-comfyui-sheet-message' }, service.lastError)
-              : null,
+          dirHint === '' ? null : h('div', { className: 'dsh-comfyui-sheet-hint' }, dirHint),
+          serviceNote?.tone === 'error'
+            ? h('div', { className: 'dsh-comfyui-sheet-message' }, serviceNote.text)
+            : null,
+          severity ? h('div', { className: 'dsh-comfyui-sheet-message' }, String(service.controllerError)) : null,
+          service !== null && typeof service.lastError === 'string' && service.lastError !== ''
+            ? h('div', { className: 'dsh-comfyui-sheet-message' }, service.lastError)
+            : null,
+        ),
+        h('div', { className: 'dsh-comfyui-sheet-foot' },
+          h('label', { className: 'dsh-comfyui-check' },
+            h('input', {
+              type: 'checkbox',
+              checked: serviceAutoStart,
+              disabled: serviceBusy,
+              onChange: event => {
+                setServiceAutoStart(event.target.checked)
+                setServiceNote(current => (current?.tone === 'ok' ? null : current))
+              },
+            }),
+            h('span', null, t('serverAutoStart')),
           ),
-          h('div', { className: 'dsh-comfyui-sheet-foot' },
-            h('label', { className: 'dsh-comfyui-check' },
-              h('input', {
-                type: 'checkbox',
-                checked: serviceAutoStart,
-                disabled: serviceBusy,
-                onChange: event => {
-                  setServiceAutoStart(event.target.checked)
-                  setServiceNote(current => (current?.tone === 'ok' ? null : current))
-                },
-              }),
-              h('span', null, t('serverAutoStart')),
-            ),
-            h('button', {
-              className: 'dsh-comfyui-button',
-              'data-variant': 'primary',
-              type: 'button',
-              disabled: serviceBusy || dir === '',
-              onClick: () => { void serviceAction('save') },
-            }, t('serverSave')),
-          ),
+          h('button', {
+            className: 'dsh-comfyui-button',
+            'data-variant': 'primary',
+            type: 'button',
+            disabled: serviceBusy || dir === '',
+            onClick: () => { void serviceAction('save') },
+          }, t('serverSave')),
         ),
       )
 
-      return h('div', { className: 'dsh-comfyui-panel' },
-        h('style', null, CSS),
+      return h(React.Fragment, null,
         h(TopBar, {
           stats,
           syncLabel,
@@ -3873,46 +3769,57 @@ window.__ModuleLoader__.load({
           plan,
           serviceOpen,
           runOpen,
-          checkOpen,
-          runButtonRef,
+          assistantOpen,
           t,
-          onService: () => setSheet(current => current === 'settings' ? null : 'settings'),
-          onRun: () => setSheet(current => current === 'run' ? null : 'run'),
-          onCheck: () => setSheet(current => current === 'check' ? null : 'check'),
+          onToggleAssistant: () => {
+            if (compact && !assistantOpen) setSheet(null)
+            onToggleAssistant()
+          },
+          onSheet: (name, button) => {
+            if (compact && assistantOpen) onToggleAssistant()
+            sheetTriggerRef.current = button
+            setSheet(current => current === name ? null : name)
+          },
           onAction: action => { void serviceAction(action) },
           onCancel: () => { void cancelRun() },
         }),
-        message === '' ? null : h('div', { className: 'dsh-comfyui-notice', 'data-tone': status === 'error' ? 'error' : 'info' }, message),
-        // Explicit-only: an unhealthy upstream must not force this open, and it
-        // floats, so opening it never resizes the canvas.
-        serviceOpen ? serviceDialog : null,
-        runOpen ? h(LatestRunSheet, { sessionId, t, onClose: closeRun }) : null,
-        checkOpen ? h(DependencySheet, { sessionId, t, onClose: () => setSheet(null) }) : null,
-        h('div', { className: 'dsh-comfyui-stage' },
-          h('iframe', {
-            key: frameKey,
-            ref: iframeRef,
-            className: 'dsh-comfyui-frame',
-            title: t('title'),
-            src: PANEL_URL,
-            allow: 'clipboard-read; clipboard-write; fullscreen',
-            onLoad: () => {
-              forceNextRef.current = true
-              appRef.current = null
-              fittedRef.current = false
-              setStatus('loading')
-            },
-          }),
-          // The iframe paints ComfyUI's own splash first; without this the
-          // panel looks stuck on a white rectangle while the frontend boots.
-          // A stopped server, a starting one, and a stuck frontend each get
-          // their own face: only the last untouched state is a bare spinner.
-          h(StageOverlay, {
-            stage,
-            t,
-            onReload: reload,
-          }),
-          notice === null ? null : h('div', { className: 'dsh-comfyui-toast' }, notice.text),
+        h('div', { className: 'dsh-comfyui-panel' },
+          message === '' ? null : h('div', { className: 'dsh-comfyui-notice', 'data-tone': status === 'error' ? 'error' : 'info' }, message),
+          h('div', { className: 'dsh-comfyui-stage' },
+            h('iframe', {
+              key: frameKey,
+              ref: iframeRef,
+              className: 'dsh-comfyui-frame',
+              title: t('title'),
+              src: PANEL_URL,
+              allow: 'clipboard-read; clipboard-write; fullscreen',
+              onLoad: () => {
+                forceNextRef.current = true
+                appRef.current = null
+                fittedRef.current = false
+                setStatus('loading')
+              },
+            }),
+            // The iframe paints ComfyUI's own splash first; without this the
+            // panel looks stuck on a white rectangle while the frontend boots.
+            // A stopped server, a starting one, and a stuck frontend each get
+            // their own face: only the last untouched state is a bare spinner.
+            h(StageOverlay, {
+              stage,
+              t,
+              onReload: reload,
+            }),
+            notice === null ? null : h('div', { className: 'dsh-comfyui-toast' }, notice.text),
+            sheet === null ? null : h('div', { className: 'dsh-comfyui-sheets' },
+              serviceOpen ? h('div', {
+                className: 'dsh-comfyui-settings-backdrop',
+                'aria-hidden': 'true',
+                onClick: closeSheet,
+              }) : null,
+              serviceOpen ? serviceDialog : null,
+              runOpen ? h(LatestRunSheet, { sessionId, t, onClose: closeSheet }) : null,
+            ),
+          ),
         ),
       )
     }
@@ -3960,9 +3867,7 @@ window.__ModuleLoader__.load({
     const COMFY_MARK = 'M176.484 428.831C168.649 428.831 162.327 425.919 158.204 420.412C153.966 414.755 152.861 406.857 155.171 398.749L164.447 366.178C165.187 363.585 164.672 360.794 163.059 358.636C161.446 356.483 158.921 355.216 156.241 355.216H129.571C121.731 355.216 115.409 352.308 111.289 346.802C107.051 341.14 105.946 333.242 108.258 325.134L140.124 213.748L143.642 201.51C148.371 184.904 165.62 171.407 182.097 171.407H214.009C217.817 171.407 221.167 168.868 222.215 165.183L232.769 128.135C237.494 111.545 254.742 98.048 271.219 98.048L339.468 97.9264L389.431 97.9221C397.268 97.9221 403.59 100.831 407.711 106.337C411.949 111.994 413.054 119.892 410.744 128L396.457 178.164C391.734 194.75 374.485 208.242 358.009 208.242L289.607 208.372H257.706C253.902 208.372 250.557 210.907 249.502 214.588L222.903 307.495C222.159 310.093 222.673 312.892 224.291 315.049C225.904 317.202 228.428 318.469 231.107 318.469C231.113 318.469 276.307 318.381 276.307 318.381H326.122C333.959 318.381 340.281 321.29 344.402 326.796C348.639 332.457 349.744 340.355 347.433 348.463L333.146 398.619C328.423 415.209 311.174 428.701 294.698 428.701L226.299 428.831H176.484Z'
 
     /**
-     * Left-sidebar glyph: the official ComfyUI mark, single colour. The badge
-     * paints in the column's own ink and the C is cut out, so it reads on a
-     * light and a dark sidebar without a second asset.
+     * The official ComfyUI mark, with the C cut out of the solid badge.
      * @param {{ size?: number }} props - the shell's icon size.
      * @returns {any} the svg.
      */
@@ -3974,18 +3879,7 @@ window.__ModuleLoader__.load({
         viewBox: '0 0 520 520',
         'aria-hidden': 'true',
       },
-      h('mask', {
-        id: 'dsh-comfyui-badge',
-        maskUnits: 'userSpaceOnUse',
-        x: 0,
-        y: 0,
-        width: 520,
-        height: 520,
-      },
-      h('path', { d: COMFY_BADGE, fill: '#fff' }),
-      h('path', { d: COMFY_MARK, fill: '#000' }),
-      ),
-      h('path', { d: COMFY_BADGE, fill: 'currentColor', mask: 'url(#dsh-comfyui-badge)' }),
+      h('path', { d: `${COMFY_BADGE} ${COMFY_MARK}`, fill: 'currentColor', fillRule: 'evenodd' }),
       )
     }
 
@@ -4875,10 +4769,10 @@ window.__ModuleLoader__.load({
 
     /**
      * The session's composer. A line is admitted to the desk session, not answered here.
-     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, width: number, onToggle: () => void, carry: { text: string, message: string } | null, onSession: (sessionId: string, carry?: { text: string, message: string }) => void }} props - the dock's session and layout controls.
+     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, width: number | undefined, carry: { text: string, message: string } | null, onSession: (sessionId: string, carry?: { text: string, message: string }) => void }} props - the dock's session and layout controls.
      * @returns {any} the column.
      */
-    function AssistantDock({ t, sessionId, open, width, onToggle, carry, onSession }) {
+    function AssistantDock({ t, sessionId, open, width, carry, onSession }) {
       /** @type {[DockView, (view: DockView) => void]} */
       const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
       /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
@@ -5420,8 +5314,9 @@ window.__ModuleLoader__.load({
       }, [slashOpen, loadOptions])
       return h('aside', {
         id: DOCK_ID,
-        className: open ? 'dsh-comfyui-dock' : 'dsh-comfyui-dock is-closed',
-        style: open ? { flexBasis: width } : undefined,
+        className: 'dsh-comfyui-dock',
+        hidden: !open,
+        style: { width },
         'aria-label': t('assistant'),
       },
         h('header', { className: 'dsh-comfyui-dock-head' },
@@ -5431,34 +5326,16 @@ window.__ModuleLoader__.load({
           ),
           h('button', {
             type: 'button',
-            className: 'dsh-comfyui-dock-new',
+            className: 'dsh-comfyui-button dsh-comfyui-dock-new',
             disabled: busy || sessionId === null,
             onClick: startNew,
           }, t('assistantNew')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-comfyui-dock-toggle',
-            'aria-label': open ? t('assistantClose') : t('assistant'),
-            title: open ? t('assistantClose') : t('assistant'),
-            onClick: onToggle,
-          }, open ? h('svg', {
-            width: 17, height: 17, viewBox: '0 0 16 16', fill: 'none',
-            stroke: 'currentColor', strokeWidth: 1.2,
-            'aria-hidden': 'true',
-          },
-            h('path', { d: 'M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z' }),
-            h('path', { d: 'M5.5 1.5V14.5' }),
-          ) : t('assistant')),
         ),
         open ? h('div', { className: 'dsh-comfyui-dock-log', ref: logRef, onScroll },
           view.truncated && shown.length > 0
             ? h('p', { className: 'dsh-comfyui-dock-truncated' }, t('truncated'))
             : null,
-          shown.length === 0 && !thinking && !view.reconnecting
-            ? h('div', { className: 'dsh-comfyui-dock-emptyblock' },
-              h('p', { className: 'dsh-comfyui-dock-empty' }, t('assistantEmpty')),
-              h('p', { className: 'dsh-comfyui-dock-hint' }, t('assistantHint')))
-            : shown.map(row => h(DockRow, { key: row.id, row, t })),
+          shown.map(row => h(DockRow, { key: row.id, row, t })),
           thinking && view.live === '' ? h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'assistant', 'data-thinking': 'true' },
             h('div', { className: 'dsh-comfyui-thinking' },
               h('span', { className: 'dsh-comfyui-thinking-dot' }),
@@ -5588,13 +5465,17 @@ window.__ModuleLoader__.load({
     /** Main column: the editor for the desk session, and that session's composer. */
     function Desk() {
       const [{ sessionId, carry }, setSession] = useState({ sessionId: null, carry: null })
-      const [open, setOpen] = useState(true)
+      const [wideOpen, setWideOpen] = useState(true)
+      const [compactOpen, setCompactOpen] = useState(false)
       const [failed, setFailed] = useState(null)
       const [deskWidth, setDeskWidth] = useState(null)
       const [preferredWidth, setPreferredWidth] = useState(DOCK_DEFAULT_WIDTH)
       const [resizing, setResizing] = useState(false)
       const deskRef = useRef(/** @type {HTMLDivElement | null} */ (null))
       const drag = useRef(/** @type {{ id: number, x: number, width: number } | null} */ (null))
+      const compact = deskWidth !== null && deskWidth < DESK_SPLIT_MIN_WIDTH
+      const open = compact ? compactOpen : wideOpen
+      const split = open && !compact
       const { min, max } = deskWidth === null
         ? { min: DOCK_MIN_WIDTH, max: DOCK_MAX_WIDTH }
         : dockWidthBounds(deskWidth)
@@ -5602,9 +5483,16 @@ window.__ModuleLoader__.load({
       useLayoutEffect(() => {
         const desk = deskRef.current
         if (desk === null) return undefined
-        const measure = () => setDeskWidth(desk.clientWidth)
-        measure()
-        const observer = new ResizeObserver(measure)
+        const { paddingLeft, paddingRight } = getComputedStyle(desk)
+        setDeskWidth(Math.floor(desk.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)))
+        const observer = new ResizeObserver(([entry]) => {
+          const measuredWidth = Math.floor(entry.contentRect.width)
+          if (measuredWidth < DESK_SPLIT_MIN_WIDTH && drag.current !== null) {
+            drag.current = null
+            setResizing(false)
+          }
+          setDeskWidth(measuredWidth)
+        })
         observer.observe(desk)
         return () => observer.disconnect()
       }, [])
@@ -5629,6 +5517,11 @@ window.__ModuleLoader__.load({
       function endResize() {
         drag.current = null
         setResizing(false)
+      }
+      function toggleAssistant() {
+        endResize()
+        if (compact) setCompactOpen(value => !value)
+        else setWideOpen(value => !value)
       }
       /** @param {PointerEvent} event */
       function finishPointerResize(event) {
@@ -5668,15 +5561,17 @@ window.__ModuleLoader__.load({
       return h('div', {
         className: 'dsh-comfyui-desk',
         ref: deskRef,
+        'data-compact': compact ? '' : undefined,
+        'data-split': split ? '' : undefined,
         'data-resizing': resizing ? '' : undefined,
       },
+        h('style', null, CSS),
         sessionId === null
           ? h('div', { className: 'dsh-comfyui-panel' },
-            h('style', null, CSS),
             h('div', { className: 'dsh-comfyui-notice' }, failed ?? deskT('loading')),
           )
-          : h(ComfyPanel, { key: sessionId, sessionId, t: deskT }),
-        open ? h('div', {
+          : h(ComfyPanel, { key: sessionId, sessionId, t: deskT, compact, assistantOpen: open, onToggleAssistant: toggleAssistant }),
+        split ? h('div', {
           className: 'dsh-comfyui-dock-resize',
           role: 'separator',
           tabIndex: 0,
@@ -5698,11 +5593,7 @@ window.__ModuleLoader__.load({
           t: deskT,
           sessionId,
           open,
-          width,
-          onToggle: () => {
-            endResize()
-            setOpen(value => !value)
-          },
+          width: split ? width : undefined,
           carry,
           onSession,
         }),
