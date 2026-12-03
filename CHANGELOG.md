@@ -11,6 +11,8 @@ the version bump.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-03
+
 ### Added
 
 - Drag the Assistant sidebar divider or use the arrow keys to resize it. Reopening the sidebar restores the chosen width.
@@ -762,7 +764,8 @@ the version bump.
 - First working panel: `/comfyui` HTTP + WebSocket proxy, same-origin iframe,
   workflow and event bridges, run tools, and hashed asset caching.
 
-[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.10.1...v0.11.0
