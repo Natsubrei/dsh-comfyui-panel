@@ -152,7 +152,7 @@ export function discoverComfyUi({
 }
 
 /** The ComfyUI frontend build this panel was verified against. */
-export const VERIFIED_FRONTEND = '1.57.1'
+export const VERIFIED_FRONTEND = '1.61.13'
 
 /**
  * The interpreter the panel will spawn for a checkout.
@@ -266,6 +266,24 @@ export function adoptDirectory(procCwd, lsofCwd) {
   return procCwd !== null ? procCwd : lsofCwd
 }
 
+/**
+ * Normalize one optional directory setting: `~` expands, an empty value means
+ * "the ComfyUI default" (null), and anything that is not a non-empty string
+ * is rejected so a mistyped path never disappears without a word.
+ * @param {unknown} raw - the raw setting value.
+ * @returns {string | null} the resolved absolute path, or null for empty.
+ * @throws when the value is neither a string nor absent.
+ */
+function sanitizeOptionalDir(raw) {
+  if (raw === undefined || raw === null) return null
+  if (typeof raw !== 'string') throw new Error('The input and output directories must be paths.')
+  if (raw.trim().length === 0) return null
+  let dir = raw.trim()
+  if (dir === '~' || dir.startsWith('~/')) dir = join(homedir(), dir.slice(1))
+  if (!isAbsolute(dir)) throw new Error(`"${dir}" is not an absolute path; the input and output directories must be absolute.`)
+  return resolve(dir)
+}
+
 /** Keep only the panel-editable settings. */
 export function sanitizeServiceSettings(raw) {
   if (raw === null || typeof raw !== 'object') return null
@@ -273,12 +291,17 @@ export function sanitizeServiceSettings(raw) {
   if (cwd === null) return null
   if (cwd === '~' || cwd.startsWith('~/')) cwd = join(homedir(), cwd.slice(1))
   if (!isAbsolute(cwd)) return null
-  return { cwd: resolve(cwd), autoStart: raw.autoStart === true }
+  const clean = { cwd: resolve(cwd), autoStart: raw.autoStart === true }
+  const inputDir = sanitizeOptionalDir(raw.inputDir)
+  if (inputDir !== null) clean.inputDir = inputDir
+  const outputDir = sanitizeOptionalDir(raw.outputDir)
+  if (outputDir !== null) clean.outputDir = outputDir
+  return clean
 }
 
 /**
  * Turn panel settings into a supervisor config.
- * @param settings - saved `{ cwd, autoStart }`.
+ * @param settings - saved `{ cwd, autoStart, inputDir?, outputDir? }`.
  * @param upstream - the plugin's upstream URL, which supplies the port.
  * @param {{ exists?: (path: string) => boolean, platform?: string }} [options] - overrides for tests.
  * @returns the normalized supervisor config.
@@ -293,12 +316,15 @@ export function planFromSettings(settings, upstream, { exists = existsSync, plat
   if (cwd === null) throw new Error(`"${given}" does not contain main.py. Pick the ComfyUI folder, or the folder a portable build was unzipped into.`)
   const port = new URL(upstream).port || '8188'
   const command = pythonCommand(cwd, { exists, platform })
+  const dirs = []
+  if (typeof settings.inputDir === 'string' && settings.inputDir.length > 0) dirs.push('--input-directory', settings.inputDir)
+  if (typeof settings.outputDir === 'string' && settings.outputDir.length > 0) dirs.push('--output-directory', settings.outputDir)
   return {
     enabled: true,
     command,
     // The flag the portable launcher passes for its own layout; the panel does
     // not infer it for any other install.
-    args: ['main.py', '--listen', '127.0.0.1', '--port', port, ...(isPortable(command) ? ['--windows-standalone-build'] : [])],
+    args: ['main.py', '--listen', '127.0.0.1', '--port', port, ...dirs, ...(isPortable(command) ? ['--windows-standalone-build'] : [])],
     cwd,
     env: {},
     restartDelayMs: 5000,
@@ -457,8 +483,15 @@ export function createServiceController({
     get settings() { return settings },
     /** Restore saved settings at start-up. */
     restore(saved) {
-      const clean = sanitizeServiceSettings(saved)
-      if (clean !== null) settings = clean
+      // A stored record with a bad optional directory must not take the whole
+      // restore down: drop the field and keep the rest of the settings.
+      try {
+        const clean = sanitizeServiceSettings(saved)
+        if (clean !== null) settings = clean
+      } catch {
+        const clean = sanitizeServiceSettings({ ...saved, inputDir: undefined, outputDir: undefined })
+        if (clean !== null) settings = clean
+      }
     },
     /** Persistable record for one save, or null when nothing is configured. */
     record() {
@@ -520,6 +553,7 @@ export function createServiceController({
       const cwd = checkoutDir(clean.cwd)
       if (cwd === null) throw new Error(`"${clean.cwd}" does not contain main.py.`)
       // Saved as the checkout, so the field shows where the files really are.
+      // inputDir/outputDir are optional; sanitizeServiceSettings drops blanks.
       settings = { ...clean, cwd }
       configuredPlan = null
       lastError = null

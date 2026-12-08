@@ -78,9 +78,10 @@ While the panel is open, the Host also tracks runs started from the ComfyUI edit
 
 - **Use a running ComfyUI server.** The panel uses the server at `upstream`. If ComfyUI Desktop uses a different port, set the address below.
 - **Start ComfyUI from the panel.** In **Settings** on the top toolbar, choose the directory containing `main.py`. For Windows portable, choose the outer folder you extracted. After saving, use the toolbar to start or stop the server, or enable **Start with DSH**. If startup fails, a centered card on the canvas shows the failure summary and a selectable log path.
+- **Custom input and output directories.** In **Settings**, fill in absolute paths for the input and output directories. Leave them empty to use the ComfyUI defaults (`ComfyUI/input` and `ComfyUI/output`). These directories are passed to ComfyUI as `--input-directory` and `--output-directory`, and take effect after a restart.
 - **Adopt a running process.** On Linux, the panel checks the process’s working directory using `/proc` or `lsof`. If it cannot verify the process, the toolbar shows **External**. Stop an external process where it was launched. A server already running on Windows also stays external.
 
-![Settings in the top-right corner of the canvas, styled like Latest run, with the ComfyUI directory, Start with DSH, and Save](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
+![Settings in the top-right corner of the canvas, styled like Latest run, with the ComfyUI directory, input and output directories, Start with DSH, and Save](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
 
 To change the address, use the same `id` to override the plugin row in the profile’s `cordis.patch.yml`. The patch replaces `config`, and `prefix` is fixed at `/comfyui`.
 
@@ -97,7 +98,7 @@ Panel settings are saved in `dsh_comfyui`. For a custom launch command, health c
 
 ## Compatibility and trust
 
-- The panel was last verified with `comfyui-frontend-package` 1.57.1. `comfyui_status` reports a different or unreported version. See the [ComfyUI integration notes](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/dev/comfyui-bridge.md) for the checks to run after an update.
+- The panel was last verified with `comfyui-frontend-package` 1.61.13. `comfyui_status` reports a different or unreported version. See the [ComfyUI integration notes](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/dev/comfyui-bridge.md) for the checks to run after an update.
 - A ComfyUI user workflow is named by its case-sensitive path under `workflows/`, without `.json`. Plugin slots are stored separately from ComfyUI’s files.
 - The ComfyUI frontend and custom node interfaces run in a same-origin DSH iframe. Use trusted node packs and a trusted `upstream`. See the [security policy](SECURITY.md) for proxy credentials and access boundaries.
 

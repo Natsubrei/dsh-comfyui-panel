@@ -102,6 +102,8 @@ function parseSettings(value) {
   if (typeof value.cwd !== 'string' || value.cwd.length === 0) invalid('service settings need a cwd')
   if (typeof value.autoStart !== 'boolean') invalid('service settings need an autoStart flag')
   if (!Number.isSafeInteger(value.updatedAt) || value.updatedAt <= 0) invalid('service settings need an updatedAt')
+  if (value.inputDir !== undefined && (typeof value.inputDir !== 'string' || value.inputDir.length === 0)) invalid('service settings inputDir must be a non-empty string')
+  if (value.outputDir !== undefined && (typeof value.outputDir !== 'string' || value.outputDir.length === 0)) invalid('service settings outputDir must be a non-empty string')
   return value
 }
 

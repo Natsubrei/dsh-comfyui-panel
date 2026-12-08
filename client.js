@@ -105,6 +105,10 @@ window.__ModuleLoader__.load({
       serverStarting: 'Starting ComfyUI',
       serverDir: 'ComfyUI directory',
       serverDirHint: 'The folder that contains main.py',
+      serverInputDir: 'Input directory',
+      serverInputDirHint: 'Images the editor loads (default: ComfyUI/input)',
+      serverOutputDir: 'Output directory',
+      serverOutputDirHint: 'Images the editor saves (default: ComfyUI/output)',
       serverAutoStart: 'Start with DSH',
       serverStart: 'Start',
       serverStop: 'Stop',
@@ -244,6 +248,10 @@ window.__ModuleLoader__.load({
       serverStarting: '正在启动 ComfyUI',
       serverDir: 'ComfyUI 目录',
       serverDirHint: '包含 main.py 的那个目录',
+      serverInputDir: '输入目录',
+      serverInputDirHint: '编辑器读取的图片（默认：ComfyUI/input）',
+      serverOutputDir: '输出目录',
+      serverOutputDirHint: '编辑器保存的图片（默认：ComfyUI/output）',
       serverAutoStart: '随 DSH 启动',
       serverStart: '启动',
       serverStop: '停止',
@@ -3063,6 +3071,8 @@ window.__ModuleLoader__.load({
         if (compact && assistantOpen && sheet !== null) setSheet(null)
       }, [compact, assistantOpen, sheet])
       const [serviceCwd, setServiceCwd] = useState('')
+      const [serviceInputDir, setServiceInputDir] = useState('')
+      const [serviceOutputDir, setServiceOutputDir] = useState('')
       const [serviceAutoStart, setServiceAutoStart] = useState(false)
       const [serviceBusy, setServiceBusy] = useState(false)
       /**
@@ -3149,6 +3159,8 @@ window.__ModuleLoader__.load({
           if (!serviceDraftRef.current.loaded) {
             serviceDraftRef.current.loaded = true
             setServiceCwd(data.settings?.cwd ?? data.detected ?? '')
+            setServiceInputDir(data.settings?.inputDir ?? '')
+            setServiceOutputDir(data.settings?.outputDir ?? '')
             setServiceAutoStart(data.settings?.autoStart === true)
           }
         } catch {
@@ -3163,6 +3175,8 @@ window.__ModuleLoader__.load({
           const body = { action }
           if (action === 'save' || action === 'start') {
             body.settings = { cwd: serviceCwd.trim(), autoStart: serviceAutoStart }
+            if (serviceInputDir.trim() !== '') body.settings.inputDir = serviceInputDir.trim()
+            if (serviceOutputDir.trim() !== '') body.settings.outputDir = serviceOutputDir.trim()
           }
           const response = await fetch(SERVICE_URL, {
             method: 'POST',
@@ -3175,6 +3189,8 @@ window.__ModuleLoader__.load({
           serviceDraftRef.current.loaded = true
           if (data.settings) {
             setServiceCwd(data.settings.cwd)
+            setServiceInputDir(data.settings.inputDir ?? '')
+            setServiceOutputDir(data.settings.outputDir ?? '')
             setServiceAutoStart(data.settings.autoStart === true)
           }
           // Saving changes nothing on screen, so say it happened. A start or
@@ -3188,7 +3204,7 @@ window.__ModuleLoader__.load({
         } finally {
           setServiceBusy(false)
         }
-      }, [serviceAutoStart, serviceCwd, t])
+      }, [serviceAutoStart, serviceCwd, serviceInputDir, serviceOutputDir, t])
 
       /**
        * Adopt a name the Host holds for this session.
@@ -3720,6 +3736,34 @@ window.__ModuleLoader__.load({
                 setServiceCwd(/** @type {HTMLInputElement} */ (event.target).value)
                 // A saved note describes the values that were sent; editing one
                 // makes it stale.
+                setServiceNote(current => (current?.tone === 'ok' ? null : current))
+              },
+            }),
+          ),
+          h('label', { className: 'dsh-comfyui-field' },
+            h('span', null, t('serverInputDir')),
+            h('input', {
+              className: 'dsh-comfyui-input',
+              value: serviceInputDir,
+              placeholder: t('serverInputDirHint'),
+              spellCheck: false,
+              disabled: serviceBusy,
+              onChange: event => {
+                setServiceInputDir(/** @type {HTMLInputElement} */ (event.target).value)
+                setServiceNote(current => (current?.tone === 'ok' ? null : current))
+              },
+            }),
+          ),
+          h('label', { className: 'dsh-comfyui-field' },
+            h('span', null, t('serverOutputDir')),
+            h('input', {
+              className: 'dsh-comfyui-input',
+              value: serviceOutputDir,
+              placeholder: t('serverOutputDirHint'),
+              spellCheck: false,
+              disabled: serviceBusy,
+              onChange: event => {
+                setServiceOutputDir(/** @type {HTMLInputElement} */ (event.target).value)
                 setServiceNote(current => (current?.tone === 'ok' ? null : current))
               },
             }),

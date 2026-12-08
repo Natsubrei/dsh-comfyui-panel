@@ -139,6 +139,19 @@ assert.throws(() => parseOwner({ sessionId: 's', order: { ...firstOrder, number:
 assert.throws(() => parseOwner({ sessionId: 's', order: { ...firstOrder, createdAt: null } }), /createdAt must be finite/)
 assert.throws(() => parseOwner({ sessionId: 's', order: { ...firstOrder, base: Infinity } }), /base must be finite/)
 
+// The service settings schema accepts optional input/output directories and
+// rejects empty or non-string ones.
+const parseServiceSettings = WORKFLOW_DOMAIN.tables.settings.valueSchema.parse
+const baseSettings = { cwd: '/opt/ComfyUI', autoStart: false, updatedAt: 1 }
+assert.deepEqual(parseServiceSettings(baseSettings), baseSettings)
+assert.deepEqual(
+  parseServiceSettings({ ...baseSettings, inputDir: '/data/in', outputDir: '/data/out' }),
+  { ...baseSettings, inputDir: '/data/in', outputDir: '/data/out' },
+)
+assert.throws(() => parseServiceSettings({ ...baseSettings, inputDir: '' }), /inputDir/)
+assert.throws(() => parseServiceSettings({ ...baseSettings, outputDir: '' }), /outputDir/)
+assert.throws(() => parseServiceSettings({ ...baseSettings, inputDir: 42 }), /inputDir/)
+
 {
   // One bad buffered put must not close the domain or drop the other records.
   const { warnings, logger } = warningsOf()

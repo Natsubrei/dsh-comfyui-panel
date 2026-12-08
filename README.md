@@ -78,9 +78,10 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 - **使用已启动的 ComfyUI**。面板直接使用 `upstream` 上的服务。ComfyUI Desktop 若使用其他端口，按下方配置更改地址。
 - **让面板启动 ComfyUI**。在顶部工具栏的 **设置** 中选择含 `main.py` 的目录。Windows 便携版选择解压后的外层目录。保存后可用顶部工具栏启停，也可勾选 **随 DSH 启动**。启动失败时，画布中央的状态卡片会显示失败摘要和可复制的日志路径。
+- **自定义输入/输出目录**。在 **设置** 中填写输入目录和输出目录的绝对路径，留空则使用 ComfyUI 默认值（`ComfyUI/input` 和 `ComfyUI/output`）。这些目录通过 `--input-directory` 和 `--output-directory` 传给 ComfyUI，重启后生效。
 - **接管已启动的进程**。面板在 Linux 上用 `/proc` 或 `lsof` 核对进程的工作目录。无法确认归属时会显示 **外部运行**，请从原来的启动位置停止服务。Windows 上已启动的服务也按外部进程处理。
 
-![画布右上角的设置浮层，沿用「最近运行」面板的样式，显示 ComfyUI 目录、随 DSH 启动和保存按钮](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
+![画布右上角的设置浮层，沿用「最近运行」面板的样式，显示 ComfyUI 目录、输入目录、输出目录、随 DSH 启动和保存按钮](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
 
 自定义地址时，在 profile 的 `cordis.patch.yml` 里使用相同的 `id` 覆盖插件行。补丁会替换 `config`，`prefix` 固定为 `/comfyui`。
 
@@ -97,7 +98,7 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 ## 兼容性与信任
 
-- 面板最后在 `comfyui-frontend-package` 1.57.1 上验证。`comfyui_status` 会报告不同的版本或未上报的版本。升级前端后的检查步骤见 [ComfyUI 集成说明](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/dev/comfyui-bridge.md)。
+- 面板最后在 `comfyui-frontend-package` 1.61.13 上验证。`comfyui_status` 会报告不同的版本或未上报的版本。升级前端后的检查步骤见 [ComfyUI 集成说明](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/dev/comfyui-bridge.md)。
 - ComfyUI 用户工作流按 `workflows/` 下去掉 `.json` 的路径加载，名称区分大小写。插件保存的槽位和 ComfyUI 文件相互独立。
 - ComfyUI 前端和自定义节点界面在 DSH 的同源 iframe 中运行。请使用可信的节点包和 `upstream`。代理凭据和权限范围见 [安全说明](SECURITY.md)。
 

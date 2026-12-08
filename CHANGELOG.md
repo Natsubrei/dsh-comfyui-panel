@@ -11,6 +11,14 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- Settings in the panel now accepts absolute paths for the ComfyUI input and output directories. They are passed as `--input-directory` and `--output-directory` on start; empty fields keep the ComfyUI defaults.
+
+### Changed
+
+- Verify the panel against `comfyui-frontend-package` 1.61.13, the frontend ComfyUI 0.47 ships. The `comfyui_status` frontend row and the integration notes name the new version.
+
 ## [0.14.0] - 2026-12-03
 
 ### Added

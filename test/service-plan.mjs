@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import {
   VERIFIED_FRONTEND,
   adoptDirectory,
@@ -19,6 +19,7 @@ import {
   discoverComfyUi,
   isPortable,
   planFromSettings,
+  sanitizeServiceSettings,
   frontendReport,
   installedFrontendVersion,
   pythonCommand,
@@ -61,6 +62,40 @@ try {
     const venv = planFromSettings({ cwd: checkout, autoStart: false }, 'http://127.0.0.1:8188', { platform: 'linux' })
     assert.equal(venv.command, 'python3')
     assert.ok(!venv.args.includes('--windows-standalone-build'))
+  }
+
+  // Optional input/output directories become CLI flags; absent settings keep
+  // the ComfyUI defaults (no flag).
+  {
+    const checkout = join(root, 'dirs')
+    mkdirSync(checkout, { recursive: true })
+    writeFileSync(join(checkout, 'main.py'), '')
+    const plain = planFromSettings({ cwd: checkout, autoStart: false }, 'http://127.0.0.1:8188', { platform: 'linux' })
+    assert.ok(!plain.args.includes('--input-directory'), 'no inputDir means no flag')
+    assert.ok(!plain.args.includes('--output-directory'), 'no outputDir means no flag')
+    const withDirs = planFromSettings({
+      cwd: checkout, autoStart: false,
+      inputDir: join(root, 'my-input'), outputDir: join(root, 'my-output'),
+    }, 'http://127.0.0.1:8188', { platform: 'linux' })
+    assert.ok(withDirs.args.includes('--input-directory'))
+    assert.ok(withDirs.args.includes(join(root, 'my-input')))
+    assert.ok(withDirs.args.includes('--output-directory'))
+    assert.ok(withDirs.args.includes(join(root, 'my-output')))
+  }
+
+  // sanitizeServiceSettings keeps optional dirs only when they are absolute
+  // strings; blanks drop to the ComfyUI default, and a mistyped path is an
+  // error rather than a silent drop.
+  {
+    const base = { cwd: root, autoStart: false }
+    assert.deepEqual(sanitizeServiceSettings(base), { cwd: resolve(root), autoStart: false })
+    assert.equal(sanitizeServiceSettings({ ...base, inputDir: '' })?.inputDir, undefined)
+    assert.equal(sanitizeServiceSettings({ ...base, inputDir: '  ' })?.inputDir, undefined)
+    assert.equal(sanitizeServiceSettings({ ...base, inputDir: join(root, 'in') })?.inputDir, resolve(join(root, 'in')))
+    assert.equal(sanitizeServiceSettings({ ...base, outputDir: join(root, 'out') })?.outputDir, resolve(join(root, 'out')))
+    assert.throws(() => sanitizeServiceSettings({ ...base, inputDir: 'relative/path' }), /not an absolute path/)
+    assert.throws(() => sanitizeServiceSettings({ ...base, outputDir: 'relative/path' }), /not an absolute path/)
+    assert.throws(() => sanitizeServiceSettings({ ...base, inputDir: 42 }), /must be paths/)
   }
 
   const win = pythonCommand(root, {

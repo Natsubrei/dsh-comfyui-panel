@@ -196,7 +196,7 @@ let failRunOwnerPuts = 0
 /** Prompt ids read from /history, in order. */
 const historyReads = []
 /** The frontend version the mock /system_stats reports; one test changes it. */
-let frontendVersionToReport = '1.57.1'
+let frontendVersionToReport = '1.61.13'
 /** Query parameters the mock received on /view, newest last. */
 const viewRequests = []
 /** A real 1x1 PNG, so the attachment stand-in receives decodable bytes. */
@@ -260,9 +260,9 @@ const upstream = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({
       system: {
-        comfyui_version: '0.42.0',
+        comfyui_version: '0.47.0',
         comfy_package_versions: [
-          { name: 'comfyui-frontend-package', installed: frontendVersionToReport, required: '1.57.1' },
+          { name: 'comfyui-frontend-package', installed: frontendVersionToReport, required: '1.61.13' },
         ],
       },
     }))
@@ -714,7 +714,7 @@ const status = parse(await s1.tools.get('comfyui_status').execute({}, exec))
 assert.equal(status.connected, true)
 assert.equal(status.panelConnected, false)
 assert.equal(status.frontend.status, 'verified')
-assert.equal(status.frontend.installed, '1.57.1')
+assert.equal(status.frontend.installed, '1.61.13')
 
 // Not connected is the first-use state: the panel row names it and carries the
 // next step, while every other layer is still readable.
@@ -740,10 +740,10 @@ try {
   const frontend = diagnosticRow(mismatch, 'frontend')
   assert.equal(frontend.ok, false)
   assert.match(frontend.detail, /1\.60\.0/)
-  assert.match(frontend.action, /1\.57\.1/)
+  assert.match(frontend.action, /1\.61\.13/)
   assert.equal(diagnosticRow(mismatch, 'upstream').ok, true, 'the upstream still answers')
 } finally {
-  frontendVersionToReport = '1.57.1'
+  frontendVersionToReport = '1.61.13'
 }
 
 const read = parse(await s1.tools.get('comfyui_graph_read').execute({}, exec))
@@ -1650,7 +1650,7 @@ assert.equal(healthy.diagnostics.length, 7)
 for (const row of healthy.diagnostics) assert.equal(row.ok, true, `${row.layer} should be ok`)
 assert.equal(diagnosticRow(healthy, 'panel').ok, true)
 assert.equal(diagnosticRow(healthy, 'commandChannel').ok, true)
-assert.match(diagnosticRow(healthy, 'frontend').detail, /verified frontend 1\.57\.1/)
+assert.match(diagnosticRow(healthy, 'frontend').detail, /verified frontend 1\.61\.13/)
 assert.equal(healthy.diagnostics.some(row => row.warn === true), false, 'a fully healthy report has no warnings')
 const editPromise = s1.tools.get('comfyui_edit').execute({ operations: [{ op: 'set_widget', id: 7, name: 'steps', value: 6 }] }, exec)
 const polled = await (await pollPromise).json()
@@ -2346,6 +2346,45 @@ if (process.platform !== 'win32') assert.ok(Number.isInteger(savedService.pid), 
 const storedSettings = storage.state.settings.get('service')
 assert.equal(storedSettings.cwd, comfyRoot)
 assert.equal(storedSettings.autoStart, false)
+assert.equal(storedSettings.inputDir, undefined, 'a save without inputDir stores no inputDir')
+assert.equal(storedSettings.outputDir, undefined, 'a save without outputDir stores no outputDir')
+
+// Optional input/output directories round-trip through save and storage.
+{
+  const inputDir = join(comfyRoot, 'input')
+  const outputDir = join(comfyRoot, 'output')
+  const withDirs = await host.fetches.get('/api/comfyui/service').fetch(new Request('http://127.0.0.1/api/comfyui/service', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'save', settings: { cwd: comfyRoot, autoStart: false, inputDir, outputDir } }),
+  }))
+  const withDirsBody = await withDirs.json()
+  assert.equal(withDirs.status, 200)
+  assert.equal(withDirsBody.ok, true)
+  assert.equal(withDirsBody.settings.inputDir, inputDir)
+  assert.equal(withDirsBody.settings.outputDir, outputDir)
+  const stored = storage.state.settings.get('service')
+  assert.equal(stored.inputDir, inputDir)
+  assert.equal(stored.outputDir, outputDir)
+  // A blank inputDir is dropped, not stored as an empty string.
+  const blank = await host.fetches.get('/api/comfyui/service').fetch(new Request('http://127.0.0.1/api/comfyui/service', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'save', settings: { cwd: comfyRoot, autoStart: false, inputDir: '  ', outputDir } }),
+  }))
+  const blankBody = await blank.json()
+  assert.equal(blank.status, 200)
+  assert.equal(blankBody.settings.inputDir, undefined, 'a blank inputDir is dropped')
+  assert.equal(blankBody.settings.outputDir, outputDir)
+  // A relative path is an error, not a silent drop, matching how cwd is treated.
+  const relative = await host.fetches.get('/api/comfyui/service').fetch(new Request('http://127.0.0.1/api/comfyui/service', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'save', settings: { cwd: comfyRoot, autoStart: false, inputDir: 'relative/path' } }),
+  }))
+  assert.equal(relative.status, 400)
+  assert.match((await relative.json()).error, /not an absolute path/)
+}
 
 // A directory without main.py is rejected with the reason.
 const badService = await host.fetches.get('/api/comfyui/service').fetch(new Request('http://127.0.0.1/api/comfyui/service', {

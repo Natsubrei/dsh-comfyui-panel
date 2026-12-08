@@ -1,6 +1,6 @@
 # ComfyUI integration surface
 
-This reference records the frontend internals used by the panel and the checks to repeat after an upgrade. The verified version is **comfyui-frontend 1.57.1**. The service route and `comfyui_status` report a different version as `mismatch` and a missing version as `unreported`. Both allow the editor to load.
+This reference records the frontend internals used by the panel and the checks to repeat after an upgrade. The verified version is **comfyui-frontend 1.61.13**. The service route and `comfyui_status` report a different version as `mismatch` and a missing version as `unreported`. Both allow the editor to load.
 
 ## Editor readiness
 
@@ -39,7 +39,7 @@ The panel frames a loaded graph with `app.extensionManager.command.execute('Comf
 
 ## Workflow names and tabs
 
-In the workflow store at `app.extensionManager.workflow`, `path` identifies the file and `filename` labels the tab. A file tab uses `path = workflows/<name>.json` and `filename = <name>`. The 1.57 store also writes `Unsaved Workflow` and numbered variants into `filename` for temporary tabs, so the panel treats those labels as missing file identity.
+In the workflow store at `app.extensionManager.workflow`, `path` identifies the file and `filename` labels the tab. A file tab uses `path = workflows/<name>.json` and `filename = <name>`. The 1.61 store also writes `Unsaved Workflow` and numbered variants into `filename` for temporary tabs, so the panel treats those labels as missing file identity.
 
 - The panel reports a workflow name when it changes and reports the editor’s file identity on every sync. When the editor leaves a file, the Host drops a name derived from that file and retains a name assigned by a tool.
 - The panel follows a changed Host name only after `app.api.fetchApi('/userdata?dir=workflows')` confirms the file exists. The frontend’s own path convention keeps Save, the modified dot, and `getWorkflowByPath` in agreement.
@@ -67,4 +67,4 @@ The parent subscribes to the editor’s `api` `EventTarget` and forwards run eve
 4. Open a saved workflow and a temporary tab. Check `openWorkflows`, which tab `isActive` reports, and whether switching repaints the canvas and preserves edits. Verify the save prompt for a dirty file and the active tab after closing its neighbor.
 5. Queue a real run from the model and inspect the editor and Host progress for the same prompt. Open **Latest run**, check its preview, and download an original PNG. For an execution error, verify that the sheet reports the node and the exception. Follow the [manual panel checks](panel-check.md#manual-checks).
 
-If a member moved, search the installed frontend’s `comfyui_frontend_package/static/assets/` bundle by symbol. In 1.57.1, `activeWorkflow` and `openWorkflows` are in `executionErrorStore-*.js`, `loadGraphData` is in `app-*.js`, and the save dialog is in `dialogService-*.js`. Bundle hashes vary between builds. For minified files, inspect a small slice around the matching symbol instead of printing the entire line.
+If a member moved, search the installed frontend’s `comfyui_frontend_package/static/assets/` bundle by symbol. In 1.61.13, `isGraphReady`, `graphToPrompt`, `rootGraph`, and `loadGraphData` are in `app-*.js`, the workflow store (`openWorkflows`, `getWorkflowByPath`, `saveWorkflow`, `activeState`) and `comfyAPI.app.app` are reached through `AgentPanelRoot-*.js` and the app shim, and the save dialog is in `dialogService-*.js`. Bundle hashes vary between builds. For minified files, inspect a small slice around the matching symbol instead of printing the entire line.
