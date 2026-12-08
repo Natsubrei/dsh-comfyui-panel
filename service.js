@@ -296,12 +296,13 @@ export function sanitizeServiceSettings(raw) {
   if (inputDir !== null) clean.inputDir = inputDir
   const outputDir = sanitizeOptionalDir(raw.outputDir)
   if (outputDir !== null) clean.outputDir = outputDir
+  if (raw.cpuMode === true) clean.cpuMode = true
   return clean
 }
 
 /**
  * Turn panel settings into a supervisor config.
- * @param settings - saved `{ cwd, autoStart, inputDir?, outputDir? }`.
+ * @param settings - saved `{ cwd, autoStart, inputDir?, outputDir?, cpuMode? }`.
  * @param upstream - the plugin's upstream URL, which supplies the port.
  * @param {{ exists?: (path: string) => boolean, platform?: string }} [options] - overrides for tests.
  * @returns the normalized supervisor config.
@@ -319,12 +320,15 @@ export function planFromSettings(settings, upstream, { exists = existsSync, plat
   const dirs = []
   if (typeof settings.inputDir === 'string' && settings.inputDir.length > 0) dirs.push('--input-directory', settings.inputDir)
   if (typeof settings.outputDir === 'string' && settings.outputDir.length > 0) dirs.push('--output-directory', settings.outputDir)
+  // A machine without a usable GPU needs --cpu, or ComfyUI aborts with
+  // "Torch not compiled with CUDA enabled" and the panel cannot start it.
+  const cpu = settings.cpuMode === true ? ['--cpu'] : []
   return {
     enabled: true,
     command,
     // The flag the portable launcher passes for its own layout; the panel does
     // not infer it for any other install.
-    args: ['main.py', '--listen', '127.0.0.1', '--port', port, ...dirs, ...(isPortable(command) ? ['--windows-standalone-build'] : [])],
+    args: ['main.py', '--listen', '127.0.0.1', '--port', port, ...dirs, ...cpu, ...(isPortable(command) ? ['--windows-standalone-build'] : [])],
     cwd,
     env: {},
     restartDelayMs: 5000,
@@ -452,7 +456,19 @@ export function createServiceController({
    */
   let externalUnnamed = false
 
-  const snapshot = () => {
+  /**
+   * The supervisor snapshot plus controller-owned fields.
+   *
+   * A latched "failed" start must not mask a server that answers now: when
+   * the supervisor is healthy, the controller reports External instead of the
+   * stale failure. This is the single place the clearing rule lives; the
+   * supervisor's own monitor also clears the latch on its next probe, but the
+   * controller does not wait for that interval.
+   * @param {boolean} [healthy] - whether the upstream answered; omitted means
+   *   the caller has not probed, and the latch is left as the supervisor left it.
+   * @returns {object} the snapshot.
+   */
+  const snapshot = (healthy) => {
     const base = supervisor?.snapshot() ?? {
       enabled: true,
       state: externalPid === null && !externalUnnamed ? 'stopped' : 'external',
@@ -461,12 +477,14 @@ export function createServiceController({
       lastExit: null,
       lastError: null,
     }
+    const cleared = healthy === true && base.state === 'failed'
     return {
       ...base,
+      ...(cleared ? { state: 'external', lastError: null, restarts: 0 } : {}),
       settings,
       configured: config.enabled,
       detected: settings === null ? discoverComfyUi().cwd : null,
-      owned: supervisor !== null && base.state !== 'external',
+      owned: supervisor !== null && (cleared ? false : base.state !== 'external'),
       controllerError: lastError,
     }
   }
@@ -505,10 +523,10 @@ export function createServiceController({
         externalPid = null
         externalUnnamed = false
       }
-      return { ...snapshot(), health }
+      return { ...snapshot(health), health }
     },
     /** Status without an extra health probe (tools that already probed). */
-    snapshot,
+    snapshot: (healthy) => snapshot(healthy),
     /**
      * Adopt a ComfyUI that is already listening on the upstream port. A plugin
      * reload drops the child handle while the ComfyUI process keeps running;
@@ -521,14 +539,14 @@ export function createServiceController({
      * @param healthy - a probe result the caller already has, to avoid a second request.
      */
     async adopt(healthy) {
-      if (supervisor !== null) return snapshot()
+      if (supervisor !== null) return snapshot(healthy ?? await probe().catch(() => false))
       const reachable = healthy ?? await probe().catch(() => false)
-      if (reachable !== true) return snapshot()
+      if (reachable !== true) return snapshot(false)
       let plan
       try {
         plan = configuredPlan ?? planFromSettings(settings, upstream)
       } catch {
-        return snapshot()
+        return snapshot(reachable)
       }
       const port = new URL(upstream).port || '8188'
       const pid = findListener(port)
@@ -538,13 +556,13 @@ export function createServiceController({
         // Reporting "stopped" would tell the panel the port is empty.
         externalUnnamed = pid === null
         logger?.info(`dsh-comfyui: ComfyUI is listening upstream but was not started from ${plan.cwd}; leaving it external`)
-        return snapshot()
+        return snapshot(true)
       }
       const target = ensureSupervisor()
       if (typeof target.attach === 'function') target.attach(pid)
       externalPid = null
       externalUnnamed = false
-      return snapshot()
+      return snapshot(true)
     },
     /** Save panel settings; does not start anything. */
     save(raw) {
@@ -553,7 +571,7 @@ export function createServiceController({
       const cwd = checkoutDir(clean.cwd)
       if (cwd === null) throw new Error(`"${clean.cwd}" does not contain main.py.`)
       // Saved as the checkout, so the field shows where the files really are.
-      // inputDir/outputDir are optional; sanitizeServiceSettings drops blanks.
+      // inputDir/outputDir/cpuMode are optional; the sanitizer drops blanks.
       settings = { ...clean, cwd }
       configuredPlan = null
       lastError = null

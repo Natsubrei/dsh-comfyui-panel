@@ -12,7 +12,7 @@
  * long-lived server, not a request-scoped job — and the next start adopts it.
  */
 import { spawn } from 'node:child_process'
-import { closeSync, mkdirSync, openSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -30,6 +30,47 @@ function alive(pid) {
 export function defaultLogPath() {
   const home = process.env.DSH_HOME ?? `${process.env.HOME ?? '.'}/.dsh`
   return `${home}/comfyui/comfyui.log`
+}
+
+/** How much of the log a failure message may carry: a traceback, not a dump. */
+const LOG_TAIL_BYTES = 8192
+
+/**
+ * The last lines of the supervisor log, for a start-failure card that says why
+ * instead of only "exited N times". Python tracebacks live in stderr, which
+ * the supervisor redirects into this file.
+ * @param {string} path - the log file.
+ * @returns {string} the trailing lines, trimmed, or an empty string.
+ */
+function logTail(path) {
+  let fd = null
+  try {
+    const { size } = statSync(path)
+    const start = Math.max(0, size - LOG_TAIL_BYTES)
+    const length = size - start
+    if (length <= 0) return ''
+    fd = openSync(path, 'r')
+    const buffer = Buffer.alloc(length)
+    const bytes = readSync(fd, buffer, 0, length, start)
+    return buffer.subarray(0, bytes).toString('utf8').trim()
+  } catch {
+    return ''
+  } finally {
+    if (fd !== null) closeSync(fd)
+  }
+}
+
+/**
+ * A start-failure message: what happened, the log tail that explains it, and
+ * where to read more. Every path that latches `failed` builds it the same way,
+ * so the panel renders one shape whichever failure it is shown.
+ * @param {string} summary - the one-line reason.
+ * @param {string} log - the log file the child wrote to.
+ * @returns {string} the message the panel shows and the logger records.
+ */
+function failureMessage(summary, log) {
+  const tail = logTail(log)
+  return `${summary}${tail === '' ? '' : `:\n${tail}`}; see ${log}`
 }
 
 /**
@@ -87,8 +128,12 @@ export function createSupervisor({ config, probe, logger }) {
     if (stopping) return
     if (status.restarts >= config.maxRestarts) {
       status.state = 'failed'
-      status.lastError = `ComfyUI exited ${status.restarts} times (last code ${status.lastExit?.code ?? 'null'}); see ${logPath}`
+      status.lastError = failureMessage(
+        `ComfyUI exited ${status.restarts} times (last code ${status.lastExit?.code ?? 'null'})`,
+        logPath,
+      )
       logger?.warn(`dsh-comfyui: ${status.lastError}`)
+      keepProbing()
       return
     }
     status.restarts += 1
@@ -109,6 +154,10 @@ export function createSupervisor({ config, probe, logger }) {
           else if (status.state === 'failed' || status.state === 'stopped' || status.state === 'restarting') {
             status.state = child === null ? 'external' : 'running'
             status.restarts = 0
+            // The latch is cleared: the failure it describes is history now.
+            // The controller's snapshot() also clears this on a healthy read,
+            // so the panel never shows a stale failure even between probes.
+            status.lastError = null
           }
           return
         }
@@ -137,6 +186,13 @@ export function createSupervisor({ config, probe, logger }) {
   }
 
   /**
+   * Keep the monitor running after a start failure. A server that answers
+   * later — a slow cold start, a manually launched ComfyUI — must clear the
+   * latch, or the panel reports "start failed" while a server is healthy.
+   */
+  const keepProbing = () => { monitor() }
+
+  /**
    * Poll health every second until the fresh child answers or the budget runs
    * out. A ComfyUI cold start takes seconds to tens of seconds; the panel shows
    * its own boot progress meanwhile.
@@ -161,8 +217,12 @@ export function createSupervisor({ config, probe, logger }) {
           clearInterval(bootTimer)
           bootTimer = null
           status.state = 'failed'
-          status.lastError = `ComfyUI did not answer /system_stats within ${config.startTimeoutMs}ms`
-          logger?.warn(`dsh-comfyui: ${status.lastError} (see ${logPath})`)
+          status.lastError = failureMessage(
+            `ComfyUI did not answer /system_stats within ${config.startTimeoutMs}ms`,
+            logPath,
+          )
+          logger?.warn(`dsh-comfyui: ${status.lastError}`)
+          keepProbing()
         }
       })()
     }, 1000)
@@ -192,6 +252,7 @@ export function createSupervisor({ config, probe, logger }) {
       status.state = 'failed'
       status.lastError = error instanceof Error ? error.message : String(error)
       logger?.error(`dsh-comfyui: could not start ComfyUI: ${status.lastError}`)
+      keepProbing()
       return
     }
     if (log !== null) closeSync(log)
@@ -213,6 +274,7 @@ export function createSupervisor({ config, probe, logger }) {
         status.state = 'failed'
         status.lastExit = { code: null, signal: null, at: Date.now() }
         clearTimers()
+        keepProbing()
       }
     })
     proc.once('exit', (code, signal) => {

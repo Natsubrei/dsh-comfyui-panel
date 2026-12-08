@@ -109,6 +109,8 @@ window.__ModuleLoader__.load({
       serverInputDirHint: 'Images the editor loads (default: ComfyUI/input)',
       serverOutputDir: 'Output directory',
       serverOutputDirHint: 'Images the editor saves (default: ComfyUI/output)',
+      serverCpuMode: 'Run on CPU',
+      serverCpuModeHint: 'Use --cpu when this machine has no usable GPU',
       serverAutoStart: 'Start with DSH',
       serverStart: 'Start',
       serverStop: 'Stop',
@@ -252,6 +254,8 @@ window.__ModuleLoader__.load({
       serverInputDirHint: '编辑器读取的图片（默认：ComfyUI/input）',
       serverOutputDir: '输出目录',
       serverOutputDirHint: '编辑器保存的图片（默认：ComfyUI/output）',
+      serverCpuMode: 'CPU 模式',
+      serverCpuModeHint: '没有可用 GPU 时用 --cpu 启动',
       serverAutoStart: '随 DSH 启动',
       serverStart: '启动',
       serverStop: '停止',
@@ -527,6 +531,7 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-empty-hint {
         margin: 0; max-width: 100%;
         line-height: 19px; overflow-wrap: anywhere;
+        white-space: pre-wrap;
         color: var(--ink2);
       }
       .dsh-comfyui-empty-link {
@@ -1175,10 +1180,10 @@ window.__ModuleLoader__.load({
      * supervisor flips `starting` to `running` within a second of its probe, so
      * the usual cadence would leave "Starting ComfyUI…" on screen long after
      * the editor is usable. Once the server is up only a crash changes the
-     * answer, and the supervisor notices that within 20 s; polling every five
-     * seconds for the rest of the session is a dozen requests a minute for
-     * nothing. A missing or unhealthy probe stays fast, because that is exactly
-     * when the panel has something to show.
+     * answer, and a server the user stopped outside the panel has no supervisor
+     * watching it: the poll is the only notice, so ten seconds keeps the badge
+     * from lingering on a dead server. A missing or unhealthy probe stays fast,
+     * because that is exactly when the panel has something to show.
      *
      * @param {{ state?: string, health?: boolean } | null} service - last snapshot, or null before the first read.
      * @returns {number} poll interval in milliseconds.
@@ -1186,7 +1191,7 @@ window.__ModuleLoader__.load({
     function servicePollMs(service) {
       if (service === null || service === undefined) return 5000
       if (service.state === 'starting' || service.state === 'restarting') return 1000
-      return service.health === true ? 30000 : 5000
+      return service.health === true ? 10000 : 5000
     }
 
     /**
@@ -3074,6 +3079,7 @@ window.__ModuleLoader__.load({
       const [serviceInputDir, setServiceInputDir] = useState('')
       const [serviceOutputDir, setServiceOutputDir] = useState('')
       const [serviceAutoStart, setServiceAutoStart] = useState(false)
+      const [serviceCpuMode, setServiceCpuMode] = useState(false)
       const [serviceBusy, setServiceBusy] = useState(false)
       /**
        * What the dialog last told the reader: an error, or the save that
@@ -3162,6 +3168,7 @@ window.__ModuleLoader__.load({
             setServiceInputDir(data.settings?.inputDir ?? '')
             setServiceOutputDir(data.settings?.outputDir ?? '')
             setServiceAutoStart(data.settings?.autoStart === true)
+            setServiceCpuMode(data.settings?.cpuMode === true)
           }
         } catch {
           // The Host may be restarting; the next poll retries.
@@ -3177,6 +3184,7 @@ window.__ModuleLoader__.load({
             body.settings = { cwd: serviceCwd.trim(), autoStart: serviceAutoStart }
             if (serviceInputDir.trim() !== '') body.settings.inputDir = serviceInputDir.trim()
             if (serviceOutputDir.trim() !== '') body.settings.outputDir = serviceOutputDir.trim()
+            if (serviceCpuMode) body.settings.cpuMode = true
           }
           const response = await fetch(SERVICE_URL, {
             method: 'POST',
@@ -3192,6 +3200,7 @@ window.__ModuleLoader__.load({
             setServiceInputDir(data.settings.inputDir ?? '')
             setServiceOutputDir(data.settings.outputDir ?? '')
             setServiceAutoStart(data.settings.autoStart === true)
+            setServiceCpuMode(data.settings.cpuMode === true)
           }
           // Saving changes nothing on screen, so say it happened. A start or
           // stop already shows its result in the bar.
@@ -3204,7 +3213,7 @@ window.__ModuleLoader__.load({
         } finally {
           setServiceBusy(false)
         }
-      }, [serviceAutoStart, serviceCwd, serviceInputDir, serviceOutputDir, t])
+      }, [serviceAutoStart, serviceCwd, serviceInputDir, serviceOutputDir, serviceCpuMode, t])
 
       /**
        * Adopt a name the Host holds for this session.
@@ -3695,6 +3704,20 @@ window.__ModuleLoader__.load({
         setSheet(null)
         sheetTriggerRef.current?.focus()
       }
+      /** A checkbox in the settings footer: label, state, and a note reset. */
+      const footerCheck = (checked, onChange, label, title) =>
+        h('label', { className: 'dsh-comfyui-check', ...(title === undefined ? {} : { title }) },
+          h('input', {
+            type: 'checkbox',
+            checked,
+            disabled: serviceBusy,
+            onChange: event => {
+              onChange(/** @type {HTMLInputElement} */ (event.target).checked)
+              setServiceNote(current => (current?.tone === 'ok' ? null : current))
+            },
+          }),
+          h('span', null, label),
+        )
       const serviceDialog = h('div', {
         className: 'dsh-comfyui-sheet dsh-comfyui-settings-sheet',
         id: SETTINGS_ID,
@@ -3778,18 +3801,8 @@ window.__ModuleLoader__.load({
             : null,
         ),
         h('div', { className: 'dsh-comfyui-sheet-foot' },
-          h('label', { className: 'dsh-comfyui-check' },
-            h('input', {
-              type: 'checkbox',
-              checked: serviceAutoStart,
-              disabled: serviceBusy,
-              onChange: event => {
-                setServiceAutoStart(event.target.checked)
-                setServiceNote(current => (current?.tone === 'ok' ? null : current))
-              },
-            }),
-            h('span', null, t('serverAutoStart')),
-          ),
+          footerCheck(serviceAutoStart, setServiceAutoStart, t('serverAutoStart')),
+          footerCheck(serviceCpuMode, setServiceCpuMode, t('serverCpuMode'), t('serverCpuModeHint')),
           h('button', {
             className: 'dsh-comfyui-button',
             'data-variant': 'primary',

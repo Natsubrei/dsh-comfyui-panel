@@ -14,9 +14,14 @@ the version bump.
 ### Added
 
 - Settings in the panel now accepts absolute paths for the ComfyUI input and output directories. They are passed as `--input-directory` and `--output-directory` on start; empty fields keep the ComfyUI defaults.
+- **Run on CPU** in the panel Settings starts ComfyUI with `--cpu`, for a machine with no usable GPU.
 
 ### Changed
 
+- A start that exhausts its restarts reports the last lines of the ComfyUI log, so a failure names the real error instead of only the exit count.
+- A server that starts answering after a failed start clears the failed state, and the toolbar reports External again instead of keeping a stale start-failure card.
+- The server status polls every ten seconds while ComfyUI is healthy, so a server stopped outside the panel no longer keeps its badge for half a minute.
+- The install instructions name the Plugins page in the left sidebar, where Discover and third-party installs live, and state the Node.js 24.9 requirement.
 - Verify the panel against `comfyui-frontend-package` 1.61.13, the frontend ComfyUI 0.47 ships. The `comfyui_status` frontend row and the integration notes name the new version.
 
 ## [0.14.0] - 2026-12-03

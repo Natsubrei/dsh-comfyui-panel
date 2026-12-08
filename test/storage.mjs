@@ -151,6 +151,8 @@ assert.deepEqual(
 assert.throws(() => parseServiceSettings({ ...baseSettings, inputDir: '' }), /inputDir/)
 assert.throws(() => parseServiceSettings({ ...baseSettings, outputDir: '' }), /outputDir/)
 assert.throws(() => parseServiceSettings({ ...baseSettings, inputDir: 42 }), /inputDir/)
+assert.deepEqual(parseServiceSettings({ ...baseSettings, cpuMode: true }), { ...baseSettings, cpuMode: true })
+assert.throws(() => parseServiceSettings({ ...baseSettings, cpuMode: 'yes' }), /cpuMode/)
 
 {
   // One bad buffered put must not close the domain or drop the other records.

@@ -2384,6 +2384,22 @@ assert.equal(storedSettings.outputDir, undefined, 'a save without outputDir stor
   }))
   assert.equal(relative.status, 400)
   assert.match((await relative.json()).error, /not an absolute path/)
+  // CPU mode round-trips through save and storage, and only when true.
+  const cpu = await host.fetches.get('/api/comfyui/service').fetch(new Request('http://127.0.0.1/api/comfyui/service', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'save', settings: { cwd: comfyRoot, autoStart: false, cpuMode: true } }),
+  }))
+  const cpuBody = await cpu.json()
+  assert.equal(cpu.status, 200)
+  assert.equal(cpuBody.settings.cpuMode, true)
+  assert.equal(storage.state.settings.get('service').cpuMode, true)
+  const noCpu = await host.fetches.get('/api/comfyui/service').fetch(new Request('http://127.0.0.1/api/comfyui/service', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'save', settings: { cwd: comfyRoot, autoStart: false, cpuMode: false } }),
+  }))
+  assert.equal((await noCpu.json()).settings.cpuMode, undefined, 'cpuMode false is not stored')
 }
 
 // A directory without main.py is rejected with the reason.
@@ -2607,6 +2623,63 @@ try {
   assert.equal(await attachedProbe(), false)
 } finally {
   attachedChild.kill('SIGKILL')
+}
+
+// A failed start must not mask a server that answers afterwards: the supervisor
+// keeps probing after the restart budget is spent, and a healthy upstream
+// clears the latch so the panel reports External instead of "start failed".
+// Reuses ATTACHED_PORT: the adopted child is killed before this block runs.
+{
+  const LATCH_PORT = ATTACHED_PORT
+  const latchProbe = async () => {
+    const response = await fetch(`http://127.0.0.1:${LATCH_PORT}/`, { signal: AbortSignal.timeout(1000) }).catch(() => null)
+    return response?.ok === true
+  }
+  const latcher = createSupervisor({
+    config: {
+      enabled: true,
+      command: process.execPath,
+      args: ['-e', 'process.exit(1)'],
+      cwd: process.cwd(),
+      env: {},
+      restartDelayMs: 100,
+      maxRestarts: 0,
+      probeIntervalMs: 200,
+      startTimeoutMs: 5000,
+      logPath: supervisorLog,
+    },
+    probe: latchProbe,
+    logger: { info() {}, warn() {}, error() {} },
+  })
+  try {
+    // Seed the log so the failure message has a tail to carry: a CPU-only
+    // machine fails with "Torch not compiled with CUDA enabled" in stderr.
+    writeFileSync(supervisorLog, 'Traceback (most recent call last):\nRuntimeError: Torch not compiled with CUDA enabled\n')
+    await latcher.start()
+    const failedDeadline = Date.now() + 10000
+    while (latcher.snapshot().state !== 'failed' && Date.now() < failedDeadline) await delay(50)
+    const failedSnap = latcher.snapshot()
+    assert.equal(failedSnap.state, 'failed', 'a process that exits immediately fails')
+    assert.ok(
+      String(failedSnap.lastError).includes('Torch not compiled with CUDA enabled'),
+      `the failure message carries the log tail: ${String(failedSnap.lastError)}`,
+    )
+    const server = spawn(process.execPath, [
+      '-e',
+      `require('node:http').createServer((req,res)=>{res.writeHead(200,{'content-type':'application/json'});res.end('{"ok":true}')}).listen(${LATCH_PORT},'127.0.0.1')`,
+    ], { stdio: 'ignore' })
+    try {
+      const clearDeadline = Date.now() + 10000
+      while (latcher.snapshot().state === 'failed' && Date.now() < clearDeadline) await delay(50)
+      const cleared = latcher.snapshot()
+      assert.equal(cleared.state, 'external', 'a healthy upstream clears the failed latch')
+      assert.equal(cleared.lastError, null)
+    } finally {
+      server.kill('SIGKILL')
+    }
+  } finally {
+    await latcher.stop().catch(() => {})
+  }
 }
 
 // Only a spawned child is the plugin's to stop on unload. An adopted pid is

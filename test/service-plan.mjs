@@ -81,6 +81,10 @@ try {
     assert.ok(withDirs.args.includes(join(root, 'my-input')))
     assert.ok(withDirs.args.includes('--output-directory'))
     assert.ok(withDirs.args.includes(join(root, 'my-output')))
+    // CPU mode adds --cpu; a machine without it is the default.
+    assert.ok(!plain.args.includes('--cpu'), 'no cpuMode means no flag')
+    const withCpu = planFromSettings({ cwd: checkout, autoStart: false, cpuMode: true }, 'http://127.0.0.1:8188', { platform: 'linux' })
+    assert.ok(withCpu.args.includes('--cpu'))
   }
 
   // sanitizeServiceSettings keeps optional dirs only when they are absolute

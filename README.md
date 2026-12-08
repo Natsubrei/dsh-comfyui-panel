@@ -12,13 +12,15 @@
 
 ## 安装
 
-在 DSH 网页版或桌面版打开 **设置 → 插件 → 发现 → 添加索引源**，添加以下地址，再安装 **ComfyUI 面板**。
+DSH 要求 Node.js 24.9 或更高版本。
+
+在 DSH 网页版或桌面版打开左侧栏的 **插件**，点 **添加插件 → 安装第三方插件**，填 npm 包名 `dsh-comfyui-panel`。也可以从 CLI 安装到 `web` profile。
+
+想用索引浏览时，先在 **插件** 页的 **实验性插件** 里启用 `@deepseek-ai/dsh-experimental-plugin-market-bundle`，再切到 **发现** 标签，用 **添加索引源** 加入下面的地址：
 
 ```text
 https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.json
 ```
-
-也可以从 CLI 安装到 `web` profile。
 
 ```bash
 dsh plugin --profile web add dsh-comfyui-panel
@@ -77,11 +79,12 @@ dsh plugin --profile web add dsh-comfyui-panel
 ## 设置
 
 - **使用已启动的 ComfyUI**。面板直接使用 `upstream` 上的服务。ComfyUI Desktop 若使用其他端口，按下方配置更改地址。
-- **让面板启动 ComfyUI**。在顶部工具栏的 **设置** 中选择含 `main.py` 的目录。Windows 便携版选择解压后的外层目录。保存后可用顶部工具栏启停，也可勾选 **随 DSH 启动**。启动失败时，画布中央的状态卡片会显示失败摘要和可复制的日志路径。
+- **让面板启动 ComfyUI**。在顶部工具栏的 **设置** 中选择含 `main.py` 的目录。Windows 便携版选择解压后的外层目录。保存后可用顶部工具栏启停，也可勾选 **随 DSH 启动**。启动失败时，画布中央的状态卡片会显示日志末尾的真实报错（例如缺少 GPU 时的 `Torch not compiled with CUDA enabled`）和可复制的日志路径。
 - **自定义输入/输出目录**。在 **设置** 中填写输入目录和输出目录的绝对路径，留空则使用 ComfyUI 默认值（`ComfyUI/input` 和 `ComfyUI/output`）。这些目录通过 `--input-directory` 和 `--output-directory` 传给 ComfyUI，重启后生效。
+- **没有可用 GPU 时**。勾选 **设置** 里的 **CPU 模式**，启动时会加上 `--cpu`，避免 ComfyUI 因找不到 CUDA 而启动失败。
 - **接管已启动的进程**。面板在 Linux 上用 `/proc` 或 `lsof` 核对进程的工作目录。无法确认归属时会显示 **外部运行**，请从原来的启动位置停止服务。Windows 上已启动的服务也按外部进程处理。
 
-![画布右上角的设置浮层，沿用「最近运行」面板的样式，显示 ComfyUI 目录、输入目录、输出目录、随 DSH 启动和保存按钮](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
+![画布右上角的设置浮层，沿用「最近运行」面板的样式，显示 ComfyUI 目录、输入目录、输出目录、随 DSH 启动、CPU 模式和保存按钮](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
 
 自定义地址时，在 profile 的 `cordis.patch.yml` 里使用相同的 `id` 覆盖插件行。补丁会替换 `config`，`prefix` 固定为 `/comfyui`。
 

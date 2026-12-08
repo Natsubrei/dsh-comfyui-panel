@@ -118,6 +118,23 @@ function makeController(initial = {}) {
   await assert.rejects(controller.stop(), /started outside the plugin/)
 }
 
+// A start that latched `failed` must not keep the panel on a failure card once
+// the upstream answers: status() reports it external, still healthy.
+{
+  const { controller, supervisor, answers } = makeController({ healthy: false })
+  await controller.start()
+  answers.healthy = true
+  supervisor.snapshot = () => ({
+    enabled: true, state: 'failed', pid: null, restarts: 5,
+    lastExit: { code: 1, signal: null, at: 1 }, lastError: 'ComfyUI exited 5 times',
+  })
+  const status = await controller.status()
+  assert.equal(status.health, true, 'the recovered probe is still reported')
+  assert.equal(status.state, 'external', 'the latched failure does not mask a healthy server')
+  assert.equal(status.lastError, null)
+  assert.equal(status.restarts, 0)
+}
+
 // A failed adoption is replaced, not repeated: once the checkout matches, the
 // external pid must not survive beside the managed process.
 {

@@ -817,7 +817,7 @@ export function apply(ctx, rawConfig = {}) {
       await service.adopt(true).catch(error => ctx.logger?.warn(`dsh-comfyui: could not adopt ComfyUI: ${String(error)}`))
     }
     return {
-      ...service.snapshot(),
+      ...service.snapshot(stats.ok === true),
       health: stats.ok === true,
       frontend: frontendReport(stats.ok === true ? stats.data : null),
     }
@@ -1094,7 +1094,7 @@ export function apply(ctx, rawConfig = {}) {
     const frontend = frontendReport(upstreamOk ? health.data : null)
     const state = sessionStore.get(sessionId)
     const persistenceFacts = persistence()
-    const serviceFacts = service.snapshot()
+    const serviceFacts = service.snapshot(upstreamOk)
     const panelConnected = commands.connected(sessionId)
     const commandWaiting = commands.waiting(sessionId)
     const synced = state !== undefined
@@ -1245,7 +1245,7 @@ export function apply(ctx, rawConfig = {}) {
             workflow: state === undefined ? null : summary(state),
             progress: sessionStore.latestRun(sessionId),
             persistence: persistence(),
-            service: service.snapshot(),
+            service: service.snapshot(health.ok === true),
             frontend: frontendReport(health.ok === true ? health.data : null),
             diagnostics: layerDiagnostics(sessionId, health),
           }, null, 2),

@@ -408,6 +408,18 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(result.hint, 'ComfyUI exited 5 times (last code 1)')
   assert.equal(result.log, '/var/log/comfyui.log')
 }
+// A failed start whose log tail explains why (a Python traceback) keeps the
+// whole reason readable in the card, not just the exit-count summary.
+{
+  const result = stage({
+    ...stopped,
+    state: 'failed',
+    lastError: 'ComfyUI exited 5 times (last code 1):\nTorch not compiled with CUDA enabled\n; see /var/log/comfyui.log',
+    logPath: '/var/log/comfyui.log',
+  })
+  assert.equal(result.hint, 'ComfyUI exited 5 times (last code 1):\nTorch not compiled with CUDA enabled\n')
+  assert.equal(result.log, '/var/log/comfyui.log')
+}
 {
   const result = stage({ ...stopped, state: 'failed', logPath: '/var/log/comfyui.log' })
   assert.equal(result.hint, en.serverStartFailedHint)
@@ -787,14 +799,15 @@ const stage = (service, extra = {}) => overlayPlan({
 }
 
 // The service poll is the one place the panel pays for a transition it cannot
-// observe: fast while a start is in flight or the probe disagrees, slow once
-// the server runs, because a supervisor crash takes 20 s to surface anyway.
+// observe: fast while a start is in flight or the probe disagrees, slower once
+// the server runs — but not so slow that a server stopped outside the panel
+// keeps its badge for half a minute.
 {
   const { servicePollMs } = mod.__ops
   assert.equal(servicePollMs(null), 5000, 'an unread status polls at the default pace')
   assert.equal(servicePollMs({ state: 'starting', health: false }), 1000, 'a start is worth watching closely')
   assert.equal(servicePollMs({ state: 'restarting', health: false }), 1000)
-  assert.equal(servicePollMs({ state: 'running', health: true }), 30000)
+  assert.equal(servicePollMs({ state: 'running', health: true }), 10000)
   assert.equal(servicePollMs({ state: 'running', health: false }), 5000, 'a probe that disagrees stays fast')
   assert.equal(servicePollMs({ state: 'stopped', health: false }), 5000)
 }

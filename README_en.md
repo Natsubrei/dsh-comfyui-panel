@@ -12,13 +12,15 @@ Open the ComfyUI editor inside DeepSeek Harness and ask the model in the right s
 
 ## Install
 
-In the DSH web or desktop app, open **Settings → Plugins → Discover → Add index source**, add the following address, then install **ComfyUI Panel**.
+DSH requires Node.js 24.9 or newer.
+
+In the DSH web or desktop app, open **Plugins** in the left sidebar, choose **Add plugin → Install a third-party plugin**, and type the npm package name `dsh-comfyui-panel`. You can also install into the `web` profile from the CLI.
+
+To browse by index instead, enable `@deepseek-ai/dsh-experimental-plugin-market-bundle` under **Experimental plugins** on the **Plugins** page, switch to the **Discover** tab, and add the following address with **Add index source**:
 
 ```text
 https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.json
 ```
-
-You can also install into the `web` profile from the CLI.
 
 ```bash
 dsh plugin --profile web add dsh-comfyui-panel
@@ -77,11 +79,12 @@ While the panel is open, the Host also tracks runs started from the ComfyUI edit
 ## Settings
 
 - **Use a running ComfyUI server.** The panel uses the server at `upstream`. If ComfyUI Desktop uses a different port, set the address below.
-- **Start ComfyUI from the panel.** In **Settings** on the top toolbar, choose the directory containing `main.py`. For Windows portable, choose the outer folder you extracted. After saving, use the toolbar to start or stop the server, or enable **Start with DSH**. If startup fails, a centered card on the canvas shows the failure summary and a selectable log path.
+- **Start ComfyUI from the panel.** In **Settings** on the top toolbar, choose the directory containing `main.py`. For Windows portable, choose the outer folder you extracted. After saving, use the toolbar to start or stop the server, or enable **Start with DSH**. If startup fails, a centered card on the canvas shows the real error from the end of the log (for example `Torch not compiled with CUDA enabled` when no GPU is available) together with a selectable log path.
 - **Custom input and output directories.** In **Settings**, fill in absolute paths for the input and output directories. Leave them empty to use the ComfyUI defaults (`ComfyUI/input` and `ComfyUI/output`). These directories are passed to ComfyUI as `--input-directory` and `--output-directory`, and take effect after a restart.
+- **When no GPU is usable.** Enable **Run on CPU** in **Settings** to start ComfyUI with `--cpu`, so it does not abort looking for CUDA.
 - **Adopt a running process.** On Linux, the panel checks the process’s working directory using `/proc` or `lsof`. If it cannot verify the process, the toolbar shows **External**. Stop an external process where it was launched. A server already running on Windows also stays external.
 
-![Settings in the top-right corner of the canvas, styled like Latest run, with the ComfyUI directory, input and output directories, Start with DSH, and Save](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
+![Settings in the top-right corner of the canvas, styled like Latest run, with the ComfyUI directory, input and output directories, Start with DSH, Run on CPU, and Save](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
 
 To change the address, use the same `id` to override the plugin row in the profile’s `cordis.patch.yml`. The patch replaces `config`, and `prefix` is fixed at `/comfyui`.
 
