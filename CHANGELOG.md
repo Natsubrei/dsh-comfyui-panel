@@ -25,6 +25,11 @@ the version bump.
 - The install instructions name the Plugins page in the left sidebar, where Discover and third-party installs live, and state the Node.js 24.9 requirement.
 - Verify the panel against `comfyui-frontend-package` 1.61.13, the frontend ComfyUI 0.47 ships. The `comfyui_status` frontend row and the integration notes name the new version.
 
+### Fixed
+
+- Loading or switching a workflow frames every node. FitView zooms to the selection and the frontend can restore a cached camera afterwards, which left the canvas at a high zoom on part of one node.
+- Loading a workflow reuses the open draft tab instead of opening another "Unsaved Workflow". Opening a different file closes that draft when it has no edits. A modified draft stays open.
+
 ## [0.14.0] - 2026-12-03
 
 ### Added

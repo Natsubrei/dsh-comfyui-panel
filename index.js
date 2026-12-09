@@ -2051,7 +2051,7 @@ export function apply(ctx, rawConfig = {}) {
   function workflowLoadTool(sessionId) {
     return {
       name: 'comfyui_workflow_load',
-      description: 'Replace the graph in this session\'s ComfyUI panel with a workflow and sync it, discarding unsaved canvas changes. A name comes from comfyui_workflow_list; a saved slot wins over a ComfyUI file with the same name unless `source` picks one. Requires the panel to be open.',
+      description: 'Replace the graph in this session\'s ComfyUI panel with a workflow and sync it, discarding unsaved canvas changes. An open draft tab is reused instead of opening another. A name comes from comfyui_workflow_list; a saved slot wins over a ComfyUI file with the same name unless `source` picks one. Requires the panel to be open.',
       parameters: {
         type: 'object',
         properties: {

@@ -66,7 +66,7 @@ dsh plugin --profile web add dsh-comfyui-panel
 | `comfyui_workflow_check` | 检查当前工作流或具名槽位是否缺少节点类型和模型。不运行工作流。 | 否 |
 | `comfyui_workflow_save` | 按名称保存当前工作流，同名会覆盖。 | 否 |
 | `comfyui_workflow_list` | 列出插件保存的槽位和 ComfyUI 用户工作流，分别标为 `slot` 和 `comfyui`。 | 否 |
-| `comfyui_workflow_load` | 加载槽位或 ComfyUI 文件并同步。同名时默认用槽位，可用 `source` 指定来源。 | 是 |
+| `comfyui_workflow_load` | 加载槽位或 ComfyUI 文件并同步，框住全部节点，并替换已打开的草稿标签。同名时默认用槽位，可用 `source` 指定来源。 | 是 |
 | `comfyui_workflow_export` | 把当前图或具名槽位导出为工作流 JSON，路径须在会话工作区内。 | 否 |
 | `comfyui_workflow_import` | 把会话工作区内的工作流 JSON 导入槽位，并检查当前 ComfyUI 是否缺少它的节点或模型。 | 否 |
 | `comfyui_workflow_switch` | 按 `name` 切换编辑器标签，同名时用 `path`。保留未保存的编辑。 | 是 |

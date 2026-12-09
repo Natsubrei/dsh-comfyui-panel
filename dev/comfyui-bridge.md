@@ -35,7 +35,7 @@ Wait for the shim and `app.isGraphReady` before reading `rootGraph`. Reading it 
 
 The camera projection is `screen = (graph + ds.offset) * ds.scale`. In graph space the viewport starts at `-offset` and ends at `size / scale - offset`. Use this for overlays and layout inspection.
 
-The panel frames a loaded graph with `app.extensionManager.command.execute('Comfy.Canvas.FitView')`. ComfyUI’s command frames the selection when one exists and the whole graph otherwise. The panel skips an empty graph to avoid the `Empty canvas` toast and falls back to its bounds calculation if the command is unavailable. The frontend’s own zoom menu provides the manual Fit control.
+The panel frames a loaded graph so every node is inside the viewport. It runs `Comfy.Canvas.FitView`, then fits the node bounds: FitView frames the selection and animates, so a selected node would otherwise stay near 250%, and the bounds write stops that animation. The fit repeats after 700ms, up to twice, in case a cached camera is restored. An empty graph is skipped, avoiding the `Empty canvas` toast. The zoom menu remains the manual Fit control.
 
 ## Workflow names and tabs
 
@@ -43,7 +43,7 @@ In the workflow store at `app.extensionManager.workflow`, `path` identifies the 
 
 - The panel reports a workflow name when it changes and reports the editor’s file identity on every sync. When the editor leaves a file, the Host drops a name derived from that file and retains a name assigned by a tool.
 - The panel follows a changed Host name only after `app.api.fetchApi('/userdata?dir=workflows')` confirms the file exists. The frontend’s own path convention keeps Save, the modified dot, and `getWorkflowByPath` in agreement.
-- Loading uses `loadGraphData(graph, true, false, workflow)`, awaits it, and syncs the result. It drops the old graph and uses a fresh camera. The fourth argument comes from `getWorkflowByPath` when a matching file exists. With no match, the frontend opens a temporary tab. To fetch a file directly for debugging, encode the path separator, as in `/userdata/workflows%2F<name>.json`.
+- Loading calls `loadGraphData(graph, true, false, workflow)` (`clean`, then `restore_view`), awaits it, and syncs. The fourth argument is the indexed `workflows/<name>.json`, else the one open tab with that label, else the active draft. A temporary tab opens only when all three are missing. An unmodified draft left behind is closed; a modified one stays. Fetch a file for debugging as `/userdata/workflows%2F<name>.json`.
 - `openWorkflows` lists tabs, `isActive(tab)` identifies the one displayed, and `activeState` holds its last graph. The Host keeps the tab list in memory outside the workflow revision. To switch, load `activeState` with the tab as the fourth argument. `openWorkflow(tab)` only moves the active pointer.
 - `closeWorkflow(tab)` removes the entry and its draft. Switch to a neighbor before closing the active tab, or call `loadGraphData()` for the default graph when closing the only tab. For a dirty file, `app.extensionManager.dialog.confirm({ type: 'dirtyClose', itemList: [path], denyLabel })` asks the user. Confirm uses `saveWorkflow(workflow)`, deny discards the edits, and cancel preserves the tab. The tool reports once the dialog is open and refuses the operation if the required APIs are unavailable.
 

@@ -66,7 +66,7 @@ Status, node lookup, and the workflow list are available as soon as the canvas s
 | `comfyui_workflow_check` | Checks the current workflow or a named slot for missing node types and models. It does not run the workflow. | No |
 | `comfyui_workflow_save` | Saves the current workflow by name, replacing a slot with the same name. | No |
 | `comfyui_workflow_list` | Lists saved slots and ComfyUI user workflows, marked `slot` and `comfyui` respectively. | No |
-| `comfyui_workflow_load` | Loads and syncs a saved slot or a ComfyUI file. Use `source` to select the file when a slot has the same name. | Yes |
+| `comfyui_workflow_load` | Loads and syncs a saved slot or a ComfyUI file, frames every node, and replaces an open draft instead of opening another. Use `source` when a slot has the same name. | Yes |
 | `comfyui_workflow_export` | Exports the current graph or a named slot as workflow JSON inside the session workspace. | No |
 | `comfyui_workflow_import` | Imports workflow JSON from the session workspace into a slot and checks whether the current ComfyUI is missing its nodes or models. | No |
 | `comfyui_workflow_switch` | Switches tabs by `name`, or by `path` when names match. Keeps unsaved edits. | Yes |

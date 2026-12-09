@@ -2319,6 +2319,49 @@ window.__ModuleLoader__.load({
       return true
     }
 
+    /** Gap before a load checks whether the frontend restored another camera. */
+    const FRAME_SETTLE_MS = 700
+
+    /**
+     * Frame every node, and stop a FitView animation that would undo it.
+     *
+     * FitView frames the selection when one exists and then animates for about
+     * 350ms. A selected node is left near 250% with the rest of the graph
+     * off-screen. Writing the bounds camera afterwards both shows every node
+     * and aborts that animation: litegraph drops it when the scale or offset
+     * changes underneath.
+     * @param {any} app - the editor's `comfyAPI.app.app`.
+     * @returns {Promise<boolean>} whether the bounds camera was applied.
+     */
+    async function frameGraphNow(app) {
+      await fitCanvas(app)
+      return fitCanvasByBounds(app)
+    }
+
+    /**
+     * Frame a loaded graph so the next screenshot shows every node.
+     *
+     * The frontend can write a cached camera after `loadGraphData` returns,
+     * once the canvas is visible. The first fit lands immediately; two later
+     * checks repeat it if that restore won.
+     * @param {any} app - the editor's `comfyAPI.app.app`.
+     * @param {{settleMs?: number}} [options] - `settleMs` is the gap between checks. Tests pass a short gap; the panel uses {@link FRAME_SETTLE_MS}.
+     * @returns {Promise<boolean>} whether the view contains every node.
+     */
+    async function frameLoadedGraph(app, options = {}) {
+      const settleMs = Number.isFinite(options.settleMs) ? options.settleMs : FRAME_SETTLE_MS
+      const graph = () => app?.rootGraph ?? app?.graph
+      if (nodeBounds(graph()) === null) return false
+      if (!viewShowsAll(app)) await frameGraphNow(app)
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, settleMs))
+        if (nodeBounds(graph()) === null) return false
+        if (viewShowsAll(app)) return true
+        await frameGraphNow(app)
+      }
+      return viewShowsAll(app)
+    }
+
     /**
      * Outline the nodes a model edit touched for a moment. The highlight is a
      * canvas overlay, not `node.color`, because node colors serialize and
@@ -2674,8 +2717,7 @@ window.__ModuleLoader__.load({
      * Loading a graph into it is what keeps a loaded file one tab: the tab
      * carries the file's name and path, Save targets that file, and the sync
      * reports a name instead of the "Unsaved Workflow" placeholder. A slot with
-     * no file behind it has no entry here, which is the answer the caller needs
-     * — that graph has to open as a temporary workflow, as it must.
+     * no file behind it has no entry here.
      * @param {any} app - the editor's `comfyAPI.app.app`.
      * @param {string | null | undefined} name - the workflow name being loaded.
      * @returns {any | null} the store's workflow for that file, or null.
@@ -2685,6 +2727,88 @@ window.__ModuleLoader__.load({
       const manager = app?.extensionManager?.workflow
       if (typeof manager?.getWorkflowByPath !== 'function') return null
       return manager.getWorkflowByPath(`workflows/${name}.json`) ?? null
+    }
+
+    /**
+     * Whether this tab is a draft the user has not saved to a file.
+     *
+     * ComfyUI names those tabs "Unsaved Workflow" and numbered copies. Loading
+     * must replace one of these instead of opening another beside it.
+     * @param {any} workflow - one entry of the store's `openWorkflows`.
+     * @returns {boolean} true when the tab is temporary or carries that label.
+     */
+    function isDraftTab(workflow) {
+      if (workflow === null || workflow === undefined) return false
+      if (workflow.isTemporary === true) return true
+      const label = tabLabel(workflow)
+      return label !== null && UNSAVED_WORKFLOW.test(label)
+    }
+
+    /**
+     * The open tab whose label is exactly `name`, when only one tab has it.
+     *
+     * `getWorkflowByPath` misses a tab whose path was not reindexed, and two
+     * tabs can share a label. One match is the tab the user is naming; none
+     * or several is not a guess.
+     * @param {any} app - the editor's `comfyAPI.app.app`.
+     * @param {string | null | undefined} name - the workflow name being loaded.
+     * @returns {any | null} that tab, or null.
+     */
+    function namedOpenTab(app, name) {
+      if (typeof name !== 'string' || name.length === 0) return null
+      const matches = openTabEntries(app).filter(workflow => tabLabel(workflow) === name)
+      return matches.length === 1 ? matches[0] : null
+    }
+
+    /**
+     * The workflow object a load should land in, so the frontend does not open
+     * a new temporary tab.
+     *
+     * A file the store knows wins, then a single open tab with that label,
+     * then the active draft. Null is only for a load that has nowhere to land:
+     * no named file, no matching tab, and the active tab is a different saved
+     * file. The frontend then opens one temporary tab, which is the first draft
+     * rather than a second one.
+     * @param {any} app - the editor's `comfyAPI.app.app`.
+     * @param {string | null | undefined} name - the workflow name being loaded.
+     * @returns {any | null} the workflow that owns the loaded graph.
+     */
+    function loadTarget(app, name) {
+      const file = fileWorkflow(app, name)
+      if (file !== null && file !== undefined) return file
+      const named = namedOpenTab(app, name)
+      if (named !== null) return named
+      const active = app?.extensionManager?.workflow?.activeWorkflow ?? null
+      if (isDraftTab(active)) return active
+      return null
+    }
+
+    /**
+     * Close a draft that a load just left, when it has no edits to keep.
+     *
+     * Opening a file's own tab used to leave the previous "Unsaved Workflow"
+     * beside it. A modified draft stays: that work is not the graph this load
+     * replaced, and only the user can discard it. The store removes a tab by
+     * path, so a draft whose path was rewritten onto the file just opened is
+     * left in place: closing it would remove that file too.
+     * @param {any} app - the editor's `comfyAPI.app.app`.
+     * @param {any} previous - the tab that was active before the load.
+     * @param {any} target - the workflow the load landed in.
+     * @returns {Promise<void>}
+     */
+    async function closeReplacedDraft(app, previous, target) {
+      if (previous === null || previous === undefined || previous === target) return
+      if (!isDraftTab(previous) || previous.isModified === true) return
+      if (typeof previous.path === 'string' && previous.path === target?.path) return
+      const manager = app?.extensionManager?.workflow
+      if (typeof manager?.isActive === 'function' && manager.isActive(previous) === true) return
+      if (typeof manager?.closeWorkflow !== 'function') return
+      try {
+        await manager.closeWorkflow(previous)
+      } catch {
+        // The loaded graph is already showing. A draft that will not close
+        // is the old extra tab, not a failed load.
+      }
     }
 
     /**
@@ -2699,11 +2823,14 @@ window.__ModuleLoader__.load({
      * @param {{fit: (app: any) => Promise<unknown>, sync: () => Promise<boolean>, name?: string | null}} hooks
      *   `fit` frames the loaded graph; `sync` reports whether the state POST
      *   landed; `name` is the workflow the Host asked for, so a file-backed
-     *   load can land in its own tab.
+     *   load can land in its own tab instead of opening another draft.
      * @returns {Promise<{applied: number, nodes: number, links: number, operations: {op: string}[]}>}
      */
     async function loadWorkflow(app, workflow, { fit, sync, name = null }) {
-      const value = await applyWorkflowGraph(app, workflow, fileWorkflow(app, name))
+      const previous = app?.extensionManager?.workflow?.activeWorkflow ?? null
+      const target = loadTarget(app, name)
+      const value = await applyWorkflowGraph(app, workflow, target)
+      await closeReplacedDraft(app, previous, target)
       // Synced workflows carry no camera, so frame the loaded graph instead of
       // leaving it wherever the previous workflow was panned to. A framing
       // failure must not fail the load.
@@ -3352,25 +3479,12 @@ window.__ModuleLoader__.load({
         setLastSyncAt(result.at)
         setStatus('ready')
         // A fresh editor opens at ComfyUI's default camera, which leaves parts
-        // of the graph off-screen; frame it once, unless the current view
-        // already shows every node.
+        // of the graph off-screen. Frame it once. A later sync must not jump
+        // the camera out from under the user.
         if (!fittedRef.current && visibleRect(app.canvas) !== null
           && nodeBounds(app.rootGraph ?? app.graph) !== null) {
-          // Run the same fit ComfyUI's own zoom-to-fit button runs, only when
-          // the current camera does not already contain every node. The
-          // frontend restores the workflow camera shortly after the graph
-          // loads and can land on top of the first fit, so check twice.
           fittedRef.current = true
-          void (async () => {
-            try {
-              for (let attempt = 0; attempt < 2 && !viewShowsAll(app); attempt += 1) {
-                await fitCanvas(app)
-                await new Promise(resolve => setTimeout(resolve, 700))
-              }
-            } catch {
-              // A node without a usable pos/size must not fail the sync.
-            }
-          })()
+          void frameLoadedGraph(app).catch(() => {})
         }
       }, [adoptWorkflowName])
 
@@ -3412,13 +3526,13 @@ window.__ModuleLoader__.load({
       }, [pushNow, t])
 
       const applyWorkflow = useCallback((app, workflow, name) => loadWorkflow(app, workflow, {
-        fit: target => fitCanvas(target),
+        fit: target => frameLoadedGraph(target),
         sync: () => syncNow(true),
         name,
       }), [syncNow])
 
       const switchToTab = useCallback((app, target) => switchTab(app, target, {
-        fit: target => fitCanvas(target),
+        fit: target => frameLoadedGraph(target),
         sync: () => syncNow(true),
       }), [syncNow])
 
@@ -5844,7 +5958,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds },
+      __ops: { applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that

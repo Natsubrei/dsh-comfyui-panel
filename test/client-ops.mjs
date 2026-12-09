@@ -846,6 +846,51 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(await fitCanvas(makeApp(unlaid, { clientWidth: 0, clientHeight: 0 })), false, 'retry until laid out')
 }
 
+// FitView frames the selection and animates. A load that trusts that one
+// command leaves the canvas at a high zoom on part of one node, and the
+// frontend can write that camera back after the command returns. The load
+// frame has to show every node and put it back if the restore wins.
+{
+  const { frameLoadedGraph, viewShowsAll } = mod.__ops
+  const node = { pos: Float64Array.from([1000, 1200]), size: Float64Array.from([300, 400]) }
+  const makeZoomed = () => {
+    const ds = { scale: 2.52, offset: Float64Array.from([0, 0]), min_scale: 0.1, max_scale: 10 }
+    const app = {
+      canvas: { ds, canvas: { clientWidth: 719, clientHeight: 869 }, setDirty() {} },
+      rootGraph: { _nodes: [node, { pos: Float64Array.from([1800, 2000]), size: Float64Array.from([300, 200]) }] },
+      extensionManager: { command: { execute: async () => { ds.scale = 2.52; ds.offset = Float64Array.from([0, 0]) } } },
+    }
+    return { app, ds }
+  }
+
+  const zoomed = makeZoomed()
+  assert.equal(viewShowsAll(zoomed.app), false, '252% on the origin does not contain the nodes')
+  assert.equal(await frameLoadedGraph(zoomed.app, { settleMs: 0 }), true)
+  assert.equal(viewShowsAll(zoomed.app), true, 'the bounds fit shows every node, not the selection')
+  assert.ok(zoomed.ds.scale < 2.52, 'the selection zoom does not stick')
+
+  const restored = makeZoomed()
+  let wrecks = 0
+  restored.app.canvas.setDirty = () => {
+    if (wrecks > 0) return
+    wrecks += 1
+    setTimeout(() => {
+      restored.ds.scale = 2.52
+      restored.ds.offset = Float64Array.from([0, 0])
+    }, 0)
+  }
+  assert.equal(await frameLoadedGraph(restored.app, { settleMs: 40 }), true)
+  assert.equal(viewShowsAll(restored.app), true, 'a camera restored after the fit is framed again')
+  assert.ok(restored.ds.scale < 2.52)
+
+  const empty = makeZoomed()
+  empty.app.rootGraph = { _nodes: [] }
+  let emptyExecuted = false
+  empty.app.extensionManager.command.execute = async () => { emptyExecuted = true }
+  assert.equal(await frameLoadedGraph(empty.app, { settleMs: 0 }), false)
+  assert.equal(emptyExecuted, false, 'an empty graph never reaches FitView')
+}
+
 // The edit toast is the only place a user learns what the model changed, so
 // each operation has to render as a concrete, short sentence.
 {
@@ -1101,9 +1146,84 @@ const stage = (service, extra = {}) => overlayPlan({
     await loadWorkflow(store, { nodes: [1], links: [] }, { ...hooks, name: 'portrait' })
     assert.equal(owners[0]?.path, 'workflows/portrait.json', 'the file tab owns the loaded graph')
     await loadWorkflow(store, { nodes: [1], links: [] }, { ...hooks, name: 'slot-only' })
-    assert.equal(owners[1], null, 'a slot with no file behind it opens as a temporary workflow')
+    assert.equal(owners[1], null, 'a slot with no open tab still has to open somewhere')
     await loadWorkflow(store, { nodes: [1], links: [] }, hooks)
     assert.equal(owners[2], null, 'a load without a name has no file to look up')
+  }
+
+  // A second load must not open another "Unsaved Workflow" beside the one
+  // already showing. A known file still owns its own tab, and the unmodified
+  // draft it replaces is closed. A modified draft and a different saved file
+  // are left alone.
+  {
+    const owners = []
+    const portrait = { path: 'workflows/portrait.json' }
+    const graph = { _nodes: [1], links: new Map(), setDirtyCanvas() {} }
+    const make = (active, open) => {
+      const closed = []
+      const app = {
+        isGraphReady: true,
+        extensionManager: {
+          workflow: {
+            activeWorkflow: active,
+            openWorkflows: open,
+            getWorkflowByPath: path => (path === portrait.path ? portrait : undefined),
+            closeWorkflow(workflow) { closed.push(workflow) },
+          },
+        },
+        async loadGraphData(workflow, clean, restore, owner) {
+          owners.push(owner)
+          app.rootGraphOrUndefined = graph
+        },
+      }
+      return { app, closed }
+    }
+    const hooks = { fit: async () => true, sync: async () => true }
+    const draft = { path: 'workflows/Unsaved Workflow.json', filename: 'Unsaved Workflow', isTemporary: true, isModified: false }
+    const replaced = make(draft, [draft])
+    await loadWorkflow(replaced.app, { nodes: [1], links: [] }, { ...hooks, name: 'slot-only' })
+    assert.equal(owners.at(-1), draft, 'a slot replaces the open draft instead of opening another tab')
+    assert.deepEqual(replaced.closed, [], 'the draft being loaded stays open')
+
+    const renamed = { path: 'workflows/Unsaved Workflow.json', filename: 'slot-only', isTemporary: true, isModified: false }
+    const byLabel = make(draft, [draft, renamed])
+    await loadWorkflow(byLabel.app, { nodes: [1], links: [] }, { ...hooks, name: 'slot-only' })
+    assert.equal(owners.at(-1), renamed, 'an open tab with that name is reused when the store has no file')
+    assert.deepEqual(byLabel.closed, [], 'both tabs share a path, and the store would drop the one just loaded')
+
+    const intoFile = make(draft, [draft])
+    await loadWorkflow(intoFile.app, { nodes: [1], links: [] }, { ...hooks, name: 'portrait' })
+    assert.equal(owners.at(-1), portrait, 'a known file still owns the load')
+    assert.deepEqual(intoFile.closed, [draft], 'opening that file closes the unmodified draft')
+
+    const dirty = { path: 'workflows/Unsaved Workflow (2).json', filename: 'Unsaved Workflow (2)', isTemporary: true, isModified: true }
+    const kept = make(dirty, [dirty])
+    await loadWorkflow(kept.app, { nodes: [1], links: [] }, { ...hooks, name: 'portrait' })
+    assert.equal(owners.at(-1), portrait)
+    assert.deepEqual(kept.closed, [], 'a modified draft is left for the user')
+
+    const other = { path: 'workflows/other.json', filename: 'other', isTemporary: false, isModified: false }
+    const saved = make(other, [other])
+    await loadWorkflow(saved.app, { nodes: [1], links: [] }, { ...hooks, name: 'slot-only' })
+    assert.equal(owners.at(-1), null, 'a different saved file is not overwritten')
+    assert.deepEqual(saved.closed, [])
+
+    const duplicateA = { path: 'workflows/a/slot-only.json', filename: 'slot-only', isTemporary: false }
+    const duplicateB = { path: 'workflows/b/slot-only.json', filename: 'slot-only', isTemporary: false }
+    const ambiguous = make(draft, [draft, duplicateA, duplicateB])
+    await loadWorkflow(ambiguous.app, { nodes: [1], links: [] }, { ...hooks, name: 'slot-only' })
+    assert.equal(owners.at(-1), draft, 'two tabs with the same label are not a guess')
+
+    const samePath = { path: portrait.path, filename: 'Unsaved Workflow', isTemporary: true, isModified: false }
+    const collided = make(samePath, [samePath])
+    await loadWorkflow(collided.app, { nodes: [1], links: [] }, { ...hooks, name: 'portrait' })
+    assert.equal(owners.at(-1), portrait)
+    assert.deepEqual(collided.closed, [], 'the store drops every tab with that path, including the file just opened')
+
+    const showing = make(draft, [draft])
+    showing.app.extensionManager.workflow.isActive = workflow => workflow === draft
+    await loadWorkflow(showing.app, { nodes: [1], links: [] }, { ...hooks, name: 'portrait' })
+    assert.deepEqual(showing.closed, [], 'a draft that is still the active tab is not removed out from under the canvas')
   }
 
   // The editor accepted the workflow but the Host did not: the load rejects
