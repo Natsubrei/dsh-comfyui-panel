@@ -9,7 +9,7 @@ const MAX_MESSAGE = 4000
 export const MAX_TRANSCRIPT = 40
 
 /**
- * @typedef {{ id: string, role: string, text: string, at?: number, tokens?: number, name?: string, args?: string, result?: string, status?: string, durationMs?: number, rpcId?: string }} DeskRow
+ * @typedef {{ id: string, role: string, text: string, at?: number, tokens?: number, name?: string, args?: string, result?: string, images?: object[], status?: string, durationMs?: number, rpcId?: string }} DeskRow
  */
 
 /** How much of one tool argument or result the column keeps. */
@@ -61,6 +61,27 @@ function contentText(content) {
     .map(block => block.text)
     .join('\n')
     .trim()
+}
+
+/**
+ * Image attachments on a tool result. The column can read these through the
+ * session; a workspace path written into the reply text cannot.
+ * @param {unknown} content - a message's `content` blocks.
+ * @returns {object[]} up to four image references, unchanged.
+ */
+function contentImages(content) {
+  if (!Array.isArray(content)) return []
+  /** @type {object[]} */
+  const images = []
+  for (const block of content) {
+    const attachment = block?.type === 'image' ? block.attachment : null
+    if (attachment === null || typeof attachment !== 'object') continue
+    if (typeof attachment.attachmentId !== 'string' || attachment.attachmentId === '') continue
+    if (typeof attachment.mediaType !== 'string' || !attachment.mediaType.startsWith('image/')) continue
+    images.push(attachment)
+    if (images.length === 4) break
+  }
+  return images
 }
 
 /**
@@ -138,6 +159,8 @@ export function transcriptRows(records) {
       row.status = data.isError === true || message?.isError === true ? 'error' : 'done'
       const result = clip(contentText(message?.content))
       if (result !== null) row.result = result
+      const images = contentImages(message?.content)
+      if (images.length > 0) row.images = images
       if (at !== null && typeof row.at === 'number' && at >= row.at) row.durationMs = at - row.at
       calls.delete(callId)
       continue

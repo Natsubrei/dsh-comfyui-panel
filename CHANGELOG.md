@@ -18,6 +18,7 @@ the version bump.
 
 ### Changed
 
+- The assistant column shows images a tool attached. A markdown image that points at a workspace file is named, instead of collapsing to a stray `!`.
 - A failed start names the actual error, such as `Torch not compiled with CUDA enabled`, instead of the exit count or the whole log. ANSI color and a line cut off mid-word are left out. When that PyTorch has neither CUDA nor ROCm, the card and Settings say Run on CPU only starts it slowly, and that an NVIDIA card needs a CUDA build while an AMD card needs ROCm.
 - A server that starts answering after a failed start clears the failed state, and the toolbar reports External again instead of keeping a stale start-failure card.
 - The server status polls every ten seconds while ComfyUI is healthy, so a server stopped outside the panel no longer keeps its badge for half a minute.

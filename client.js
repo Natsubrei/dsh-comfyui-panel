@@ -779,6 +779,12 @@ window.__ModuleLoader__.load({
         position: relative; min-width: 0; max-width: 100%;
         overflow-wrap: anywhere;
       }
+      .dsh-comfyui-md-image, .dsh-comfyui-dock-image {
+        display: block; max-width: 100%; height: auto;
+        margin: 6px 0; border-radius: 8px;
+      }
+      .dsh-comfyui-dock-images { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+      .dsh-comfyui-md-file { overflow-wrap: anywhere; }
       .dsh-comfyui-dock-row[data-role="user"] .dsh-comfyui-dock-msg {
         max-width: 88%; padding: 9px 13px; border-radius: var(--r-lg);
         background: var(--active); color: var(--ink);
@@ -4079,6 +4085,14 @@ window.__ModuleLoader__.load({
           rest = rest.slice(code[0].length)
           continue
         }
+        // An image is not a link with a stray bang. A workspace path is not a
+        // URL the page can open, so it stays a token and the renderer says so.
+        const image = /^!\[([^\]]*)\]\(([^)\s]+)\)/u.exec(rest)
+        if (image !== null) {
+          tokens.push({ type: 'image', text: image[1], href: image[2] })
+          rest = rest.slice(image[0].length)
+          continue
+        }
         const link = /^\[([^\]]*)\]\(([^)\s]+)\)/u.exec(rest)
         if (link !== null) {
           tokens.push({ type: 'link', text: link[1].length > 0 ? link[1] : link[2], href: link[2] })
@@ -4237,6 +4251,14 @@ window.__ModuleLoader__.load({
         if (token.type === 'strong') return h('strong', { key }, token.text)
         if (token.type === 'em') return h('em', { key }, token.text)
         if (token.type === 'strike') return h('del', { key }, token.text)
+        if (token.type === 'image') {
+          const href = typeof token.href === 'string' ? token.href : ''
+          const name = token.text !== '' ? token.text : href
+          if (SAFE_LINK.test(href)) {
+            return h('img', { key, className: 'dsh-comfyui-md-image', src: href, alt: name })
+          }
+          return h('span', { key, className: 'dsh-comfyui-md-file' }, token.text !== '' ? `${token.text}: ${href}` : href)
+        }
         if (token.type === 'link') {
           // A non-http scheme stays text: a reply must not be able to ship a
           // javascript: link onto the DSH page.
@@ -4516,6 +4538,27 @@ window.__ModuleLoader__.load({
         .map(block => block.text).join('\n').trim() : ''
     }
 
+    /**
+     * Image attachments a tool result carried. At most four, the same cap the
+     * run tools use. The reference is kept whole so the session can read it.
+     * @param {unknown} content - DSH message blocks.
+     * @returns {object[]} image references.
+     */
+    function dockImages(content) {
+      if (!Array.isArray(content)) return []
+      /** @type {object[]} */
+      const images = []
+      for (const block of content) {
+        const attachment = block?.type === 'image' ? block.attachment : null
+        if (attachment === null || typeof attachment !== 'object') continue
+        if (typeof attachment.attachmentId !== 'string' || attachment.attachmentId === '') continue
+        if (typeof attachment.mediaType !== 'string' || !attachment.mediaType.startsWith('image/')) continue
+        images.push(attachment)
+        if (images.length === 4) break
+      }
+      return images
+    }
+
     /** @param {unknown} value - one tool card detail. */
     function dockToolText(value) {
       const text = typeof value === 'string' ? value.trim() : ''
@@ -4585,10 +4628,15 @@ window.__ModuleLoader__.load({
           const call = calls.get(callId)
           if (call === undefined) return
           const result = dockToolText(dockText(data.message?.content))
+          const images = dockImages(data.message?.content)
           const status = data.isError === true || data.message?.isError === true ? 'error' : 'done'
           const duration = typeof time === 'number' && typeof call.at === 'number' && time >= call.at
             ? { durationMs: time - call.at } : {}
-          const finished = { ...call, ...duration, status, ...(result === '' ? {} : { result }) }
+          const finished = {
+            ...call, ...duration, status,
+            ...(result === '' ? {} : { result }),
+            ...(images.length === 0 ? {} : { images }),
+          }
           rows = rows.map(item => item === call ? finished : item)
           calls.delete(callId)
         }
@@ -4862,11 +4910,49 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Pictures a tool attached, read through the session that owns them.
+     * A missing read leaves the card's text; it does not show a broken image.
+     * @param {{ images: object[], sessionId: string | null }} props - references and the desk session.
+     * @returns {any} the pictures, or null before they arrive.
+     */
+    function DockImages({ images, sessionId }) {
+      const [srcs, setSrcs] = useState(() => images.map(() => ''))
+      useEffect(() => {
+        let cancelled = false
+        const session = deskRemote('session')
+        if (sessionId === null || session === null || typeof session.attachment !== 'function') return undefined
+        void Promise.all(images.map(async attachment => {
+          try {
+            const result = await session.attachment({ sessionId, attachment })
+            const value = result?.ok === true ? result.value : result
+            const data = value?.data
+            const media = value?.attachment?.mediaType
+            if (typeof data !== 'string' || data === '' || !/^image\/(?:png|jpeg|webp|gif)$/u.test(String(media ?? ''))) return ''
+            return `data:${media};base64,${data}`
+          } catch {
+            return ''
+          }
+        })).then(loaded => {
+          if (!cancelled) setSrcs(loaded)
+        })
+        return () => { cancelled = true }
+      }, [images, sessionId])
+      const shown = srcs.flatMap((src, index) => src === '' ? [] : [h('img', {
+        key: typeof images[index]?.attachmentId === 'string' ? images[index].attachmentId : String(index),
+        className: 'dsh-comfyui-dock-image',
+        src,
+        alt: typeof images[index]?.name === 'string' ? images[index].name : '',
+      })])
+      if (shown.length === 0) return null
+      return h('div', { className: 'dsh-comfyui-dock-images' }, shown)
+    }
+
+    /**
      * One row of the column: a bubble of markdown, a turn outcome, or a tool card.
-     * @param {{ row: DockTranscriptRow, t: (key: string) => string }} props - the row and the locale.
+     * @param {{ row: DockTranscriptRow, t: (key: string) => string, sessionId?: string | null }} props - the row, the locale, and the session that can read attached images.
      * @returns {any} the row.
      */
-    function DockRow({ row, t }) {
+    function DockRow({ row, t, sessionId = null }) {
       const [expanded, setExpanded] = useState(false)
       if (row.role === 'turn') {
         const label = dockTurnLabels.get(row.status)
@@ -4891,6 +4977,9 @@ window.__ModuleLoader__.load({
               h("span", { className: "dsh-comfyui-dock-card-name" }, typeof row.name === "string" ? row.name : row.text),
               h("span", { className: "dsh-comfyui-dock-card-status" }, status + timing),
             ),
+            Array.isArray(row.images) && row.images.length > 0
+              ? h(DockImages, { images: row.images, sessionId })
+              : null,
             expanded
               ? h("div", { className: "dsh-comfyui-dock-card-body" },
                 typeof row.args === "string"
@@ -5486,7 +5575,7 @@ window.__ModuleLoader__.load({
           view.truncated && shown.length > 0
             ? h('p', { className: 'dsh-comfyui-dock-truncated' }, t('truncated'))
             : null,
-          shown.map(row => h(DockRow, { key: row.id, row, t })),
+          shown.map(row => h(DockRow, { key: row.id, row, t, sessionId })),
           thinking && view.live === '' ? h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'assistant', 'data-thinking': 'true' },
             h('div', { className: 'dsh-comfyui-thinking' },
               h('span', { className: 'dsh-comfyui-thinking-dot' }),

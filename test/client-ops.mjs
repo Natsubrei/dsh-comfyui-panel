@@ -2038,6 +2038,24 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.deepEqual(parseInline('[docs](https://example.com/a)'), [
     { type: 'link', text: 'docs', href: 'https://example.com/a' },
   ])
+  // A markdown image is not a link with a bang in front of it. A workspace
+  // path stays text the column can say; an http(s) URL is a picture.
+  assert.deepEqual(parseInline('![结果图](comfyui-ZMHY1s/1-ComfyUI_00004_.png)'), [
+    { type: 'image', text: '结果图', href: 'comfyui-ZMHY1s/1-ComfyUI_00004_.png' },
+  ])
+  assert.deepEqual(parseInline('![shot](https://example.com/a.png)'), [
+    { type: 'image', text: 'shot', href: 'https://example.com/a.png' },
+  ])
+  {
+    const file = renderInline(parseInline('![结果图](comfyui-ZMHY1s/1-ComfyUI_00004_.png)'))
+    assert.equal(file[0].type, 'span')
+    assert.equal(file[0].props.className, 'dsh-comfyui-md-file')
+    assert.equal(file[0].children[0], '结果图: comfyui-ZMHY1s/1-ComfyUI_00004_.png')
+    const picture = renderInline(parseInline('![shot](https://example.com/a.png)'))
+    assert.equal(picture[0].type, 'img')
+    assert.equal(picture[0].props.src, 'https://example.com/a.png')
+    assert.equal(picture[0].props.alt, 'shot')
+  }
   // An underscore is not an emphasis marker: tool names and paths are full of
   // snake_case, and italicising them makes every tool name look broken.
   assert.deepEqual(parseInline('comfyui_workflow_save'), [{ type: 'text', text: 'comfyui_workflow_save' }])

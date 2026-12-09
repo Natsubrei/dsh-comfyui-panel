@@ -145,6 +145,31 @@ import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows,
 }
 
 {
+  // An attached output image stays on the tool card. Text-only blocks do not
+  // invent one, and a fifth image is past the cap the run tools already use.
+  const image = index => ({
+    type: 'image',
+    attachment: { attachmentId: 'a' + index, mediaType: 'image/png', bytes: 8, width: 1, height: 1, name: 'out.png' },
+  })
+  const records = [
+    { type: 'event', event: { type: 'tool/call', seq: 1, data: { callId: 'call-img', name: 'comfyui_outputs', arguments: '{"mode":"attach"}' } } },
+    { type: 'event', event: { type: 'tool/result', seq: 2, data: {
+      toolCallId: 'call-img',
+      message: { content: [
+        { type: 'text', text: 'saved' },
+        image(1), image(2), image(3), image(4), image(5),
+        { type: 'image', attachment: { mediaType: 'image/png' } },
+      ] },
+    } } },
+  ]
+  const [row] = transcriptRows(records)
+  assert.equal(row.images.length, 4)
+  assert.equal(row.images[0].attachmentId, 'a1')
+  assert.equal(row.images[3].name, 'out.png')
+  assert.equal(row.result, 'saved')
+}
+
+{
   // A failed call says so, and an empty argument payload is dropped rather
   // than shown as "{}".
   const records = [

@@ -1337,7 +1337,7 @@ export function apply(ctx, rawConfig = {}) {
   function runTool(sessionId) {
     return {
       name: 'comfyui_run',
-      description: 'Queue the workflow synced in this session, honouring each seed widget\'s control-after-generate (randomize/increment/decrement). Returns the prompt id and the seed values used; increment and decrement continue from the previous run even though the editor keeps showing its own seed. If ComfyUI accepted only part of the workflow, node_errors names the invalid nodes and affected outputs. The Host keeps tracking the run after this call returns, so comfyui_progress still works when the panel is closed. Set wait=true to poll /history until it settles and return the output images as image attachments beside the text.',
+      description: 'Queue the workflow synced in this session, honouring each seed widget\'s control-after-generate (randomize/increment/decrement). Returns the prompt id and the seed values used; increment and decrement continue from the previous run even though the editor keeps showing its own seed. If ComfyUI accepted only part of the workflow, node_errors names the invalid nodes and affected outputs. The Host keeps tracking the run after this call returns, so comfyui_progress still works when the panel is closed. Set wait=true to poll /history until it settles and return the output images as image attachments beside the text. The panel shows those attachments. Do not paste a workspace path as a markdown image; the column cannot open it.',
       parameters: {
         type: 'object',
         properties: {
@@ -2453,7 +2453,7 @@ export function apply(ctx, rawConfig = {}) {
   function outputsTool(sessionId) {
     return {
       name: 'comfyui_outputs',
-      description: 'List this session’s recent ComfyUI runs, inspect a run’s output IDs, or retrieve selected files without running it again.',
+      description: 'List this session’s recent ComfyUI runs, inspect a run’s output IDs, or retrieve selected files without running it again. mode=attach shows images in the panel. mode=save writes files the column cannot display; do not embed that path as a markdown image.',
       parameters: {
         type: 'object',
         properties: {

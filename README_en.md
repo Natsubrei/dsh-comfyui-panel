@@ -72,7 +72,7 @@ Status, node lookup, and the workflow list are available as soon as the canvas s
 | `comfyui_workflow_switch` | Switches tabs by `name`, or by `path` when names match. Keeps unsaved edits. | Yes |
 | `comfyui_workflow_close` | Closes a tab with `confirm: true` after the user agrees. An unsaved file tab opens ComfyUI’s save dialog. A temporary tab with unsaved changes stays open. | Yes |
 
-If an edit returns `syncError`, check the canvas before retrying, since completed edits may still be there. When cancel returns `durable: false`, a later lookup of the run retries the write.
+If an edit returns `syncError`, check the canvas before retrying, since completed edits may still be there. When cancel returns `durable: false`, a later lookup of the run retries the write. `comfyui_run` with `wait=true` and `comfyui_outputs` with `attach` show images in the assistant column. A path saved into the workspace cannot be pasted as a markdown image; the column cannot open it.
 
 While the panel is open, the Host also tracks runs started from the ComfyUI editor’s **Run** button once it receives an execution event. Tracking continues while the task is in the queue. After 30 consecutive minutes without confirmation, it reports `lost`. Use `comfyui_progress` with the `prompt_id` to check again. Drag a PNG produced by ComfyUI’s `SaveImage` back into the editor to restore its workflow.
 

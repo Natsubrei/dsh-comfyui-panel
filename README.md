@@ -72,7 +72,7 @@ dsh plugin --profile web add dsh-comfyui-panel
 | `comfyui_workflow_switch` | 按 `name` 切换编辑器标签，同名时用 `path`。保留未保存的编辑。 | 是 |
 | `comfyui_workflow_close` | 经用户同意后传 `confirm: true` 关闭标签。带未保存修改的文件标签会弹出 ComfyUI 的保存对话框，临时标签会拒绝关闭。 | 是 |
 
-编辑回执带 `syncError` 时，先检查画布再重试，已执行的修改可能仍在画布上。取消回执带 `durable: false` 时，后续查询该运行会重试写入。
+编辑回执带 `syncError` 时，先检查画布再重试，已执行的修改可能仍在画布上。取消回执带 `durable: false` 时，后续查询该运行会重试写入。`comfyui_run` 的 `wait=true` 和 `comfyui_outputs` 的 `attach` 会把图片显示在助手栏。保存到工作区的路径不能当作图片贴进回复，栏里打不开。
 
 面板打开期间，从 ComfyUI 编辑器点 **Run** 发起的运行，也会在收到执行事件后由 Host 跟踪。任务在队列中时会持续跟踪。连续 30 分钟无法确认任务时会显示 `lost`，可用 `comfyui_progress` 按 `prompt_id` 再查。由 ComfyUI `SaveImage` 写出的 PNG 可以拖回编辑器恢复工作流。
 
