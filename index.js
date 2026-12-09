@@ -26,6 +26,7 @@ import { randomUUID } from 'node:crypto'
 import { digestLine, layoutReport, projectFromWorkflow } from './projection.js'
 import { createWorkflowStore, RunOwnerNotDurable } from './storage.js'
 import { createServiceController, frontendReport } from './service.js'
+import { needsCpuMode } from './supervisor.js'
 import { createCommandChannel } from './commands.js'
 import { createSessionStore, submissionOrder, validWorkflowName } from './session-store.js'
 import { checkWorkflowDependencies } from './dependencies.js'
@@ -1110,7 +1111,9 @@ export function apply(ctx, rawConfig = {}) {
           layer: 'supervisor',
           ok: false,
           detail: `ComfyUI failed to start: ${serviceFacts.lastError ?? 'the supervisor stopped restarting it'}.`,
-          action: 'Check the configured ComfyUI directory and its log, then start it again from the panel.',
+          action: needsCpuMode(serviceFacts.lastError) && serviceFacts.settings?.cpuMode !== true
+            ? 'This PyTorch has no CUDA or ROCm, so an NVIDIA or AMD GPU stays unused. Run on CPU in Settings starts it slowly. Install the CUDA build for NVIDIA or the ROCm build for AMD (https://docs.comfy.org/installation), then leave Run on CPU off.'
+            : 'Check the configured ComfyUI directory and its log, then start it again from the panel.',
         }
       : starting
         ? {

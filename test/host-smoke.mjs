@@ -2652,18 +2652,31 @@ try {
     logger: { info() {}, warn() {}, error() {} },
   })
   try {
-    // Seed the log so the failure message has a tail to carry: a CPU-only
-    // machine fails with "Torch not compiled with CUDA enabled" in stderr.
-    writeFileSync(supervisorLog, 'Traceback (most recent call last):\nRuntimeError: Torch not compiled with CUDA enabled\n')
+    // Seed the log the way a real CUDA failure looks: a byte window can start
+    // mid-word, the exception sits under a traceback, and ComfyUI's logger
+    // keeps writing colored INFO lines after it.
+    const esc = '\u001b'
+    writeFileSync(supervisorLog, [
+      `${'x'.repeat(80)}ce`,
+      '    return torch.device(torch.cuda.current_device())',
+      'AssertionError: Torch not compiled with CUDA enabled',
+      `${esc}[32m[INFO]${esc}[0m setup plugin alembic`,
+    ].join('\n'))
     await latcher.start()
     const failedDeadline = Date.now() + 10000
     while (latcher.snapshot().state !== 'failed' && Date.now() < failedDeadline) await delay(50)
     const failedSnap = latcher.snapshot()
     assert.equal(failedSnap.state, 'failed', 'a process that exits immediately fails')
-    assert.ok(
-      String(failedSnap.lastError).includes('Torch not compiled with CUDA enabled'),
-      `the failure message carries the log tail: ${String(failedSnap.lastError)}`,
+    const failedText = String(failedSnap.lastError)
+    assert.match(
+      failedText,
+      /^ComfyUI exited \d+ times \(last code 1\): AssertionError: Torch not compiled with CUDA enabled; see /,
+      failedText,
     )
+    assert.equal(failedText.includes(supervisorLog), true)
+    assert.equal(failedText.includes('[32m'), false, failedText)
+    assert.equal(failedText.includes('alembic'), false, failedText)
+    assert.equal(failedText.includes('xxx'), false, failedText)
     const server = spawn(process.execPath, [
       '-e',
       `require('node:http').createServer((req,res)=>{res.writeHead(200,{'content-type':'application/json'});res.end('{"ok":true}')}).listen(${LATCH_PORT},'127.0.0.1')`,

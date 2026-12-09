@@ -32,45 +32,112 @@ export function defaultLogPath() {
   return `${home}/comfyui/comfyui.log`
 }
 
-/** How much of the log a failure message may carry: a traceback, not a dump. */
-const LOG_TAIL_BYTES = 8192
+/**
+ * How far back to look for the line that killed the process. The panel shows
+ * that line, not this window: five restarts of ComfyUI logging bury it.
+ */
+const LOG_TAIL_BYTES = 65536
+
+/** A Python exception line. The frames above it repeat on every restart. */
+const EXCEPTION_LINE = /([A-Za-z_][\w.]*(?:Error|Exception|Interrupt)):\s+\S/
 
 /**
- * The last lines of the supervisor log, for a start-failure card that says why
- * instead of only "exited N times". Python tracebacks live in stderr, which
- * the supervisor redirects into this file.
- * @param {string} path - the log file.
- * @returns {string} the trailing lines, trimmed, or an empty string.
+ * Drop ComfyUI's ANSI color, including a `[32m` left behind when the ESC byte
+ * was already lost. Routine log lines are not part of the failure.
+ * @param {string} text - raw log text.
+ * @returns {string} the same text without color sequences.
  */
-function logTail(path) {
+function stripAnsi(text) {
+  return String(text ?? '')
+    .replace(/\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\))/g, '')
+    .replace(/\[\d+(?:;\d+)*m/g, '')
+}
+
+/**
+ * The one line from a ComfyUI log that says why it stopped.
+ *
+ * The file holds a traceback, ANSI color, and every restart's INFO lines. The
+ * panel and the model need the exception, not that transcript. A byte window
+ * can start mid-word; that fragment is not a sentence.
+ * @param {string} text - the log tail, not necessarily from the start of a line.
+ * @param {boolean} [partial] - true when `text` begins after the first byte of the file.
+ * @returns {string} the exception line, or the last line that is not routine logging.
+ */
+export function explainFailure(text, partial = false) {
+  let lines = stripAnsi(text).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
+  lines = lines.map(line => line.trim()).filter(line => line !== '')
+  if (partial && lines.length > 1) lines.shift()
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const match = EXCEPTION_LINE.exec(lines[i])
+    if (match === null) continue
+    const at = lines[i].lastIndexOf(`${match[1]}:`)
+    return clip(at >= 0 ? lines[i].slice(at) : lines[i])
+  }
+  const routine = /^\[(?:INFO|DEBUG|WARNING)\]|^(?:INFO|DEBUG|WARNING)\b/i
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (routine.test(lines[i])) continue
+    return clip(lines[i])
+  }
+  return ''
+}
+
+/**
+ * @param {string} text - one log line.
+ * @returns {string} the line as a single sentence, clipped.
+ */
+function clip(text) {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  return flat.length <= 240 ? flat : `${flat.slice(0, 239)}…`
+}
+
+/**
+ * Whether this PyTorch has neither CUDA nor ROCm. `--cpu` then starts ComfyUI
+ * slowly and leaves the GPU idle, NVIDIA or AMD. It is not how an AMD card is
+ * enabled: a ROCm build speaks `torch.cuda` and needs no extra flag. Out of
+ * memory and other device faults are not this.
+ * @param {string | null | undefined} text - a failure message or log line.
+ * @returns {boolean}
+ */
+export function needsCpuMode(text) {
+  return /not compiled with CUDA|Found no NVIDIA driver/i.test(String(text ?? ''))
+}
+
+/**
+ * The tail of the supervisor log. Python tracebacks live in stderr, which the
+ * supervisor redirects into this file.
+ * @param {string} path - the log file.
+ * @returns {{ text: string, partial: boolean }} the tail, and whether it starts mid-line.
+ */
+function readLogTail(path) {
   let fd = null
   try {
     const { size } = statSync(path)
     const start = Math.max(0, size - LOG_TAIL_BYTES)
     const length = size - start
-    if (length <= 0) return ''
+    if (length <= 0) return { text: '', partial: false }
     fd = openSync(path, 'r')
     const buffer = Buffer.alloc(length)
     const bytes = readSync(fd, buffer, 0, length, start)
-    return buffer.subarray(0, bytes).toString('utf8').trim()
+    return { text: buffer.subarray(0, bytes).toString('utf8'), partial: start > 0 }
   } catch {
-    return ''
+    return { text: '', partial: false }
   } finally {
     if (fd !== null) closeSync(fd)
   }
 }
 
 /**
- * A start-failure message: what happened, the log tail that explains it, and
- * where to read more. Every path that latches `failed` builds it the same way,
- * so the panel renders one shape whichever failure it is shown.
+ * A start-failure message: what happened, the one log line that explains it,
+ * and where to read more. Every path that latches `failed` builds it the same
+ * way, so the panel renders one shape whichever failure it is shown.
  * @param {string} summary - the one-line reason.
  * @param {string} log - the log file the child wrote to.
  * @returns {string} the message the panel shows and the logger records.
  */
 function failureMessage(summary, log) {
-  const tail = logTail(log)
-  return `${summary}${tail === '' ? '' : `:\n${tail}`}; see ${log}`
+  const { text, partial } = readLogTail(log)
+  const detail = explainFailure(text, partial)
+  return `${summary}${detail === '' ? '' : `: ${detail}`}; see ${log}`
 }
 
 /**

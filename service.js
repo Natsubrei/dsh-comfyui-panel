@@ -320,8 +320,8 @@ export function planFromSettings(settings, upstream, { exists = existsSync, plat
   const dirs = []
   if (typeof settings.inputDir === 'string' && settings.inputDir.length > 0) dirs.push('--input-directory', settings.inputDir)
   if (typeof settings.outputDir === 'string' && settings.outputDir.length > 0) dirs.push('--output-directory', settings.outputDir)
-  // A machine without a usable GPU needs --cpu, or ComfyUI aborts with
-  // "Torch not compiled with CUDA enabled" and the panel cannot start it.
+  // --cpu is the slow fallback when this PyTorch has no CUDA and no ROCm.
+  // An AMD GPU uses a ROCm build, which ComfyUI drives without this flag.
   const cpu = settings.cpuMode === true ? ['--cpu'] : []
   return {
     enabled: true,

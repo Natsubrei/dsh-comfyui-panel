@@ -417,8 +417,43 @@ const stage = (service, extra = {}) => overlayPlan({
     lastError: 'ComfyUI exited 5 times (last code 1):\nTorch not compiled with CUDA enabled\n; see /var/log/comfyui.log',
     logPath: '/var/log/comfyui.log',
   })
-  assert.equal(result.hint, 'ComfyUI exited 5 times (last code 1):\nTorch not compiled with CUDA enabled\n')
+  assert.equal(result.hint, 'ComfyUI exited 5 times (last code 1):\nTorch not compiled with CUDA enabled')
+  assert.equal(result.cpuHint, en.serverCpuModeFix)
   assert.equal(result.log, '/var/log/comfyui.log')
+}
+// The card shows the exception, not the traceback around it: no mid-word
+// fragment, no ANSI color, no INFO lines. CPU mode already on is not nagged.
+{
+  const esc = '\u001b'
+  const wall = [
+    'ComfyUI exited 5 times (last code 1):',
+    'ce',
+    '    return torch.device(torch.cuda.current_device())',
+    '  File "/workspace/ComfyUI/venv/lib/python3.12/site-packages/torch/cuda/__init__.py", line 1357, in current_device',
+    '    _lazy_init()',
+    'AssertionError: Torch not compiled with CUDA enabled',
+    `${esc}[32m[INFO]${esc}[0m setup plugin alembic.autogenerate.schemas`,
+    `${esc}[33m[WARNING]${esc}[0m Could not autodetect`,
+  ].join('\n')
+  const result = stage({
+    ...stopped,
+    state: 'failed',
+    lastError: `${wall}; see /var/log/comfyui.log`,
+    logPath: '/var/log/comfyui.log',
+  })
+  assert.equal(result.hint, 'ComfyUI exited 5 times (last code 1): AssertionError: Torch not compiled with CUDA enabled')
+  assert.equal(result.cpuHint, en.serverCpuModeFix)
+  assert.equal(result.hint.includes('[32m'), false)
+  assert.equal(result.hint.includes('alembic'), false)
+  assert.equal(result.hint.includes('\nce'), false)
+  const already = stage({
+    ...stopped,
+    state: 'failed',
+    lastError: wall,
+    logPath: '/var/log/comfyui.log',
+    settings: { cpuMode: true },
+  })
+  assert.equal(already.cpuHint, '', 'CPU mode is already the way it starts')
 }
 {
   const result = stage({ ...stopped, state: 'failed', logPath: '/var/log/comfyui.log' })
@@ -535,11 +570,39 @@ const stage = (service, extra = {}) => overlayPlan({
     }))
     assert.equal(tree.find(node => node.type === 'h2').children[0], en.serverStartFailed)
     assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-hint').children[0], 'spawn python ENOENT')
+    assert.equal(tree.some(node => node.props.children === en.serverCpuModeFix || (node.children ?? []).includes(en.serverCpuModeFix)), false)
     assert.equal(tree.find(node => node.type === 'code').children[0], '/var/log/comfyui.log')
     assert.equal(textOf(tree[0]), `${en.serverStartFailed}spawn python ENOENT/var/log/comfyui.log`)
     assert.ok(!textOf(tree[0]).includes('/opt/ComfyUI'))
     assert.ok(tree.some(node => node.props.className === 'dsh-comfyui-empty-card'))
     assert.equal(buttons(tree).length, 0)
+  }
+
+  // A CUDA failure names the exception and points at Run on CPU. The traceback
+  // and the colored INFO lines that follow it are not on the card.
+  {
+    const tree = render(stage({
+      ...stopped,
+      state: 'failed',
+      lastError: [
+        'ComfyUI exited 5 times (last code 1):',
+        'ce',
+        'AssertionError: Torch not compiled with CUDA enabled',
+        '\u001b[32m[INFO]\u001b[0m setup plugin alembic',
+        '; see /var/log/comfyui.log',
+      ].join('\n'),
+      logPath: '/var/log/comfyui.log',
+    }))
+    const hints = tree.filter(node => node.props.className === 'dsh-comfyui-empty-hint').map(node => node.children[0])
+    assert.deepEqual(hints, [
+      'ComfyUI exited 5 times (last code 1): AssertionError: Torch not compiled with CUDA enabled',
+      en.serverCpuModeFix,
+    ])
+    const guide = tree.find(node => node.type === 'a')
+    assert.equal(guide.props.href, 'https://docs.comfy.org/installation')
+    assert.equal(textOf(guide), en.installTorchLink)
+    assert.equal(textOf(tree[0]).includes('alembic'), false)
+    assert.equal(textOf(tree[0]).includes('[32m'), false)
   }
 
   // Stalled: the one recovery action, because the editor cannot fix itself.

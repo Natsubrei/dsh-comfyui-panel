@@ -18,7 +18,7 @@ the version bump.
 
 ### Changed
 
-- A start that exhausts its restarts reports the last lines of the ComfyUI log, so a failure names the real error instead of only the exit count.
+- A failed start names the actual error, such as `Torch not compiled with CUDA enabled`, instead of the exit count or the whole log. ANSI color and a line cut off mid-word are left out. When that PyTorch has neither CUDA nor ROCm, the card and Settings say Run on CPU only starts it slowly, and that an NVIDIA card needs a CUDA build while an AMD card needs ROCm.
 - A server that starts answering after a failed start clears the failed state, and the toolbar reports External again instead of keeping a stale start-failure card.
 - The server status polls every ten seconds while ComfyUI is healthy, so a server stopped outside the panel no longer keeps its badge for half a minute.
 - The install instructions name the Plugins page in the left sidebar, where Discover and third-party installs live, and state the Node.js 24.9 requirement.

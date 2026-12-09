@@ -79,9 +79,9 @@ dsh plugin --profile web add dsh-comfyui-panel
 ## 设置
 
 - **使用已启动的 ComfyUI**。面板直接使用 `upstream` 上的服务。ComfyUI Desktop 若使用其他端口，按下方配置更改地址。
-- **让面板启动 ComfyUI**。在顶部工具栏的 **设置** 中选择含 `main.py` 的目录。Windows 便携版选择解压后的外层目录。保存后可用顶部工具栏启停，也可勾选 **随 DSH 启动**。启动失败时，画布中央的状态卡片会显示日志末尾的真实报错（例如缺少 GPU 时的 `Torch not compiled with CUDA enabled`）和可复制的日志路径。
+- **让面板启动 ComfyUI**。在顶部工具栏的 **设置** 中选择含 `main.py` 的目录。Windows 便携版选择解压后的外层目录。保存后可用顶部工具栏启停，也可勾选 **随 DSH 启动**。启动失败时，画布中央只显示关键报错和可复制的日志路径，不展开整段堆栈。
 - **自定义输入/输出目录**。在 **设置** 中填写输入目录和输出目录的绝对路径，留空则使用 ComfyUI 默认值（`ComfyUI/input` 和 `ComfyUI/output`）。这些目录通过 `--input-directory` 和 `--output-directory` 传给 ComfyUI，重启后生效。
-- **没有可用 GPU 时**。勾选 **设置** 里的 **CPU 模式**，启动时会加上 `--cpu`，避免 ComfyUI 因找不到 CUDA 而启动失败。
+- **显卡用不上时**。`Torch not compiled with CUDA enabled` 表示这份 PyTorch 既没有 CUDA，也没有 ROCm，看不出是 NVIDIA 还是 AMD。勾选 **CPU 模式** 会加上 `--cpu`，可以先启动，但很慢，显卡闲置。NVIDIA 装 CUDA 版，AMD 装 ROCm 版，装好后不要勾选。ROCm 版不用额外参数。
 - **接管已启动的进程**。面板在 Linux 上用 `/proc` 或 `lsof` 核对进程的工作目录。无法确认归属时会显示 **外部运行**，请从原来的启动位置停止服务。Windows 上已启动的服务也按外部进程处理。
 
 ![画布右上角的设置浮层，沿用「最近运行」面板的样式，显示 ComfyUI 目录、输入目录、输出目录、随 DSH 启动、CPU 模式和保存按钮](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)

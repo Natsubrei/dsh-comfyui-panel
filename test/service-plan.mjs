@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { explainFailure, needsCpuMode } from '../supervisor.js'
 import {
   VERIFIED_FRONTEND,
   adoptDirectory,
@@ -206,6 +207,27 @@ try {
   assert.ok(!none.candidates.some(path => path.endsWith('/workspace/ComfyUI')), 'no private candidate list')
 } finally {
   rmSync(root, { recursive: true, force: true })
+}
+
+// A start failure keeps the exception line. The traceback, ANSI color, routine
+// INFO lines, and a word cut in half by the byte window are not the message.
+{
+  const esc = '\u001b'
+  const raw = [
+    'ce',
+    '    return torch.device(torch.cuda.current_device())',
+    '  File "/opt/ComfyUI/venv/lib/python3.12/site-packages/torch/cuda/__init__.py", line 1357, in current_device',
+    'AssertionError: Torch not compiled with CUDA enabled',
+    `${esc}[32m[INFO]${esc}[0m setup plugin alembic`,
+    `${esc}[33m[WARNING]${esc}[0m Could not autodetect`,
+  ].join('\n')
+  assert.equal(explainFailure(raw, true), 'AssertionError: Torch not compiled with CUDA enabled')
+  assert.equal(needsCpuMode(explainFailure(raw, true)), true)
+  assert.equal(explainFailure(`ce\n${esc}[32m[INFO]${esc}[0m ready`, true), '')
+  assert.equal(explainFailure('spawn python ENOENT\n', false), 'spawn python ENOENT')
+  assert.equal(needsCpuMode('spawn python ENOENT'), false)
+  assert.equal(needsCpuMode('RuntimeError: CUDA out of memory'), false)
+  assert.equal(needsCpuMode('Found no NVIDIA driver on your system'), true)
 }
 
 console.log('service plan test passed')

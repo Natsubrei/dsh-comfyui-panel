@@ -110,7 +110,10 @@ window.__ModuleLoader__.load({
       serverOutputDir: 'Output directory',
       serverOutputDirHint: 'Images the editor saves (default: ComfyUI/output)',
       serverCpuMode: 'Run on CPU',
-      serverCpuModeHint: 'Use --cpu when this machine has no usable GPU',
+      serverCpuModeHint: 'Adds --cpu. It can start, slowly, with the GPU idle.',
+      serverCpuModeFix: 'This PyTorch has neither CUDA nor ROCm, so the GPU stays idle. Run on CPU can start it, slowly. Install the CUDA build for NVIDIA or the ROCm build for AMD, then turn this off.',
+      serverCpuModeFixHere: 'Run on CPU below can start it, slowly. Install the CUDA build for NVIDIA or the ROCm build for AMD, then leave this off.',
+      installTorchLink: 'PyTorch install guide',
       serverAutoStart: 'Start with DSH',
       serverStart: 'Start',
       serverStop: 'Stop',
@@ -255,7 +258,10 @@ window.__ModuleLoader__.load({
       serverOutputDir: '输出目录',
       serverOutputDirHint: '编辑器保存的图片（默认：ComfyUI/output）',
       serverCpuMode: 'CPU 模式',
-      serverCpuModeHint: '没有可用 GPU 时用 --cpu 启动',
+      serverCpuModeHint: '加上 --cpu。能启动，但很慢，显卡闲置。',
+      serverCpuModeFix: '当前 PyTorch 既没有 CUDA，也没有 ROCm，显卡用不上。可以先用 CPU 模式启动，但很慢。NVIDIA 装 CUDA 版，AMD 装 ROCm 版，装好后不要勾选。',
+      serverCpuModeFixHere: '显卡用不上。可先勾选下方的 CPU 模式，但很慢。NVIDIA 装 CUDA 版，AMD 装 ROCm 版，装好后不要勾选。',
+      installTorchLink: 'PyTorch 安装说明',
       serverAutoStart: '随 DSH 启动',
       serverStart: '启动',
       serverStop: '停止',
@@ -530,6 +536,7 @@ window.__ModuleLoader__.load({
       }
       .dsh-comfyui-empty-hint {
         margin: 0; max-width: 100%;
+        max-height: 6.5em; overflow: auto;
         line-height: 19px; overflow-wrap: anywhere;
         white-space: pre-wrap;
         color: var(--ink2);
@@ -1116,6 +1123,71 @@ window.__ModuleLoader__.load({
     // one, so the spinner turns into an explanation with a way out after this.
     const EDITOR_STALL_SECONDS = 45
 
+    /** Same rule as `needsCpuMode` in supervisor.js. This file cannot import it. */
+    const CUDA_UNAVAILABLE = /not compiled with CUDA|Found no NVIDIA driver/i
+    const FAILURE_EXCEPTION = /([A-Za-z_][\w.]*(?:Error|Exception|Interrupt)):\s+\S/
+    const ROUTINE_LOG = /^\[(?:INFO|DEBUG|WARNING)\]|^(?:INFO|DEBUG|WARNING)\b/i
+
+    /**
+     * Whether this PyTorch has neither CUDA nor ROCm. CPU mode then starts
+     * ComfyUI slowly and leaves an NVIDIA or AMD GPU idle. Out-of-memory and
+     * other device faults are not this.
+     * @param {string | null | undefined} text - a failure message or log line.
+     * @returns {boolean}
+     */
+    function needsCpuMode(text) {
+      return CUDA_UNAVAILABLE.test(String(text ?? ''))
+    }
+
+    /**
+     * What the failure card shows. A supervisor log is a traceback plus every
+     * restart's INFO lines; the card keeps the exit summary and the exception,
+     * and drops ANSI color, a word sliced in half, and the rest.
+     * @param {string} error - lastError, with the log path already removed.
+     * @returns {string}
+     */
+    function presentFailure(error) {
+      const text = String(error ?? '')
+        .replace(/\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\))/g, '')
+        .replace(/\[\d+(?:;\d+)*m/g, '')
+        .trim()
+      if (text === '') return ''
+      const lines = text.split('\n').map(line => line.trim()).filter(line => line !== '')
+      if (lines.length === 0) return ''
+      let reason = ''
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const match = FAILURE_EXCEPTION.exec(lines[i])
+        if (match === null) continue
+        const at = lines[i].lastIndexOf(`${match[1]}:`)
+        reason = (at >= 0 ? lines[i].slice(at) : lines[i]).replace(/\s+/g, ' ').trim()
+        break
+      }
+      if (reason !== '') {
+        const summary = lines[0].replace(/\s+/g, ' ').trim()
+        const head = summary.includes(':') ? summary.slice(0, summary.indexOf(':')).trim() : ''
+        if (/^ComfyUI (exited|did not answer)\b/.test(head)) return `${head}: ${reason}`
+        return reason.length > 280 ? `${reason.slice(0, 279)}…` : reason
+      }
+      if (text.length <= 280 && lines.length <= 4) return lines.join('\n')
+      const kept = lines.filter(line => line.length >= 4 && !ROUTINE_LOG.test(line))
+      const chosen = (kept.length > 0 ? kept : lines).slice(-2).join('\n')
+      return chosen.length > 280 ? `${chosen.slice(0, 279)}…` : chosen
+    }
+
+    /**
+     * The next step when a start failed for lack of CUDA, or '' when CPU mode
+     * is already on or this failure is something else.
+     * @param {{ settings?: { cpuMode?: boolean }, lastError?: string | null } | null | undefined} service - the supervisor snapshot.
+     * @param {(key: string) => string} t - the locale.
+     * @param {string} key - which sentence: the card points at Settings, the sheet points at the checkbox.
+     * @returns {string}
+     */
+    function cpuModeFix(service, t, key) {
+      if (service?.settings?.cpuMode === true) return ''
+      if (!needsCpuMode(service?.lastError)) return ''
+      return t(key)
+    }
+
     /**
      * Which full-stage overlay the editor area shows, if any.
      *
@@ -1143,11 +1215,13 @@ window.__ModuleLoader__.load({
         // Keep compatibility with supervisor snapshots that append the log to the error.
         const suffix = `; see ${log}`
         const summary = log !== '' && error.endsWith(suffix) ? error.slice(0, -suffix.length) : error
+        const shown = presentFailure(summary)
         const hint = failed
-          ? summary || (log === '' ? '' : t('serverStartFailedHint'))
+          ? shown || (log === '' ? '' : t('serverStartFailedHint'))
           : t(needDir ? 'notRunningPick' : 'notRunningHint')
         return {
           stage: 'stopped', failed, hint, log,
+          cpuHint: failed ? cpuModeFix(service, t, 'serverCpuModeFix') : '',
           title: failed ? t('serverStartFailed') : t('notRunning'),
           seconds: 0,
           canStart: !needDir,
@@ -1222,6 +1296,16 @@ window.__ModuleLoader__.load({
           h('span', { className: 'dsh-comfyui-empty-mark' }, h(PanelIcon, { size: 20 })),
           h('h2', { className: 'dsh-comfyui-empty-title' }, stage.title),
           stage.hint === '' ? null : h('p', { className: 'dsh-comfyui-empty-hint' }, stage.hint),
+          typeof stage.cpuHint === 'string' && stage.cpuHint !== ''
+            ? h('p', { className: 'dsh-comfyui-empty-hint' },
+              stage.cpuHint, ' ',
+              h('a', {
+                className: 'dsh-comfyui-empty-link',
+                href: 'https://docs.comfy.org/installation',
+                target: '_blank',
+                rel: 'noreferrer',
+              }, t('installTorchLink')))
+            : null,
           stopped && stage.needDir
             ? h('p', { className: 'dsh-comfyui-empty-hint' },
               t('installHint'), ' ',
@@ -3700,6 +3784,7 @@ window.__ModuleLoader__.load({
       const notOwnedHint = plan.healthy && !plan.owned ? t('serverExternalHint') : ''
       const dirHint = !plan.healthy && dir === '' ? t('serverPick') : ''
       const severity = service !== null && service.controllerError !== null && service.controllerError !== undefined
+      const cpuAdvice = cpuModeFix(service, t, 'serverCpuModeFixHere')
       const closeSheet = () => {
         setSheet(null)
         sheetTriggerRef.current?.focus()
@@ -3796,9 +3881,18 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'dsh-comfyui-sheet-message' }, serviceNote.text)
             : null,
           severity ? h('div', { className: 'dsh-comfyui-sheet-message' }, String(service.controllerError)) : null,
-          service !== null && typeof service.lastError === 'string' && service.lastError !== ''
-            ? h('div', { className: 'dsh-comfyui-sheet-message' }, service.lastError)
-            : null,
+          // The failure card already says why the start failed. Repeating the
+          // log here pushes Run on CPU below the fold; the sheet only names the
+          // checkbox when that failure is a missing CUDA build.
+          cpuAdvice === '' ? null : h('div', { className: 'dsh-comfyui-sheet-hint' },
+            cpuAdvice, ' ',
+            h('a', {
+              className: 'dsh-comfyui-empty-link',
+              href: 'https://docs.comfy.org/installation',
+              target: '_blank',
+              rel: 'noreferrer',
+            }, t('installTorchLink')),
+          ),
         ),
         h('div', { className: 'dsh-comfyui-sheet-foot' },
           footerCheck(serviceAutoStart, setServiceAutoStart, t('serverAutoStart')),
