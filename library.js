@@ -1,4 +1,5 @@
-import { downloadCivitai, MAX_WORKFLOW_BYTES, readWorkflows, searchCivitai, validateWorkflow } from './civitai.js'
+import { downloadCivitai, searchCivitai } from './civitai.js'
+import { MAX_WORKFLOW_BYTES, readWorkflows, validateWorkflow } from './workflow-file.js'
 import { listRunOutputs } from './outputs.js'
 
 /** @param {string} name */

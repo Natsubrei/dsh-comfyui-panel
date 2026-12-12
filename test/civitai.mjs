@@ -1,0 +1,99 @@
+/**
+ * Civitai search, download guards, and in-memory workflow reads. Fetch is stubbed.
+ */
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { downloadCivitai, searchCivitai } from '../civitai.js'
+import { MAX_WORKFLOW_BYTES, readWorkflows } from '../workflow-file.js'
+
+const realFetch = globalThis.fetch
+const calls = []
+const signal = AbortSignal.timeout(8_000)
+const ui = Buffer.from('{"nodes":[{"id":1,"type":"KSampler"}]}')
+const hash = createHash('sha256').update(ui).digest('hex')
+const key = 'civ-test-key'
+const mix = Buffer.from('UEsDBBQAAAAAAAAAAAAfKKpnAgAAAAIAAAAJAAAAbm90ZXMudHh0bm9QSwMEFAAAAAAAAAAAAC6SREUrAAAAKwAAAAgAAABhcGkuanNvbnsiMSI6eyJjbGFzc190eXBlIjoiS1NhbXBsZXIiLCJpbnB1dHMiOnt9fX1QSwMEFAAAAAAAAAAAAPzAxokmAAAAJgAAABAAAABfX01BQ09TWC91aS5qc29ueyJub2RlcyI6W3siaWQiOjEsInR5cGUiOiJLU2FtcGxlciJ9XX1QSwMEFAAAAAAAAAAAAPzAxokmAAAAJgAAAA4AAABncmFwaHMvdWkuanNvbnsibm9kZXMiOlt7ImlkIjoxLCJ0eXBlIjoiS1NhbXBsZXIifV19UEsBAhQAFAAAAAAAAAAAAB8oqmcCAAAAAgAAAAkAAAAAAAAAAAAAAAAAAAAAAG5vdGVzLnR4dFBLAQIUABQAAAAAAAAAAAAukkRFKwAAACsAAAAIAAAAAAAAAAAAAAAAACkAAABhcGkuanNvblBLAQIUABQAAAAAAAAAAAD8wMaJJgAAACYAAAAQAAAAAAAAAAAAAAAAAHoAAABfX01BQ09TWC91aS5qc29uUEsBAhQAFAAAAAAAAAAAAPzAxokmAAAAJgAAAA4AAAAAAAAAAAAAAAAAzgAAAGdyYXBocy91aS5qc29uUEsFBgAAAAAEAAQA5wAAACABAAAAAA==', 'base64')
+const slip = Buffer.from('UEsDBBQAAAAAAAAAAAD8wMaJJgAAACYAAAAKAAAALi4vdWkuanNvbnsibm9kZXMiOlt7ImlkIjoxLCJ0eXBlIjoiS1NhbXBsZXIifV19UEsBAhQAFAAAAAAAAAAAAPzAxokmAAAAJgAAAAoAAAAAAAAAAAAAAAAAAAAAAC4uL3VpLmpzb25QSwUGAAAAAAEAAQA4AAAATgAAAAAA', 'base64')
+
+function model(type, nsfw, id, file) {
+  return {
+    id, name: 'Flow', type, nsfw, creator: { username: 'ada' }, stats: { downloadCount: 9, thumbsUpCount: 4 },
+    modelVersions: [{ id: id * 10, baseModel: 'SDXL 1.0', files: [{ primary: true, name: file, sizeKB: 3 }] }],
+  }
+}
+function json(value) {
+  const body = JSON.stringify(value)
+  return new Response(body, { headers: { 'content-length': String(Buffer.byteLength(body)) } })
+}
+function version(mode) {
+  const bad = mode === 'checkpoint' || mode === 'nsfw'
+  return {
+    id: 42,
+    model: { type: mode === 'checkpoint' ? 'Checkpoint' : 'ComfyWorkflows', nsfw: mode === 'nsfw' },
+    files: [{ primary: true, name: bad ? 'a.safetensors' : 'workflow.json', sizeKB: 1, hashes: { SHA256: mode === 'bad-hash' ? '00'.repeat(32) : hash }, downloadUrl: 'https://evil.example/direct' }],
+  }
+}
+
+try {
+  let mode = 'search'
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input))
+    calls.push({ url, authorization: new Headers(init.headers).get('authorization') })
+    if (!['civitai.com', 'b2.civitai.com'].includes(url.hostname)) throw new Error(`unexpected host ${url.hostname}`)
+    if (url.pathname === '/api/v1/models') {
+      return json({
+        items: [model('ComfyWorkflows', false, 1, 'flow.json'), model('Workflows', false, 2, 'flow.zip'), model('Workflows', true, 3, 'nsfw.json'), model('Checkpoint', false, 4, 'model.safetensors'), model('Workflow', false, 5, 'singular.json')],
+        metadata: { nextCursor: 'page-2', nextPage: 'https://evil.example/next' },
+      })
+    }
+    if (url.pathname === '/api/v1/model-versions/42') return json(version(mode))
+    if (url.pathname === '/api/download/models/42') {
+      const location = mode === 'evil' ? 'https://evil.example/w' : 'https://b2.civitai.com/file/civitai-modelfiles/w'
+      return new Response(null, { status: 307, headers: { location } })
+    }
+    if (mode === 'huge') return new Response(ui, { headers: { 'content-length': String(MAX_WORKFLOW_BYTES + 1) } })
+    return new Response(ui)
+  }
+
+  const found = await searchCivitai({ query: ' flux ', sort: 'Newest' }, signal)
+  const page = calls[0].url
+  assert.deepEqual(page.searchParams.getAll('types'), ['ComfyWorkflows', 'Workflows'])
+  assert.equal(page.searchParams.get('nsfw'), 'false')
+  assert.equal(page.searchParams.get('sort'), 'Newest')
+  assert.equal(page.searchParams.get('query'), 'flux')
+  assert.equal(page.searchParams.get('cursor'), null)
+  assert.deepEqual(found.items.map(item => [item.versionId, item.format]), [[10, 'JSON'], [20, 'ZIP']])
+  assert.equal(found.nextCursor, 'page-2')
+  assert.equal((await searchCivitai({ cursor: 'page-2', sort: 'Most Downloaded' }, signal)).nextCursor, null)
+  assert.equal(calls[1].url.searchParams.get('cursor'), 'page-2')
+  await assert.rejects(searchCivitai({ sort: 'Popular' }, signal), /Invalid Civitai search/)
+  assert.equal(calls.length, 2)
+  assert.ok(calls.every(call => call.url.hostname === 'civitai.com'))
+
+  calls.length = 0
+  mode = 'ok'
+  const file = await downloadCivitai(42, async () => key, signal)
+  assert.equal(file.name, 'workflow.json')
+  assert.ok(file.bytes.equals(ui))
+  assert.deepEqual(calls.map(call => call.authorization), [null, `Bearer ${key}`, null])
+  assert.ok(calls.every(call => !call.url.href.includes(key) && !call.url.href.includes('evil.example')))
+  mode = 'checkpoint'
+  await assert.rejects(downloadCivitai(42, async () => { throw new Error('key used') }, signal), /public Civitai workflow/)
+  mode = 'nsfw'
+  await assert.rejects(downloadCivitai(42, async () => { throw new Error('key used') }, signal), /public Civitai workflow/)
+  mode = 'evil'
+  await assert.rejects(downloadCivitai(42, async () => key, signal), /Unsupported Civitai download host/)
+  mode = 'huge'
+  await assert.rejects(downloadCivitai(42, async () => key, signal), /larger than 12 MB/)
+  mode = 'bad-hash'
+  await assert.rejects(downloadCivitai(42, async () => key, signal), /checksum mismatch/)
+  assert.ok(calls.every(call => ['civitai.com', 'b2.civitai.com'].includes(call.url.hostname)))
+
+  assert.equal((await readWorkflows(ui, 'ui.json', signal))[0].workflow.nodes[0].type, 'KSampler')
+  await assert.rejects(readWorkflows(Buffer.from('{"1":{"class_type":"KSampler","inputs":{}}}'), 'api.json', signal), /JSON or ZIP/)
+  assert.deepEqual((await readWorkflows(mix, 'pack.zip', signal)).map(item => item.name), ['graphs/ui.json'])
+  await assert.rejects(readWorkflows(Buffer.alloc(MAX_WORKFLOW_BYTES + 1), 'big.json', signal), /exceeds 12 MB/)
+  await assert.rejects(readWorkflows(slip, 'slip.zip', signal), /invalid relative path/)
+} finally {
+  globalThis.fetch = realFetch
+}

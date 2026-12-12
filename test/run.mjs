@@ -24,6 +24,7 @@ const LAYERS = [
     'test/service-controller.mjs',
     'test/client-ops.mjs',
     'test/dependencies.mjs',
+    'test/civitai.mjs',
     'test/outputs.mjs',
   ]],
   ['system', [

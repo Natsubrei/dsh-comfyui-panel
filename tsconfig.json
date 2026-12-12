@@ -18,6 +18,7 @@
     "index.js",
     "dependencies.js",
     "civitai.js",
+    "workflow-file.js",
     "library.js",
     "outputs.js",
     "commands.js",
