@@ -52,7 +52,8 @@ function createHost(storage, services = new Map()) {
       registerUpgrade(route) { routes.set(`upgrade:${route.path}`, route); return () => {} },
     },
     connection: {
-      admit() { return { peer: {} } },
+      /** @returns {{ rejection: number } | { peer: typeof owner }} */
+      admit() { return { rejection: 401 } },
       fetch: { register(route) { fetches.set(route.path, route); return async () => {} } },
     },
     on(event, handler) {
@@ -431,11 +432,30 @@ assert.equal(restoredStatus.service.state, 'stopped')
 assert.equal(restoredStatus.service.settings, null)
 assert.equal(restoredStatus.panelConnected, false)
 
-const proxyServer = http.createServer((req, res) => {
-  host.routes.get('/comfyui').handler(req, res)
-})
+const owner = { principal: { kind: 'owner' }, signal: new AbortController().signal }
+const proxy = host.routes.get('/comfyui')
+const upgrade = host.routes.get('upgrade:/comfyui/ws')
+assert.equal(proxy.auth, 'required')
+assert.equal(upgrade.auth, 'required')
+/** @type {typeof owner | undefined} */
+let requestPeer
+const proxyServer = http.createServer((req, res) => proxy.handler(req, res, requestPeer))
 await new Promise(resolve => { proxyServer.listen(PROXY_PORT, '127.0.0.1', () => { resolve(undefined) }) })
 
+const denied = await fetch(`http://127.0.0.1:${PROXY_PORT}/comfyui/`)
+assert.equal(denied.status, 401)
+host.connection.admit = () => ({ peer: owner })
+const legacyPage = await fetch(`http://127.0.0.1:${PROXY_PORT}/comfyui/`)
+assert.equal(legacyPage.status, 200)
+for (const peer of [{ ...owner, signal: AbortSignal.abort() }, { ...owner, principal: { kind: 'guest' } }]) {
+  requestPeer = peer
+  assert.equal((await fetch(`http://127.0.0.1:${PROXY_PORT}/comfyui/`)).status, 401)
+  let reply = ''
+  upgrade.handler({}, { end(value) { reply = value } }, Buffer.alloc(0), peer)
+  assert.match(reply, /^HTTP\/1\.1 401/)
+}
+host.connection.admit = () => ({ rejection: 401 })
+requestPeer = owner
 const page = await fetch(`http://127.0.0.1:${PROXY_PORT}/comfyui/`)
 assert.equal(page.status, 200)
 assert.match(await page.text(), /mock comfy/)

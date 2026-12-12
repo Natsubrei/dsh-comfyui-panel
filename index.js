@@ -152,12 +152,14 @@ export function apply(ctx, rawConfig = {}) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: prefix,
-    handler: (req, res) => proxyHttp(req, res),
+    auth: 'required',
+    handler: proxyHttp,
   }), 'dsh-comfyui: http proxy')
 
   ctx.effect(() => ctx.webServer.registerUpgrade({
     path: `${prefix}/ws`,
-    handler: (req, socket, head) => proxyWebSocket(req, socket, head),
+    auth: 'required',
+    handler: proxyWebSocket,
   }), 'dsh-comfyui: websocket proxy')
 
   ctx.effect(() => {
@@ -284,24 +286,25 @@ export function apply(ctx, rawConfig = {}) {
 
   // ── HTTP proxy ──────────────────────────────────────────────────────────
 
-  function isAdmitted(request) {
+  function isAdmitted(request, peer) {
     try {
-      const admission = ctx.connection.admit({ headers: request.headers })
-      return !('rejection' in admission)
+      // Only older carriers need a separate admission. Never retry a rejected Peer.
+      const admitted = peer === undefined ? ctx.connection.admit(request).peer : peer
+      return admitted?.principal?.kind === 'owner' && admitted.signal?.aborted === false
     } catch {
       return false
     }
   }
 
-  function refuse(request, response) {
-    if (isAdmitted(request)) return false
+  function refuse(request, response, peer) {
+    if (isAdmitted(request, peer)) return false
     response.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' })
     response.end('dsh-comfyui: not authenticated\n')
     return true
   }
 
-  function proxyHttp(req, res) {
-    if (refuse(req, res)) return
+  function proxyHttp(req, res, peer) {
+    if (refuse(req, res, peer)) return
     const pathname = pathOf(req.url)
     if (pathname === prefix) {
       const query = queryOf(req.url)
@@ -350,8 +353,8 @@ export function apply(ctx, rawConfig = {}) {
 
   // ── WebSocket proxy ─────────────────────────────────────────────────────
 
-  function proxyWebSocket(req, socket, head) {
-    if (!isAdmitted(req)) {
+  function proxyWebSocket(req, socket, head, peer) {
+    if (!isAdmitted(req, peer)) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
       return
     }
