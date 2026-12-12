@@ -253,6 +253,7 @@ try {
     'comfyui_cancel',
     'comfyui_edit',
     'comfyui_graph_read',
+    'comfyui_library',
     'comfyui_node_info',
     'comfyui_outputs',
     'comfyui_progress',
@@ -305,6 +306,10 @@ try {
   assert.equal(listedWorkflows.current, 'contract')
   assert.equal(listedWorkflows.workflows[0].name, 'contract')
   assert.equal(listedWorkflows.workflows[0].current, true)
+
+  const libraryResponse = await post('/api/comfyui/library', { action: 'local', sessionId: SESSION_ID })
+  assert.equal((await libraryResponse.json()).items[0].name, 'contract')
+  await assert.rejects(callTool('comfyui_library', { action: 'inspect', versionId: -1 }, 'contract-library'), /versionId/)
 
   // ── Workflow files: export and import write real files in the workspace ──
   const exportPath = join(workflowDir, 'contract.json')

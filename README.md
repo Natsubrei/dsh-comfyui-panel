@@ -62,6 +62,7 @@ dsh plugin --profile web add dsh-comfyui-panel
 | `comfyui_run` | 提交已同步的 API prompt，返回 `prompt_id`。部分输出未通过校验时返回 `node_errors`。`wait=true` 最多附四张输出图，每张 20 MB，无法附图时返回文件名。 | 否 |
 | `comfyui_progress` | 查本会话的运行状态和输出。关面板后 Host 仍跟踪运行，逐节点进度和预览随面板关闭而停止。 | 否 |
 | `comfyui_cancel` | 取消本会话的运行。`deleted` 表示已删除排队任务，`interrupt_requested` 表示已请求中断，`interrupted` 表示已确认中断。`durable: false` 表示目前仅在内存中记录。 | 否 |
+| `comfyui_library` | 搜索 Civitai 工作流、预检依赖、另存到新槽位，查询输入和模型，或把本会话输出图复制到输入。 | 否 |
 | `comfyui_outputs` | 列出本会话最近十次运行，或按 `prompt_id` 取产物。`metadata` 返回产物 ID，`attach` 附最多四张 PNG、JPEG 或 WebP，`save` 按 ID 保存图片或视频。 | 否 |
 | `comfyui_workflow_check` | 检查当前工作流或具名槽位是否缺少节点类型和模型。不运行工作流。 | 否 |
 | `comfyui_workflow_save` | 按名称保存当前工作流，同名会覆盖。 | 否 |

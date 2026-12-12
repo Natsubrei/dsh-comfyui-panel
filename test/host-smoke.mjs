@@ -233,6 +233,21 @@ const upstream = http.createServer((req, res) => {
   upstreamCookies.push(req.headers.cookie ?? '')
   const requestUrl = new URL(req.url, 'http://127.0.0.1')
   const requestPath = decodeURIComponent(requestUrl.pathname)
+  if (requestPath === '/models' || requestPath === '/models/checkpoints') {
+    res.end(JSON.stringify(requestPath === '/models' ? ['checkpoints'] : ['folder/model.safetensors']))
+    return
+  }
+  if (requestPath === '/upload/image') {
+    const chunks = []
+    req.on('data', chunk => chunks.push(chunk))
+    req.on('end', () => {
+      const form = Buffer.concat(chunks).toString()
+      assert.match(form, /name="overwrite"\r\n\r\nfalse/)
+      assert.match(form, /name="type"\r\n\r\ninput/)
+      res.end(JSON.stringify({ name: 'reused (1).png', type: 'input', subfolder: '' }))
+    })
+    return
+  }
   if (requestPath === '/userdata') {
     mockUserdata.query = requestUrl.search
     if (mockUserdata.fail) {
@@ -312,6 +327,7 @@ const upstream = http.createServer((req, res) => {
   if (requestPath.startsWith('/object_info/')) {
     const type = requestPath.slice('/object_info/'.length)
     const classes = {
+      LoadImage: { input: { required: { image: [['one.png', 'two.jpg', '../bad.png', 'three.txt']] } } },
       CheckpointLoaderSimple: {
         python_module: 'nodes',
         input: { required: { ckpt_name: [['model.safetensors'], {}] } },
@@ -2487,6 +2503,36 @@ const metadata = parse(await outputs.execute({ promptId: 'p1', mode: 'metadata' 
 assert.equal(metadata.status, 'completed')
 assert.deepEqual(metadata.outputs[7].images, OUTPUT_IMAGES)
 assert.equal(viewRequests.length, earlierDownloads)
+{
+  const route = host2.fetches.get('/api/comfyui/library')
+  assert.equal(route.requestBody, 'buffered')
+  const request = (args, sessionId = 's1') => route.fetch(new Request('http://localhost/api/comfyui/library', {
+    method: 'POST', body: JSON.stringify({ ...args, sessionId }),
+  }))
+  const tool = s1Again.tools.get('comfyui_library')
+  const inputs = parse(await tool.execute({ action: 'inputs' }, exec))
+  assert.deepEqual(inputs.items, ['one.png', 'two.jpg'])
+  assert.deepEqual(await (await request({ action: 'inputs' })).json(), inputs)
+  const models = await (await request({ action: 'models', query: 'MODEL' })).json()
+  assert.deepEqual(models.items, ['folder/model.safetensors'])
+  assert.equal((await request({ action: 'models', folder: '..' })).status, 400)
+  const reuse = { action: 'reuse', promptId: 'p1', outputId: metadata.items[1].id }
+  assert.equal((await request(reuse, 's2')).status, 400)
+  assert.equal((await request({ ...reuse, outputId: 'unknown' })).status, 400)
+  assert.equal(viewRequests.length, earlierDownloads)
+  assert.equal(parse(await tool.execute(reuse, exec)).input, 'reused (1).png')
+  assert.equal(viewRequests.at(-1).subfolder, 'batch')
+  const graph = { nodes: [{ id: 1, type: 'CheckpointLoaderSimple', widgets_values: ['other.safetensors'] }] }
+  const preview = await (await request({ action: 'preview', workflow: graph })).json()
+  assert.equal(preview.dependencies.missingModels[0].value, 'other.safetensors')
+  const save = { action: 'save', name: 'From library', workflow: graph }
+  const race = await Promise.all([request(save), request(save)])
+  assert.deepEqual(race.map(res => res.status).sort(), [200, 400])
+  const saved = await (await request({ action: 'preview', source: 'slot', name: save.name })).json()
+  assert.deepEqual(saved.workflow, graph)
+  assert.equal((await request({ action: 'preview', workflow: { prompt: {} } })).status, 400)
+  assert.equal(queuedBodies.length, earlierSubmissions)
+}
 const attachments = await outputs.execute({ promptId: 'p1' }, exec)
 assert.equal(attachments.images.length, 4)
 const outputWorkspace = mkdtempSync(join(tmpdir(), 'dsh-comfyui-output-test-'))

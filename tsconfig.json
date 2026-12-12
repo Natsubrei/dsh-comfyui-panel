@@ -17,6 +17,8 @@
     "types/**/*.d.ts",
     "index.js",
     "dependencies.js",
+    "civitai.js",
+    "library.js",
     "outputs.js",
     "commands.js",
     "session-store.js",

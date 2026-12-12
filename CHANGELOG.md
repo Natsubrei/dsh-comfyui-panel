@@ -11,6 +11,10 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- The session tool `comfyui_library` searches Civitai, checks workflow dependencies and can save a new slot without overwriting an existing one. It also lists inputs and installed models and copies saved output images to inputs.
+
 ## [0.15.0] - 2026-12-09
 
 ### Added

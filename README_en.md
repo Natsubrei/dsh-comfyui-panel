@@ -62,6 +62,7 @@ Status, node lookup, and the workflow list are available as soon as the canvas s
 | `comfyui_run` | Submits the synced API prompt and returns `prompt_id`. If some outputs fail validation, it includes `node_errors`. `wait=true` attaches up to four output images, 20 MB each, or lists the files when attachments are unavailable. | No |
 | `comfyui_progress` | Checks run status and outputs in this session. The Host keeps tracking the run after the panel closes. Per-node progress and previews require the panel. | No |
 | `comfyui_cancel` | Cancels a run in this session. `deleted` means removed from the queue, `interrupt_requested` means an interrupt was sent, and `interrupted` means it was confirmed. `durable: false` means the record is currently held in memory. | No |
+| `comfyui_library` | Searches Civitai workflows, checks dependencies, saves a new slot, lists inputs and models, or copies a session output image to inputs. | No |
 | `comfyui_outputs` | Lists this session’s ten most recent runs, or gets outputs by `prompt_id`. `metadata` returns output IDs, `attach` attaches up to four PNG, JPEG, or WebP images, and `save` writes selected images or videos by ID. | No |
 | `comfyui_workflow_check` | Checks the current workflow or a named slot for missing node types and models. It does not run the workflow. | No |
 | `comfyui_workflow_save` | Saves the current workflow by name, replacing a slot with the same name. | No |
