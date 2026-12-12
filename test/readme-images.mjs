@@ -22,8 +22,8 @@ const DOCS = join(ROOT, 'docs')
 /** Pictures in docs/ that no README shows; the GitHub social preview lives here. */
 /** @type {readonly string[]} */
 const ALLOWED_UNREFERENCED = ['social-preview.png']
-/** The full-page picture is the native viewport, as the capture script writes it. */
-const PANEL = { file: 'docs/panel.png', width: 1440, height: 900 }
+/** The four workbench pages share the native screenshot viewport. */
+const PAGES = new Set(['docs/panel.png', 'docs/library.png', 'docs/settings.png', 'docs/latest-run.png'])
 /** A picture narrower than this renders its labels unreadably in the guides. */
 const MIN_WIDTH = 600
 
@@ -90,8 +90,8 @@ for (const file of READMES) {
       failures += 1
       continue
     }
-    if (path === PANEL.file && (size.width !== PANEL.width || size.height !== PANEL.height)) {
-      console.error(`readme images: ${path} is ${String(size.width)}x${String(size.height)}; the full page is captured at ${String(PANEL.width)}x${String(PANEL.height)}`)
+    if (PAGES.has(path) && (size.width !== 1440 || size.height !== 900)) {
+      console.error(`readme images: ${path} is ${String(size.width)}x${String(size.height)}; the full page is captured at 1440x900`)
       failures += 1
     }
     if (size.width < MIN_WIDTH) {

@@ -23,23 +23,34 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Browser, sleep } from './browser.mjs'
 
-/** Read-only browser checks in a disposable desk. @param {Browser} browser @param {() => Promise<void>} [capture] */
+/**
+ * Read-only browser checks in a disposable desk.
+ * Library, models, and inputs are separate pages. The preview's back control
+ * returns to the list; nothing here closes a dialog.
+ * @param {Browser} browser
+ * @param {() => Promise<void>} [capture]
+ */
 export async function checkLibrary(browser, capture) {
   const root = '.dsh-comfyui-library'
+  const navButton = tool => `${DOM.nav} button[data-tool="${tool}"]`
   const count = () => browser.evaluate(`document.querySelector('${DOM.stats}')?.dataset.nodes`)
   const before = await count()
-  await browser.click('[data-tool="library"]')
-  await browser.waitFor(`document.querySelector('${root} form button:not(:disabled)') != null`, { label: 'the local workflow library' })
-  await browser.click(`${root} form button`)
+  await browser.click(navButton('library'))
+  await browser.waitFor(`document.querySelector('${root} [data-check-canvas]:not(:disabled)') != null`, { label: 'the local workflow library' })
+  const tabs = await browser.evaluate(`document.querySelector('${root} .dsh-comfyui-library-nav, ${root} [data-section]') !== null`)
+  if (tabs === true) throw new Error('the library page still has internal tabs')
+  await browser.click(`${root} [data-check-canvas]`)
   await browser.waitFor(`document.querySelector('${root} .dsh-comfyui-library-result, ${root} [role=alert]') != null`, { label: 'the workflow dependency preview', timeout: 20_000 })
   const error = await browser.evaluate(`document.querySelector('${root} [role=alert]')?.innerText`)
   if (error) throw new Error(error)
   await capture?.()
-  await browser.click(`${root} [data-section="models"]`)
+  await browser.click(`${root} [data-back]`)
+  await browser.waitFor(`document.querySelector('${root} [data-check-canvas]:not(:disabled)') != null`, { label: 'the workflow list after preview' })
+  await browser.click(navButton('models'))
   await browser.waitFor(`document.querySelector('${root} select option') != null`, { label: 'the ComfyUI model categories' })
-  await browser.click(`${root} [data-section="inputs"]`)
+  await browser.click(navButton('inputs'))
   await browser.waitFor(`document.querySelector('${root} input[type="file"]') != null`, { label: 'the input picker' })
-  await browser.click(`${root} .dsh-comfyui-icon`)
+  await browser.click(navButton('canvas'))
   if (before !== await count()) throw new Error('Library preview changed the graph')
 }
 
@@ -50,6 +61,8 @@ export const DOM = {
   frame: '.dsh-comfyui-frame',
   dockResize: '.dsh-comfyui-dock-resize',
   stats: '.dsh-comfyui-stats',
+  nav: 'nav.dsh-comfyui-nav',
+  stage: '.dsh-comfyui-stage',
   expand: '[data-sidebar-right-expand]',
   session: '[data-conversation-session]',
   guide: '[data-sidebar-right-guide-entry]',
@@ -588,72 +601,158 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
       && geometry.insets.every(inset => inset >= 0 && inset <= 6),
     geometry === null ? 'missing panes' : `insets ${geometry.insets.join(', ')} px`)
 
-  const toolbarButtons = () => browser.evaluate(`(() => {
-    const bar = document.querySelector('.dsh-comfyui-bar')
-    if (bar === null) return null
-    const { left, right } = bar.getBoundingClientRect()
-    return [...bar.querySelectorAll('button')].map(button => {
-      const bounds = button.getBoundingClientRect()
-      return {
-        text: button.innerText.trim(), label: button.getAttribute('aria-label') ?? '',
-        disabled: button.disabled, icon: button.querySelector('svg') !== null,
-        assistant: button.classList.contains('dsh-comfyui-assistant-toggle'),
-        cancel: button.dataset.action === 'cancel',
-        fits: bounds.width > 0 && bounds.left >= left && bounds.right <= right,
-      }
-    })
-  })()`)
-  const labels = ['Start', 'Stop', 'Settings', 'Latest run', 'Library']
-  const hasTextButtons = buttons => {
-    if (buttons === null || !buttons.every(button => button.fits)) return false
-    const fixed = buttons.filter(button => !button.cancel && !button.assistant)
-    const assistant = buttons.filter(button => button.assistant)
-    return fixed.length === labels.length
-      && fixed.every((button, index) => button.text === labels[index] && button.icon === (button.text === 'Library'))
-      && assistant.length === 1 && assistant[0].text === '' && assistant[0].icon && assistant[0].label === 'Assistant'
+  // One visible .dsh-comfyui-page carries the old root class. Library, inputs,
+  // and models share .dsh-comfyui-library and differ by data-kind. Civitai stays
+  // in the nav but is never opened here: mounting it searches the network.
+  const PAGE_TOOLS = ['canvas', 'library', 'civitai', 'inputs', 'latest-run', 'models', 'server']
+  const PAGE = {
+    canvas: { root: '', kind: '' },
+    library: { root: 'dsh-comfyui-library', kind: 'local' },
+    inputs: { root: 'dsh-comfyui-library', kind: 'inputs' },
+    models: { root: 'dsh-comfyui-library', kind: 'models' },
+    'latest-run': { root: 'dsh-comfyui-run-sheet', kind: '' },
+    server: { root: 'dsh-comfyui-settings-sheet', kind: '' },
   }
-  const buttons = await toolbarButtons()
-  record('the toolbar shows text controls and an icon-only Assistant',
-    hasTextButtons(buttons) && buttons.every((button, index) => button.disabled === (index === 0)),
-    Array.isArray(buttons) ? buttons.map(button => `${button.text}${button.disabled ? ' (off)' : ''}`).join(' · ') : 'no bar')
+  const navButton = tool => `${DOM.nav} button[data-tool="${tool}"]`
+  // A property on the live iframe window dies if that document reloads, and
+  // the element identity dies if React mounts a new frame. Both have to
+  // survive every page change.
+  const stamped = await browser.evaluate(`(() => {
+    const frame = document.querySelector('${DOM.frame}')
+    if (frame?.contentWindow == null || frame.contentDocument == null) return false
+    frame.contentWindow.__dshUiFrameMark = 'panel-check'
+    window.__dshUiFrameEl = frame
+    window.__dshUiFrameDoc = frame.contentDocument
+    window.__dshUiFrameLoads = 0
+    frame.addEventListener('load', () => { window.__dshUiFrameLoads += 1 })
+    return true
+  })()`)
+  const readPages = () => browser.evaluate(`(() => {
+    const desk = document.querySelector('.dsh-comfyui-desk')
+    const nav = desk?.querySelector('${DOM.nav}') ?? null
+    const stage = desk?.querySelector('${DOM.stage}') ?? null
+    const frame = desk?.querySelector('${DOM.frame}') ?? null
+    if (desk === null || nav === null || stage === null || frame === null) return null
+    const buttons = [...nav.querySelectorAll('button[data-tool]')]
+    const stageBox = stage.getBoundingClientRect()
+    const dock = desk.querySelector('.dsh-comfyui-dock')
+    const pages = [...desk.querySelectorAll('.dsh-comfyui-page')]
+    const page = pages.find(node => node.getBoundingClientRect().width > 0) ?? null
+    const box = page?.getBoundingClientRect()
+    const hidden = getComputedStyle(stage).visibility === 'hidden'
+    const parked = stage.inert === true
+    const hitOwns = node => {
+      const hitBox = node.getBoundingClientRect()
+      if (hitBox.width < 8 || hitBox.height < 8) return false
+      const target = document.elementFromPoint(Math.min(innerWidth - 1, hitBox.left + 16), Math.min(innerHeight - 1, hitBox.top + 16))
+      return target !== null && node.contains(target)
+    }
+    const roots = ['dsh-comfyui-library', 'dsh-comfyui-settings-sheet', 'dsh-comfyui-run-sheet']
+    return {
+      tools: buttons.map(button => button.getAttribute('data-tool')),
+      current: buttons.find(button => button.getAttribute('aria-current') === 'page')?.getAttribute('data-tool') ?? '',
+      focus: document.activeElement?.matches('${DOM.nav} button[data-tool]') === true
+        ? document.activeElement.getAttribute('data-tool') : '',
+      pages: pages.length,
+      root: page === null ? '' : (roots.find(name => page.classList.contains(name)) ?? ''),
+      kind: page?.getAttribute('data-kind') || page?.querySelector('.dsh-comfyui-library-list[data-kind]')?.getAttribute('data-kind') || '',
+      operable: hitOwns(page ?? stage),
+      covers: page !== null && box !== undefined && page.closest('${DOM.stage}') === null
+        && box.left <= stageBox.left + 1 && box.top <= stageBox.top + 1
+        && box.right >= stageBox.right - 1 && box.bottom >= stageBox.bottom - 1,
+      stage: hidden && parked ? 'parked' : (!hidden && !parked ? 'live' : 'mixed'),
+      stageWidth: stageBox.width,
+      sameFrame: frame === window.__dshUiFrameEl && frame.contentDocument === window.__dshUiFrameDoc
+        && frame.contentWindow.__dshUiFrameMark === 'panel-check',
+      loads: window.__dshUiFrameLoads ?? -1,
+      chrome: desk.querySelector('[role="dialog"], .dsh-comfyui-settings-backdrop, .dsh-comfyui-icon, .dsh-comfyui-library-nav, [data-section]') !== null
+        || buttons.some(button => button.hasAttribute('aria-haspopup') || button.hasAttribute('aria-expanded'))
+        || [...document.querySelectorAll('button[data-tool]')].some(button => !nav.contains(button)),
+      dockHidden: dock === null || dock.hasAttribute('hidden'),
+      compact: desk.hasAttribute('data-compact'),
+    }
+  })()`)
+  const pageDetail = snap => snap === null
+    ? 'no nav'
+    : `${snap.current || 'none'} ${snap.root || '-'} ${snap.kind || '-'} ${snap.stage} loads ${String(snap.loads)}`
+  /** @param {any} snap @param {string} tool */
+  const pageOpen = (snap, tool) => {
+    const expected = PAGE[tool]
+    if (snap === null || expected === undefined || snap.sameFrame !== true || snap.loads !== 0 || snap.chrome === true) return false
+    if (snap.current !== tool) return false
+    if (tool === 'canvas') return snap.pages === 0 && snap.stage === 'live' && snap.operable === true
+    return snap.pages === 1 && snap.root === expected.root && snap.kind === expected.kind
+      && snap.stage === 'parked' && snap.covers === true && snap.operable === true
+  }
+  const pageFocused = (snap, tool) => pageOpen(snap, tool) && snap.focus === tool
+  const openPage = async tool => {
+    await browser.click(navButton(tool))
+    await browser.waitFor(
+      `document.querySelector(${JSON.stringify(navButton(tool))})?.getAttribute('aria-current') === 'page'`,
+      { label: `the ${tool} page` },
+    )
+  }
+  const pressEscape = () => browser.evaluate(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+
+  const initialNav = await readPages()
+  record('the top nav lists every page and marks canvas current',
+    stamped === true && initialNav !== null
+      && initialNav.tools.join(',') === PAGE_TOOLS.join(',')
+      && pageOpen(initialNav, 'canvas'),
+    initialNav === null ? 'no nav' : initialNav.tools.join(' '))
+  record('the top bar does not host start or stop',
+    await browser.evaluate(`document.querySelector('.dsh-comfyui-bar [data-action="start"], .dsh-comfyui-bar [data-action="stop"]') === null`) === true)
   await shoot('01c-toolbar.png')
 
   await checkLibrary(browser)
   record('the library previews a graph and lists model folders without changing the canvas', true, '')
+  const afterLibrary = await readPages()
+  record('browsing the library leaves the same iframe document',
+    pageOpen(afterLibrary, 'canvas'), pageDetail(afterLibrary))
 
-  const settingsButton = '[data-tool="server"]'
-  const sheetGeometry = (selector = '.dsh-comfyui-settings-sheet') => browser.evaluate(`(() => {
-    const card = document.querySelector(${JSON.stringify(selector)})
-    const stage = document.querySelector('.dsh-comfyui-stage')
-    if (card === null || stage === null) return null
-    const box = card.getBoundingClientRect()
-    const canvas = stage.getBoundingClientRect()
-    const top = box.top - canvas.top
-    const right = canvas.right - box.right
-    const style = getComputedStyle(card)
-    const heading = getComputedStyle(card.querySelector('.dsh-comfyui-sheet-head'))
-    return { w: box.width, h: box.height, canvasWidth: canvas.width, canvasHeight: canvas.height,
-      frameStyle: [style.padding, style.borderRadius, style.rowGap, heading.borderBottom].join('|'),
-      dockWidth: document.querySelector('.dsh-comfyui-dock').getBoundingClientRect().width,
-      inTopRight: top > 0 && top <= 12 && right > 0 && right <= 12
-        && box.left >= canvas.left && box.bottom <= canvas.bottom }
-  })()`)
-  await browser.click(settingsButton)
-  await sleep(250)
-  const sheet = await sheetGeometry()
+  let failedPage = ''
+  for (const tool of ['library', 'inputs', 'models', 'latest-run', 'server']) {
+    await openPage(tool)
+    const snap = await readPages()
+    if (!pageFocused(snap, tool)) failedPage = `${tool}: ${pageDetail(snap)}`
+  }
+  record('each page covers the hidden stage and leaves the iframe mounted', failedPage === '', failedPage)
+
   await shoot('01b-settings.png')
-  record('settings opens in the top right of the canvas without resizing either pane',
-    sheet !== null && geometry !== null && sheet.w > 200 && sheet.inTopRight
-      && sheet.canvasHeight === geometry.height && sheet.canvasWidth === geometry.width && sheet.dockWidth === geometry.dockWidth,
-    sheet === null ? 'no sheet' : `${sheet.w.toFixed(0)}×${sheet.h.toFixed(0)}`)
+  // Owned and external servers disagree about Stop. Follow the live service
+  // instead of assuming this check's ComfyUI was started by the panel.
+  const lifecycle = await browser.evaluate(`(async () => {
+    const page = document.querySelector('.dsh-comfyui-settings-sheet')
+    const start = page?.querySelector('[data-action="start"]') ?? null
+    const stop = page?.querySelector('[data-action="stop"]') ?? null
+    const response = await fetch('/api/comfyui/service')
+    const service = response.ok ? await response.json().catch(() => null) : null
+    const healthy = service?.health === true
+    const owned = service?.owned === true
+    const state = typeof service?.state === 'string' ? service.state : ''
+    const starting = state === 'starting' || state === 'restarting'
+    const dir = page?.querySelector('input.dsh-comfyui-input')?.value?.trim() ?? ''
+    const canStart = service !== null && !healthy && !starting && dir !== ''
+    const canStop = service !== null && owned && (state === 'running' || starting)
+    return {
+      placed: start !== null && stop !== null
+        && document.querySelector('.dsh-comfyui-bar [data-action="start"], .dsh-comfyui-bar [data-action="stop"]') === null,
+      matches: start !== null && stop !== null && start.disabled === !canStart && stop.disabled === !canStop,
+      detail: (owned ? 'owned' : 'external') + ' ' + (state || 'unknown'),
+    }
+  })()`, { awaitPromise: true })
+  record('start and stop live in settings',
+    lifecycle !== null && lifecycle.placed === true && lifecycle.matches === true,
+    lifecycle === null ? 'no settings' : lifecycle.detail)
 
   // "Start with DSH" and Save answer two questions about the same draft, so
-  // they share one row instead of stacking two heights.
+  // they share one row instead of stacking two heights. Start and Stop are
+  // not that Save button.
   const foot = await browser.evaluate(`(() => {
     const footer = document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-sheet-foot')
     if (footer === null) return null
     const check = footer.querySelector('.dsh-comfyui-check')
-    const save = footer.querySelector('button')
+    const save = [...footer.querySelectorAll('button')].find(button => button.dataset.action !== 'start' && button.dataset.action !== 'stop') ?? null
     if (check === null || save === null) return null
     const a = check.getBoundingClientRect()
     const b = save.getBoundingClientRect()
@@ -669,42 +768,46 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
       ? 'the checkbox is not in the footer'
       : `${foot.gap.toFixed(1)} px apart, ${foot.overlap.toFixed(1)} px of shared height`)
 
-  const settingsFocused = await browser.evaluate(`document.activeElement?.closest('.dsh-comfyui-settings-sheet') != null`)
-  await browser.evaluate(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
-  const settingsClosed = await browser.evaluate(`document.querySelector('.dsh-comfyui-sheet') === null && document.activeElement?.matches('${settingsButton}')`)
-  record('Escape closes settings and refocuses the toolbar', settingsFocused === true && settingsClosed === true, '')
-  if (settingsClosed) {
-    await browser.click(settingsButton)
-    const outside = await browser.evaluate(`(() => {
-      const stage = document.querySelector('.dsh-comfyui-stage').getBoundingClientRect()
-      return { x: stage.left + 12, y: stage.bottom - 12 }
-    })()`)
-    await browser.clickAt(outside.x, outside.y)
-    record('clicking outside Settings dismisses it', await sheetGeometry() === null)
-  }
+  const serverSnap = await readPages()
+  await browser.click(navButton('server'))
+  await sleep(250)
+  const repeated = await readPages()
+  record('clicking the current page again leaves it open',
+    pageFocused(serverSnap, 'server') && pageFocused(repeated, 'server'), pageDetail(repeated))
+  await pressEscape()
+  await browser.waitFor(
+    `document.querySelector(${JSON.stringify(navButton('canvas'))})?.getAttribute('aria-current') === 'page'`,
+    { label: 'Escape to return to the canvas' },
+  )
+  const escapedSettings = await readPages()
+  record('Escape returns to the canvas and focuses its button',
+    pageFocused(escapedSettings, 'canvas'), pageDetail(escapedSettings))
 
-  const latestButton = '[data-tool="latest-run"]'
-  const latestSheet = '.dsh-comfyui-run-sheet'
-  if (settingsClosed) await browser.click(settingsButton)
-  await browser.click(latestButton)
-  const latest = await sheetGeometry(latestSheet)
-  record('the toolbar switches directly from settings to latest run', await sheetGeometry() === null && latest !== null)
-  record('Settings and Latest run share the same width, frame and heading styles',
-    sheet !== null && latest !== null && sheet.w === latest.w && sheet.frameStyle === latest.frameStyle)
+  await openPage('latest-run')
   const runSheetReady = await browser.waitFor(`(() => {
-    const sheet = document.querySelector('${latestSheet}')
+    const sheet = document.querySelector('.dsh-comfyui-run-sheet')
     return sheet !== null && sheet.querySelector('strong[role="status"], p[role="status"]') !== null
   })()`, { label: 'the latest run sheet to load', timeout: 8000 }).catch(() => false)
-  const closeFocused = await browser.evaluate(`document.activeElement?.closest('${latestSheet}') != null`)
-  record('latest run opens and reads the session', runSheetReady === true && closeFocused === true, '')
-  if (closeFocused) {
-    await browser.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
-  }
-  const runSheetClosed = await browser.evaluate(`document.querySelector('${latestSheet}') === null && document.activeElement?.matches('${latestButton}')`)
-  record('Escape closes latest run and refocuses the toolbar', runSheetClosed === true, '')
-  if (!runSheetClosed && await browser.evaluate(`document.querySelector('${latestSheet} button') !== null`)) {
-    await browser.click(`${latestSheet} button`)
-  }
+  const latestSnap = await readPages()
+  record('the nav switches directly from the canvas to latest run',
+    runSheetReady === true && pageFocused(latestSnap, 'latest-run'), pageDetail(latestSnap))
+  record('latest run opens and reads the session', runSheetReady === true, '')
+  await pressEscape()
+  await browser.waitFor(
+    `document.querySelector(${JSON.stringify(navButton('canvas'))})?.getAttribute('aria-current') === 'page'`,
+    { label: 'Escape to leave latest run' },
+  )
+  const escapedRun = await readPages()
+  record('Escape from latest run returns to the canvas and focuses its button',
+    pageFocused(escapedRun, 'canvas'), pageDetail(escapedRun))
+
+  await openPage('library')
+  await openPage('canvas')
+  await browser.click(navButton('canvas'))
+  await sleep(250)
+  const roundTrip = await readPages()
+  record('switching away and back keeps the same iframe document',
+    pageFocused(roundTrip, 'canvas') && roundTrip?.loads === 0, pageDetail(roundTrip))
 
   // Typing a slash opens the session's commands the way the native composer
   // opens them. The model and the permission are chips beside the field, so
@@ -1038,9 +1141,16 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     const button = document.querySelector('[data-action="cancel"]')
     return button === null ? null : { text: button.textContent, disabled: button.disabled }
   })()`)
+  const cancelHost = await browser.evaluate(`(() => {
+    const button = document.querySelector('[data-action="cancel"]')
+    if (button === null) return 'missing'
+    if (button.closest('${DOM.nav}') !== null) return 'nav'
+    return button.closest('.dsh-comfyui-bar') !== null ? 'bar' : 'outside'
+  })()`)
   record('Cancel shows progress and recovers',
-    cancelReady === true && cancelLabelBefore !== null && cancelLabelBusy.includes('…') && cancelLabelAfter?.text === 'Cancel' && cancelLabelAfter?.disabled === false,
-    cancelLabelAfter === null ? 'the Cancel button disappeared' : `${String(cancelLabelBefore)} → ${String(cancelLabelBusy)} → ${String(cancelLabelAfter.text)}`)
+    cancelReady === true && cancelHost === 'bar' && cancelLabelBefore !== null && cancelLabelBusy.includes('…') && cancelLabelAfter?.text === 'Cancel' && cancelLabelAfter?.disabled === false,
+    cancelHost !== 'bar' ? `Cancel is in the ${cancelHost}`
+      : cancelLabelAfter === null ? 'the Cancel button disappeared' : `${String(cancelLabelBefore)} → ${String(cancelLabelBusy)} → ${String(cancelLabelAfter.text)}`)
 
   layer = 'desk'
   record('the page owns one desk session', typeof deskSessionId === 'string' && deskSessionId.length > 0,
@@ -1079,41 +1189,105 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     currentFacts.status === 200 && currentFacts.current === true && currentFacts.sessionId === transcriptFacts.sessionId,
     `status ${String(currentFacts.status)} current ${String(currentFacts.current)}`)
 
+  await openPage('server')
+  const widePage = await readPages()
   const viewport = { width: browser.width, height: browser.height }
   await browser.viewport(440, viewport.height)
   try {
     await browser.waitFor(`document.querySelector('.dsh-comfyui-desk[data-compact] .dsh-comfyui-dock[hidden]') !== null`,
       { label: 'the collapsed Assistant in compact view' })
-    record('the compact toolbar keeps the text controls and Assistant icon visible', hasTextButtons(await toolbarButtons()))
-    const canvasWidth = () => browser.evaluate(`document.querySelector('.dsh-comfyui-stage')?.getBoundingClientRect().width ?? 0`)
-    const before = await canvasWidth()
+    const narrowed = await readPages()
+    const navFits = await browser.evaluate(`(() => {
+      const buttons = [...document.querySelectorAll('${DOM.nav} button[data-tool]')]
+      if (buttons.length !== ${String(PAGE_TOOLS.length)}) return false
+      return buttons.every(button => {
+        const rect = button.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) return false
+        if (rect.left < -1 || rect.top < -1 || rect.right > innerWidth + 1 || rect.bottom > innerHeight + 1) return false
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        return hit !== null && button.contains(hit)
+      })
+    })()`)
+    record('narrowing the desk keeps the current page',
+      pageFocused(widePage, 'server') && pageOpen(narrowed, 'server') && narrowed?.compact === true && narrowed?.dockHidden === true,
+      pageDetail(narrowed))
+    record('the compact nav keeps every page button reachable', navFits === true, '')
+    const before = narrowed?.stageWidth ?? 0
     const compactClosed = await toggleGeometry()
     await browser.click(assistantToggle)
     await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-input') !== null`, { label: 'compact Assistant composer' })
+    const floated = await readPages()
     const compactOpen = await toggleGeometry()
-    record('the compact Assistant overlays the canvas and leaves its toggle accessible',
-      before > 0 && await canvasWidth() === before && (await dockSize()) === null
-        && compactClosed !== null && compactOpen?.reachable && compactOpen.expanded === 'true'
-        && Math.abs(compactClosed.x - compactOpen.x) <= 1 && Math.abs(compactClosed.y - compactOpen.y) <= 1)
-    await browser.click(settingsButton)
-    await browser.waitFor(`document.querySelector('.dsh-comfyui-settings-sheet') !== null`, { label: 'compact Settings' })
-    const compactSheet = await sheetGeometry()
+    const overlap = await browser.evaluate(`(() => {
+      const dock = document.querySelector('.dsh-comfyui-dock:not([hidden])')
+      const page = document.querySelector('.dsh-comfyui-settings-sheet')
+      if (dock === null || page === null) return 0
+      const a = dock.getBoundingClientRect()
+      const b = page.getBoundingClientRect()
+      const width = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+      const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+      return width > 0 && height > 0 ? width : 0
+    })()`)
     await shoot('01d-settings-compact.png')
-    record('compact Settings stays in the top right of the canvas',
-      compactSheet !== null && compactSheet.inTopRight && compactSheet.canvasWidth === before
-        && (await toggleGeometry())?.expanded === 'false')
+    record('the compact Assistant floats over the current page',
+      before > 0 && Math.abs((floated?.stageWidth ?? 0) - before) <= 1
+        && pageOpen(floated, 'server') && floated?.dockHidden === false && overlap > 0
+        && (await dockSize()) === null
+        && compactClosed !== null && compactOpen?.reachable === true && compactOpen.expanded === 'true'
+        && Math.abs(compactClosed.x - compactOpen.x) <= 1 && Math.abs(compactClosed.y - compactOpen.y) <= 1,
+      pageDetail(floated))
+    const libraryHit = await browser.evaluate(`(() => {
+      const button = document.querySelector(${JSON.stringify(navButton('library'))})
+      if (button === null) return false
+      const rect = button.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return hit !== null && button.contains(hit)
+    })()`)
+    await browser.click(navButton('library'))
+    await browser.waitFor(
+      `document.querySelector('.dsh-comfyui-desk[data-compact] .dsh-comfyui-dock[hidden]') !== null && document.querySelector(${JSON.stringify(navButton('library'))})?.getAttribute('aria-current') === 'page'`,
+      { label: 'the page button to collapse the compact Assistant' },
+    )
+    const switched = await readPages()
+    record('a page button collapses the compact Assistant and keeps focus',
+      libraryHit === true && pageFocused(switched, 'library') && switched?.dockHidden === true,
+      pageDetail(switched))
     await browser.click(assistantToggle)
-    await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-input') !== null`, { label: 'compact Assistant after Settings' })
-    record('the compact Assistant closes the Settings sheet', await sheetGeometry() === null)
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-input') !== null`, { label: 'compact Assistant over the library' })
+    const overLibrary = await readPages()
+    const libraryOverlap = await browser.evaluate(`(() => {
+      const dock = document.querySelector('.dsh-comfyui-dock:not([hidden])')
+      const page = document.querySelector('.dsh-comfyui-library')
+      if (dock === null || page === null) return 0
+      const a = dock.getBoundingClientRect()
+      const b = page.getBoundingClientRect()
+      return Math.min(a.right, b.right) - Math.max(a.left, b.left)
+    })()`)
+    record('opening the compact Assistant does not change the page',
+      pageOpen(overLibrary, 'library') && overLibrary?.dockHidden === false && libraryOverlap > 0,
+      pageDetail(overLibrary))
     await browser.viewport(viewport.width, viewport.height)
     await browser.waitFor(`document.querySelector('.dsh-comfyui-desk:not([data-compact])') !== null`,
       { label: 'the expanded workbench' })
-    await browser.click(settingsButton)
+    const widened = await readPages()
+    record('restoring the wide layout keeps the current page',
+      pageOpen(widened, 'library') && widened?.compact === false, pageDetail(widened))
     await browser.viewport(440, viewport.height)
-    await browser.waitFor(`document.querySelector('.dsh-comfyui-desk[data-compact] .dsh-comfyui-dock-input') !== null`,
-      { label: 'the restored compact Assistant' })
-    record('restoring the compact Assistant after resizing dismisses Settings', await sheetGeometry() === null)
-    await browser.click(assistantToggle)
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-desk[data-compact]') !== null`,
+      { label: 'the compact workbench again' })
+    const renarrowed = await readPages()
+    record('narrowing again keeps the current page',
+      pageOpen(renarrowed, 'library'), pageDetail(renarrowed))
+    await browser.click(navButton('library'))
+    await sleep(250)
+    await pressEscape()
+    await browser.waitFor(
+      `document.querySelector(${JSON.stringify(navButton('canvas'))})?.getAttribute('aria-current') === 'page'`,
+      { label: 'Escape to return to the canvas from the compact layout' },
+    )
+    const compactCanvas = await readPages()
+    record('Escape from the compact layout returns to the canvas',
+      pageFocused(compactCanvas, 'canvas'), pageDetail(compactCanvas))
   } finally {
     await browser.viewport(viewport.width, viewport.height)
     await browser.waitFor(`document.querySelector('.dsh-comfyui-desk:not([data-compact]) .dsh-comfyui-dock-new') !== null`,

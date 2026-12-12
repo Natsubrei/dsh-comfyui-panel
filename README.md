@@ -31,16 +31,14 @@ dsh plugin --profile web add dsh-comfyui-panel
 ## 快速上手
 
 1. 从 DSH 左侧栏打开 **ComfyUI**。
-2. 等画布上方的工具栏显示 **服务在线**（Server online）或 **外部运行**（External）。还没启动时，可在工具栏打开 **设置**（Settings），选择 ComfyUI 目录，保存后点 **启动**。默认地址是 `http://127.0.0.1:8188`，端口不同见 [设置](#设置)。
+2. 等顶栏显示 **服务在线**（Server online）或 **外部运行**（External）。还没启动时，打开 **设置**（Settings），选择 ComfyUI 目录，保存后点 **启动**。目录已经保存时，未运行的画布中央也可以直接 **启动**。默认地址是 `http://127.0.0.1:8188`，端口不同见 [设置](#设置)。
 3. 在助手栏底部的输入框描述要做什么。例如「把采样步数改成 20，运行并把结果发给我」。模型会使用同一会话的画布和工具。
 
-工作台外框跟随 DSH 的浅色或深色主题。画布上方显示工作流名称、节点数、同步时间和服务状态。点击顶栏右侧的助手图标展开或收起对话。窄屏默认给画布留出整栏宽度，助手展开在画布上方。ComfyUI 编辑器的配色在编辑器自己的外观设置中选择。
+工作台外框跟随 DSH 的浅色或深色主题。顶栏有 **画布**、**工作流**、**发现**、**输入**、**输出**、**模型** 和 **设置**，以及工作流名称、节点数、同步时间和服务状态。可取消的运行会显示 **取消**。右侧的助手图标展开或收起对话。在其他页面按 Escape 回到 **画布**，正在编辑的图还在。窄屏下顶栏会换行。
 
-![ComfyUI 工作流画布、顶部工具栏和右侧对话栏](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
+宽屏时助手与当前页并排。窄屏时助手盖住当前页，点其他入口会收起。ComfyUI 编辑器的配色在编辑器自己的外观设置中选择。
 
-点工具栏的 **最近运行**，查看当前会话最近十次任务。它显示状态、失败节点和原因，并能区分 ComfyUI 暂时没有响应、任务仍在确认，以及已经无法确认。每页可下载八个已保存的图片或视频，图片带预览。DSH 重启后仍会找回这些任务。窄屏下，工具栏会换行并保留按钮文字。
-
-![最近运行面板：运行完成状态、产物缩略图和下载入口](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
+![ComfyUI 工作流画布、带七个直达入口的顶栏和右侧对话栏](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
 
 拖动助手栏左缘的分隔线可以调整宽度。用 Tab 聚焦分隔线后，也可以按左右方向键调整。右栏的 **新建** 会切换画布和对话，原会话保留历史。收起后，再点顶栏的助手图标即可按原宽度恢复。点击输入框上方的模型或权限标签可切换设置，启用 `danger-full-access` 需要确认。
 
@@ -48,21 +46,26 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 ![对话输入框上方的斜杠命令菜单，列出 Goal、Plan、Compact 和 Export](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/commands.png)
 
-## 资源库
+## 工作流与发现
 
-在顶栏点 **资源库**，默认显示 DSH 已保存的工作流和 ComfyUI 用户工作流。点 **检查当前画布**，可以查看依赖并把当前图另存到新的 DSH 槽位。资源库不会覆盖已有槽位。
+**工作流** 列出 DSH 已保存的工作流和 ComfyUI 用户工作流。点 **检查当前画布** 查看依赖。需要保留副本时，再点 **保存到 DSH**，将当前图另存到新槽位。已有槽位不会被覆盖。
 
-1. 切到 **Civitai**，输入关键词（如 `upscale`），按下载量、评分或发布时间排序。卡片列出作者、基础模型、下载量和点赞数。也可以点 **导入 JSON / ZIP** 选择本地文件。
-2. 点 **预检**，压缩包里有多个工作流时可切换文件。预检检查节点类型和受支持的模型加载器，会列出缺失项、本机候选项和无法确认的项。检查通过仍可能受显存等条件限制。点 **询问助手** 把问题追加到输入框，检查后自行发送。
-3. **保存到 DSH** 可供其他会话复用。**在新标签中打开** 会保留原草稿并同步新画布。检查第三方工作流后再运行。资源库不会自动安装节点、下载模型或执行工作流。
+![工作流页中的画布依赖检查结果和保存副本入口](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
 
-![资源库中预检当前画布并保存工作流](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
+在 **发现** 中搜索 Civitai。输入关键词（如 `upscale`），按下载量、评分或发布时间排序。卡片列出作者、基础模型、下载量和点赞数。切到 **模型** 核对依赖后，再回到 **发现**，搜索结果和滚动位置会保留。也可以点 **导入 JSON / ZIP** 选择本地文件。
+
+1. 点 **预检**，压缩包里有多个工作流时可切换文件。预检检查节点类型和受支持的模型加载器，会列出缺失项、本机候选项和无法确认的项。检查通过仍可能受显存等条件限制。点 **询问助手** 把问题追加到输入框，留在当前页，检查后自行发送。
+2. **保存到 DSH** 可供其他会话复用。**在新标签中打开** 会保留原草稿、同步新画布，然后回到 **画布**。运行前请检查第三方工作流。这两页不会安装节点、下载模型或执行工作流。
 
 Civitai 搜索请求公开的非成人工作流。部分作者要求登录才能下载。可在启动 DSH 前设置 `CIVITAI_API_KEY` 环境变量，或从 **原页** 下载后导入。支持主文件为 ComfyUI 画布 JSON 或 ZIP 的版本，文件和解压后的 JSON 总量各限 12 MB。较大的包可在本地解压后单独导入 JSON。API prompt 无法还原画布。
 
-- **输入** 显示 `LoadImage` 可选的顶层 PNG、JPEG 和 WebP。可上传图片（最大 20 MB）并添加 `LoadImage` 节点。同名文件交给 ComfyUI 去重或改名。
-- **输出** 和 **最近运行** 共用当前会话的历史，可下载原文件，或把已保存的 PNG、JPEG 和 WebP 复制到输入。
-- **模型** 按 ComfyUI 分类和文件名查找已安装模型。可复制相对路径，或点 **询问助手** 将分类和名称填入草稿。
+## 输入、输出和模型
+
+- **输入** 显示 `LoadImage` 可选的顶层 PNG、JPEG 和 WebP。可上传图片（最大 20 MB）。**添加 LoadImage** 为当前画布加上节点，然后回到 **画布**。同名文件交给 ComfyUI 去重或改名。
+- **输出** 查看当前会话最近十次任务。它显示状态、失败节点和原因，并能区分 ComfyUI 暂时没有响应、任务仍在确认，以及已经无法确认。每页可下载八个已保存的图片或视频，图片带预览，也可以把已保存的 PNG、JPEG 和 WebP 复制到输入。DSH 重启后仍会找回这些任务。
+- **模型** 按 ComfyUI 分类和文件名查找已安装模型。可复制相对路径，或点 **询问助手** 将分类和名称填入草稿。询问助手会留在当前页。
+
+![输出页：运行完成状态、产物缩略图和下载入口](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 
 ## 模型工具
 
@@ -96,12 +99,12 @@ Civitai 搜索请求公开的非成人工作流。部分作者要求登录才能
 ## 设置
 
 - **使用已启动的 ComfyUI**。面板直接使用 `upstream` 上的服务。ComfyUI Desktop 若使用其他端口，按下方配置更改地址。
-- **让面板启动 ComfyUI**。在顶部工具栏的 **设置** 中选择含 `main.py` 的目录。Windows 便携版选择解压后的外层目录。保存后可用顶部工具栏启停，也可勾选 **随 DSH 启动**。启动失败时，画布中央只显示关键报错和可复制的日志路径，不展开整段堆栈。
+- **让面板启动 ComfyUI**。在顶栏的 **设置** 中选择含 `main.py` 的目录。Windows 便携版选择解压后的外层目录。保存后在同一页 **启动** 或 **停止**，也可勾选 **随 DSH 启动**。目录已经保存时，未运行的画布中央有 **启动**。启动失败时，画布中央只显示关键报错和可复制的日志路径，不展开整段堆栈。
 - **自定义输入/输出目录**。在 **设置** 中填写输入目录和输出目录的绝对路径，留空则使用 ComfyUI 默认值（`ComfyUI/input` 和 `ComfyUI/output`）。这些目录通过 `--input-directory` 和 `--output-directory` 传给 ComfyUI，重启后生效。
 - **显卡用不上时**。`Torch not compiled with CUDA enabled` 表示这份 PyTorch 既没有 CUDA，也没有 ROCm，看不出是 NVIDIA 还是 AMD。勾选 **CPU 模式** 会加上 `--cpu`，可以先启动，但很慢，显卡闲置。NVIDIA 装 CUDA 版，AMD 装 ROCm 版，装好后不要勾选。ROCm 版不用额外参数。
 - **接管已启动的进程**。面板在 Linux 上用 `/proc` 或 `lsof` 核对进程的工作目录。无法确认归属时会显示 **外部运行**，请从原来的启动位置停止服务。Windows 上已启动的服务也按外部进程处理。
 
-![画布右上角的设置浮层，沿用「最近运行」面板的样式，显示 ComfyUI 目录、输入目录、输出目录、随 DSH 启动、CPU 模式和保存按钮](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
+![设置页：启动、停止、ComfyUI 目录、输入目录、输出目录、随 DSH 启动、CPU 模式和保存](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
 
 自定义地址时，在 profile 的 `cordis.patch.yml` 里使用相同的 `id` 覆盖插件行。补丁会替换 `config`，`prefix` 固定为 `/comfyui`。
 

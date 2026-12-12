@@ -3,7 +3,7 @@
  * Re-take the README screenshots from this checkout.
  *
  * The pictures in `docs/` show the real panel, so they go stale whenever the
- * toolbar, the sheets, or the surrounding DSH chrome change. Re-deriving the
+ * toolbar, the pages, or the surrounding DSH chrome change. Re-deriving the
  * capture by hand is slow and easy to get wrong: a fresh DSH home needs a
  * workspace before a session exists, `/object_info` style probes and a real
  * render need a reachable ComfyUI, and opening a workflow in the editor adds a
@@ -15,9 +15,9 @@
  * connects to `--upstream` instead, drives a headless browser, and writes:
  *
  *   panel.png      the whole page at the native viewport (1440x900 by default)
- *   library.png    dependency preview and toolbar controls, 2x region capture
- *   settings.png   the settings sheet and toolbar controls, 2x region capture
- *   latest-run.png the latest run sheet and toolbar controls, 2x region capture
+ *   library.png    the current canvas dependency preview
+ *   settings.png   the server settings page
+ *   latest-run.png the outputs page
  *
  * Usage:
  *   node scripts/capture-readme.mjs --workflow path/to/workflow.json \
@@ -26,7 +26,7 @@
  *
  * `--comfyui` defaults to a sibling `../ComfyUI` checkout when one exists. The
  * workflow is a ComfyUI *UI* workflow (not the API prompt) and is loaded into
- * the editor. With `--comfyui`, its latest run sheet is filled by running that
+ * the editor. With `--comfyui`, its outputs page is filled by running that
  * workflow once; its saved files go to the throwaway home and disappear with
  * it. With `--upstream`, the toolbar reports External and only the first three
  * pictures are written, because that server's files and port stay untouched.
@@ -34,28 +34,24 @@
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Browser, sleep } from '../test/ui/browser.mjs'
-import { DOM, checkLibrary, cookieFromLaunchUrl, openPanel, parseCookiePair } from '../test/ui/panel.mjs'
+import { DOM, cookieFromLaunchUrl, openPanel, parseCookiePair } from '../test/ui/panel.mjs'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const USAGE = `usage: node scripts/capture-readme.mjs [--workflow workflow.json] [--comfyui DIR]
   [--out docs] [--size 1440x900] [--upstream http://127.0.0.1:8188/]
   [--workspace DIR] [--dsh PATH] [--chrome PATH] [--keep] [--log FILE]`
 
-/** Where the settings sheet's example directory points; never a real path. */
+/** Where the settings page's example directory points; never a real path. */
 const EXAMPLE_DIRECTORY = '/opt/ComfyUI'
 /** How long one run may take before the latest-run picture is skipped. */
 const RUN_TIMEOUT_MS = 240_000
-/** Region captures show dense UI at 2x, the same density as the existing ones. */
-const REGION_SCALE = 2
-/** Space around a region capture, in CSS pixels. */
-const REGION_PAD = 14
 
 /**
  * @typedef {object} Options
@@ -278,39 +274,6 @@ async function loadWorkflow(browser, file) {
 }
 
 /**
- * Save the union of several elements as one 2x picture, padded on each side.
- * @param {Browser} browser - the page.
- * @param {string} path - destination PNG.
- * @param {string[]} selectors - elements to include.
- * @returns {Promise<{width: number, height: number}>} the CSS size before scaling.
- */
-async function captureRegion(browser, path, selectors) {
-  const rect = await browser.evaluate(`(() => {
-    const rects = ${JSON.stringify(selectors)}
-      .map(selector => document.querySelector(selector)?.getBoundingClientRect())
-      .filter(item => item !== null && item !== undefined && item.width > 0)
-    if (rects.length === 0) return null
-    return {
-      x: Math.min(...rects.map(item => item.left)),
-      y: Math.min(...rects.map(item => item.top)),
-      width: Math.max(...rects.map(item => item.right)) - Math.min(...rects.map(item => item.left)),
-      height: Math.max(...rects.map(item => item.bottom)) - Math.min(...rects.map(item => item.top)),
-    }
-  })()`)
-  assert.ok(rect !== null, `no region for ${selectors.join(' + ')}`)
-  const clip = {
-    x: Math.max(0, Math.round(rect.x - REGION_PAD)),
-    y: Math.max(0, Math.round(rect.y - REGION_PAD)),
-    width: Math.round(rect.width + REGION_PAD * 2),
-    height: Math.round(rect.height + REGION_PAD * 2),
-    scale: REGION_SCALE,
-  }
-  const shot = await browser.send('Page.captureScreenshot', { format: 'png', clip })
-  writeFileSync(path, Buffer.from(shot.data, 'base64'))
-  return { width: clip.width, height: clip.height }
-}
-
-/**
  * Queue the loaded graph through the editor's own connection, so the Host
  * receives the same client id and metadata a panel run has.
  * @param {Browser} browser - the page.
@@ -477,27 +440,29 @@ async function main() {
     await browser.screenshot(join(options.out, 'panel.png'))
     console.log(`panel.png: ${String(layout.width)}x${String(layout.height)}`)
 
-    await checkLibrary(browser, async () => {
-      await browser.move(200, 700)
-      await captureRegion(browser, join(options.out, 'library.png'), ['.dsh-comfyui-library', '.dsh-comfyui-bar-controls'])
-      console.log('library.png: dependency preview')
-    })
+    await browser.click('[data-tool="library"]')
+    await browser.waitFor(`document.querySelector('${DOM.stage}[inert]') && document.querySelector('[data-check-canvas]:enabled') !== null`, { label: 'the local workflow list' })
+    // Capture the supplied example without publishing other local workflow names.
+    await browser.click('[data-check-canvas]')
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-library-result') !== null`, { label: 'the workflow preview', timeout: 20_000 })
+    await browser.move(200, 700)
+    await browser.screenshot(join(options.out, 'library.png'))
+    console.log('library.png: workflow preview')
 
-    // Use the same canvas width for the Settings and Latest run captures.
     if (await browser.evaluate(`document.querySelector('.dsh-comfyui-assistant-toggle[aria-expanded="true"]') !== null`)) {
       await clickVisibleButton(browser, 'Assistant')
       await browser.waitFor(`document.querySelector('.dsh-comfyui-dock[hidden]') !== null`, { label: 'the collapsed Assistant' })
     }
     await clickVisibleButton(browser, 'Settings')
     const settingsSelector = '.dsh-comfyui-settings-sheet'
-    await browser.waitFor(`document.querySelector('${settingsSelector}') !== null`, { label: 'the settings sheet', timeout: 10_000 })
+    await browser.waitFor(`document.querySelector('${settingsSelector}') !== null`, { label: 'the settings page', timeout: 10_000 })
     await fillExampleDirectory(browser)
     await browser.move(200, 700)
     await sleep(900)
-    const settings = await captureRegion(browser, join(options.out, 'settings.png'), [settingsSelector, '.dsh-comfyui-bar-controls', '.dsh-comfyui-assistant-toggle'])
-    console.log(`settings.png: ${String(settings.width * REGION_SCALE)}x${String(settings.height * REGION_SCALE)} (2x region)`)
-    await browser.click(`${settingsSelector} .dsh-comfyui-icon`)
-    await browser.waitFor(`document.querySelector('${settingsSelector}') === null`, { label: 'the settings sheet to close', timeout: 5000 })
+    await browser.screenshot(join(options.out, 'settings.png'))
+    console.log('settings.png: server settings')
+    await browser.click('[data-tool="canvas"]')
+    await browser.waitFor(`document.querySelector('${settingsSelector}') === null`, { label: 'the settings page to close', timeout: 5000 })
 
     if (state.workflowLoaded && state.managed) {
       let promptId = ''
@@ -508,14 +473,14 @@ async function main() {
         console.warn(`run skipped: ${error instanceof Error ? error.message : String(error)}`)
       }
       if (promptId !== '') {
-        await clickVisibleButton(browser, 'Latest run')
+        await browser.click('[data-tool="latest-run"]')
         try {
           await browser.waitFor(`document.querySelector('.dsh-comfyui-run-sheet a[download] img')?.naturalWidth > 0`, { label: 'the completed output preview', timeout: RUN_TIMEOUT_MS })
           await browser.move(200, 700)
           await sleep(900)
-          const latest = await captureRegion(browser, join(options.out, 'latest-run.png'), ['.dsh-comfyui-run-sheet', '.dsh-comfyui-bar-controls'])
+          await browser.screenshot(join(options.out, 'latest-run.png'))
           state.latestRun = true
-          console.log(`latest-run.png: ${String(latest.width * REGION_SCALE)}x${String(latest.height * REGION_SCALE)} (2x region)`)
+          console.log('latest-run.png: run outputs')
         } catch (error) {
           console.warn(`latest-run.png skipped: ${error instanceof Error ? error.message : String(error)}`)
         }
@@ -551,4 +516,3 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     return 1
   })
 }
-

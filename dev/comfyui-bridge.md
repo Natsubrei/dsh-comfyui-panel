@@ -49,9 +49,11 @@ In the workflow store at `app.extensionManager.workflow`, `path` identifies the 
 
 For modified-dot debugging, call `tab.changeTracker.captureCanvasState()`. The frontend also calls it on `mouseup` and `keyup`. Its comparison ignores node `order` and `extra.ds`. A wildcard slot (`*`) resolved during load can mark an opened workflow modified.
 
-## Library
+## Workbench pages
 
-Library → Open in new tab passes a cloned UI workflow to `loadGraphData(graph, true, false, null)`. It verifies a newly active path and that all previous paths remain open, frames the graph and waits for an accepted sync. In a disposable desk, edit a temporary tab, import a local JSON, save it to DSH and open a copy. Switch back and verify the first tab still has the edit. Check that preview alone leaves the tab list and revision unchanged.
+Switching pages keeps the editor iframe at its original size with `visibility: hidden` and `inert`. After a frontend upgrade, verify that switching to **Models** and back preserves the same iframe document, socket, draft, and camera.
+
+On **Workflows** and **Discover**, **Open in new tab** passes a cloned UI workflow to `loadGraphData(graph, true, false, null)`. It verifies a newly active path and that all previous paths remain open, frames the graph and waits for an accepted sync. In a disposable desk, edit a temporary tab, import a local JSON, save it to DSH and open a copy. Switch back and verify the first tab still has the edit. Check that preview alone leaves the tab list and revision unchanged.
 
 Inputs use the `LoadImage` combo on `/object_info/LoadImage`. Upload and output reuse post `image`, `type=input`, `overwrite=false` to `/upload/image` and display the returned filename. Verify a same-name upload, add a `LoadImage` and check its image widget and preview. Verify a run with a nested output folder copies the original through `/view`. Model folders and relative names come from `/models` and `/models/{folder}`. Check a nonempty category and a filename filter after an upgrade.
 
@@ -61,7 +63,7 @@ ComfyUI sends execution events to the client associated with the queued prompt. 
 
 The parent subscribes to the editor’s `api` `EventTarget` and forwards run events to the Host. It resubscribes when that object changes after a reload. A second WebSocket with the same client id would replace the editor connection. `mapApiEvent` normalizes `executing` (a node id), `status` (queue state), and the other event bodies. Runtime failures carry a `node_id` in `execution_error`, including the copy in history.
 
-**Latest run** uses `/history/{prompt_id}` from the Host tracker. Saved files come from `outputs[*].images`, `gifs`, and `videos`. A preview fetches `/view` with `filename`, `subfolder`, `type=output`, and `preview=webp`. Download uses the same route without the preview parameter. Videos, including `SaveVideo` results stored in `images`, are downloaded without a preview.
+**Outputs** uses `/history/{prompt_id}` from the Host tracker. Saved files come from `outputs[*].images`, `gifs`, and `videos`. A preview fetches `/view` with `filename`, `subfolder`, `type=output`, and `preview=webp`. Download uses the same route without the preview parameter. Videos, including `SaveVideo` results stored in `images`, are downloaded without a preview.
 
 `comfyui_workflow_check` reads `/object_info/{class}` for each active node type. An HTTP 200 empty object means that class is not installed. Model lists come from combo inputs on known core loaders.
 
@@ -71,6 +73,6 @@ The parent subscribes to the editor’s `api` `EventTarget` and forwards run eve
 2. Serialize a panned graph. Confirm `extra.ds` is present and pan and zoom leave the Host revision unchanged. Verify initial framing with a populated graph and no toast with an empty graph.
 3. In a scratch workflow, connect compatible slots with `comfyui_edit` and inspect all four endpoint fields on the input’s link. Verify that incompatible slots report a failed edit.
 4. Open a saved workflow and a temporary tab. Check `openWorkflows`, which tab `isActive` reports, and whether switching repaints the canvas and preserves edits. Verify the save prompt for a dirty file and the active tab after closing its neighbor.
-5. Queue a real run from the model and inspect the editor and Host progress for the same prompt. Open **Latest run**, check its preview, and download an original PNG. For an execution error, verify that the sheet reports the node and the exception. Follow the [manual panel checks](panel-check.md#manual-checks).
+5. Queue a real run from the model and inspect the editor and Host progress for the same prompt. Open **Outputs**, check its preview, and download an original PNG. For an execution error, verify that the page reports the node and the exception. Follow the [manual panel checks](panel-check.md#manual-checks).
 
 If a member moved, search the installed frontend’s `comfyui_frontend_package/static/assets/` bundle by symbol. In 1.61.13, `isGraphReady`, `graphToPrompt`, `rootGraph`, and `loadGraphData` are in `app-*.js`, the workflow store (`openWorkflows`, `getWorkflowByPath`, `saveWorkflow`, `activeState`) and `comfyAPI.app.app` are reached through `AgentPanelRoot-*.js` and the app shim, and the save dialog is in `dialogService-*.js`. Bundle hashes vary between builds. For minified files, inspect a small slice around the matching symbol instead of printing the entire line.

@@ -13,8 +13,8 @@ Use the full `dsh web:` launch address, or pass the signed browser cookie as `na
 
 | Layer | Checks |
 | --- | --- |
-| Page | Sidebar entry, composer layout, pointer and keyboard resizing, collapse and width restoration, model and permission labels, settings sheet. |
-| Editor | Editor startup, accepted sync, socket id, graph counts, tabs, viewport changes, widget revision, initial framing, and synthetic execution events reaching the toolbar. |
+| Page | Sidebar entry, composer layout, pointer and keyboard resizing, collapse and width restoration, model and permission labels, page navigation, Settings, and keyboard focus. |
+| Editor | Editor startup, accepted sync, socket id, graph counts, tabs, iframe continuity across pages, viewport changes, widget revision, initial framing, and synthetic execution events reaching the toolbar. |
 | Desk | Current session id, transcript, and New switching to a different session. New runs last because it remounts the editor. |
 
 The check uses a blank draft, creating one if needed. It edits a widget and clicks **New**, so reserve `--reuse-session` for a session you deliberately prepared. It writes screenshots and `report.txt` to `.ui-out/` and exits non-zero on a failed check. For a real run and model reply, follow the [manual checks](../../dev/panel-check.md#manual-checks).

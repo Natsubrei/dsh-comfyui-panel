@@ -37,7 +37,6 @@ window.__ModuleLoader__.load({
     const COMMAND_RESULT_URL = '/api/comfyui/commands/result'
     const SERVICE_URL = '/api/comfyui/service'
     const DOCK_ID = 'dsh-comfyui-assistant'
-    const SETTINGS_ID = 'dsh-comfyui-settings'
     const DOCK_HANDLE_WIDTH = 12
     const DOCK_DEFAULT_WIDTH = 336
     const DOCK_MIN_WIDTH = 280
@@ -49,14 +48,17 @@ window.__ModuleLoader__.load({
     const en = {
       askLibrary: 'Ask Assistant', draftCheck: 'Help me check these workflow dependencies against my installed models. Suggest alternatives before making changes.',
       draftModel: 'Use this installed model in the current workflow', sourceOnly: 'Open the source for other formats', tooLarge: 'Over 12 MB',
-      exploreCivitai: 'Explore popular workflows on Civitai →', canvasHint: 'Checks node types and supported model loaders. A successful check does not guarantee a run.',
-      library: 'Library', local: 'Workflows', discover: 'Civitai', inputs: 'Inputs', outputs: 'Outputs', models: 'Models',
+      canvas: 'Canvas', discoverNav: 'Discover', myFlows: 'My workflows', findFlows: 'Discover workflows', checkTitle: 'Workflow preview',
+      inputTitle: 'Input images', outputTitle: 'Run outputs', modelTitle: 'Installed models', serverTitle: 'Server settings',
+      directories: 'Directories', serverControls: 'ComfyUI server', localHint: 'Workflows saved in DSH and ComfyUI', outputHint: 'Run history and original files for this session',
+      exploreCivitai: 'Explore Civitai', canvasHint: 'Checks node types and supported model loaders. A successful check does not guarantee a run.',
+      local: 'Workflows', discover: 'Civitai', inputs: 'Inputs', outputs: 'Outputs', models: 'Models',
       findLocal: 'Filter workflows', findOnline: 'Search Civitai workflows', search: 'Search', filterFiles: 'Filter filenames',
       selectFile: 'Import JSON / ZIP', uploadInput: 'Upload image', checkCanvas: 'Check current canvas',
       fileLimit: 'Choose a workflow up to 12 MB or an input image up to 20 MB.',
       emptyLocal: 'Import a workflow or explore Civitai. DSH slots and ComfyUI files appear here.',
       emptyInputs: 'Upload a PNG, JPEG or WebP, or copy an image from Outputs.',
-      noMatches: 'No matches. Try a different search or category.', moreResults: 'Load more', sourcePage: 'Source ↗',
+      noMatches: 'No matches. Try a different search or category.', moreResults: 'Load more', sourcePage: 'Source',
       byDownloads: 'Most downloaded', byRating: 'Highest rated', byDate: 'Newest', sortBy: 'Sort by',
       downloads: 'downloads', likes: 'likes', checkFlow: 'Preview', backList: 'Back to results',
       checkClear: 'No missing nodes or models detected', checkMissing: 'Missing dependencies', checkUnknown: 'Some dependencies could not be verified',
@@ -85,15 +87,14 @@ window.__ModuleLoader__.load({
       syncedAt: 'synced {{time}}',
       syncPending: 'syncing…',
       notRunning: 'ComfyUI is not running',
-      notRunningHint: 'Click Start in the toolbar above. The editor appears when the server is ready.',
-      notRunningPick: 'Open ComfyUI, or choose its folder in Settings and click Start in the toolbar above.',
+      notRunningHint: 'Click Start to launch ComfyUI. The editor appears when the server is ready.',
+      notRunningPick: 'Open ComfyUI, or choose its folder in Settings and click Start.',
       installHint: 'No ComfyUI yet?',
       installLink: 'Install it',
       editorStalled: 'The editor did not load',
       editorStalledHint: 'The server is responding, but the editor did not finish loading.',
       noSession: 'No session',
-      stats: '{{nodes}} nodes · {{links}} links',
-      statsTitle: '{{nodes}} nodes · {{links}} links · rev {{revision}}',
+      oneNode: '1 node', nodeCount: '{{n}} nodes', oneLink: '1 link', linkCount: '{{n}} links',
       editorLoading: 'Loading the editor…',
       bridgeUnavailable: 'ComfyUI did not expose its editor API. Check that the panel is served from /comfyui/.',
       syncFailed: 'Could not send the workflow to the Host.',
@@ -104,7 +105,6 @@ window.__ModuleLoader__.load({
       runSeconds: '{{seconds}}s',
       runFailed: 'Run failed',
       runInterrupted: 'Run interrupted',
-      latestRun: 'Latest run',
       runLoading: 'Checking the latest run…',
       runReadFailed: 'Could not read the latest run. Retrying…',
       runEmpty: 'Run this workflow in the editor or ask the assistant to run it.',
@@ -152,7 +152,6 @@ window.__ModuleLoader__.load({
       serverNotOwned: 'Not managed by this plugin',
       serverPick: 'Pick the ComfyUI folder, then start it here.',
       settings: 'Settings',
-      close: 'Close',
       barRunning: 'Server online',
       barExternal: 'External',
       barStopped: 'Stopped',
@@ -224,14 +223,17 @@ window.__ModuleLoader__.load({
     const zh = {
       askLibrary: '询问助手', draftCheck: '帮我核对这些工作流依赖和本机模型，先建议替代方案，暂时不要修改。',
       draftModel: '在当前工作流中使用这个已安装的模型', sourceOnly: '其他格式，请前往原页', tooLarge: '超过 12 MB',
-      exploreCivitai: '去 Civitai 发现热门工作流 →', canvasHint: '检查节点类型和支持的模型加载器。实际运行仍可能受其他依赖、显存等因素影响。',
-      library: '资源库', local: '工作流', discover: 'Civitai', inputs: '输入', outputs: '输出', models: '模型',
+      canvas: '画布', discoverNav: '发现', myFlows: '我的工作流', findFlows: '发现工作流', checkTitle: '工作流预检',
+      inputTitle: '输入图片', outputTitle: '运行输出', modelTitle: '已安装模型', serverTitle: '服务设置',
+      directories: '文件目录', serverControls: 'ComfyUI 服务', localHint: '保存在 DSH 和 ComfyUI 中的工作流', outputHint: '当前会话的运行记录与输出原件',
+      exploreCivitai: '浏览 Civitai', canvasHint: '检查节点类型和支持的模型加载器。实际运行仍可能受其他依赖、显存等因素影响。',
+      local: '工作流', discover: 'Civitai', inputs: '输入', outputs: '输出', models: '模型',
       findLocal: '筛选本地工作流', findOnline: '搜索 Civitai 工作流', search: '搜索', filterFiles: '按文件名筛选',
       selectFile: '导入 JSON / ZIP', uploadInput: '上传图片', checkCanvas: '检查当前画布',
       fileLimit: '工作流最大 12 MB，输入图片最大 20 MB。',
       emptyLocal: '可以导入文件，或到 Civitai 找工作流。这里会显示 DSH 槽位和 ComfyUI 文件。',
       emptyInputs: '上传 PNG、JPEG 或 WebP，也可以从「输出」复制图片到这里。',
-      noMatches: '没有匹配结果，试试其他关键词或分类。', moreResults: '加载更多', sourcePage: '原页 ↗',
+      noMatches: '没有匹配结果，试试其他关键词或分类。', moreResults: '加载更多', sourcePage: '原页',
       byDownloads: '下载最多', byRating: '评分最高', byDate: '最新发布', sortBy: '排序方式',
       downloads: '次下载', likes: '人点赞', checkFlow: '预检', backList: '返回列表',
       checkClear: '未发现缺失的节点或模型', checkMissing: '缺少依赖', checkUnknown: '部分依赖无法确认',
@@ -260,15 +262,14 @@ window.__ModuleLoader__.load({
       syncedAt: '已同步 {{time}}',
       syncPending: '同步中…',
       notRunning: 'ComfyUI 未运行',
-      notRunningHint: '点击上方工具栏的「启动」，服务就绪后即可打开编辑器。',
-      notRunningPick: '请先打开 ComfyUI，也可以在上方工具栏的「设置」里选择目录，再点击「启动」。',
+      notRunningHint: '点击「启动」，服务就绪后即可打开编辑器。',
+      notRunningPick: '请先打开 ComfyUI，也可以在「设置」里选择目录，再点击「启动」。',
       installHint: '还没装 ComfyUI？',
       installLink: '安装方式',
       editorStalled: '编辑器没有加载出来',
       editorStalledHint: 'ComfyUI 服务有响应，但编辑器未完成加载。',
       noSession: '无会话',
-      stats: '{{nodes}} 个节点 · {{links}} 条连线',
-      statsTitle: '{{nodes}} 个节点 · {{links}} 条连线 · rev {{revision}}',
+      oneNode: '1 个节点', nodeCount: '{{n}} 个节点', oneLink: '1 条连线', linkCount: '{{n}} 条连线',
       editorLoading: '正在加载编辑器…',
       bridgeUnavailable: 'ComfyUI 没有暴露编辑器 API。请确认面板是通过 /comfyui/ 同源加载的。',
       syncFailed: '工作流未能发送到 Host。',
@@ -277,7 +278,6 @@ window.__ModuleLoader__.load({
       runSeconds: '{{seconds}} 秒',
       runFailed: '运行失败',
       runInterrupted: '运行已中断',
-      latestRun: '最近运行',
       runLoading: '正在查看最近运行…',
       runReadFailed: '暂时读不到最近运行，正在重试…',
       runEmpty: '在编辑器中运行工作流，或请助手运行。',
@@ -325,7 +325,6 @@ window.__ModuleLoader__.load({
       serverNotOwned: '不归本插件管理',
       serverPick: '选好 ComfyUI 目录后，在这里启动它。',
       settings: '设置',
-      close: '关闭',
       barRunning: '服务在线',
       barExternal: '外部运行',
       barStopped: '未启动',
@@ -398,7 +397,7 @@ window.__ModuleLoader__.load({
     const CSS = `
       .dsh-comfyui-panel {
         grid-area: 2 / 1;
-        display: flex; flex-direction: column; min-width: 0; min-height: 0;
+        display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0;
         container-type: inline-size;
         color: inherit;
         background: transparent;
@@ -406,9 +405,9 @@ window.__ModuleLoader__.load({
       }
       .dsh-comfyui-bar {
         grid-area: 1 / 1 / 2 / -1;
-        display: grid; grid-template-columns: minmax(148px, 1fr) minmax(0, max-content) auto;
+        display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(140px, 1fr) auto;
         align-items: center; gap: 6px 8px;
-        min-height: 52px; padding: 2px 0 6px;
+        min-height: 56px; padding: 2px 0 8px;
         box-sizing: border-box;
         color: var(--ink);
         font-size: 13px; line-height: 18px;
@@ -419,13 +418,11 @@ window.__ModuleLoader__.load({
       }
       .dsh-comfyui-bar-mark {
         display: grid; place-items: center; flex: 0 0 auto;
-        width: 34px; height: 34px; border-radius: var(--r-md);
-        border: 1px solid var(--line);
-        background: var(--surface); color: var(--ink);
+        width: 30px; height: 34px; color: var(--ink);
       }
       .dsh-comfyui-bar-title h1 {
         margin: 0;
-        font-size: 21px; line-height: 26px; font-weight: 650; letter-spacing: -.025em;
+        font-size: 16px; line-height: 22px; font-weight: 650; letter-spacing: -.025em;
       }
       .dsh-comfyui-bar-title div { min-width: 0; }
       .dsh-comfyui-bar-title h1, .dsh-comfyui-bar-title p {
@@ -453,44 +450,50 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-state-chip[data-tone="ok"] { --state-color: var(--dsw-alias-state-success-primary); }
       .dsh-comfyui-state-chip[data-tone="warn"] { --state-color: var(--dsw-alias-state-warn-primary); }
       .dsh-comfyui-state-chip[data-tone="error"] { --state-color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-actions {
-        display: flex; align-items: center; gap: 2px;
-        padding: 3px;
-        border: 1px solid var(--line); border-radius: 12px;
-        background: var(--surface);
+      .dsh-comfyui-nav {
+        display: flex; align-items: center; gap: 3px; padding: 3px; min-width: 0;
+        background: var(--surface); border: 1px solid var(--line); border-radius: 13px;
       }
-      .dsh-comfyui-bar .dsh-comfyui-button {
-        height: 32px; padding: 0 10px; border-radius: 8px;
-        color: var(--ink); font-weight: 500; white-space: nowrap;
+      .dsh-comfyui-nav button, .dsh-comfyui-page .dsh-comfyui-button, .dsh-comfyui-assistant-toggle {
+        display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+        font: inherit; font-weight: 500; border: 0; cursor: pointer; border-radius: 9px;
       }
-      .dsh-comfyui-bar [data-action="start"]:not(:disabled) { background: var(--primary); color: var(--on-primary); }
-      .dsh-comfyui-bar [data-action="start"]:hover:not(:disabled) { background: var(--primary-hover); }
-      .dsh-comfyui-bar .dsh-comfyui-button[data-active="true"] {
-        background: var(--active);
+      .dsh-comfyui-nav button {
+        padding: 0 12px; height: 35px; background: transparent; color: var(--ink2); white-space: nowrap;
       }
-      .dsh-comfyui-bar .dsh-comfyui-button[data-active="true"]:hover {
-        background: var(--hover);
-      }
-      .dsh-comfyui-bar .dsh-comfyui-button:disabled { color: var(--ink2); }
-      .dsh-comfyui-bar-sep { width: 1px; height: 16px; flex: 0 0 auto; margin: 0 3px; background: var(--line); }
+      .dsh-comfyui-nav button svg { flex: none; }
+      .dsh-comfyui-nav button:hover { background: var(--hover); color: var(--ink); }
+      .dsh-comfyui-nav button[aria-current] { background: var(--primary); color: var(--on-primary); font-weight: 600; }
+      .dsh-comfyui-nav button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
       .dsh-comfyui-bar .dsh-comfyui-assistant-toggle {
-        display: inline-flex; align-items: center; justify-content: center;
-        width: 38px; height: 38px; padding: 0;
-        border: 1px solid var(--line); background: var(--surface);
+        width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); background: var(--surface);
       }
-      .dsh-comfyui-assistant-toggle[aria-expanded="true"] {
-        box-shadow: inset 0 0 0 1px var(--line);
+      .dsh-comfyui-bar .dsh-comfyui-assistant-toggle[aria-expanded="true"] { background: var(--active); color: var(--ink); }
+      .dsh-comfyui-bar [data-action="cancel"] { color: var(--dsw-alias-state-error-primary); padding-inline: 6px; }
+      @container (max-width: 1190px) {
+        .dsh-comfyui-nav button { padding-inline: 8px; gap: 5px; }
+        .dsh-comfyui-bar-title { gap: 6px; }
       }
-      @container (max-width: 850px) {
-        .dsh-comfyui-bar { grid-template-columns: minmax(0, 1fr) auto; }
-        .dsh-comfyui-bar-controls { grid-area: 2 / 1 / 3 / -1; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
-        .dsh-comfyui-bar .dsh-comfyui-assistant-toggle { grid-area: 1 / 2; }
-        .dsh-comfyui-actions { margin-inline-start: auto; }
+      @container (max-width: 1050px) {
+        .dsh-comfyui-bar { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) auto; }
+        .dsh-comfyui-nav { grid-area: 2 / 1 / 3 / -1; }
+        .dsh-comfyui-nav button { flex: 1; }
       }
-      @container (max-width: 540px) {
-        .dsh-comfyui-bar .dsh-comfyui-button:not(.dsh-comfyui-assistant-toggle) { padding-inline: 8px; }
-        .dsh-comfyui-bar-sep { display: none; }
-        .dsh-comfyui-actions { flex-wrap: wrap; min-width: 0; }
+      @container (max-width: 660px) {
+        .dsh-comfyui-nav { gap: 1px; }
+        .dsh-comfyui-nav button { flex-direction: column; gap: 3px; height: 46px; padding: 0 2px; font-size: 11px; line-height: 14px; }
+        .dsh-comfyui-bar-title p { font-size: 11px; }
+        .dsh-comfyui-status { align-items: flex-end; flex-direction: column; gap: 1px; }
+        .dsh-comfyui-status .dsh-comfyui-preview-link { display: none; }
+        .dsh-comfyui-state-chip { min-height: 22px; padding-inline: 7px; font-size: 11px; }
+        .dsh-comfyui-bar-controls { max-width: 44cqw; }
+        .dsh-comfyui-status > span { max-width: 100%; box-sizing: border-box; }
+      }
+      @container (max-width: 380px) {
+        .dsh-comfyui-nav { flex-wrap: wrap; }
+        .dsh-comfyui-nav button { flex: 1 0 21%; flex-direction: row; height: 34px; }
+        .dsh-comfyui-nav button svg { display: none; }
+        .dsh-comfyui-bar-mark { display: none; }
       }
       .dsh-comfyui-visually-hidden {
         position: absolute; width: 1px; height: 1px; overflow: hidden;
@@ -507,6 +510,7 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-state { font-weight: 600; }
       .dsh-comfyui-run { color: var(--ink2); font-variant-numeric: tabular-nums; }
       .dsh-comfyui-run[data-tone="error"] { color: var(--dsw-alias-state-error-primary); font-weight: 500; }
+      .dsh-comfyui-preview-link { display: flex; padding: 0; border: 0; background: none; cursor: pointer; }
       .dsh-comfyui-preview {
         width: 26px; height: 20px; flex: 0 0 auto;
         object-fit: cover; border-radius: 5px;
@@ -532,14 +536,12 @@ window.__ModuleLoader__.load({
         background: var(--primary-hover, var(--dsw-alias-button-primary-hover));
         color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
       }
-      .dsh-comfyui-icon {
-        width: 24px; padding: 0;
-        display: inline-flex; align-items: center; justify-content: center;
-      }
       .dsh-comfyui-button:focus-visible {
         outline: 1px solid var(--dsw-alias-brand-primary);
         outline-offset: 2px;
       }
+      .dsh-comfyui-stage, .dsh-comfyui-page { grid-area: 2 / 1; min-width: 0; min-height: 0; }
+      .dsh-comfyui-stage[inert] { visibility: hidden; }
       .dsh-comfyui-stage {
         position: relative;
         flex: 1 1 auto; min-height: 0; display: flex;
@@ -630,90 +632,97 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-state-error-primary);
         border-color: var(--dsw-alias-state-error-primary);
       }
-      .dsh-comfyui-sheets {
-        position: absolute; inset: 0; z-index: 3;
-        display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-        align-items: start; justify-items: end;
-        padding: 10px;
-        pointer-events: none;
+      .dsh-comfyui-page {
+        display: flex; flex-direction: column; gap: 18px; overflow: auto; overscroll-behavior: contain;
+        padding: clamp(16px, 3.2cqw, 40px); border: 1px solid var(--line); border-radius: var(--r-lg);
+        background: var(--surface); color: var(--ink); font-size: 14px; line-height: 20px;
+        overflow-wrap: anywhere; container-type: inline-size;
       }
-      .dsh-comfyui-sheet {
-        z-index: 1;
-        box-sizing: border-box;
-        display: flex; flex-direction: column; gap: 14px;
-        width: min(420px, 100%); max-height: 100%; min-height: 0;
-        overflow: auto; overscroll-behavior: contain;
-        padding: 16px;
-        border: 1px solid var(--line);
-        border-radius: var(--r-lg);
-        background: var(--surface);
-        box-shadow: var(--dsw-elevation-soft);
-        color: var(--ink);
-        font-size: 13px; line-height: 19px;
-        pointer-events: auto;
+      .dsh-comfyui-page-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+      .dsh-comfyui-page-head h2 { margin: 0; font-size: 24px; font-weight: 650; line-height: 32px; letter-spacing: -.025em; }
+      .dsh-comfyui-page-head p { margin: 4px 0 0; color: var(--ink2); font-size: 13px; }
+      .dsh-comfyui-page .dsh-comfyui-button { font-size: 13px; color: var(--ink); background: var(--hover); min-height: 36px; }
+      .dsh-comfyui-page .dsh-comfyui-button:hover:not(:disabled) { background: var(--active); }
+      .dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]:enabled) {
+        background: var(--primary); color: var(--on-primary);
       }
-      .dsh-comfyui-sheet-head {
-        display: flex; align-items: center; gap: 8px;
-        margin: -4px 0 0; padding-bottom: 8px;
-        border-bottom: 1px solid var(--line);
+      .dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]):hover:enabled {
+        background: var(--primary-hover); color: var(--on-primary);
       }
-      .dsh-comfyui-sheet-head strong { flex: 1 1 auto; font-size: 15px; font-weight: 600; }
-      .dsh-comfyui-sheet-head .dsh-comfyui-button { width: 32px; font-size: 19px; }
-      .dsh-comfyui-settings-backdrop { position: absolute; inset: 0; pointer-events: auto; }
+      .dsh-comfyui-settings-sheet > *, .dsh-comfyui-run-sheet > * { width: min(100%, 880px); margin-inline: auto; box-sizing: border-box; }
+      .dsh-comfyui-server-card {
+        display: grid; gap: 18px; padding: clamp(14px, 2.4cqw, 24px); grid-template-columns: minmax(0, 1fr);
+        border: 1px solid var(--line); border-radius: var(--r-lg);
+      }
+      .dsh-comfyui-server-card strong { font-size: 16px; font-weight: 600; }
+      .dsh-comfyui-server-card .dsh-comfyui-input { height: 40px; font-size: 14px; }
       .dsh-comfyui-sheet-saved { color: var(--dsw-alias-state-success-primary); font-size: 12px; line-height: 16px; }
       .dsh-comfyui-sheet-body { display: flex; flex-direction: column; gap: 10px; }
-      .dsh-comfyui-bar [data-tool="library"] { display: flex; align-items: center; gap: 6px; }
-      .dsh-comfyui-library {
-        width: min(700px, 100%); max-height: min(100%, 780px); gap: 12px;
-        container-type: inline-size; overflow-wrap: anywhere;
-      }
-      .dsh-comfyui-library .dsh-comfyui-sheet-head { border: 0; padding: 0; }
-      .dsh-comfyui-library .dsh-comfyui-sheet-head strong { font-size: 18px; letter-spacing: -.02em; }
-      .dsh-comfyui-library-nav, .dsh-comfyui-library-row {
-        display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0;
-      }
-      .dsh-comfyui-library-nav {
-        padding: 3px; gap: 2px; background: var(--hover); border-radius: 10px;
-      }
-      .dsh-comfyui-library-nav button { flex: 1 0 auto; padding-inline: 10px; }
-      .dsh-comfyui-library-nav button[aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+      .dsh-comfyui-library-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; min-width: 0; }
+      form.dsh-comfyui-library-row { padding-block: 4px 16px; border-bottom: 1px solid var(--line); }
       .dsh-comfyui-library-row > :is(input, strong) { min-width: 100px; flex: 1 1 150px; }
       .dsh-comfyui-library select, .dsh-comfyui-library input {
-        height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; font: inherit;
+        height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; font: inherit;
         color: var(--ink); background: var(--surface); max-width: 100%; box-sizing: border-box;
       }
       .dsh-comfyui-library :focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
-      .dsh-comfyui-library .dsh-comfyui-button { min-height: 32px; border-radius: 8px; }
-      .dsh-comfyui-library .dsh-comfyui-button[data-primary="true"] { color: var(--on-primary); background: var(--primary); padding: 0 12px; }
-      .dsh-comfyui-library .dsh-comfyui-button:disabled { opacity: .55; }
-      .dsh-comfyui-library-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow: auto; overscroll-behavior: contain; min-height: 0; }
-      .dsh-comfyui-library-list[data-kind="inputs"] { grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr)); }
-      .dsh-comfyui-library-list[data-kind="search"] { grid-template-columns: repeat(auto-fill, minmax(min(272px, 100%), 1fr)); }
-      .dsh-comfyui-library-item {
-        display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px;
-        min-width: 0; padding: 10px; font-size: 13px; line-height: 18px;
+      .dsh-comfyui-library-list {
+        display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 14px;
+        overflow: auto; overscroll-behavior: contain; min-height: min(160px, 40%); padding: 1px;
       }
-      .dsh-comfyui-library-item:hover { border-color: var(--ink2); }
-      .dsh-comfyui-library-item > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
+      .dsh-comfyui-library-list[data-kind="local"] { grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); }
+      .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) {
+        grid-template-columns: repeat(auto-fill, minmax(min(218px, 100%), 1fr));
+      }
+      .dsh-comfyui-library-list > :is(p, button) { grid-column: 1 / -1; }
+      .dsh-comfyui-library-list:not([data-kind]) { min-height: 0; }
+      .dsh-comfyui-library-result details { margin-top: 8px; }
+      .dsh-comfyui-library-result summary { cursor: pointer; }
+      .dsh-comfyui-library-item {
+        display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 14px;
+        min-width: 0; padding: 16px; font-size: 14px; line-height: 20px;
+      }
+      .dsh-comfyui-library-item:is(:hover, :focus-within) { border-color: color-mix(in srgb, var(--ink2) 60%, var(--line)); }
+      .dsh-comfyui-library-item > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 5px; }
       .dsh-comfyui-library-item strong { font-weight: 600; user-select: text; }
-      .dsh-comfyui-library-item img { width: 86px; height: 112px; object-fit: cover; border-radius: 7px; background: var(--hover); }
-      .dsh-comfyui-library-item a { color: var(--ink2); text-decoration: none; font-size: 12px; }
+      .dsh-comfyui-art {
+        flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px;
+        color: var(--dsw-alias-brand-primary); background: color-mix(in srgb, currentColor 9%, var(--surface));
+      }
+      .dsh-comfyui-library-item a { display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); text-decoration: none; font-size: 12px; }
       .dsh-comfyui-library-item a:hover { text-decoration: underline; }
-      .dsh-comfyui-library-item .dsh-comfyui-button, .dsh-comfyui-reuse { background: var(--hover); padding: 0 10px; }
-      .dsh-comfyui-library-item .dsh-comfyui-button:hover { background: var(--active); }
-      .dsh-comfyui-library-list[data-kind="models"] article { flex-wrap: wrap; }
+      .dsh-comfyui-library-list[data-kind="models"] { gap: 0; }
+      .dsh-comfyui-library-list[data-kind="models"] article { border-width: 0 0 1px; border-radius: 0; padding: 14px 0; flex-wrap: wrap; }
       .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: min(150px, 100%); }
+      .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) article { flex-direction: column; align-items: stretch; padding: 12px; }
+      .dsh-comfyui-library-list[data-kind="inputs"] img { width: 100%; height: 182px; object-fit: contain; border-radius: 9px; background: var(--hover); }
+      .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-art { position: relative; width: 100%; height: auto; aspect-ratio: 1.35; overflow: hidden; }
+      .dsh-comfyui-library-list[data-kind="search"] strong {
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+      }
+      .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-art {
+        background-image: radial-gradient(color-mix(in srgb, currentColor 15%, transparent) 1px, transparent 1px);
+        background-size: 14px 14px;
+      }
+      .dsh-comfyui-library-list[data-kind="search"] img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
+      .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-library-row { min-height: 36px; margin-top: auto; padding-top: 10px; justify-content: space-between; }
       .dsh-comfyui-library-result .dsh-comfyui-button { margin-top: 8px; background: var(--surface); }
-      .dsh-comfyui-library-list[data-kind="inputs"] article { flex-direction: column; align-items: stretch; }
-      .dsh-comfyui-library-list[data-kind="inputs"] img { width: 100%; height: 120px; object-fit: contain; }
-      .dsh-comfyui-library-result { padding: 12px; border-radius: 10px; background: var(--hover); }
+      .dsh-comfyui-library-result { padding: 20px; border-radius: 10px; background: var(--hover); }
       .dsh-comfyui-library-result[data-status="clear"] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, var(--surface)); }
       .dsh-comfyui-library-result[data-status="missing"] { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--surface)); }
       .dsh-comfyui-library-result p { margin: 6px 0 0; }
-      .dsh-comfyui-reuse { width: 100%; margin-top: 5px; font-size: 12px; }
-      @container (max-width: 360px) {
-        .dsh-comfyui-library-item img { width: 58px; height: 85px; }
-        .dsh-comfyui-library-nav button { padding-inline: 6px; }
+      .dsh-comfyui-reuse { width: 100%; margin-top: 8px; }
+      @container (min-width: 365px) and (max-width: 480px) {
+        .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .dsh-comfyui-library-list[data-kind="search"] article { padding: 9px; font-size: 13px; line-height: 18px; }
+        .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-button { padding-inline: 8px; }
+      }
+      @container (max-width: 480px) {
+        .dsh-comfyui-library-item { padding: 12px; gap: 8px; }
+        .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: calc(100% - 52px); }
+        .dsh-comfyui-library-list[data-kind="local"] .dsh-comfyui-art { display: none; }
+        .dsh-comfyui-page-head h2 { font-size: 20px; line-height: 26px; }
+        .dsh-comfyui-library-row > input[type="search"] { flex-basis: 100%; }
       }
       .dsh-comfyui-run-result {
         align-self: flex-start;
@@ -729,7 +738,7 @@ window.__ModuleLoader__.load({
         overflow-wrap: anywhere; user-select: all;
       }
       .dsh-comfyui-run-images {
-        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
         gap: 10px; margin: 0; padding: 0; list-style: none;
       }
       .dsh-comfyui-run-images li { min-width: 0; }
@@ -743,10 +752,10 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-run-image:hover { border-color: var(--dsw-alias-brand-primary); }
       .dsh-comfyui-run-image:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
       .dsh-comfyui-run-image img {
-        width: 100%; height: 124px; object-fit: contain;
+        width: 100%; height: 210px; object-fit: contain;
         border-radius: 6px; background: var(--card);
       }
-      .dsh-comfyui-run-images li:only-child img { height: 176px; }
+      .dsh-comfyui-run-images li:only-child img { height: clamp(200px, 50vh, 540px); }
       .dsh-comfyui-run-file {
         display: flex; align-items: baseline; justify-content: space-between;
         gap: 8px; min-width: 0;
@@ -780,9 +789,9 @@ window.__ModuleLoader__.load({
       }
       .dsh-comfyui-check input { margin: 0; accent-color: var(--dsw-alias-brand-primary); }
       .dsh-comfyui-sheet-foot {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        display: flex; align-items: center; flex-wrap: wrap; gap: 16px;
       }
-      .dsh-comfyui-sheet-foot .dsh-comfyui-button { height: 34px; padding: 0 14px; border-radius: 8px; }
+      .dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: auto; height: 36px; padding: 0 14px; border-radius: 8px; }
       .dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; font-size: 12px; line-height: 17px; overflow-wrap: anywhere; }
       .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; }
       .dsh-comfyui-sheet-hint { color: var(--ink2); }
@@ -930,7 +939,7 @@ window.__ModuleLoader__.load({
         text-align: left;
       }
       .dsh-comfyui-dock-card-head:disabled { cursor: default; }
-      .dsh-comfyui-dock-card-mark { flex: 0 0 auto; color: var(--ink3); font-size: 10px; }
+      .dsh-comfyui-dock-card-mark { display: inline-flex; flex: 0 0 auto; color: var(--ink3); font-size: 10px; }
       .dsh-comfyui-dock-card-name {
         flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
@@ -1128,7 +1137,7 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-send {
         width: 32px; height: 32px; flex: 0 0 auto;
         display: grid; place-items: center;
-        border: 0; border-radius: 8px; padding: 0; cursor: pointer;
+        border: 0; border-radius: 50%; padding: 0; cursor: pointer;
         background: var(--primary); color: var(--on-primary);
       }
       .dsh-comfyui-send:not(:disabled):hover { background: var(--primary-hover); }
@@ -1140,13 +1149,7 @@ window.__ModuleLoader__.load({
     `
 
     /**
-     * Turn the bridge status plus the service snapshot into what the top bar
-     * shows: one status label, one tone, and the lifecycle buttons that fit it.
-     *
-     * Start/Stop/Restart live here because they are the clicks this panel
-     * exists for; the Server form is configuration only. Keeping the rule in a
-     * pure function means the interesting part (which button, enabled or not,
-     * and why) is covered by test/client-ops.mjs instead of only by eye.
+     * Keep the toolbar status and the server controls on Settings in sync.
      */
     function barPlan({ status, service, busy = false, dir = '', t }) {
       const known = service !== null && service !== undefined
@@ -1190,7 +1193,7 @@ window.__ModuleLoader__.load({
 
       // One fixed set of controls, always in the same order and always present:
       // what changes is whether a button can be pressed, never whether it is
-      // there, so the bar never changes width under the pointer.
+      // there, so controls stay in place under the pointer.
       const canStart = known && !busy && !healthy && !starting && !needDir
       const canStop = known && owned && !busy && (state === 'running' || starting)
       const whyNotStart = () => {
@@ -1210,7 +1213,7 @@ window.__ModuleLoader__.load({
         if (state === 'running') return t('serverNotOwned')
         return t('serverStopped')
       }
-      const actions = [
+      const actions = /** @type {const} */ ([
         {
           action: 'start',
           label: t('serverStart'),
@@ -1223,7 +1226,7 @@ window.__ModuleLoader__.load({
           disabled: !canStop,
           title: canStop ? t('serverStop') : whyNotStop(),
         },
-      ]
+      ])
 
       return { tone, label, chipTitle, actions, healthy, owned }
     }
@@ -1288,7 +1291,7 @@ window.__ModuleLoader__.load({
      * is already on or this failure is something else.
      * @param {{ settings?: { cpuMode?: boolean }, lastError?: string | null } | null | undefined} service - the supervisor snapshot.
      * @param {(key: string) => string} t - the locale.
-     * @param {string} key - which sentence: the card points at Settings, the sheet points at the checkbox.
+     * @param {string} key - which sentence: the card points at Settings, the settings page points at the checkbox.
      * @returns {string}
      */
     function cpuModeFix(service, t, key) {
@@ -1385,10 +1388,10 @@ window.__ModuleLoader__.load({
      * stalled editor offers Reload. The markup follows `overlayPlan`, so
      * `test/client-ops.mjs` can render it without a browser.
      *
-     * @param {{ stage: any, t: (key: string) => string, onReload: () => void }} props - the plan, the locale, and the recovery action a stalled editor needs.
+     * @param {{ stage: any, t: (key: string) => string, onReload: () => void, onRecover: () => void, startDisabled: boolean }} props - the plan, the locale, and the recovery action a stalled editor needs.
      * @returns {any} the overlay, or `null` when the editor is up.
      */
-    function StageOverlay({ stage, t, onReload }) {
+    function StageOverlay({ stage, t, onReload, onRecover, startDisabled }) {
       if (stage.stage === 'none') return null
       if (stage.stage === 'loading' || stage.stage === 'starting') {
         return h('div', { className: 'dsh-comfyui-overlay' },
@@ -1429,47 +1432,74 @@ window.__ModuleLoader__.load({
           typeof stage.log === 'string' && stage.log !== ''
             ? h('code', { className: 'dsh-comfyui-empty-log' }, stage.log)
             : null,
-          stopped ? null : h('div', { className: 'dsh-comfyui-empty-actions' },
+          h('div', { className: 'dsh-comfyui-empty-actions' },
             h('button', {
               className: 'dsh-comfyui-button',
               'data-variant': 'primary',
               type: 'button',
-              onClick: onReload,
-            }, t('reload')),
+              onClick: stopped ? onRecover : onReload,
+              disabled: stopped && stage.canStart && startDisabled,
+            }, t(stopped ? (stage.canStart ? 'serverStart' : 'settings') : 'reload')),
           ),
         ),
       )
     }
 
-    /**
-     * The panel's own toolbar: state, the two lifecycle commands, Settings,
-     * and Cancel while a prompt runs. Flat, because every control here is one
-     * click away from what it does — a second click to open a menu costs more
-     * than the pixels it saves.
-     *
-     * @param {object} props - the stats, the run, the plan, and the handlers.
-     * @returns {any} the bar.
-     */
-    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, serviceOpen, runOpen, libraryOpen, assistantOpen, onSheet, onAction, onCancel, onToggleAssistant, t }) {
-      const counts = t('stats')
-        .replace('{{nodes}}', String(stats.nodes))
-        .replace('{{links}}', String(stats.links))
+    const pages = {
+      canvas: 'canvas', library: 'local', civitai: 'discoverNav', inputs: 'inputs',
+      'latest-run': 'outputs', models: 'models', server: 'settings',
+    }
+    const symbols = {
+      canvas: 'M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1ZM10 6.5h4a3.5 3.5 0 0 1 3.5 3.5v4',
+      library: 'M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18',
+      civitai: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM16 8l-2.3 5.7L8 16l2.3-5.7Z',
+      inputs: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 17l5-5 4 4 4-5 5 5M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z',
+      'latest-run': 'M3 12a9 9 0 1 0 2.6-6.4L3 8m0-5v5h5m4-1v5l3.5 2',
+      models: 'M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
+      server: 'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+      assistant: 'M5 3.5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM15 4v16',
+      external: 'M14 4h6v6m0-6-9 9m-1-8H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4',
+      back: 'M14.5 5 7.5 12l7 7', right: 'm9 5 7 7-7 7', down: 'm5 9 7 7 7-7',
+      send: 'M21 3 3 10.5l7 3.5 3.5 7L21 3Zm0 0L10 14',
+      upload: 'M12 16V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+      search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
+      start: 'M6 4v16l14-8Z', stop: 'M5 5h14v14H5Z',
+    }
+    /** @param {keyof typeof symbols} name @param {number} [size] */
+    function icon(name, size = 17) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: symbols[name] }))
+    }
+
+    /** @param {(key: string) => string} t @param {{nodes: number, links: number}} graph */
+    function graphCounts(t, { nodes, links }) {
+      return [t(nodes === 1 ? 'oneNode' : 'nodeCount').replace('{{n}}', String(nodes)),
+        t(links === 1 ? 'oneLink' : 'linkCount').replace('{{n}}', String(links))].join(' · ')
+    }
+
+    /** @param {object} props - the current page, graph, run, and handlers. */
+    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, onPage, onEscape, onCancel, onToggleAssistant, t }) {
+      const counts = graphCounts(t, stats)
       const name = typeof stats.name === 'string' ? stats.name : ''
       // Revision stays in the tooltip alongside the synced graph name.
-      const statTitle = t('statsTitle')
-        .replace('{{nodes}}', String(stats.nodes))
-        .replace('{{links}}', String(stats.links))
-        .replace('{{revision}}', String(stats.revision))
+      const statTitle = `${counts} · rev ${stats.revision}`
       const canCancel = run !== null && run !== undefined
         && run.status === 'running'
         && typeof run.promptId === 'string' && run.promptId.length > 0
-      return h('header', { className: 'dsh-comfyui-bar' },
+      return h('header', { className: 'dsh-comfyui-bar', onKeyDown: onEscape },
         h('div', { className: 'dsh-comfyui-bar-title' },
           h('span', { className: 'dsh-comfyui-bar-mark' }, h(PanelIcon, { size: 22 })),
           h('div', null,
             h('h1', { title: name || undefined }, name || t('title')),
-            syncAt > 0 ? h('p', { title: statTitle }, [name === '' ? '' : t('title'), counts, syncLabel].filter(Boolean).join(' · ')) : null,
+            syncAt > 0 ? h('p', { title: statTitle }, [page === 'canvas' ? (name ? t('title') : '') : t('canvas'), counts, syncLabel].filter(Boolean).join(' · ')) : null,
           ),
+        ),
+        h('nav', { className: 'dsh-comfyui-nav', 'aria-label': t('title') },
+          ...Object.entries(pages).map(([id, key]) => h('button', {
+            key: id, type: 'button', 'data-tool': id, ref: id === 'canvas' ? canvasButton : undefined,
+            'aria-current': page === id ? 'page' : undefined, title: id === 'civitai' ? t('findOnline') : t(key),
+            onClick: () => onPage(id),
+          }, icon(/** @type {keyof typeof pages} */ (id)), h('span', null, t(key)))),
         ),
         h('div', { className: 'dsh-comfyui-bar-controls' },
           h('div', { className: 'dsh-comfyui-status', title: plan.chipTitle },
@@ -1482,66 +1512,15 @@ window.__ModuleLoader__.load({
               'data-tone': run?.status === 'error' || run?.cancel === 'failed' ? 'error' : undefined,
               title: filesTitle === '' ? runText : filesTitle,
             }, runText),
-            previewUrl ? h('img', {
-              className: 'dsh-comfyui-preview',
-              src: previewUrl,
-              alt: '',
-              title: previewTitle,
-            }) : null,
+            previewUrl ? h('button', {
+              type: 'button', className: 'dsh-comfyui-preview-link', 'aria-label': t('outputs'),
+              title: previewTitle || t('outputs'), onClick: () => onPage('latest-run'),
+            }, h('img', { className: 'dsh-comfyui-preview', src: previewUrl, alt: '', title: previewTitle })) : null,
           ),
-          h('div', { className: 'dsh-comfyui-actions' },
-            plan.actions.map(action => h('button', {
-              key: action.action,
-              className: 'dsh-comfyui-button',
-              'data-action': action.action,
-              type: 'button',
-              disabled: action.disabled,
-              title: action.title,
-              onClick: () => onAction(action.action),
-            }, action.label)),
-            h('span', { className: 'dsh-comfyui-bar-sep', 'aria-hidden': 'true' }),
-            h('button', {
-              className: 'dsh-comfyui-button',
-              'data-active': serviceOpen ? 'true' : 'false',
-              'data-tool': 'server',
-              type: 'button',
-              title: t('settings'),
-              'aria-haspopup': 'dialog',
-              'aria-expanded': serviceOpen,
-              'aria-controls': serviceOpen ? SETTINGS_ID : undefined,
-              onClick: event => onSheet('settings', event.currentTarget),
-            }, t('settings')),
-            h('button', {
-              className: 'dsh-comfyui-button',
-              'data-active': runOpen ? 'true' : 'false',
-              'data-tool': 'latest-run',
-              type: 'button',
-              'aria-haspopup': 'dialog',
-              'aria-expanded': runOpen,
-              title: t('latestRun'),
-              onClick: event => onSheet('run', event.currentTarget),
-              onKeyDown: event => {
-                if (!runOpen || event.key !== 'Escape') return
-                event.stopPropagation()
-                onSheet('run', event.currentTarget)
-              },
-            }, t('latestRun')),
-            h('button', {
-              className: 'dsh-comfyui-button', type: 'button', 'data-tool': 'library',
-              'data-active': libraryOpen ? 'true' : 'false', 'aria-haspopup': 'dialog', 'aria-expanded': libraryOpen,
-              onClick: event => onSheet('library', event.currentTarget),
-            }, h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', stroke: 'currentColor', fill: 'none', strokeWidth: 1.4, 'aria-hidden': true },
-              h('path', { d: 'M2 2.5h4v11H2zM8 2v12m2-11 3.8 10.5' })), t('library')),
-            canCancel ? h('span', { key: 'sep', className: 'dsh-comfyui-bar-sep', 'aria-hidden': 'true' }) : null,
-            canCancel ? h('button', {
-              key: 'cancel',
-              className: 'dsh-comfyui-button',
-              'data-action': 'cancel',
-              type: 'button',
-              disabled: run.cancel === 'busy',
-              onClick: onCancel,
-            }, cancelLabel(run, t)) : null,
-          ),
+          canCancel ? h('button', {
+            className: 'dsh-comfyui-button', 'data-action': 'cancel', type: 'button',
+            disabled: run.cancel === 'busy', onClick: onCancel,
+          }, cancelLabel(run, t)) : null,
         ),
         h('button', {
           type: 'button',
@@ -1552,15 +1531,7 @@ window.__ModuleLoader__.load({
           'aria-label': t('assistant'),
           title: t('assistant'),
           onClick: onToggleAssistant,
-        },
-          h('svg', {
-            width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none',
-            stroke: 'currentColor', strokeWidth: 1.2, 'aria-hidden': 'true',
-          },
-            h('rect', { x: 1.5, y: 1.5, width: 13, height: 13, rx: 1 }),
-            h('path', { d: 'M10.5 1.5v13' }),
-          ),
-        ),
+        }, icon('assistant', 19)),
         // The browser check reads these attributes without parsing localized text.
         h('span', {
           className: 'dsh-comfyui-stats dsh-comfyui-visually-hidden',
@@ -1633,7 +1604,8 @@ window.__ModuleLoader__.load({
             event.target.value = ''
             if (file) onFile(file)
           },
-        }), libraryButton(label, () => ref.current?.click(), busy),
+        }), h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-primary': true,
+          onClick: () => ref.current?.click(), disabled: busy }, icon('upload'), label),
       )
     }
 
@@ -1676,20 +1648,21 @@ window.__ModuleLoader__.load({
       const types = deps && [...new Set(deps.missingNodes.map(item => item.type))]
       return h(React.Fragment, null,
         h('div', { className: 'dsh-comfyui-library-row' },
-          h('button', { type: 'button', autoFocus: true, className: 'dsh-comfyui-button', onClick: onBack }, `← ${t('backList')}`), h('strong', null, selection.canvas ? t('checkCanvas') : entry.name),
+          h('button', { type: 'button', autoFocus: true, 'data-back': true, className: 'dsh-comfyui-button', onClick: onBack }, icon('back'), t('backList')),
           selection.files.length > 1 ? h('select', { 'aria-label': t('chooseEntry'), value: index,
             onChange: e => { setReport(null); setIndex(Number(e.target.value)) }, disabled: busy },
           selection.files.map((item, i) => h('option', { key: i, value: i }, item.name))) : null,
         ),
+        pageHeading(entry.name, t('checkTitle')),
         feedback,
         !report ? (busy ? null : libraryButton(t('retry'), check)) : h(React.Fragment, null,
           h('div', { className: 'dsh-comfyui-library-list' },
             h('div', { className: 'dsh-comfyui-library-result', 'data-status': deps.status },
               h('strong', null, t(deps.status === 'clear' ? 'checkClear' : deps.status === 'missing' ? 'checkMissing' : 'checkUnknown')),
-              h('p', null, t('stats').replace('{{nodes}}', report.nodes).replace('{{links}}', report.links)),
+              h('p', null, graphCounts(t, report)),
               deps.status === 'clear' ? null : libraryButton(t('askLibrary'), () => onDraft(dependencyDraft(t, entry, deps))),
               types.length ? h('p', null, t('missingTypes'), ' · ', types.join(', ')) : null,
-              ...deps.missingModels.map(item => h('p', { key: `${item.nodeId}-${item.input}` },
+              ...deps.missingModels.map(item => h('div', { key: `${item.nodeId}-${item.input}` },
                 t('missingFiles'), ` · #${item.nodeId} ${item.value}`,
                 item.candidates.length ? h('details', { open: deps.missingModels.length === 1 }, h('summary', null, t('installedOptions')), item.candidates.join(', ')) : null)),
               deps.unverified.length ? h('details', null, h('summary', null, `${t('unchecked')} (${deps.unverified.length})`),
@@ -1709,14 +1682,19 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function WorkflowBrowser({ t, sessionId, online, onOpen, readCanvas, canvasName, onDraft, onDiscover }) {
+    function WorkflowBrowser({ t, sessionId, online, onOpen, readCanvas, canvasName, onDraft, discovery, heading }) {
       const { run, busy, feedback, setError } = useLibraryTask(t)
-      const [query, setQuery] = useState('')
-      const [sort, setSort] = useState('Most Downloaded')
-      const [result, setResult] = useState(null)
+      // Retain public search results when comparing a workflow with installed models.
+      const previous = online ? discovery.current : null
+      const [query, setQuery] = useState(previous?.query ?? '')
+      const [sort, setSort] = useState(previous?.sort ?? 'Most Downloaded')
+      const [result, setResult] = useState(previous?.result ?? null)
       const [selection, setSelection] = useState(null)
       const list = useRef(null)
-      const scroll = useRef(0)
+      const scroll = useRef(previous?.scroll ?? 0)
+      useLayoutEffect(() => () => {
+        if (online) discovery.current = { query, sort, result, scroll: selection ? scroll.current : list.current?.scrollTop }
+      }, [online, query, sort, result, selection])
       const trigger = useRef(null)
       const request = (args, signal, file = undefined) => libraryRequest(sessionId, args, signal, file)
       const search = (next = false, order = sort) => run(async signal => {
@@ -1725,7 +1703,7 @@ window.__ModuleLoader__.load({
         setResult({ ...data, query: term, items: next ? [...result.items, ...data.items] : data.items })
         if (!next && list.current) list.current.scrollTop = 0
       })
-      useEffect(() => { void search() }, [])
+      useEffect(() => { if (!result) void search() }, [])
       const choose = (loadFiles, canvas = false) => {
         trigger.current = document.activeElement
         void run(async signal => {
@@ -1747,18 +1725,20 @@ window.__ModuleLoader__.load({
       }
       return h(React.Fragment, null,
         h('div', { style: { display: selection ? 'none' : 'contents' } },
+          heading,
           h('form', { className: 'dsh-comfyui-library-row', onSubmit: e => { e.preventDefault(); void search() } },
-            h('input', { type: 'search', autoFocus: true, value: query, maxLength: 120, placeholder: t(online ? 'findOnline' : 'findLocal'),
+            h('input', { type: 'search', value: query, maxLength: 120, placeholder: t(online ? 'findOnline' : 'findLocal'),
               'aria-label': t(online ? 'findOnline' : 'findLocal'), onChange: e => setQuery(e.target.value) }),
             online ? h(React.Fragment, null,
               h('select', { 'aria-label': t('sortBy'), value: sort, onChange: e => { setSort(e.target.value); void search(false, e.target.value) } },
                 ...[['Most Downloaded', 'byDownloads'], ['Highest Rated', 'byRating'], ['Newest', 'byDate']].map(([value, label]) => h('option', { key: value, value }, t(label)))),
-              h('button', { className: 'dsh-comfyui-button', 'data-primary': true, type: 'submit' }, t('search')),
-            ) : libraryButton(t('checkCanvas'), () => choose(() => [{ name: canvasName || t('title'), workflow: readCanvas() }], true), busy),
+              h('button', { className: 'dsh-comfyui-button', type: 'submit' }, icon('search'), t('search')),
+            ) : h('button', { className: 'dsh-comfyui-button', type: 'button', 'data-check-canvas': true, disabled: busy,
+              onClick: () => choose(() => [{ name: canvasName || t('title'), workflow: readCanvas() }], true),
+            }, icon('canvas'), t('checkCanvas')),
             h(FilePicker, { label: t('selectFile'), images: false, onFile: pick, busy }),
           ),
           feedback,
-          online ? null : libraryButton(t('exploreCivitai'), onDiscover),
           result?.warning ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t('localWarning')) : null,
           !result && !busy ? libraryButton(t('retry'), () => search()) : null,
           h('div', { ref: list, className: 'dsh-comfyui-library-list', 'data-kind': online ? 'search' : 'local' },
@@ -1767,21 +1747,22 @@ window.__ModuleLoader__.load({
               const supported = item.format && item.sizeKB * 1024 <= 12_000_000
               const info = online ? [item.author, item.base, item.format] : [item.source === 'slot' ? 'DSH' : 'ComfyUI']
               return h('article', { key: `${index}-${item.versionId ?? item.name}`, className: 'dsh-comfyui-library-item' },
-                item.thumbnail ? h('img', { src: item.thumbnail, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', crossOrigin: 'anonymous', onError: e => { e.target.hidden = true } }) : null,
-                h('div', null, h('strong', null, item.name),
+                h('span', { className: 'dsh-comfyui-art', 'aria-hidden': true }, icon('canvas', online ? 36 : 20),
+                  item.thumbnail ? h('img', { src: item.thumbnail, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', crossOrigin: 'anonymous', onError: e => { e.target.hidden = true } }) : null),
+                h('div', null, h('strong', { title: item.name }, item.name),
                   h('span', { className: 'dsh-comfyui-sheet-hint' }, info.filter(Boolean).join(' · ')),
                   online ? h('span', { className: 'dsh-comfyui-sheet-hint' }, `${item.downloads.toLocaleString()} ${t('downloads')} · ${item.likes.toLocaleString()} ${t('likes')}`) : null,
                   online ? h('div', { className: 'dsh-comfyui-library-row' },
                     supported ? libraryButton(t('checkFlow'), () => choose(async signal => (await request({ action: 'download', versionId: item.versionId }, signal)).files.map(file => ({ ...file, versionId: item.versionId }))), busy)
                       : h('span', { className: 'dsh-comfyui-sheet-hint' }, t(item.format ? 'tooLarge' : 'sourceOnly')),
-                    h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer' }, t('sourcePage')),
+                    h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer' }, t('sourcePage'), icon('external', 14)),
                   ) : null,
                 ),
                 online ? null : libraryButton(t('checkFlow'), () => choose(() => [item]), busy),
               )
             }),
+            result?.nextCursor ? libraryButton(t('moreResults'), () => search(true), busy) : null,
           ),
-          result?.nextCursor ? libraryButton(t('moreResults'), () => search(true), busy) : null,
         ),
         selection ? h(WorkflowPreview, { t, sessionId, selection, onBack: () => setSelection(null), onOpen, onDraft,
           onSaved: (name, nodes) => { if (!online) setResult(current => ({ ...current, items: [{ name, nodes, source: 'slot' }, ...(current?.items ?? [])] })) },
@@ -1815,15 +1796,15 @@ window.__ModuleLoader__.load({
             data.categories.map(name => h('option', { key: name, value: name }, name))) : null,
           h('input', { type: 'search', value: query, maxLength: 120, placeholder: t('filterFiles'), 'aria-label': t('filterFiles'),
             onChange: event => setQuery(event.target.value) }),
-          h('button', { className: 'dsh-comfyui-button', type: 'submit' }, t('search')),
+          h('button', { className: 'dsh-comfyui-button', type: 'submit', 'data-primary': !images }, icon('search'), t('search')),
           images ? h(FilePicker, { images, busy, label: t('uploadInput'), onFile: upload }) : null,
         ),
-        h('p', { className: 'dsh-comfyui-sheet-hint' }, t(images ? 'inputHint' : 'modelHint')),
         feedback, notice ? h('span', { role: 'status', className: 'dsh-comfyui-sheet-saved' }, notice) : null,
         data && !data.items.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t(images && !query ? 'emptyInputs' : 'noMatches')) : null,
         h('div', { className: 'dsh-comfyui-library-list', 'data-kind': images ? 'inputs' : 'models' },
           data?.items.map(name => h('article', { className: 'dsh-comfyui-library-item', key: name },
             images ? h('img', { src: `${PANEL_URL}view?${new URLSearchParams({ type: 'input', filename: name, preview: 'webp' })}`, loading: 'lazy', alt: '' }) : null,
+            images ? null : h('span', { className: 'dsh-comfyui-art' }, icon('models', 20)),
             h('div', null, h('strong', null, name)),
             images ? null : libraryButton(t('askLibrary'), () => onDraft(`${t('draftModel')} ${JSON.stringify({ folder: data.folder, name })}`)),
             images ? libraryButton(t('addImage'), () => run(() => addImage(name)), busy)
@@ -1832,28 +1813,29 @@ window.__ModuleLoader__.load({
                 else setError(t('copyFailed'))
               }),
           )),
+          data?.nextOffset != null ? libraryButton(t('moreResults'), () => search(data.folder, true), busy) : null,
         ),
-        data?.nextOffset != null ? libraryButton(t('moreResults'), () => search(data.folder, true), busy) : null,
       )
     }
 
-    function LibrarySheet({ t, sessionId, onClose, onOpen, readCanvas, addImage, canvasName, onDraft }) {
-      const [tab, setTab] = useState('local')
-      return h('section', { className: 'dsh-comfyui-sheet dsh-comfyui-library', role: 'dialog', 'aria-label': t('library'),
-        onKeyDown: event => {
-          if (event.key !== 'Escape') return
-          event.stopPropagation()
-          onClose()
-        },
-      },
-        h('div', { className: 'dsh-comfyui-sheet-head' }, h('strong', null, t('library')),
-          h('button', { className: 'dsh-comfyui-button dsh-comfyui-icon', type: 'button', 'aria-label': t('close'), onClick: onClose }, '×')),
-        h('nav', { className: 'dsh-comfyui-library-nav', 'aria-label': t('library') },
-          ...['local', 'discover', 'inputs', 'outputs', 'models'].map(key => h('button', { type: 'button', key, 'data-section': key,
-            className: 'dsh-comfyui-button', 'aria-pressed': tab === key, onClick: () => setTab(key) }, t(key)))),
-        tab === 'outputs' ? h(LatestRunSheet, { sessionId, t, onClose, embedded: true })
-          : ['inputs', 'models'].includes(tab) ? h(ResourceBrowser, { key: tab, t, sessionId, images: tab === 'inputs', addImage, onDraft })
-            : h(WorkflowBrowser, { key: tab, t, sessionId, online: tab === 'discover', readCanvas, onOpen, canvasName, onDraft, onDiscover: () => setTab('discover') }),
+    /** Shared page headings keep the search controls and status messages in the same place. */
+    function pageHeading(title, subtitle = '', actions = null) {
+      return h('header', { className: 'dsh-comfyui-page-head' },
+        h('div', null, h('h2', null, title), subtitle ? h('p', null, subtitle) : null), actions)
+    }
+
+    function LibraryPage({ page, t, sessionId, onOpen, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery }) {
+      const [title, hint] = {
+        inputs: ['inputTitle', 'inputHint'], models: ['modelTitle', 'modelHint'],
+        civitai: ['findFlows', 'discover'], library: ['myFlows', 'localHint'],
+      }[page]
+      const heading = pageHeading(t(title), t(hint), page === 'library' ? h('button', {
+        className: 'dsh-comfyui-button', type: 'button', onClick: onDiscover,
+      }, icon('civitai'), t('exploreCivitai')) : null)
+      return h('section', { className: 'dsh-comfyui-page dsh-comfyui-library', 'aria-label': t(title) },
+        ['inputs', 'models'].includes(page)
+          ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === 'inputs', addImage, onDraft }))
+          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', readCanvas, onOpen, canvasName, onDraft, discovery, heading }),
       )
     }
 
@@ -1921,8 +1903,8 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** @param {{sessionId: string, t: (key: string) => string, onClose: () => void, embedded?: boolean}} props */
-    function LatestRunSheet({ sessionId, t, onClose, embedded = false }) {
+    /** @param {{sessionId: string, t: (key: string) => string}} props */
+    function OutputsPage({ sessionId, t }) {
       const { run, busy, feedback } = useLibraryTask(t)
       const [copied, setCopied] = useState('')
       const [promptId, setPromptId] = useState('')
@@ -1977,26 +1959,8 @@ window.__ModuleLoader__.load({
             }),
           }),
       )
-      if (embedded) return h('div', { className: 'dsh-comfyui-library-list' }, content)
-      return h('div', {
-        className: 'dsh-comfyui-sheet dsh-comfyui-run-sheet',
-        role: 'dialog',
-        'aria-label': t('latestRun'),
-        onKeyDown: event => {
-          if (event.key !== 'Escape') return
-          event.stopPropagation()
-          onClose()
-        },
-      },
-        h('div', { className: 'dsh-comfyui-sheet-head' },
-          h('strong', null, t('latestRun')),
-          h('button', {
-            className: 'dsh-comfyui-button dsh-comfyui-icon', type: 'button',
-            autoFocus: true, 'aria-label': t('close'), onClick: onClose,
-          }, '\u00d7'),
-        ),
-        content,
-      )
+      return h('section', { className: 'dsh-comfyui-page dsh-comfyui-run-sheet', 'aria-label': t('outputs') },
+        pageHeading(t('outputTitle'), t('outputHint')), content)
     }
 
     /**
@@ -3701,16 +3665,9 @@ window.__ModuleLoader__.load({
       const serviceDraftRef = useRef({ loaded: false })
       const lastServiceHealthRef = useRef(null)
       const [service, setService] = useState(null)
-      const [sheet, setSheet] = useState(null)
-      const sheetTriggerRef = useRef(/** @type {HTMLButtonElement | null} */ (null))
-      const serviceOpen = sheet === 'settings'
-      const runOpen = sheet === 'run'
-      const libraryOpen = sheet === 'library'
-      useLayoutEffect(() => {
-        // Returning to a compact desk can restore its previously open Assistant.
-        // A sheet open beside it would then cover that overlay, so close either one.
-        if (compact && assistantOpen && sheet !== null) setSheet(null)
-      }, [compact, assistantOpen, sheet])
+      const [page, setPage] = useState('canvas')
+      const canvasButton = useRef(/** @type {HTMLButtonElement | null} */ (null))
+      const discovery = useRef(null)
       const [serviceCwd, setServiceCwd] = useState('')
       const [serviceInputDir, setServiceInputDir] = useState('')
       const [serviceOutputDir, setServiceOutputDir] = useState('')
@@ -3718,7 +3675,7 @@ window.__ModuleLoader__.load({
       const [serviceCpuMode, setServiceCpuMode] = useState(false)
       const [serviceBusy, setServiceBusy] = useState(false)
       /**
-       * What the dialog last told the reader: an error, or the save that
+       * Feedback from the latest settings request, either an error, or the save that
        * landed. Null until one of them happens.
        */
       const [serviceNote, setServiceNote] = useState(
@@ -4316,17 +4273,22 @@ window.__ModuleLoader__.load({
         )
       }
 
-      // Server actions and the Settings trigger share the workbench header.
       const plan = barPlan({ status, service, busy: serviceBusy, dir: serviceCwd, t })
       const stage = overlayPlan({ status, service, bootSeconds, dir: serviceCwd, t })
       const dir = serviceCwd.trim()
       const notOwnedHint = plan.healthy && !plan.owned ? t('serverExternalHint') : ''
-      const dirHint = !plan.healthy && dir === '' ? t('serverPick') : ''
+      const dirHint = dir === '' ? t('serverDirHint') : ''
       const severity = service !== null && service.controllerError !== null && service.controllerError !== undefined
       const cpuAdvice = cpuModeFix(service, t, 'serverCpuModeFixHere')
-      const closeSheet = () => {
-        setSheet(null)
-        sheetTriggerRef.current?.focus()
+      const navigate = next => {
+        if (compact && assistantOpen) onToggleAssistant()
+        setPage(next)
+        if (next === 'canvas') canvasButton.current?.focus()
+      }
+      const onEscape = event => {
+        if (page === 'canvas' || event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+        event.stopPropagation()
+        navigate('canvas')
       }
       /** A checkbox in the settings footer: label, state, and a note reset. */
       const footerCheck = (checked, onChange, label, title) =>
@@ -4342,35 +4304,23 @@ window.__ModuleLoader__.load({
           }),
           h('span', null, label),
         )
-      const serviceDialog = h('div', {
-        className: 'dsh-comfyui-sheet dsh-comfyui-settings-sheet',
-        id: SETTINGS_ID,
-        role: 'dialog',
-        'aria-label': t('settings'),
-        onKeyDown: event => {
-          if (event.key !== 'Escape') return
-          event.stopPropagation()
-          closeSheet()
-        },
+      const settingsPage = page === 'server' && h('section', {
+        className: 'dsh-comfyui-page dsh-comfyui-settings-sheet', 'aria-label': t('settings'),
       },
-        h('div', { className: 'dsh-comfyui-sheet-head' },
-          h('strong', null, t('settings')),
-          // Beside the title, where a save is answered, and only for a moment:
-          // the dialog stays open and the note must not keep saying it.
-          serviceNote?.tone === 'ok'
-            ? h('span', { className: 'dsh-comfyui-sheet-saved' }, serviceNote.text)
-            : null,
-          h('button', {
-            className: 'dsh-comfyui-button dsh-comfyui-icon',
-            type: 'button',
-            title: t('close'),
-            'aria-label': t('close'),
-            autoFocus: true,
-            onClick: closeSheet,
-          }, '\u00d7'),
-        ),
-        h('div', { className: 'dsh-comfyui-sheet-body' },
+        pageHeading(t('serverTitle')),
+        h('div', { className: 'dsh-comfyui-server-card' },
+          h('div', { className: 'dsh-comfyui-library-row' },
+            h('strong', null, t('serverControls')),
+            h('span', { className: 'dsh-comfyui-sheet-hint' }, plan.chipTitle),
+            ...plan.actions.map(action => h('button', {
+              key: action.action, className: 'dsh-comfyui-button', 'data-action': action.action, type: 'button',
+              disabled: action.disabled, title: action.title, onClick: () => { void serviceAction(action.action) },
+            }, icon(action.action, 15), action.label)),
+          ),
           notOwnedHint === '' ? null : h('div', { className: 'dsh-comfyui-sheet-hint' }, notOwnedHint),
+        ),
+        h('div', { className: 'dsh-comfyui-server-card' },
+          h('strong', null, t('directories')),
           h('label', { className: 'dsh-comfyui-field' },
             h('span', null, t('serverDir')),
             h('input', {
@@ -4421,7 +4371,7 @@ window.__ModuleLoader__.load({
             : null,
           severity ? h('div', { className: 'dsh-comfyui-sheet-message' }, String(service.controllerError)) : null,
           // The failure card already says why the start failed. Repeating the
-          // log here pushes Run on CPU below the fold; the sheet only names the
+          // log here pushes Run on CPU below the fold; the settings page only names the
           // checkbox when that failure is a missing CUDA build.
           cpuAdvice === '' ? null : h('div', { className: 'dsh-comfyui-sheet-hint' },
             cpuAdvice, ' ',
@@ -4436,6 +4386,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-comfyui-sheet-foot' },
           footerCheck(serviceAutoStart, setServiceAutoStart, t('serverAutoStart')),
           footerCheck(serviceCpuMode, setServiceCpuMode, t('serverCpuMode'), t('serverCpuModeHint')),
+          serviceNote?.tone === 'ok' ? h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, serviceNote.text) : null,
           h('button', {
             className: 'dsh-comfyui-button',
             'data-variant': 'primary',
@@ -4457,26 +4408,14 @@ window.__ModuleLoader__.load({
           filesTitle,
           run,
           plan,
-          serviceOpen,
-          runOpen,
-          libraryOpen,
-          assistantOpen,
-          t,
-          onToggleAssistant: () => {
-            if (compact && !assistantOpen) setSheet(null)
-            onToggleAssistant()
-          },
-          onSheet: (name, button) => {
-            if (compact && assistantOpen) onToggleAssistant()
-            sheetTriggerRef.current = button
-            setSheet(current => current === name ? null : name)
-          },
-          onAction: action => { void serviceAction(action) },
+          page, canvasButton, onPage: navigate, onEscape,
+          assistantOpen, onToggleAssistant, t,
           onCancel: () => { void cancelRun() },
         }),
-        h('div', { className: 'dsh-comfyui-panel' },
+        h('div', { className: 'dsh-comfyui-panel', onKeyDown: onEscape },
           message === '' ? null : h('div', { className: 'dsh-comfyui-notice', 'data-tone': status === 'error' ? 'error' : 'info' }, message),
-          h('div', { className: 'dsh-comfyui-stage' },
+          // Keep the editor at its real size. React 18 forwards inert only as a string attribute.
+          h('div', { className: 'dsh-comfyui-stage', inert: page === 'canvas' ? undefined : 'inert' },
             h('iframe', {
               key: frameKey,
               ref: iframeRef,
@@ -4498,48 +4437,42 @@ window.__ModuleLoader__.load({
             h(StageOverlay, {
               stage,
               t,
-              onReload: reload,
+              onReload: reload, startDisabled: plan.actions[0].disabled,
+              onRecover: () => stage.canStart ? void serviceAction('start') : navigate('server'),
             }),
             notice === null ? null : h('div', { className: 'dsh-comfyui-toast' }, notice.text),
-            sheet === null ? null : h('div', { className: 'dsh-comfyui-sheets' },
-              serviceOpen || libraryOpen ? h('div', {
-                className: 'dsh-comfyui-settings-backdrop',
-                'aria-hidden': 'true',
-                onClick: closeSheet,
-              }) : null,
-              serviceOpen ? serviceDialog : null,
-              libraryOpen ? h(LibrarySheet, {
-                key: sessionId, sessionId, t, onClose: closeSheet, canvasName: stats.name,
-                onDraft: text => { setSheet(null); onDraft(text) },
-                readCanvas: () => {
-                  const app = readApp()
-                  const graph = app?.rootGraph ?? app?.graph
-                  if (!graph?.serialize) throw new Error(t('editorNeeded'))
-                  return graph.serialize()
-                },
-                onOpen: async workflow => {
-                  const app = readApp()
-                  if (!app) throw new Error(t('editorNeeded'))
-                  await openLibraryCopy(app, workflow, async () => (await pushNow(true)).hostRevision != null, t('tabFailed'))
-                  if (sheetTriggerRef.current?.dataset.tool === 'library') closeSheet()
-                },
-                addImage: async name => {
-                  const app = readApp()
-                  if (!app) throw new Error(t('editorNeeded'))
-                  const bounds = nodeBounds(app.rootGraph ?? app.graph)
-                  const pos = bounds ? [bounds.maxX + 80, bounds.minY] : [0, 0]
-                  await applyEdits(app, [{ op: 'add_node', type: 'LoadImage', widgets: { image: name }, pos }], {
-                    liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
-                    sync: async () => (await pushNow(true)).hostRevision ?? null,
-                    onApplied: (_, ids) => flashNodes(app, ids),
-                  })
-                  await frameLoadedGraph(app).catch(() => {})
-                  if (sheetTriggerRef.current?.dataset.tool === 'library') closeSheet()
-                },
-              }) : null,
-              runOpen ? h(LatestRunSheet, { sessionId, t, onClose: closeSheet }) : null,
-            ),
           ),
+          settingsPage,
+          page === 'latest-run' ? h(OutputsPage, { sessionId, t }) : null,
+          ['library', 'civitai', 'inputs', 'models'].includes(page) ? h(LibraryPage, {
+            key: page, page, sessionId, t, canvasName: stats.name, discovery, onDraft,
+            onDiscover: () => navigate('civitai'),
+            readCanvas: () => {
+              const app = readApp()
+              const graph = app?.rootGraph ?? app?.graph
+              if (!graph?.serialize) throw new Error(t('editorNeeded'))
+              return graph.serialize()
+            },
+            onOpen: async workflow => {
+              const app = readApp()
+              if (!app) throw new Error(t('editorNeeded'))
+              await openLibraryCopy(app, workflow, async () => (await pushNow(true)).hostRevision != null, t('tabFailed'))
+              setPage(current => current === page ? 'canvas' : current)
+            },
+            addImage: async name => {
+              const app = readApp()
+              if (!app) throw new Error(t('editorNeeded'))
+              const bounds = nodeBounds(app.rootGraph ?? app.graph)
+              const pos = bounds ? [bounds.maxX + 80, bounds.minY] : [0, 0]
+              await applyEdits(app, [{ op: 'add_node', type: 'LoadImage', widgets: { image: name }, pos }], {
+                liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
+                sync: async () => (await pushNow(true)).hostRevision ?? null,
+                onApplied: (_, ids) => flashNodes(app, ids),
+              })
+              await frameLoadedGraph(app).catch(() => {})
+              setPage(current => current === page ? 'canvas' : current)
+            },
+          }) : null,
         ),
       )
     }
@@ -5536,7 +5469,7 @@ window.__ModuleLoader__.load({
               "aria-expanded": expanded,
               onClick: () => setExpanded(value => !value),
             },
-              h("span", { className: "dsh-comfyui-dock-card-mark", "aria-hidden": "true" }, hasDetail ? (expanded ? "▾" : "▸") : "·"),
+              h("span", { className: "dsh-comfyui-dock-card-mark", "aria-hidden": "true" }, hasDetail ? icon(expanded ? 'down' : 'right', 14) : '·'),
               h("span", { className: "dsh-comfyui-dock-card-name" }, typeof row.name === "string" ? row.name : row.text),
               h("span", { className: "dsh-comfyui-dock-card-status" }, status + timing),
             ),
@@ -5786,9 +5719,11 @@ window.__ModuleLoader__.load({
       }
       const loadOptions = useCallback(async () => {
         const session = deskRemote('session')
+        const models = deskRemote('models')
         const presets = deskRemote('permissionPresets')
         const commands = deskRemote('commands')
-        const catalog = session === null ? null : await remoteCall(() => session.modelCatalog())
+        // Older DSH clients expose the catalog on the session namespace.
+        const catalog = await remoteCall(() => models === null ? session?.modelCatalog() : models.catalog())
         const presetCatalog = presets === null ? null : await remoteCall(() => presets.catalog())
         const listed = sessionId === null || commands === null ? null : await remoteCall(() => commands.list(sessionId))
         // The catalog has no "current". The session projection does: `permissions`
@@ -6233,11 +6168,7 @@ window.__ModuleLoader__.load({
             type: 'submit',
             disabled: busy || draft.trim() === '',
             'aria-label': busy ? t('assistantSending') : t('assistantSend'),
-          }, h('svg', {
-            width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none',
-            stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
-            'aria-hidden': 'true',
-          }, h('path', { d: 'M12 19V5M6 11l6-6 6 6' }))),
+          }, icon('send', 17)),
           slashOpen
             ? h('div', {
               className: 'dsh-comfyui-dock-menu',

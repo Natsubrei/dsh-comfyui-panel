@@ -519,6 +519,8 @@ const stage = (service, extra = {}) => overlayPlan({
     stage: result,
     t: text,
     onReload() {},
+    onRecover() {},
+    startDisabled: false,
     ...extra,
   }))
   const textOf = node => {
@@ -527,21 +529,20 @@ const stage = (service, extra = {}) => overlayPlan({
   }
   const buttons = tree => tree.filter(node => node.type === 'button')
 
-  // Stopped: the title, the reason, and the folder. No buttons — the bar
-  // underneath owns Start and Settings, and a second Start here only asked
-  // which one was the real one.
+  // Start remains directly available on the canvas when the server is stopped.
   {
     const tree = render(stage(stopped))
     assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-title').children[0], en.notRunning)
     assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-hint').children[0], en.notRunningHint)
     assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-note').children[0], '/opt/ComfyUI')
-    assert.equal(buttons(tree).length, 0)
+    assert.equal(textOf(buttons(tree)), en.serverStart)
+    assert.equal(buttons(render(stage(stopped), { startDisabled: true }))[0].props.disabled, true)
     assert.equal(tree.some(node => node.props.className === 'dsh-comfyui-spinner'), false)
   }
 
   // Stopped with no directory: the hint names the folder, offers the official
   // installation page (the one thing that person cannot get from this page),
-  // and there is still no button here.
+  // and a shortcut to choose the folder in Settings.
   {
     const tree = render(stage(stopped, { dir: '' }))
     assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-hint').children[0], en.notRunningPick)
@@ -551,7 +552,7 @@ const stage = (service, extra = {}) => overlayPlan({
     assert.equal(link.props.rel, 'noreferrer')
     assert.equal(textOf(link), en.installLink)
     assert.equal(tree.some(node => node.props.className === 'dsh-comfyui-empty-note'), false)
-    assert.equal(buttons(tree).length, 0)
+    assert.equal(textOf(buttons(tree)), en.settings)
   }
 
   // With a folder already chosen there is nothing to install.
@@ -572,10 +573,10 @@ const stage = (service, extra = {}) => overlayPlan({
     assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-hint').children[0], 'spawn python ENOENT')
     assert.equal(tree.some(node => node.props.children === en.serverCpuModeFix || (node.children ?? []).includes(en.serverCpuModeFix)), false)
     assert.equal(tree.find(node => node.type === 'code').children[0], '/var/log/comfyui.log')
-    assert.equal(textOf(tree[0]), `${en.serverStartFailed}spawn python ENOENT/var/log/comfyui.log`)
+    assert.equal(textOf(tree[0]), `${en.serverStartFailed}spawn python ENOENT/var/log/comfyui.log${en.serverStart}`)
     assert.ok(!textOf(tree[0]).includes('/opt/ComfyUI'))
     assert.ok(tree.some(node => node.props.className === 'dsh-comfyui-empty-card'))
-    assert.equal(buttons(tree).length, 0)
+    assert.equal(textOf(buttons(tree)), en.serverStart)
   }
 
   // A CUDA failure names the exception and points at Run on CPU. The traceback
@@ -2083,14 +2084,9 @@ const stage = (service, extra = {}) => overlayPlan({
       dir: '/opt/ComfyUI',
       t: text,
     }),
-    serviceOpen: false,
+    page: 'canvas',
     t: text,
-    onSync() {},
-    onReload() {},
-    onFit() {},
-    onOpen() {},
-    onService() {},
-    onAction() {},
+    onPage() {},
     onCancel() {},
     ...extra,
   }))
@@ -2108,20 +2104,24 @@ const stage = (service, extra = {}) => overlayPlan({
     cancel: 'none',
   }
 
-  // Lifecycle and Settings stay available when the run details are open.
+  // Exactly one destination is current and every page is reachable in one click.
   {
-    const body = buttons(render(running, { runOpen: true }))
-      .filter(button => button.props['data-action'] !== 'cancel')
-    assert.equal(body.length, 6)
-    assert.equal(body[4].props['data-tool'], 'library')
-    assert.deepEqual(body.slice(0, 4).map(button => button.children), [
-      [en.serverStart], [en.serverStop], [en.settings], [en.latestRun],
-    ])
-    const assistant = body.at(-1)
-    assert.equal(assistant?.props['aria-label'], en.assistant)
-    assert.equal(assistant?.children[0]?.type, 'svg')
-    const latest = body.find(button => button.props['data-tool'] === 'latest-run')
-    assert.equal(latest?.props['aria-expanded'], true)
+    assert.equal(render(null, { syncAt: 1 }).find(node => node.type === 'p').children[0], '2 nodes · 1 link')
+    const visited = []
+    const body = buttons(render(running, { page: 'latest-run', onPage: id => visited.push(id) }))
+    const nav = body.filter(button => button.props['data-tool'])
+    assert.deepEqual(nav.map(button => button.props['data-tool']), ['canvas', 'library', 'civitai', 'inputs', 'latest-run', 'models', 'server'])
+    assert.deepEqual(nav.filter(button => button.props['aria-current'] === 'page').map(button => button.props['data-tool']), ['latest-run'])
+    for (const button of nav) {
+      assert.equal(button.children[0].type, 'svg')
+      assert.ok(button.children[0].children[0].props.d)
+      assert.ok(button.children[1].children[0])
+      assert.equal(button.props['aria-haspopup'], undefined)
+      button.props.onClick()
+    }
+    assert.deepEqual(visited, nav.map(button => button.props['data-tool']))
+    assert.equal(body.at(-1)?.props['aria-label'], en.assistant)
+    assert.equal(body.at(-1)?.children[0]?.type, 'svg')
   }
   {
     const filename = 'Taipei & 東京 #1.png'

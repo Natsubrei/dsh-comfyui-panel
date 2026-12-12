@@ -13,9 +13,19 @@ the version bump.
 
 ### Added
 
-- **Library** opens local and Civitai workflows in a new tab, previews dependencies for JSON and ZIP files, and saves a copy of the canvas to DSH.
-- **Inputs** uploads images and adds `LoadImage` nodes. **Outputs** and **Latest run** can copy an image to inputs. **Models** browses installed files. Model names and missing dependencies can be added to an Assistant draft.
+- **Workflows** lists local DSH slots and ComfyUI files, previews JSON and ZIP dependencies, and saves the canvas to a new DSH slot. **Discover** searches Civitai. **Inputs** uploads images and adds `LoadImage` nodes. **Outputs** lists this session’s recent runs and can copy an image to inputs. **Models** browses installed files. Names and missing dependencies can be added to an Assistant draft.
 - The session tool `comfyui_library` searches Civitai, checks workflow dependencies and can save a new slot without overwriting an existing one. It also lists inputs and installed models and copies saved output images to inputs.
+
+### Changed
+
+- The top bar uses labeled SVG icons to switch between seven pages. The editor keeps unsaved tabs open. Escape returns to **Canvas**, and **Discover** restores search results and scroll position.
+- **Outputs** replaces **Latest run** with larger previews. Select a run thumbnail in the top bar to open the page.
+- **Settings** groups server controls and directories. When the server is stopped and a directory is configured, **Start** is also available on the canvas.
+- **Ask Assistant** keeps the current page open. The Assistant sits beside it on wide screens and folds away on narrow screens when you select a page.
+
+### Fixed
+
+- The editor accepts the authenticated owner passed by DSH WebServer. The Assistant reads the model catalog from the new `models` namespace when available.
 
 ## [0.15.0] - 2026-12-09
 
