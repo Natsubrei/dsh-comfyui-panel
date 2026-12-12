@@ -29,6 +29,16 @@ the version bump.
 ### Fixed
 
 - The editor accepts the authenticated owner passed by DSH WebServer. The Assistant reads the model catalog from the new `models` namespace when available.
+- One missed health check of a panel-managed ComfyUI does not reload an editor that is already usable.
+- If a settings request times out, the panel resumes status checks without repeating the action.
+- Editing a setting clears the previous error on that page.
+- Opening a local file checks whether it changed after preview. A change has to be confirmed again.
+- **Outputs** can return to the previous page. Switching runs resets pagination and copy feedback. Run history shows submission times and an option to follow the latest run.
+- A failed sort on **Discover** does not load further pages from the previous cursor.
+- **Inputs** shows the uploaded image even when its filename exceeds the search limit. A new `LoadImage` includes the image in its dropdown.
+- **Models** omits `custom_nodes`, `configs`, and `datasets`.
+- **Models** keeps the selected category available for retry if loading fails.
+- Assistant menus no longer cover a multi-line input.
 
 ## [0.15.0] - 2026-12-09
 

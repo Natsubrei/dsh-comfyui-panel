@@ -389,7 +389,9 @@ export function apply(ctx, rawConfig = {}) {
       const promptId = wanted === null ? (recent[0]?.promptId ?? null) : await requireRun(sessionId, wanted)
       if (wanted !== null && promptId === null) return json({ ok: false, error: 'This ComfyUI prompt does not belong to this session.' }, 404)
       const run = promptId === null ? null : await readRun(sessionId, promptId, url.searchParams.get('refresh') === '1')
-      const offset = clampOffset(url.searchParams.get('offset'))
+      // Following the latest run can switch prompt IDs between two polls.
+      const pageFor = url.searchParams.get('pageFor')
+      const offset = pageFor !== null && pageFor !== promptId ? 0 : clampOffset(url.searchParams.get('offset'))
       return json({
         ok: true,
         ...(state === undefined ? { found: false, sessionId } : { found: true, ...summary(state) }),
@@ -403,6 +405,7 @@ export function apply(ctx, rawConfig = {}) {
           max: run.max,
           startedAt: run.startedAt,
           error: run.status === 'error' ? run.error : null,
+          previousOffset: offset > 0 ? Math.max(0, offset - OUTPUT_PAGE_SIZE) : null,
           ...outputPage(run, offset),
         },
       })

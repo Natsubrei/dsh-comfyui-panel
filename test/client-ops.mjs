@@ -366,6 +366,21 @@ const stage = (service, extra = {}) => overlayPlan({
   ...extra,
 })
 
+// A missed probe can happen with the same editor and process still running.
+{
+  const missed = { ...running, health: false }
+  assert.equal(plan(missed).tone, 'warn')
+  assert.deepEqual(matrix(plan(missed)), [['start', true], ['stop', false]])
+  assert.equal(stage(missed, { status: 'ready' }).stage, 'none')
+  const { shouldReloadEditor } = mod.__ops
+  assert.equal(shouldReloadEditor(missed, running, true), false)
+  assert.equal(shouldReloadEditor(missed, running, false), true)
+  assert.equal(shouldReloadEditor(missed, { ...running, pid: 2855 }, true), true)
+  assert.equal(shouldReloadEditor(stopped, running, true), true)
+  assert.equal(shouldReloadEditor(starting, running, true), true)
+  assert.equal(shouldReloadEditor(null, running, true), false)
+}
+
 // Stopped + still "loading" is the bug: not a spinner, a way to start it.
 {
   const result = stage(stopped)
@@ -2150,6 +2165,16 @@ const stage = (service, extra = {}) => overlayPlan({
     assert.ok(summary.some(node => node.children[0] === '<renderer failure>'))
     assert.ok(summary.some(node => node.children[0] === en.runUnreachable))
     assert.ok(summary.some(node => node.children[0] === en.runMore))
+    let offset
+    const page = walk(RunSummary({ run: { ...running, previousOffset: 0, offset: 8, items: [] }, t: text, onMore: value => { offset = value } }))
+    page.find(node => node.type === 'button' && node.children[0] === en.runPrevious).props.onClick()
+    assert.equal(offset, 0)
+    let selected
+    const history = walk(RunSummary({ run: { ...running, promptId: 'old' }, runs: [{ promptId: 'latest' }, { promptId: 'old' }], t: text, onSelect: id => { selected = id } }))
+    const follow = history.find(node => node.props.title === 'latest')
+    assert.ok(follow.children[0].includes(en.runLatest))
+    follow.props.onClick()
+    assert.equal(selected, '', 'selecting the latest run resumes following new outputs')
     assert.equal(summary.filter(node => node.type === 'img').length, 1, 'a video has a download without a preview')
     const link = summary.find(node => node.type === 'a')
     const original = new URL(link.props.href, 'http://dsh.local')

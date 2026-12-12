@@ -231,8 +231,20 @@ const upstream = http.createServer((req, res) => {
   const requestUrl = new URL(req.url, 'http://127.0.0.1')
   if (mockUserdata.handle(req, res, requestUrl)) return
   const requestPath = decodeURIComponent(requestUrl.pathname)
-  if (requestPath === '/models' || requestPath === '/models/checkpoints') {
-    res.end(JSON.stringify(requestPath === '/models' ? ['checkpoints'] : ['folder/model.safetensors']))
+  if (requestPath === '/models' || requestPath.startsWith('/models/')) {
+    // folder_paths mixes non-model directories into /models. A custom category stays.
+    const modelLists = {
+      '/models': ['custom_nodes', 'configs', 'datasets', 'ipadapter', 'checkpoints', 'bad/name'],
+      '/models/checkpoints': ['folder/model.safetensors'],
+      '/models/ipadapter': ['plus/face.safetensors', 'other.txt'],
+    }
+    const body = modelLists[requestPath]
+    if (body === undefined) {
+      res.writeHead(404)
+      res.end('{}')
+      return
+    }
+    res.end(JSON.stringify(body))
     return
   }
   if (requestPath === '/upload/image') {
@@ -1478,9 +1490,9 @@ assert.equal(interruptedBodies.length, beforeSettledCancel, 'a finished run is n
   ))
   assert.equal(synced.status, 200)
   const hostScope = addAgent(host, hostSession)
-  const readRun = async sessionId => {
+  const readRun = async (sessionId, page = {}) => {
     const response = await host.fetches.get('/api/comfyui/state').fetch(new Request(
-      `http://127.0.0.1/api/comfyui/state?sessionId=${sessionId}`,
+      `http://127.0.0.1/api/comfyui/state?${new URLSearchParams({ sessionId, ...page })}`,
     ))
     assert.equal(response.status, 200)
     return (await response.json()).run
@@ -1525,6 +1537,9 @@ assert.equal(interruptedBodies.length, beforeSettledCancel, 'a finished run is n
     assert.deepEqual(completed.items.map(item => item.filename), ['dsh-run_0001_.png'])
     assert.equal(completed.items[0].kind, 'image')
     assert.equal(completed.nextOffset, null)
+    const changed = await readRun(hostSession, { offset: '8', pageFor: 'older' })
+    assert.equal(changed.offset, 0, 'a new run starts on its own first page')
+    assert.deepEqual(changed.items, completed.items)
     assert.equal(historyReads.length, historyReadsBefore, 'state polling reads the tracker without probing upstream')
     assert.notEqual((await readRun('s1'))?.promptId, 'p-host', 'the route reports only the named session’s run')
 
@@ -1548,6 +1563,10 @@ assert.equal(interruptedBodies.length, beforeSettledCancel, 'a finished run is n
     assert.equal(failed.error, 'Incompatible image shape')
     assert.deepEqual(failed.items.map(item => item.filename), Array.from({ length: 8 }, (_, i) => `image-${i}.png`))
     assert.equal(failed.nextOffset, 8)
+    const last = await readRun(hostSession, { offset: '8', pageFor: failed.promptId })
+    assert.deepEqual(last.items.map(item => item.filename), ['image-8.png'])
+    assert.equal(last.previousOffset, 0)
+    assert.equal(last.nextOffset, null)
   } finally {
     promptIdToReturn = 'p1'
     promptNodeErrors = {}
@@ -2588,8 +2607,17 @@ assert.equal(viewRequests.length, earlierDownloads)
   assert.deepEqual(inputs.items, ['one.png', 'two.jpg'])
   assert.deepEqual(await (await request({ action: 'inputs' })).json(), inputs)
   const models = await (await request({ action: 'models', query: 'MODEL' })).json()
+  assert.deepEqual(models.categories, ['ipadapter', 'checkpoints'])
+  assert.equal(models.folder, 'checkpoints')
   assert.deepEqual(models.items, ['folder/model.safetensors'])
-  assert.equal((await request({ action: 'models', folder: '..' })).status, 400)
+  const customModels = await (await request({ action: 'models', folder: 'ipadapter', query: 'FACE' })).json()
+  assert.equal(customModels.folder, 'ipadapter')
+  assert.deepEqual(customModels.items, ['plus/face.safetensors'])
+  for (const folder of ['..', 'configs', 'custom_nodes', 'datasets', 'bad/name']) {
+    const rejected = await request({ action: 'models', folder })
+    assert.equal(rejected.status, 400)
+    assert.equal((await rejected.json()).error, 'Unknown ComfyUI model folder')
+  }
   const reuse = { action: 'reuse', promptId: 'p1', outputId: metadata.items[1].id }
   assert.equal((await request(reuse, 's2')).status, 400)
   assert.equal((await request({ ...reuse, outputId: 'unknown' })).status, 400)

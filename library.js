@@ -2,6 +2,10 @@ import { downloadCivitai, searchCivitai } from './civitai.js'
 import { MAX_WORKFLOW_BYTES, readWorkflows, validateWorkflow } from './workflow-file.js'
 import { listRunOutputs } from './outputs.js'
 
+// ComfyUI's /models lists every folder_paths key. These three are not model
+// categories. Names added by custom nodes stay available.
+const NON_MODEL_FOLDERS = new Set(['configs', 'custom_nodes', 'datasets'])
+
 /** @param {string} name */
 function inputName(name) {
   return typeof name === 'string' && !/[\\/\u0000-\u001f]/u.test(name) && /\.(png|jpe?g|webp)$/iu.test(name)
@@ -61,7 +65,7 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
       case 'models': {
         const folders = await upstream('/models', signal)
         if (!Array.isArray(folders)) throw new Error('Model folders unavailable')
-        const categories = folders.filter(name => typeof name === 'string' && /^[\w -]+$/u.test(name))
+        const categories = folders.filter(name => typeof name === 'string' && /^[\w -]+$/u.test(name) && !NON_MODEL_FOLDERS.has(name))
         const folder = args.folder ?? (categories.includes('checkpoints') ? 'checkpoints' : categories[0])
         if (!categories.includes(folder)) throw new Error('Unknown ComfyUI model folder')
         const models = await upstream(`/models/${encodeURIComponent(folder)}`, signal)

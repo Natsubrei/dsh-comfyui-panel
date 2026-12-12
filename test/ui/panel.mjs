@@ -52,6 +52,8 @@ export async function checkLibrary(browser, capture) {
   await browser.waitFor(`document.querySelector('${root} [data-check-canvas]:not(:disabled)') != null`, { label: 'the workflow list after preview' })
   await browser.click(navButton('models'))
   await browser.waitFor(`document.querySelector('${root} select option') != null`, { label: 'the ComfyUI model categories' })
+  const folders = await browser.evaluate(`Array.from(document.querySelectorAll('${root} select option'), item => item.value)`)
+  if (folders.some(name => ['custom_nodes', 'datasets', 'configs'].includes(name))) throw new Error('Unexpected non-model category')
   await browser.click(navButton('inputs'))
   await browser.waitFor(`document.querySelector('${root} input[type="file"]') != null`, { label: 'the input picker' })
   await browser.click(navButton('canvas'))
@@ -821,6 +823,21 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   const roundTrip = await readPages()
   record('switching away and back keeps the same iframe document',
     pageFocused(roundTrip, 'canvas') && roundTrip?.loads === 0, pageDetail(roundTrip))
+
+  await browser.evaluate(`(() => {
+    const field = document.querySelector('.dsh-comfyui-dock-input')
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+    setter.call(field, 'draft\\n'.repeat(5))
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await browser.click('.dsh-comfyui-dock-chip[data-kind=model]')
+  const menuClear = await browser.waitFor(`(() => {
+    const field = document.querySelector('.dsh-comfyui-dock-input').getBoundingClientRect()
+    const popup = document.querySelector('.dsh-comfyui-dock-menu')?.getBoundingClientRect()
+    return field.height > 90 && popup?.bottom <= field.top
+  })()`, { label: 'the model menu above the multi-line draft', timeout: 3000 }).catch(() => false)
+  record('the model menu leaves multi-line drafts visible', menuClear === true)
+  await browser.click('.dsh-comfyui-dock-input')
 
   // Typing a slash opens the session's commands the way the native composer
   // opens them. The model and the permission are chips beside the field, so
