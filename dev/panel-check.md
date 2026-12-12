@@ -14,20 +14,20 @@ For one expression, use `npm run eval -- '<expression>'` with the same `--url` o
 
 ## README screenshots
 
-`docs/panel.png`, `docs/settings.png`, and `docs/latest-run.png` show this checkout, so re-capture them when the toolbar or a sheet changes:
+`docs/panel.png`, `docs/library.png`, `docs/settings.png`, and `docs/latest-run.png` show this checkout, so re-capture them when the toolbar or a sheet changes:
 
 ```bash
 npm run shot:readme -- --workflow path/to/workflow.json
 ```
 
-The script boots a throwaway DSH home in a temporary directory and drives a headless browser. It dismisses the preview notice, picks a workspace (the picker lists folders under your home), collapses the sidebar, loads the workflow as the editor's only tab, and writes the three files. Nothing is written to your own `~/.dsh` profiles.
+The script boots a throwaway DSH home in a temporary directory and drives a headless browser. It dismisses the preview notice, picks a workspace (the picker lists folders under your home), collapses the sidebar, loads the workflow as the editor's only tab, and writes the four files. Nothing is written to your own `~/.dsh` profiles.
 
 - A `--comfyui DIR` checkout defaults to a sibling `../ComfyUI`. The script starts that ComfyUI on a free port with its own output directory; the toolbar reads **Server online**, and the script runs the loaded workflow once to fill the latest-run sheet. An already running instance, its port, and its files are left alone.
-- `--upstream URL` uses an already running ComfyUI instead. The toolbar reads **External**, that server's port and files stay untouched, and only `panel.png` and `settings.png` are written.
+- `--upstream URL` uses an already running ComfyUI instead. The toolbar reads **External**, that server's port and files stay untouched, and only `panel.png`, `library.png` and `settings.png` are written.
 - The run's saved files live in the throwaway home, which is removed on exit. `--keep` keeps that home (with `comfyui.log`) for debugging, and `--log FILE` writes the Host output.
 - `--size`, `--out`, `--workspace`, `--dsh`, and `--chrome` adjust the capture. The browser is resolved from `CHROME_BIN`, PATH, or a Playwright cache.
 
-Sizes follow the guides: `panel.png` is the native 1440×900 viewport, and the other two are region captures at 2x density. Review the PNGs before committing; `test/readme-images.mjs` then checks that both guides link every picture, that each file exists, and that `panel.png` keeps its size.
+Sizes follow the guides: `panel.png` is the native 1440×900 viewport, and the other three are region captures at 2x density. Review the PNGs before committing; `test/readme-images.mjs` then checks that both guides link every picture, that each file exists, and that `panel.png` keeps its size.
 
 ## Manual checks
 

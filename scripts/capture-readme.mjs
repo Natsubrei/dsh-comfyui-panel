@@ -15,6 +15,7 @@
  * connects to `--upstream` instead, drives a headless browser, and writes:
  *
  *   panel.png      the whole page at the native viewport (1440x900 by default)
+ *   library.png    dependency preview and toolbar controls, 2x region capture
  *   settings.png   the settings sheet and toolbar controls, 2x region capture
  *   latest-run.png the latest run sheet and toolbar controls, 2x region capture
  *
@@ -27,7 +28,7 @@
  * workflow is a ComfyUI *UI* workflow (not the API prompt) and is loaded into
  * the editor. With `--comfyui`, its latest run sheet is filled by running that
  * workflow once; its saved files go to the throwaway home and disappear with
- * it. With `--upstream`, the toolbar reports External and only the first two
+ * it. With `--upstream`, the toolbar reports External and only the first three
  * pictures are written, because that server's files and port stay untouched.
  * `--keep` keeps the throwaway home for debugging.
  */
@@ -40,7 +41,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Browser, sleep } from '../test/ui/browser.mjs'
-import { DOM, cookieFromLaunchUrl, openPanel, parseCookiePair } from '../test/ui/panel.mjs'
+import { DOM, checkLibrary, cookieFromLaunchUrl, openPanel, parseCookiePair } from '../test/ui/panel.mjs'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const USAGE = `usage: node scripts/capture-readme.mjs [--workflow workflow.json] [--comfyui DIR]
@@ -476,6 +477,12 @@ async function main() {
     await browser.screenshot(join(options.out, 'panel.png'))
     console.log(`panel.png: ${String(layout.width)}x${String(layout.height)}`)
 
+    await checkLibrary(browser, async () => {
+      await browser.move(200, 700)
+      await captureRegion(browser, join(options.out, 'library.png'), ['.dsh-comfyui-library', '.dsh-comfyui-bar-controls'])
+      console.log('library.png: dependency preview')
+    })
+
     // Use the same canvas width for the Settings and Latest run captures.
     if (await browser.evaluate(`document.querySelector('.dsh-comfyui-assistant-toggle[aria-expanded="true"]') !== null`)) {
       await clickVisibleButton(browser, 'Assistant')
@@ -518,7 +525,7 @@ async function main() {
     if (!state.latestRun) {
       console.log('latest-run.png was not refreshed; run again once the workflow completes')
     }
-    console.log(`wrote ${state.latestRun ? '3' : '2'} picture(s) to ${resolve(options.out)}`)
+    console.log(`wrote ${state.latestRun ? '4' : '3'} picture(s) to ${resolve(options.out)}`)
     if (options.log !== undefined) await writeFile(resolve(options.log), log)
   } finally {
     await browser?.close().catch(() => {})

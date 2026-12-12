@@ -13,6 +13,8 @@ the version bump.
 
 ### Added
 
+- **Library** opens local and Civitai workflows in a new tab, previews dependencies for JSON and ZIP files, and saves a copy of the canvas to DSH.
+- **Inputs** uploads images and adds `LoadImage` nodes. **Outputs** and **Latest run** can copy an image to inputs. **Models** browses installed files. Model names and missing dependencies can be added to an Assistant draft.
 - The session tool `comfyui_library` searches Civitai, checks workflow dependencies and can save a new slot without overwriting an existing one. It also lists inputs and installed models and copies saved output images to inputs.
 
 ## [0.15.0] - 2026-12-09

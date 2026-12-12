@@ -48,6 +48,22 @@ Type `/` to open the command menu. Use the arrow keys to select and Escape to cl
 
 ![Slash command menu above the conversation input, listing Goal, Plan, Compact, and Export](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/commands.png)
 
+## Library
+
+Open **Library** in the toolbar to browse DSH slots and ComfyUI user workflows. **Check current canvas** checks dependencies and lets you save a snapshot to a new DSH slot. The library preserves existing slots.
+
+1. Choose **Civitai**, search for a term such as `upscale`, and sort by downloads, rating or date. Cards show the author, base model, downloads and likes. **Import JSON / ZIP** also accepts local files.
+2. Choose **Preview** and select a workflow if the ZIP contains several. Review missing nodes, missing models, installed alternatives and unverified checks. The check covers node types and supported model loaders. Other constraints such as GPU memory can still prevent a run. **Ask Assistant** appends the issue to an editable draft for you to review and send.
+3. **Save to DSH** makes the workflow available across sessions. **Open in new tab** keeps the current draft and syncs the new canvas. Review third-party workflows before running them. The library never installs nodes, downloads models or runs workflows automatically.
+
+![Checking the canvas and saving a workflow in the library](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
+
+Civitai searches request public workflows with the adult content filter enabled. Some authors require login for downloads. Set the `CIVITAI_API_KEY` environment variable before starting DSH, or use **Source** and import the file locally. The primary file must be ComfyUI UI JSON or ZIP. The download and the total extracted JSON are each limited to 12 MB. For larger archives, extract locally and import one JSON file. API prompts lack the canvas data.
+
+- **Inputs** lists top-level PNG, JPEG and WebP files available to `LoadImage`. Upload an image up to 20 MB and add a `LoadImage` node. ComfyUI deduplicates or renames conflicting files.
+- **Outputs** and **Latest run** share this session’s history. Download originals or copy saved PNG, JPEG and WebP images to inputs.
+- **Models** filters installed files by ComfyUI category and filename. Copy a relative path or use **Ask Assistant** to add the model name and category to your draft.
+
 ## Model tools
 
 Status, node lookup, and the workflow list are available as soon as the canvas session opens. Reading or saving the current graph requires a synced or restored workflow. Running also requires an API prompt. Workflows written to `dsh_comfyui` survive Host restarts. When storage is unavailable, workflows are held in memory.

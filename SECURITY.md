@@ -17,6 +17,12 @@ A `supervise` block in the profile's `cordis.patch.yml` can name any command. Th
 
 Prefer a loopback `upstream`. The proxy removes the DSH admission cookie (`dsh-auth` and `dsh-auth-…`) before forwarding HTTP and WebSocket requests. Other cookies and `Authorization` are still forwarded, because ComfyUI may be using them. Point `upstream` only at a server you trust.
 
+## Workflow library
+
+Selecting Civitai sends the search terms to Civitai. The browser requests cover thumbnails from `image.civitai.com` without a referrer. Search and download are also available through the session tool. The Host resolves `CIVITAI_API_KEY` through DSH credentials for each download and sends it only on the initial request to `civitai.com`. Anyone with access to the library can request eligible workflows using that credential. Leave it unset for anonymous access.
+
+The Host checks the workflow type, limits file size, verifies the published SHA-256 when available and reads ZIP members in memory. These checks do not establish trust in a workflow or its custom nodes. Inspect unfamiliar graphs before running them. Input uploads and output reuse write to the connected ComfyUI input directory, shared with other users of that server.
+
 ## Supported versions
 
 A fix goes to `main` and ships in the next release. Older tags are not patched. Install the current release to pick up a fix.

@@ -48,6 +48,22 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 ![对话输入框上方的斜杠命令菜单，列出 Goal、Plan、Compact 和 Export](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/commands.png)
 
+## 资源库
+
+在顶栏点 **资源库**，默认显示 DSH 已保存的工作流和 ComfyUI 用户工作流。点 **检查当前画布**，可以查看依赖并把当前图另存到新的 DSH 槽位。资源库不会覆盖已有槽位。
+
+1. 切到 **Civitai**，输入关键词（如 `upscale`），按下载量、评分或发布时间排序。卡片列出作者、基础模型、下载量和点赞数。也可以点 **导入 JSON / ZIP** 选择本地文件。
+2. 点 **预检**，压缩包里有多个工作流时可切换文件。预检检查节点类型和受支持的模型加载器，会列出缺失项、本机候选项和无法确认的项。检查通过仍可能受显存等条件限制。点 **询问助手** 把问题追加到输入框，检查后自行发送。
+3. **保存到 DSH** 可供其他会话复用。**在新标签中打开** 会保留原草稿并同步新画布。检查第三方工作流后再运行。资源库不会自动安装节点、下载模型或执行工作流。
+
+![资源库中预检当前画布并保存工作流](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
+
+Civitai 搜索请求公开的非成人工作流。部分作者要求登录才能下载。可在启动 DSH 前设置 `CIVITAI_API_KEY` 环境变量，或从 **原页** 下载后导入。支持主文件为 ComfyUI 画布 JSON 或 ZIP 的版本，文件和解压后的 JSON 总量各限 12 MB。较大的包可在本地解压后单独导入 JSON。API prompt 无法还原画布。
+
+- **输入** 显示 `LoadImage` 可选的顶层 PNG、JPEG 和 WebP。可上传图片（最大 20 MB）并添加 `LoadImage` 节点。同名文件交给 ComfyUI 去重或改名。
+- **输出** 和 **最近运行** 共用当前会话的历史，可下载原文件，或把已保存的 PNG、JPEG 和 WebP 复制到输入。
+- **模型** 按 ComfyUI 分类和文件名查找已安装模型。可复制相对路径，或点 **询问助手** 将分类和名称填入草稿。
+
 ## 模型工具
 
 画布会话打开后即可查服务状态、节点类型和工作流列表。读图和按当前图保存需要先同步或恢复工作流，运行还需要可用的 API prompt。已写入 `dsh_comfyui` 的工作流会在 Host 重启后恢复，storage 不可用时暂存内存。
