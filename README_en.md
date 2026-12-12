@@ -48,14 +48,14 @@ Type `/` to open the command menu. Use the arrow keys to select and Escape to cl
 
 ## Workflows and Discover
 
-**Workflows** lists DSH slots and ComfyUI user workflows. Workflows with the same name share a card. Choose **Preview DSH** or **Preview ComfyUI** to check either version. Choose **Check current canvas** to review canvas dependencies. To keep a copy, enter a new slot name and select **Save to DSH**. Existing slots are preserved.
+**Workflows** lists files under `workflows/` in the connected ComfyUI user directory. Choose **Preview** to check a file or **Check current canvas** to inspect the graph you are editing. Enter a file name and choose **Save as new file** to keep a copy. Subfolders such as `stickers/hello` are supported. If the file already exists, the panel asks for another name and preserves the original.
 
 ![Workflows page showing dependency checks and the option to save a copy of the current canvas](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
 
 **Discover** searches Civitai. Search for a term such as `upscale`, and sort by downloads, rating, or date. Cards show the author, base model, downloads, and likes. Switch to **Models** to check dependencies and return to the same results and scroll position. **Import JSON / ZIP** also accepts local files.
 
 1. Choose **Preview** and select a workflow if the ZIP contains several. Review missing nodes, missing models, installed alternatives, and unverified checks. The check covers node types and supported model loaders. Other constraints such as GPU memory can still prevent a run. **Ask Assistant** appends the issue to an editable draft and stays on the current page. Review the draft, then send it yourself.
-2. **Save to DSH** makes the workflow available across sessions. **Open in new tab** keeps the current draft, syncs the new canvas, and returns to **Canvas**. Review third-party workflows before running them. Neither page installs nodes, downloads models, or runs workflows.
+2. **Save as new file** makes the workflow available to other sessions connected to the same server. **Open in new tab** keeps the current draft, syncs the new canvas, and returns to **Canvas**. If the file is already open, the new tab holds a temporary copy. Review third-party workflows before running them. Neither page installs nodes, downloads models, or runs workflows.
 
 Civitai searches request public workflows with the adult content filter enabled. Some authors require login for downloads. Set the `CIVITAI_API_KEY` environment variable before starting DSH, or use **Source** and import the file locally. The primary file must be ComfyUI UI JSON or ZIP. The download and the total extracted JSON are each limited to 12 MB. For larger archives, extract locally and import one JSON file. API prompts lack the canvas data.
 
@@ -69,7 +69,7 @@ Civitai searches request public workflows with the adult content filter enabled.
 
 ## Model tools
 
-Status, node lookup, and the workflow list are available as soon as the canvas session opens. Reading or saving the current graph requires a synced or restored workflow. Running also requires an API prompt. Workflows written to `dsh_comfyui` survive Host restarts. When storage is unavailable, workflows are held in memory.
+Reading or saving the current graph requires a synced or restored draft. Running also requires an API prompt. DSH keeps session drafts in `dsh_comfyui`, or in memory when storage is unavailable. Listing, reading and saving workflow files requires a connection to ComfyUI.
 
 | Tool | What it does | Panel must be open |
 | --- | --- | --- |
@@ -81,14 +81,14 @@ Status, node lookup, and the workflow list are available as soon as the canvas s
 | `comfyui_run` | Submits the synced API prompt and returns `prompt_id`. If some outputs fail validation, it includes `node_errors`. `wait=true` attaches up to four output images, 20 MB each, or lists the files when attachments are unavailable. | No |
 | `comfyui_progress` | Checks run status and outputs in this session. The Host keeps tracking the run after the panel closes. Per-node progress and previews require the panel. | No |
 | `comfyui_cancel` | Cancels a run in this session. `deleted` means removed from the queue, `interrupt_requested` means an interrupt was sent, and `interrupted` means it was confirmed. `durable: false` means the record is currently held in memory. | No |
-| `comfyui_library` | Searches Civitai workflows, checks dependencies, saves a new slot, lists inputs and models, or copies a session output image to inputs. | No |
+| `comfyui_library` | Searches Civitai workflows, checks dependencies, saves a new file, lists inputs and models, or copies a session output image to inputs. | No |
 | `comfyui_outputs` | Lists this session’s ten most recent runs, or gets outputs by `prompt_id`. `metadata` returns output IDs, `attach` attaches up to four PNG, JPEG, or WebP images, and `save` writes selected images or videos by ID. | No |
-| `comfyui_workflow_check` | Checks the current workflow or a named slot for missing node types and models. It does not run the workflow. | No |
-| `comfyui_workflow_save` | Saves the current workflow by name, replacing a slot with the same name. | No |
-| `comfyui_workflow_list` | Lists saved slots and ComfyUI user workflows, marked `slot` and `comfyui` respectively. | No |
-| `comfyui_workflow_load` | Loads and syncs a saved slot or a ComfyUI file, frames every node, and replaces an open draft instead of opening another. Use `source` when a slot has the same name. | Yes |
-| `comfyui_workflow_export` | Exports the current graph or a named slot as workflow JSON inside the session workspace. | No |
-| `comfyui_workflow_import` | Imports workflow JSON from the session workspace into a slot and checks whether the current ComfyUI is missing its nodes or models. | No |
+| `comfyui_workflow_check` | Checks the canvas or a saved file for missing node types and models. | No |
+| `comfyui_workflow_save` | Saves the canvas to ComfyUI. Replacing a file requires `overwrite: true`. | No |
+| `comfyui_workflow_list` | Lists up to 100 recently modified workflow files and marks the current workflow. | No |
+| `comfyui_workflow_load` | Loads and syncs a file by name, frames every node, and replaces an open draft tab. | Yes |
+| `comfyui_workflow_export` | Exports the canvas or a saved workflow as JSON inside the session workspace. | No |
+| `comfyui_workflow_import` | Imports workflow JSON from the session workspace into ComfyUI and checks dependencies. Replacing a file requires `overwrite: true`. | No |
 | `comfyui_workflow_switch` | Switches tabs by `name`, or by `path` when names match. Keeps unsaved edits. | Yes |
 | `comfyui_workflow_close` | Closes a tab with `confirm: true` after the user agrees. An unsaved file tab opens ComfyUI’s save dialog. A temporary tab with unsaved changes stays open. | Yes |
 
@@ -122,7 +122,7 @@ Panel settings are saved in `dsh_comfyui`. For a custom launch command, health c
 ## Compatibility and trust
 
 - The panel was last verified with `comfyui-frontend-package` 1.61.13. `comfyui_status` reports a different or unreported version. See the [ComfyUI integration notes](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/dev/comfyui-bridge.md) for the checks to run after an update.
-- A ComfyUI user workflow is named by its case-sensitive path under `workflows/`, without `.json`. Plugin slots are stored separately from ComfyUI’s files.
+- A workflow name is the relative path under `workflows/` without `.json`. Workflows saved only in older DSH slots stay in storage. The panel no longer lists them and does not migrate or delete them.
 - The ComfyUI frontend and custom node interfaces run in a same-origin DSH iframe. Use trusted node packs and a trusted `upstream`. See the [security policy](SECURITY.md) for proxy credentials and access boundaries.
 
 For development and testing, see the [contribution guide](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/CONTRIBUTING.md).

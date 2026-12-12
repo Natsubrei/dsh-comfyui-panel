@@ -1090,21 +1090,6 @@ const stage = (service, extra = {}) => overlayPlan({
   })
 }
 
-// A DSH save can share a name with a ComfyUI file. Previews still need both identities.
-{
-  const { localWorkflows } = mod.__ops
-  const slot = { name: 'Emoji', source: 'slot', nodes: 1 }
-  const file = { name: 'Emoji', source: 'comfyui' }
-  const other = { name: 'emoji', source: 'comfyui' }
-  const nested = { name: 'archive/Emoji', source: 'comfyui' }
-  assert.deepEqual(localWorkflows([slot, other, file, nested], ' EMOJI '), [
-    { name: 'Emoji', sources: [slot, file] },
-    { name: 'emoji', sources: [other] },
-    { name: 'archive/Emoji', sources: [nested] },
-  ])
-  assert.deepEqual(localWorkflows([slot, file], 'archive'), [])
-}
-
 // A library copy must not reuse a draft, even when the graph is unnamed.
 {
   const { openLibraryCopy } = mod.__ops
@@ -1133,6 +1118,20 @@ const stage = (service, extra = {}) => overlayPlan({
   await assert.rejects(openLibraryCopy(app, workflow, async () => false, 'tab missing'), /Host did not confirm/)
   app.loadGraphData = async () => {}
   await assert.rejects(openLibraryCopy(app, workflow, async () => true, 'tab missing'), /tab missing/)
+
+  const file = { path: 'workflows/album/portrait.json', isModified: false }
+  let indexed = false
+  Object.assign(app.extensionManager.workflow, {
+    syncWorkflows: async () => { indexed = true },
+    getWorkflowByPath: path => indexed && path === file.path ? file : null,
+  })
+  app.loadGraphData = async (graph, clean, restore, target) => {
+    assert.equal(target, openWorkflows.includes(file) ? null : file)
+    openWorkflows.push(target ?? { path: 'second-copy', isModified: false })
+  }
+  await openLibraryCopy(app, workflow, async () => true, 'tab missing', 'album/portrait')
+  await openLibraryCopy(app, workflow, async () => true, 'tab missing', 'album/portrait')
+  assert.deepEqual(openWorkflows, [draft, copy, file, { path: 'second-copy', isModified: false }])
 }
 
 // The load is not done when the editor shows the graph: the Host has to have
@@ -1170,10 +1169,8 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(syncCalls, 1)
   assert.equal(app.loadedNodes, 2)
 
-  // The name the Host loaded decides which tab owns the graph. A file the
-  // editor's store knows keeps its own tab — one tab, its own name — while a
-  // slot with no file behind it has to open temporarily, because there is no
-  // file whose name it could carry.
+  // The editor keeps an indexed file in its own tab. A file missing from the
+  // frontend index can still open temporarily.
   {
     const owners = []
     const store = {
@@ -1191,8 +1188,8 @@ const stage = (service, extra = {}) => overlayPlan({
     const hooks = { fit: async () => true, sync: async () => true }
     await loadWorkflow(store, { nodes: [1], links: [] }, { ...hooks, name: 'portrait' })
     assert.equal(owners[0]?.path, 'workflows/portrait.json', 'the file tab owns the loaded graph')
-    await loadWorkflow(store, { nodes: [1], links: [] }, { ...hooks, name: 'slot-only' })
-    assert.equal(owners[1], null, 'a slot with no open tab still has to open somewhere')
+    await loadWorkflow(store, { nodes: [1], links: [] }, { ...hooks, name: 'unindexed' })
+    assert.equal(owners[1], null, 'an unindexed file can open as a temporary tab')
     await loadWorkflow(store, { nodes: [1], links: [] }, hooks)
     assert.equal(owners[2], null, 'a load without a name has no file to look up')
   }
@@ -1227,13 +1224,13 @@ const stage = (service, extra = {}) => overlayPlan({
     const hooks = { fit: async () => true, sync: async () => true }
     const draft = { path: 'workflows/Unsaved Workflow.json', filename: 'Unsaved Workflow', isTemporary: true, isModified: false }
     const replaced = make(draft, [draft])
-    await loadWorkflow(replaced.app, { nodes: [1], links: [] }, { ...hooks, name: 'slot-only' })
-    assert.equal(owners.at(-1), draft, 'a slot replaces the open draft instead of opening another tab')
+    await loadWorkflow(replaced.app, { nodes: [1], links: [] }, { ...hooks, name: 'unindexed' })
+    assert.equal(owners.at(-1), draft, 'an unindexed file reuses the open draft')
     assert.deepEqual(replaced.closed, [], 'the draft being loaded stays open')
 
-    const renamed = { path: 'workflows/Unsaved Workflow.json', filename: 'slot-only', isTemporary: true, isModified: false }
+    const renamed = { path: 'workflows/Unsaved Workflow.json', filename: 'unindexed', isTemporary: true, isModified: false }
     const byLabel = make(draft, [draft, renamed])
-    await loadWorkflow(byLabel.app, { nodes: [1], links: [] }, { ...hooks, name: 'slot-only' })
+    await loadWorkflow(byLabel.app, { nodes: [1], links: [] }, { ...hooks, name: 'unindexed' })
     assert.equal(owners.at(-1), renamed, 'an open tab with that name is reused when the store has no file')
     assert.deepEqual(byLabel.closed, [], 'both tabs share a path, and the store would drop the one just loaded')
 
@@ -1250,14 +1247,14 @@ const stage = (service, extra = {}) => overlayPlan({
 
     const other = { path: 'workflows/other.json', filename: 'other', isTemporary: false, isModified: false }
     const saved = make(other, [other])
-    await loadWorkflow(saved.app, { nodes: [1], links: [] }, { ...hooks, name: 'slot-only' })
+    await loadWorkflow(saved.app, { nodes: [1], links: [] }, { ...hooks, name: 'unindexed' })
     assert.equal(owners.at(-1), null, 'a different saved file is not overwritten')
     assert.deepEqual(saved.closed, [])
 
-    const duplicateA = { path: 'workflows/a/slot-only.json', filename: 'slot-only', isTemporary: false }
-    const duplicateB = { path: 'workflows/b/slot-only.json', filename: 'slot-only', isTemporary: false }
+    const duplicateA = { path: 'workflows/a/unindexed.json', filename: 'unindexed', isTemporary: false }
+    const duplicateB = { path: 'workflows/b/unindexed.json', filename: 'unindexed', isTemporary: false }
     const ambiguous = make(draft, [draft, duplicateA, duplicateB])
-    await loadWorkflow(ambiguous.app, { nodes: [1], links: [] }, { ...hooks, name: 'slot-only' })
+    await loadWorkflow(ambiguous.app, { nodes: [1], links: [] }, { ...hooks, name: 'unindexed' })
     assert.equal(owners.at(-1), draft, 'two tabs with the same label are not a guess')
 
     const samePath = { path: portrait.path, filename: 'Unsaved Workflow', isTemporary: true, isModified: false }
@@ -1517,6 +1514,9 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(bindWorkflowLabel(unsaved, 'portrait'), true)
   assert.equal(workflowNameFromEditor(unsaved), 'portrait', 'the tab now names the workflow')
   assert.equal(unsaved.extensionManager.workflow.activeWorkflow.path, 'workflows/portrait.json', 'Save keeps writing under workflows/')
+  assert.equal(bindWorkflowLabel(unsaved, 'album/portrait'), true)
+  assert.equal(unsaved.extensionManager.workflow.activeWorkflow.filename, 'portrait')
+  assert.equal(workflowNameFromEditor(unsaved), 'album/portrait')
 
   // A tool load replaces the canvas, so the tab has to move with it: leaving
   // the old file name would make Save write the loaded graph over the old file.

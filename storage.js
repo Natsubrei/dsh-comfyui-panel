@@ -1,9 +1,13 @@
 /**
- * Durable ComfyUI workflows over the Host's domain KV store.
+ * Durable session mirrors, desk, service settings, and run ownership over the
+ * Host's domain KV store. The latest workflow mirrored for each session is
+ * restored on Host restart, so tools work with the panel closed.
  *
- * Two kinds live side by side: the latest workflow mirrored for each session
- * (restored on Host restart, so tools work with the panel closed) and the named
- * workflows the user saved explicitly (`comfyui_workflow_save`).
+ * Named workflows now live only in ComfyUI's own files. The `workflows` table
+ * stays in this domain v1 spec so an existing unit still opens: the JSON
+ * backend republishes only declared tables, and dropping the table would omit
+ * historical rows on the next write. This module does not read, write,
+ * migrate, or delete those rows.
  *
  * A profile-installed bundle has no package dependencies, so the domain spec
  * is a plain object rather than a `defineDomain()` result. The storage layer
@@ -75,7 +79,10 @@ function parseRecord(value) {
   return value
 }
 
-/** Validate one explicitly saved workflow record. */
+/**
+ * Validate one historical named-workflow row.
+ * Domain open still checks every stored row. Nothing in this module reads or writes the table.
+ */
 function parseNamedWorkflow(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) invalid('saved workflow must be an object')
   if (typeof value.name !== 'string' || value.name.length === 0 || value.name.length > 80) {
@@ -222,8 +229,6 @@ export const WORKFLOW_DOMAIN = {
 export function createWorkflowStore(ctx, logger, onRestore) {
   /** sessionId -> record written before the domain finished opening, or kept after a failed flush. */
   const pending = new Map()
-  /** workflow name -> record written before the domain finished opening, or kept after a failed flush. */
-  const pendingWorkflows = new Map()
   /** Service settings written before the domain finished opening, or kept after a failed flush. */
   let pendingSettings = null
   /** Desk session id held until its durable put lands. A responsive open leaves this null. */
@@ -309,7 +314,6 @@ export function createWorkflowStore(ctx, logger, onRestore) {
    */
   async function flushBuffered(opened) {
     const sessions = opened.table(TABLE)
-    const workflows = opened.table(WORKFLOWS_TABLE)
     const settingsTable = opened.table(SETTINGS_TABLE)
     const deskTable = opened.table(DESK_TABLE)
     const owners = opened.table(RUN_OWNERS_TABLE)
@@ -317,10 +321,6 @@ export function createWorkflowStore(ctx, logger, onRestore) {
     const settledSessions = new Map()
     /** @type {Map<string, any>} */
     const failedSessions = new Map()
-    /** @type {Map<string, any>} */
-    const settledWorkflows = new Map()
-    /** @type {Map<string, any>} */
-    const failedWorkflows = new Map()
     /** @type {Map<string, any>} */
     const settledOwners = new Map()
     /** @type {Map<string, any>} */
@@ -343,12 +343,6 @@ export function createWorkflowStore(ctx, logger, onRestore) {
       if (session !== null) {
         const [key, value] = session
         await attempt(value, () => pending.get(key), item => settledSessions.set(key, item), item => failedSessions.set(key, item), () => sessions.put(key, value), `session ${key}`)
-        continue
-      }
-      const workflow = fresh(pendingWorkflows, settledWorkflows, failedWorkflows)
-      if (workflow !== null) {
-        const [key, value] = workflow
-        await attempt(value, () => pendingWorkflows.get(key), item => settledWorkflows.set(key, item), item => failedWorkflows.set(key, item), () => workflows.put(key, value), `workflow ${key}`)
         continue
       }
       if (pendingSettings !== null
@@ -396,7 +390,6 @@ export function createWorkflowStore(ctx, logger, onRestore) {
 
     if (closed) return
     dropSettled(pending, settledSessions)
-    dropSettled(pendingWorkflows, settledWorkflows)
     if (settingsSettled && pendingSettings === settingsSettledValue) pendingSettings = null
     if (deskSettled && pendingDesk === deskSettledValue) pendingDesk = null
     dropSettled(pendingRunOwners, settledOwners)
@@ -618,42 +611,6 @@ export function createWorkflowStore(ctx, logger, onRestore) {
       }
       await domain.table(SETTINGS_TABLE).put(SETTINGS_KEY, record)
       pendingSettings = null
-    },
-    /** Store one explicitly saved workflow under its name, replacing that slot. */
-    async saveWorkflow(record) {
-      await gate()
-      if (domain === null) {
-        pendingWorkflows.set(record.name, record)
-        return
-      }
-      await domain.table(WORKFLOWS_TABLE).put(record.name, record)
-      pendingWorkflows.delete(record.name)
-    },
-    /**
-     * Read one saved workflow.
-     * @param {string} name - the slot name.
-     * @returns {Promise<any | null>} the record, or null when the slot is empty.
-     */
-    async workflow(name) {
-      await gate()
-      if (pendingWorkflows.has(name)) return pendingWorkflows.get(name) ?? null
-      if (domain === null) return null
-      return domain.table(WORKFLOWS_TABLE).get(name) ?? null
-    },
-    /**
-     * List every saved workflow, most recently written first.
-     * A record whose flush failed is included from memory and covers the durable copy.
-     * @returns {Promise<any[]>} the records; callers project the bounded fields.
-     */
-    async workflows() {
-      await gate()
-      /** @type {Map<string, any>} */
-      const found = new Map()
-      if (domain !== null) {
-        for (const [, record] of domain.table(WORKFLOWS_TABLE).entries()) found.set(record.name, record)
-      }
-      for (const [name, record] of pendingWorkflows) found.set(name, record)
-      return [...found.values()].sort((left, right) => right.updatedAt - left.updatedAt)
     },
     /**
      * Remember the first owning session, including while its write is pending.

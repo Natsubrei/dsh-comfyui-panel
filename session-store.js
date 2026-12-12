@@ -203,7 +203,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
         if (requested === null) {
           const raw = typeof body.name === 'string' ? body.name : ''
           // An empty name is a client bug. A long editor file name arrives as
-          // both `name` and `file`; the slot rule must not refuse the graph.
+          // both `name` and `file`. Keep the graph even if its label is too long.
           if (raw.trim().length === 0) return { ok: false, error: 'name must be 1-80 characters without control characters' }
         } else {
           name = requested
@@ -226,8 +226,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
         const file = validWorkflowName(body.file)
         if (file === null) {
           const raw = typeof body.file === 'string' ? body.file : ''
-          // An empty file name is a client bug. A long editor file name is
-          // not: the slot rules must not refuse the graph that came with it.
+          // A file path can exceed the session label limit.
           if (raw.trim().length === 0) return { ok: false, error: 'file must be 1-80 characters without control characters' }
         } else {
           name = file

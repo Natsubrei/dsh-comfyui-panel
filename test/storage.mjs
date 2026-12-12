@@ -62,11 +62,14 @@ function createFacility(hooks = {}) {
   }
   /** @type {[string, string][]} */
   const puts = []
+  /** @type {string[]} */
+  const observed = []
   let closes = 0
   let runOwnerScans = 0
   return {
     tables,
     puts,
+    observed,
     get closes() { return closes },
     get runOwnerScans() { return runOwnerScans },
     async open() {
@@ -74,6 +77,7 @@ function createFacility(hooks = {}) {
       if (hooks.blockOpen) await hooks.blockOpen
       return {
         table(name) {
+          observed.push(name)
           const records = tables[name]
           if (records === undefined) throw new Error(`undeclared table ${name}`)
           return {
@@ -154,6 +158,27 @@ assert.throws(() => parseServiceSettings({ ...baseSettings, inputDir: 42 }), /in
 assert.deepEqual(parseServiceSettings({ ...baseSettings, cpuMode: true }), { ...baseSettings, cpuMode: true })
 assert.throws(() => parseServiceSettings({ ...baseSettings, cpuMode: 'yes' }), /cpuMode/)
 
+// Domain v1 still declares the retired named-workflow table. Open must accept
+// a historical row; the store itself never reads or writes that table.
+assert.equal(WORKFLOW_DOMAIN.version, 1)
+assert.equal(WORKFLOW_DOMAIN.compatibleVersions, undefined)
+const historicalWorkflow = namedWorkflow('kept')
+assert.equal(WORKFLOW_DOMAIN.tables.workflows.valueSchema.parse(historicalWorkflow), historicalWorkflow)
+
+{
+  // Opening and writing the live tables must leave a historical named workflow unread and unchanged.
+  const workflows = new Map([['kept', historicalWorkflow]])
+  const facility = createFacility({ workflows })
+  const store = createWorkflowStore(mounted(facility), warningsOf().logger, () => {})
+  await until(() => store.backend === 'storage')
+  await store.save(session('s'))
+  await store.saveSettings({ cwd: '/opt/ComfyUI', autoStart: true, updatedAt: 2 })
+  await store.saveDeskSession('s')
+  assert.equal(facility.observed.includes('workflows'), false)
+  assert.equal(facility.tables.workflows.get('kept'), historicalWorkflow)
+  await store.close()
+}
+
 {
   // One bad buffered put must not close the domain or drop the other records.
   const { warnings, logger } = warningsOf()
@@ -168,7 +193,7 @@ assert.throws(() => parseServiceSettings({ ...baseSettings, cpuMode: 'yes' }), /
   const store = createWorkflowStore(late.ctx, logger, records => { restored = records })
   await store.save(session('good'))
   await store.save(session('bad'))
-  await store.saveWorkflow(namedWorkflow('kept'))
+  await store.saveSettings({ cwd: '/opt/ComfyUI', autoStart: false, updatedAt: 1 })
   late.mount(facility)
   await until(() => restored !== null)
   assert.equal(store.backend, 'storage')
@@ -176,7 +201,7 @@ assert.throws(() => parseServiceSettings({ ...baseSettings, cpuMode: 'yes' }), /
   assert.equal(facility.closes, 0, 'a failed buffered put must not close the domain')
   assert.ok(facility.tables.sessions.has('good'))
   assert.equal(facility.tables.sessions.has('bad'), false)
-  assert.ok(facility.tables.workflows.has('kept'))
+  assert.deepEqual(facility.tables.settings.get('service'), { cwd: '/opt/ComfyUI', autoStart: false, updatedAt: 1 })
   assert.ok(restored.sessions.some(record => record.sessionId === 'bad'), 'the failed record stays visible to restore')
   assert.ok(restored.sessions.some(record => record.sessionId === 'good'))
   assert.ok(warnings.some(line => line.includes('bad record')))
@@ -325,12 +350,12 @@ assert.throws(() => parseServiceSettings({ ...baseSettings, cpuMode: 'yes' }), /
     },
   })
   const store = createWorkflowStore(late.ctx, logger, () => { restored = true })
-  await store.saveWorkflow(namedWorkflow('held'))
+  await store.saveDeskSession('held')
   late.mount(facility)
   await until(() => warnings.some(line => line.includes('persistence is off')))
   assert.equal(restored, false)
   assert.equal(store.backend, 'memory')
-  assert.equal((await store.workflow('held')).name, 'held')
+  assert.equal(await store.deskSession(), 'held')
   assert.ok(facility.closes >= 1)
   await store.close()
 }

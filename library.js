@@ -22,8 +22,8 @@ function page(names, { query = '', offset = 0 }) {
  *   resolveKey: () => Promise<string | undefined>,
  *   checkDependencies: (graph: { workflow: any }, signal: AbortSignal) => Promise<import('./dependencies.js').DependencyReport>,
  *   listLocal: () => Promise<{items: object[], warning?: string}>,
- *   localGraph: (source: string, name: string) => Promise<any>,
- *   save: (sessionId: string, name: string, workflow: any) => Promise<{name: string, persistence: {backend: string}}>,
+ *   localGraph: (name: string) => Promise<any>,
+ *   save: (name: string, workflow: any, signal: AbortSignal) => Promise<{name: string}>,
  *   ownedRun: (sessionId: string, promptId: string) => Promise<{outputs?: unknown} | null>,
  *   downloadOutputImage: (item: import('./outputs.js').RunOutput, signal: AbortSignal) => Promise<{reason: string} | {bytes: Uint8Array, mediaType: string}>
  * }} services */
@@ -83,7 +83,7 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
         if (!Number.isInteger(index) || !files[index]) throw new Error('Choose a valid zero-based workflow entry')
         const { workflow } = files[index]
         const result = await preview(workflow, signal)
-        const saved = args.saveAs === undefined ? undefined : await save(sessionId, args.saveAs, workflow)
+        const saved = args.saveAs === undefined ? undefined : await save(args.saveAs, workflow, signal)
         return { entries: files.map(file => file.name), entry: index, ...result, saved }
       }
       default: throw new Error('Unknown library action')
@@ -121,10 +121,10 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
         return { files: await readWorkflows(file.bytes, file.name, signal) }
       }
       case 'preview': {
-        const workflow = args.workflow ?? await localGraph(args.source, args.name)
+        const workflow = args.workflow ?? await localGraph(args.name)
         return { workflow, ...await preview(workflow, signal) }
       }
-      case 'save': return save(sessionId, args.name, validateWorkflow(args.workflow))
+      case 'save': return save(args.name, args.workflow, signal)
       default: return execute(sessionId, args, signal)
     }
   }

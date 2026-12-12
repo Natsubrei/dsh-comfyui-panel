@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { apply, applySeedControls, collectOutputImages, finiteSetting, outputImageMediaType, redactCookieHeader, redactRawHeaderPairs } from '../index.js'
 import { createSupervisor } from '../supervisor.js'
 import { stopsOnUnload } from '../service.js'
+import { createUserdata } from './userdata.mjs'
 
 
 /**
@@ -205,34 +206,30 @@ const PNG_BYTES = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 )
-/** What the mock reports from /userdata; `fail` exercises the list warning. */
-const mockUserdata = {
-  fail: false,
-  query: '',
-  files: [
-    { path: 'a.json', size: 512, modified: 1_700_000_000_000, created: 1_690_000_000_000 },
-    { path: 'b.txt', size: 64, modified: 1_700_000_000_001, created: 1_690_000_000_000 },
+const mockUserdata = createUserdata()
+const { files: userdataFiles, writes: userdataWrites } = mockUserdata
+/** The workflow file seeded at `workflows/a.json`. */
+const SEEDED_WORKFLOW = {
+  last_node_id: 2,
+  last_link_id: 1,
+  nodes: [
+    { id: 1, type: 'CheckpointLoaderSimple', pos: [0, 0], size: [320, 100], flags: {}, order: 0, mode: 0 },
+    { id: 2, type: 'KSampler', pos: [400, 0], size: [320, 250], flags: {}, order: 1, mode: 0 },
   ],
-  workflows: {
-    a: {
-      last_node_id: 2,
-      last_link_id: 1,
-      nodes: [
-        { id: 1, type: 'CheckpointLoaderSimple', pos: [0, 0], size: [320, 100], flags: {}, order: 0, mode: 0 },
-        { id: 2, type: 'KSampler', pos: [400, 0], size: [320, 250], flags: {}, order: 1, mode: 0 },
-      ],
-      links: [[1, 1, 0, 2, 0, 'MODEL']],
-      groups: [],
-      config: {},
-      extra: {},
-      version: 0.4,
-    },
-  },
+  links: [[1, 1, 0, 2, 0, 'MODEL']],
+  groups: [],
+  config: {},
+  extra: {},
+  version: 0.4,
 }
+
+userdataFiles.set('workflows/a.json', { body: JSON.stringify(SEEDED_WORKFLOW), modified: 1_700_000_000_000 })
+userdataFiles.set('workflows/b.txt', { body: 'not a workflow', modified: 1_700_000_000_001 })
 
 const upstream = http.createServer((req, res) => {
   upstreamCookies.push(req.headers.cookie ?? '')
   const requestUrl = new URL(req.url, 'http://127.0.0.1')
+  if (mockUserdata.handle(req, res, requestUrl)) return
   const requestPath = decodeURIComponent(requestUrl.pathname)
   if (requestPath === '/models' || requestPath === '/models/checkpoints') {
     res.end(JSON.stringify(requestPath === '/models' ? ['checkpoints'] : ['folder/model.safetensors']))
@@ -247,29 +244,6 @@ const upstream = http.createServer((req, res) => {
       assert.match(form, /name="type"\r\n\r\ninput/)
       res.end(JSON.stringify({ name: 'reused (1).png', type: 'input', subfolder: '' }))
     })
-    return
-  }
-  if (requestPath === '/userdata') {
-    mockUserdata.query = requestUrl.search
-    if (mockUserdata.fail) {
-      res.writeHead(500, { 'content-type': 'text/plain' })
-      res.end('userdata unavailable')
-      return
-    }
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(mockUserdata.files))
-    return
-  }
-  if (requestPath.startsWith('/userdata/workflows/')) {
-    const name = requestPath.slice('/userdata/workflows/'.length).replace(/\.json$/u, '')
-    const workflow = mockUserdata.workflows[name]
-    if (workflow === undefined) {
-      res.writeHead(404, { 'content-type': 'text/plain' })
-      res.end('Not Found')
-      return
-    }
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(workflow))
     return
   }
   if (req.url === '/system_stats') {
@@ -714,7 +688,7 @@ const rejected = await host.fetches.get('/api/comfyui/state').fetch(new Request(
   },
 ))
 assert.equal(rejected.status, 200, 'a long editor file name does not refuse the graph')
-assert.equal((await rejected.json()).name, null, 'and it is not stored as the slot name')
+assert.equal((await rejected.json()).name, null, 'and it is not stored as the session label')
 
 const renamed = await host.fetches.get('/api/comfyui/state').fetch(new Request(
   'http://127.0.0.1/api/comfyui/state?sessionId=s1',
@@ -1839,9 +1813,8 @@ assert.equal(edited.links, 1)
   await assert.rejects(badPromise, /did not return a PNG/)
 }
 
-// Named workflows: save, list, export/import, and load through the command
-// channel. Only the load needs the panel; the rest read the Host's mirrored
-// state, like comfyui_graph_read.
+// Named workflows live in ComfyUI's user directory. Save, import, list, and
+// export talk to that directory; only load needs the panel.
 {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-comfyui-workflows-'))
   const workflowExec = {
@@ -1860,67 +1833,128 @@ assert.equal(edited.links, 1)
       body: JSON.stringify({ sessionId: 's1', id: command.id, ok: true, value: { applied: 1, nodes, links, operations: [{ op: 'load_workflow' }] } }),
     },
   ))
+  const saveWorkflow = args => s1.tools.get('comfyui_workflow_save').execute(args, workflowExec)
+  const importWorkflow = args => s1.tools.get('comfyui_workflow_import').execute(args, workflowExec)
   try {
-    const saved = parse(await s1.tools.get('comfyui_workflow_save').execute({ name: 'portrait' }, workflowExec))
+    const saved = parse(await saveWorkflow({ name: 'portrait' }))
     assert.equal(saved.saved, 'portrait')
     assert.equal(saved.replaced, false)
-    assert.equal(saved.name, 'portrait', 'saving a slot names the session after it')
+    assert.equal(saved.name, 'portrait', 'saving names the session after the file')
     assert.equal(saved.nodes, 2)
-    assert.equal(saved.persistence.backend, 'storage')
-    const stored = storage.state.workflows.get('portrait')
-    assert.equal('prompt' in stored, false, 'saved workflows do not carry the session API prompt')
-    assert.equal('semantic' in stored, false, 'saved workflows do not carry the session projection')
+    assert.equal(saved.links, 1)
+    assert.equal('persistence' in saved, false)
+    assert.equal('source' in saved, false)
+    const posted = userdataWrites.at(-1)
+    assert.equal(posted.file, 'workflows/portrait.json')
+    assert.equal(posted.overwrite, 'false')
+    assert.equal(posted.status, 200)
+    assert.equal(posted.contentType, 'application/json')
+    assert.equal(posted.url.split('?')[0], `/userdata/${encodeURIComponent('workflows/portrait.json')}`)
+    const stored = JSON.parse(userdataFiles.get('workflows/portrait.json').body)
+    assert.deepEqual(stored, workflow)
+    assert.equal('prompt' in stored, false, 'userdata keeps the UI graph, not the session API prompt')
+    assert.equal('semantic' in stored, false, 'userdata keeps the UI graph, not the session projection')
+    assert.equal(storage.state.workflows.size, 0, 'a named workflow is not a DSH slot')
 
-    const again = parse(await s1.tools.get('comfyui_workflow_save').execute({ name: 'portrait' }, workflowExec))
-    assert.equal(again.replaced, true, 'saving the same name replaces that slot')
+    const beforeRefuse = userdataWrites.length
+    await assert.rejects(saveWorkflow({ name: 'portrait' }), /already exists/i)
+    const forced = parse(await saveWorkflow({ name: 'portrait', overwrite: true }))
+    assert.equal(forced.replaced, true, 'overwrite: true is what replaces the file')
+    assert.equal(forced.saved, 'portrait')
+    assert.deepEqual(
+      userdataWrites.slice(beforeRefuse).map(write => [write.overwrite, write.status]),
+      [['false', 409], ['false', 409], ['true', 200]],
+    )
+    assert.equal(userdataFiles.get('workflows/portrait.json').body, JSON.stringify(workflow))
 
     const listed = parse(await s1.tools.get('comfyui_workflow_list').execute({}, workflowExec))
-    assert.equal(listed.current, 'portrait', 'the list says which slot the session is editing')
-    const portrait = listed.workflows.find(workflow => workflow.source === 'slot' && workflow.name === 'portrait')
-    assert.ok(portrait, 'a saved slot is listed')
+    assert.equal(listed.current, 'portrait', 'the list says which file the session is editing')
+    assert.equal(listed.count, 2)
+    assert.equal(listed.truncated, false)
+    assert.equal('persistence' in listed, false)
+    assert.equal('warning' in listed, false)
+    const portrait = listed.workflows.find(item => item.name === 'portrait')
+    assert.ok(portrait, 'the saved file is listed')
+    assert.deepEqual(Object.keys(portrait).sort(), ['current', 'modified', 'name', 'size'])
     assert.equal(portrait.current, true)
-    assert.equal(portrait.nodes, 2)
-    assert.ok(Number.isSafeInteger(portrait.createdAt), 'the list exposes when the slot was created')
+    assert.equal(portrait.size, Buffer.byteLength(JSON.stringify(workflow)))
+    assert.equal(typeof portrait.modified, 'number')
     assert.match(mockUserdata.query, /dir=workflows/u)
     assert.match(mockUserdata.query, /recurse=true/u)
     assert.match(mockUserdata.query, /full_info=true/u)
-    const comfy = listed.workflows.find(workflow => workflow.source === 'comfyui' && workflow.name === 'a')
-    assert.ok(comfy, 'a .json file in ComfyUI\'s workflows directory is listed')
-    assert.equal(comfy.size, 512)
-    assert.equal(comfy.modified, 1_700_000_000_000)
-    assert.equal(listed.workflows.some(workflow => workflow.name === 'b' || workflow.name === 'b.txt'), false, 'only .json files are listed')
-    assert.equal(listed.count, 2, 'the count covers both sources')
+    const seeded = listed.workflows.find(item => item.name === 'a')
+    assert.ok(seeded, 'a .json file already in workflows/ is listed')
+    assert.equal(seeded.size, Buffer.byteLength(JSON.stringify(SEEDED_WORKFLOW)))
+    assert.equal(seeded.modified, 1_700_000_000_000)
+    assert.equal(seeded.current, false)
+    assert.equal(listed.workflows.some(item => item.name === 'b' || item.name === 'b.txt'), false, 'only .json files are listed')
+    assert.equal(listed.workflows.some(item => 'source' in item), false, 'a file has no slot/comfyui source')
 
     const exportedPath = join(dir, 'portrait.json')
     const exported = parse(await s1.tools.get('comfyui_workflow_export').execute({ name: 'portrait', path: 'portrait.json' }, workflowExec))
     assert.equal(exported.path, exportedPath)
-    assert.equal(JSON.parse(readFileSync(exportedPath, 'utf8')).nodes.length, 2)
+    assert.equal(exported.nodes, 2)
+    assert.equal(exported.links, 1)
+    assert.deepEqual(JSON.parse(readFileSync(exportedPath, 'utf8')), workflow)
 
     const defaultExport = parse(await s1.tools.get('comfyui_workflow_export').execute({}, workflowExec))
     assert.equal(defaultExport.path, join(dir, 'comfyui-session-s1.json'), 'the default export stays in the workspace')
 
+    const pollSeed = startPoll()
+    await delay(30)
+    const seedPromise = s1.tools.get('comfyui_workflow_load').execute({ name: 'a' }, exec)
+    const seedCommand = (await (await pollSeed).json()).command
+    assert.equal(seedCommand.kind, 'workflow')
+    assert.equal(seedCommand.workflow.nodes.length, 2, 'load reads the file under workflows/')
+    assert.equal(seedCommand.workflow.nodes[0].type, 'CheckpointLoaderSimple')
+    await answerLoad(seedCommand, 2, 1)
+    const seedLoaded = parse(await seedPromise)
+    assert.equal(seedLoaded.name, 'a')
+    assert.equal(seedLoaded.nodes, 2)
+    assert.equal(seedLoaded.links, 1)
+    assert.equal('source' in seedLoaded, false)
+
+    const checkedGraph = {
+      nodes: [{ id: 1, type: 'CheckpointLoaderSimple', widgets_values: ['missing.safetensors'] }],
+      links: [],
+    }
+    writeFileSync(join(dir, 'checked.json'), JSON.stringify(checkedGraph))
+    const checked = parse(await importWorkflow({ path: 'checked.json' }))
+    assert.equal(checked.imported, 'checked', 'the name defaults to the file stem')
+    assert.equal(checked.nodes, 1)
+    assert.equal(checked.links, 0)
+    assert.equal(checked.replaced, false)
+    assert.equal('persistence' in checked, false)
+    assert.equal('source' in checked, false)
+    const checkedReport = parse(await s1.tools.get('comfyui_workflow_check').execute({ name: 'checked' }, workflowExec))
+    assert.equal(checkedReport.status, 'missing', 'a named check reads the ComfyUI file')
+    assert.equal(checkedReport.missingModels[0].value, 'missing.safetensors')
+    const checkedExport = join(dir, 'checked-out.json')
+    const exportedCheck = parse(await s1.tools.get('comfyui_workflow_export').execute({ name: 'checked', path: 'checked-out.json' }, workflowExec))
+    assert.equal(exportedCheck.path, checkedExport)
+    assert.deepEqual(JSON.parse(readFileSync(checkedExport, 'utf8')), checkedGraph)
+
     const importPath = join(dir, 'imported.json')
     writeFileSync(importPath, JSON.stringify({ nodes: [{ id: 9, type: 'KSampler' }], links: [] }))
-    const imported = parse(await s1.tools.get('comfyui_workflow_import').execute({ path: 'imported.json' }, workflowExec))
-    assert.equal(imported.imported, 'imported', 'the name defaults to the file stem')
+    const imported = parse(await importWorkflow({ path: 'imported.json' }))
+    assert.equal(imported.imported, 'imported')
     assert.equal(imported.nodes, 1)
+    assert.equal(imported.links, 0)
     assert.equal(imported.replaced, false)
 
-    // A slot and a ComfyUI file with the same name: the slot wins by default,
-    // and `source` picks the file explicitly.
     writeFileSync(join(dir, 'a.json'), JSON.stringify({ nodes: [{ id: 3, type: 'KSampler' }], links: [] }))
-    const importedA = parse(await s1.tools.get('comfyui_workflow_import').execute({ path: 'a.json', name: 'a' }, workflowExec))
-    assert.equal(importedA.imported, 'a')
-    const duplicated = parse(await s1.tools.get('comfyui_workflow_list').execute({}, workflowExec))
-    assert.equal(duplicated.workflows.filter(workflow => workflow.name === 'a').length, 2, 'the list shows both sources for one name')
-    assert.equal(duplicated.count, 4)
-
+    await assert.rejects(importWorkflow({ path: 'a.json', name: 'a' }), /already exists/i)
+    const replacedA = parse(await importWorkflow({ path: 'a.json', name: 'a', overwrite: true }))
+    assert.equal(replacedA.imported, 'a')
+    assert.equal(replacedA.replaced, true)
+    assert.equal(replacedA.nodes, 1)
+    assert.equal(JSON.parse(userdataFiles.get('workflows/a.json').body).nodes.length, 1, 'overwrite replaces the one file')
     await assert.rejects(
       s1.tools.get('comfyui_workflow_export').execute({ path: '../escape.json' }, workflowExec),
       /inside the session workspace/,
     )
     await assert.rejects(
-      s1.tools.get('comfyui_workflow_import').execute({ path: '../escape.json' }, workflowExec),
+      importWorkflow({ path: '../escape.json' }),
       /inside the session workspace/,
     )
 
@@ -1933,61 +1967,74 @@ assert.equal(edited.links, 1)
     await answerLoad(loadCommand, 1, 0)
     const loaded = parse(await loadPromise)
     assert.equal(loaded.name, 'imported')
-    assert.equal(loaded.source, 'slot')
     assert.equal(loaded.nodes, 1)
-    assert.ok(s1.digest().includes('"imported"'), 'loading a slot names the session after it')
+    assert.equal('source' in loaded, false)
+    assert.ok(s1.digest().includes('"imported"'), 'loading names the session after the file')
 
-    const pollSlot = startPoll()
+    const nested = parse(await saveWorkflow({ name: '目录/人像' }))
+    assert.equal(nested.saved, '目录/人像')
+    assert.equal(nested.name, '目录/人像')
+    assert.equal(nested.replaced, false)
+    assert.equal(nested.nodes, 2)
+    assert.equal(nested.links, 1)
+    const nestedPost = userdataWrites.at(-1)
+    assert.equal(nestedPost.file, 'workflows/目录/人像.json')
+    assert.equal(nestedPost.overwrite, 'false')
+    assert.equal(nestedPost.url.split('?')[0], `/userdata/${encodeURIComponent('workflows/目录/人像.json')}`)
+    const nestedList = parse(await s1.tools.get('comfyui_workflow_list').execute({}, workflowExec))
+    assert.equal(nestedList.current, '目录/人像')
+    assert.ok(nestedList.workflows.some(item => item.name === '目录/人像' && item.current === true))
+    const pollNested = startPoll()
     await delay(30)
-    const slotPromise = s1.tools.get('comfyui_workflow_load').execute({ name: 'a' }, exec)
-    const slotCommand = (await (await pollSlot).json()).command
-    assert.equal(slotCommand.workflow.nodes.length, 1, 'a saved slot wins over a ComfyUI file with the same name')
-    await answerLoad(slotCommand, 1, 0)
-    const slotLoaded = parse(await slotPromise)
-    assert.equal(slotLoaded.source, 'slot')
-    assert.equal(slotLoaded.nodes, 1)
+    const nestedPromise = s1.tools.get('comfyui_workflow_load').execute({ name: '目录/人像' }, exec)
+    const nestedCommand = (await (await pollNested).json()).command
+    assert.equal(nestedCommand.workflow.nodes.length, 2)
+    await answerLoad(nestedCommand, 2, 1)
+    const nestedLoaded = parse(await nestedPromise)
+    assert.equal(nestedLoaded.name, '目录/人像')
+    assert.equal('source' in nestedLoaded, false)
+    assert.ok(s1.digest().includes('目录/人像'))
 
-    const pollComfy = startPoll()
-    await delay(30)
-    const comfyPromise = s1.tools.get('comfyui_workflow_load').execute({ name: 'a', source: 'comfyui' }, exec)
-    const comfyCommand = (await (await pollComfy).json()).command
-    assert.equal(comfyCommand.kind, 'workflow')
-    assert.equal(comfyCommand.workflow.nodes.length, 2, 'source "comfyui" reads the user workflow file')
-    assert.equal(comfyCommand.workflow.nodes[0].type, 'CheckpointLoaderSimple')
-    await answerLoad(comfyCommand, 2, 1)
-    const comfyLoaded = parse(await comfyPromise)
-    assert.equal(comfyLoaded.source, 'comfyui')
-    assert.equal(comfyLoaded.nodes, 2)
-
+    const writesBeforeIllegal = userdataWrites.length
+    const filesBeforeIllegal = userdataFiles.size
+    /** @type {[string, RegExp][]} */
+    const illegal = [
+      ['../escape', /\.\./u],
+      ['/etc/passwd', /relative/u],
+      ['sub\\a', /backslash/u],
+      ['%2e%2e/%2e%2e/secret', /percent-encoded/u],
+      ['%252e%252e/secret', /percent-encoded/u],
+      ['foo/%2E%2E/bar', /percent-encoded/u],
+      ['.hidden', /Invalid workflow filename/u],
+      ['foo//bar', /empty/u],
+    ]
+    for (const [name, pattern] of illegal) {
+      await assert.rejects(saveWorkflow({ name }), pattern)
+    }
+    assert.equal(userdataWrites.length, writesBeforeIllegal, 'an illegal name never reaches userdata')
+    assert.equal(userdataFiles.size, filesBeforeIllegal)
+    await assert.rejects(s1.tools.get('comfyui_workflow_load').execute({ name: '../escape' }, exec), /\.\./u)
+    await assert.rejects(s1.tools.get('comfyui_workflow_load').execute({ name: '/etc/passwd' }, exec), /relative/u)
+    await assert.rejects(s1.tools.get('comfyui_workflow_load').execute({ name: 'sub\\a' }, exec), /backslash/u)
+    await assert.rejects(s1.tools.get('comfyui_workflow_load').execute({ name: '%2e%2e/secret' }, exec), /percent-encoded/u)
     await assert.rejects(
-      s1.tools.get('comfyui_workflow_load').execute({ name: '../escape', source: 'comfyui' }, exec),
-      /\.\./u,
-    )
-    await assert.rejects(
-      s1.tools.get('comfyui_workflow_load').execute({ name: '/etc/passwd', source: 'comfyui' }, exec),
-      /relative/u,
-    )
-    await assert.rejects(
-      s1.tools.get('comfyui_workflow_load').execute({ name: 'sub\\a', source: 'comfyui' }, exec),
-      /backslash/u,
-    )
-    await assert.rejects(
-      s1.tools.get('comfyui_workflow_load').execute({ name: 'not-there', source: 'comfyui' }, exec),
+      s1.tools.get('comfyui_workflow_load').execute({ name: 'not-there' }, exec),
       /No ComfyUI workflow named "not-there"/u,
     )
+    assert.equal(userdataFiles.has('secret.json'), false, 'a double-encoded .. is not a file outside workflows/')
 
-    // ComfyUI's user data being unreadable is a warning, not a failed list:
-    // the slots this session saved are still there.
+    // ComfyUI being unreadable is a warning and an empty list. Nothing is kept beside it.
     mockUserdata.fail = true
     try {
       const warned = parse(await s1.tools.get('comfyui_workflow_list').execute({}, workflowExec))
       assert.match(warned.warning, /Could not list ComfyUI workflows/u)
-      assert.ok(warned.workflows.some(workflow => workflow.source === 'slot' && workflow.name === 'portrait'), 'slots survive a failed userdata read')
-      assert.equal(warned.workflows.some(workflow => workflow.source === 'comfyui'), false)
-      assert.equal(warned.count, 3, 'the count falls back to the slots')
+      assert.deepEqual(warned.workflows, [])
+      assert.equal(warned.count, 0)
+      assert.equal(warned.truncated, false)
     } finally {
       mockUserdata.fail = false
     }
+    assert.equal(storage.state.workflows.size, 0)
 
     // A page with the previous client falls back to "edit with no operations"
     // and answers success; the tool must not accept that as a load.
@@ -2456,7 +2503,8 @@ const stoppedExternal = await stopService.json()
 assert.equal(stopService.status, 400)
 assert.match(stoppedExternal.error, /started outside the plugin/)
 
-// The desk and saved slots work before optional storage is mounted.
+// The desk works before optional storage is mounted. A named workflow still
+// goes to ComfyUI, and mounting storage later does not copy it into DSH.
 {
   /** @type {(ctx: {storageDomain: ReturnType<typeof createStorage>}) => void} */
   let mountStorage
@@ -2481,21 +2529,27 @@ assert.match(stoppedExternal.error, /started outside the plugin/)
     const memoryExec = execOf('memory-desk')
     assert.equal(parse(await memoryTools.get('comfyui_status').execute({}, memoryExec)).persistence.backend, 'memory')
     const listed = parse(await memoryTools.get('comfyui_workflow_list').execute({}, memoryExec))
-    assert.equal(listed.workflows.filter(item => item.source === 'slot').length, 0)
+    assert.equal(listed.workflows.every(item => !('source' in item)), true)
+    assert.ok(listed.workflows.some(item => item.name === 'a'), 'listing does not need DSH storage')
     await assert.rejects(memoryTools.get('comfyui_graph_read').execute({}, memoryExec), /No ComfyUI workflow/)
     const synced = await memoryHost.fetches.get('/api/comfyui/state').fetch(new Request('http://host/api/comfyui/state', {
       method: 'POST', body: JSON.stringify({ sessionId: 'memory-desk', workflow, prompt: {} }),
     }))
     assert.equal(synced.status, 200)
-    const slot = parse(await memoryTools.get('comfyui_workflow_save').execute({ name: 'in-memory' }, memoryExec))
-    assert.equal(slot.persistence.backend, 'memory')
+    const savedFile = parse(await memoryTools.get('comfyui_workflow_save').execute({ name: 'in-memory' }, memoryExec))
+    assert.equal(savedFile.saved, 'in-memory')
+    assert.equal(savedFile.name, 'in-memory')
+    assert.equal(savedFile.replaced, false)
+    assert.equal('persistence' in savedFile, false)
+    assert.equal('source' in savedFile, false)
     const saved = parse(await memoryTools.get('comfyui_workflow_list').execute({}, memoryExec))
-    assert.equal(saved.workflows.filter(item => item.source === 'slot' && item.name === 'in-memory').length, 1)
+    assert.ok(saved.workflows.some(item => item.name === 'in-memory' && item.current === true && typeof item.size === 'number'))
+    assert.equal(userdataFiles.has('workflows/in-memory.json'), true)
     const late = createStorage()
     mountStorage({ storageDomain: late })
     assert.equal((await (await readMemoryDesk()).json()).sessionId, 'memory-desk')
     assert.equal(late.state.desk.get('session').sessionId, 'memory-desk')
-    assert.ok(late.state.workflows.has('in-memory'))
+    assert.equal(late.state.workflows.size, 0, 'mounting storage does not migrate the ComfyUI file')
   } finally {
     memoryHost.dispose()
   }
@@ -2545,11 +2599,24 @@ assert.equal(viewRequests.length, earlierDownloads)
   const graph = { nodes: [{ id: 1, type: 'CheckpointLoaderSimple', widgets_values: ['other.safetensors'] }] }
   const preview = await (await request({ action: 'preview', workflow: graph })).json()
   assert.equal(preview.dependencies.missingModels[0].value, 'other.safetensors')
+  assert.equal(preview.source, undefined)
   const save = { action: 'save', name: 'From library', workflow: graph }
   const race = await Promise.all([request(save), request(save)])
   assert.deepEqual(race.map(res => res.status).sort(), [200, 400])
-  const saved = await (await request({ action: 'preview', source: 'slot', name: save.name })).json()
-  assert.deepEqual(saved.workflow, graph)
+  const accepted = await race.find(res => res.status === 200).json()
+  const rejectedSave = await race.find(res => res.status === 400).json()
+  assert.deepEqual(accepted, { name: 'From library', replaced: false })
+  assert.match(rejectedSave.error, /already exists/i)
+  const named = await (await request({ action: 'preview', name: save.name })).json()
+  assert.deepEqual(named.workflow, graph)
+  assert.equal(named.source, undefined)
+  assert.equal('persistence' in named, false)
+  const local = await (await request({ action: 'local' })).json()
+  assert.ok(local.items.some(item => item.name === 'From library'))
+  assert.ok(local.items.every(item => Object.keys(item).join() === 'name'))
+  const libraryWrites = userdataWrites.filter(write => write.file === 'workflows/From library.json')
+  assert.ok(libraryWrites.length >= 2 && libraryWrites.every(write => write.overwrite === 'false'))
+  assert.equal(libraryWrites.filter(write => write.status === 200).length, 1, 'the panel cannot overwrite')
   assert.equal((await request({ action: 'preview', workflow: { prompt: {} } })).status, 400)
   assert.equal(queuedBodies.length, earlierSubmissions)
 }

@@ -56,7 +56,7 @@ window.__ModuleLoader__.load({
       findLocal: 'Filter workflows', findOnline: 'Search Civitai workflows', search: 'Search', filterFiles: 'Filter filenames',
       selectFile: 'Import JSON / ZIP', uploadInput: 'Upload image', checkCanvas: 'Check current canvas',
       fileLimit: 'Choose a workflow up to 12 MB or an input image up to 20 MB.',
-      emptyLocal: 'Import a workflow or explore Civitai. DSH slots and ComfyUI files appear here.',
+      emptyLocal: 'No workflows yet. Import a file or explore Civitai.',
       emptyInputs: 'Upload a PNG, JPEG or WebP, or copy an image from Outputs.',
       noMatches: 'No matches. Try a different search or category.', moreResults: 'Load more', sourcePage: 'Source',
       byDownloads: 'Most downloaded', byRating: 'Highest rated', byDate: 'Newest', sortBy: 'Sort by',
@@ -65,11 +65,11 @@ window.__ModuleLoader__.load({
       missingTypes: 'Missing nodes', missingFiles: 'Missing models', unchecked: 'Unverified', installedOptions: 'Installed options',
       reviewHint: 'Review third-party workflows before running them. This check does not install or run anything.',
       waitingLibrary: 'Loading…', checkingLibrary: 'Checking nodes and models…', openingLibrary: 'Opening in the editor…',
-      saveSlot: 'Save to DSH', slotName: 'New slot name', openCopy: 'Open in new tab', chooseEntry: 'Workflow in ZIP',
-      savedSlot: 'Saved in DSH', memorySlot: 'Saved in memory only. Storage is unavailable.',
-      duplicateSlot: 'That name is taken. Enter a different name.', loginDownload: 'This download needs access. Set CIVITAI_API_KEY in DSH or use Source and import the downloaded file.',
+      saveWorkflow: 'Save as new file', fileName: 'File name', openCopy: 'Open in new tab', chooseEntry: 'Workflow in ZIP',
+      savedWorkflow: 'Saved', savingWorkflow: 'Saving…', invalidName: 'Enter a valid file name relative to workflows/.',
+      duplicateWorkflow: 'A file with that name already exists. Choose a different name.', loginDownload: 'This download needs access. Set CIVITAI_API_KEY in DSH or use Source and import the downloaded file.',
       offlineLibrary: 'Server unavailable. Check the connection and retry.', invalidGraph: 'Select a ComfyUI UI workflow JSON, or a ZIP containing one.',
-      localWarning: 'ComfyUI files are unavailable. Saved DSH workflows are still listed.',
+      localWarning: 'Could not read the workflow directory. Check the ComfyUI connection.',
       copyInput: 'Copy to inputs', copiedInput: 'Available in Inputs', addImage: 'Add LoadImage', copyName: 'Copy name', pickFolder: 'Model category',
       inputHint: 'Add a LoadImage node to the canvas with the selected image.', modelHint: 'Installed on the connected ComfyUI server. Ask Assistant adds the name to your draft.',
       copyFailed: 'Could not copy. Select the filename to copy it manually.', editorNeeded: 'Wait for the ComfyUI editor to connect.',
@@ -231,7 +231,7 @@ window.__ModuleLoader__.load({
       findLocal: '筛选本地工作流', findOnline: '搜索 Civitai 工作流', search: '搜索', filterFiles: '按文件名筛选',
       selectFile: '导入 JSON / ZIP', uploadInput: '上传图片', checkCanvas: '检查当前画布',
       fileLimit: '工作流最大 12 MB，输入图片最大 20 MB。',
-      emptyLocal: '可以导入文件，或到 Civitai 找工作流。这里会显示 DSH 槽位和 ComfyUI 文件。',
+      emptyLocal: '暂无工作流，可以导入文件或到 Civitai 找工作流。',
       emptyInputs: '上传 PNG、JPEG 或 WebP，也可以从「输出」复制图片到这里。',
       noMatches: '没有匹配结果，试试其他关键词或分类。', moreResults: '加载更多', sourcePage: '原页',
       byDownloads: '下载最多', byRating: '评分最高', byDate: '最新发布', sortBy: '排序方式',
@@ -240,11 +240,11 @@ window.__ModuleLoader__.load({
       missingTypes: '缺少节点', missingFiles: '缺少模型', unchecked: '未能确认', installedOptions: '本机可选项',
       reviewHint: '运行前请检查第三方工作流。预检不会安装依赖或执行工作流。',
       waitingLibrary: '正在加载…', checkingLibrary: '正在检查节点和模型…', openingLibrary: '正在编辑器中打开…',
-      saveSlot: '保存到 DSH', slotName: '新槽位名称', openCopy: '在新标签中打开', chooseEntry: '压缩包中的工作流',
-      savedSlot: '已保存到 DSH', memorySlot: '存储不可用，仅保存在本次运行的内存中。',
-      duplicateSlot: '名称已被使用，请换一个名称。', loginDownload: '下载需要授权。可在 DSH 配置 CIVITAI_API_KEY，或前往原页下载后导入本地文件。',
+      saveWorkflow: '保存为新文件', fileName: '文件名', openCopy: '在新标签中打开', chooseEntry: '压缩包中的工作流',
+      savedWorkflow: '已保存', savingWorkflow: '正在保存…', invalidName: '请输入有效的文件名，可包含 workflows/ 下的子目录。',
+      duplicateWorkflow: '已有同名文件，未覆盖。请换一个名称。', loginDownload: '下载需要授权。可在 DSH 配置 CIVITAI_API_KEY，或前往原页下载后导入本地文件。',
       offlineLibrary: '服务暂时不可用，请检查连接后重试。', invalidGraph: '请选择 ComfyUI 画布工作流 JSON，或包含它的 ZIP。',
-      localWarning: '暂时无法读取 ComfyUI 文件，仍可使用 DSH 保存的工作流。',
+      localWarning: '无法读取工作流目录，请检查 ComfyUI 连接。',
       copyInput: '复制到输入', copiedInput: '已加入输入', addImage: '添加 LoadImage', copyName: '复制名称', pickFolder: '模型分类',
       inputHint: '选择图片，为当前画布添加一个 LoadImage 节点。', modelHint: '这里显示已连接的 ComfyUI 上安装的模型。点「询问助手」可将名称填入草稿。',
       copyFailed: '未能复制，请选中文件名手动复制。', editorNeeded: '请等待 ComfyUI 编辑器连接。',
@@ -720,7 +720,6 @@ window.__ModuleLoader__.load({
       @container (max-width: 480px) {
         .dsh-comfyui-library-item { padding: 12px; gap: 8px; }
         .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: calc(100% - 52px); }
-        .dsh-comfyui-library-list[data-kind="local"] .dsh-comfyui-art { display: none; }
         .dsh-comfyui-page-head h2 { font-size: 20px; line-height: 26px; }
         .dsh-comfyui-library-row > input[type="search"] { flex-basis: 100%; }
       }
@@ -1563,10 +1562,11 @@ window.__ModuleLoader__.load({
           if (controller.signal.aborted) return
           const message = failure instanceof Error ? failure.message : String(failure)
           const key = /CIVITAI_API_KEY/.test(message) ? 'loginDownload'
-            : /Slot already exists/.test(message) ? 'duplicateSlot'
-              : /12 MB|20 MB/.test(message) ? 'fileLimit'
-                : /workflow JSON|end of central directory/i.test(message) ? 'invalidGraph'
-                  : /fetch failed|Failed to fetch|timed out/i.test(message) ? 'offlineLibrary' : null
+            : /Workflow already exists/.test(message) ? 'duplicateWorkflow'
+              : /^(Invalid workflow filename|name (must|is required))/.test(message) ? 'invalidName'
+                : /12 MB|20 MB/.test(message) ? 'fileLimit'
+                  : /workflow JSON|end of central directory/i.test(message) ? 'invalidGraph'
+                    : /fetch failed|Failed to fetch|timed out/i.test(message) ? 'offlineLibrary' : null
           setError(key ? t(key) : message)
         } finally {
           if (!controller.signal.aborted) setBusy('')
@@ -1629,21 +1629,21 @@ window.__ModuleLoader__.load({
       const [name, setName] = useState('')
       const entry = selection.files[index]
       const check = () => run(async signal => {
-        const result = await libraryRequest(sessionId, { action: 'preview', workflow: entry.workflow, source: entry.source, name: entry.name }, signal)
+        const result = await libraryRequest(sessionId, { action: 'preview', workflow: entry.workflow, name: entry.name }, signal)
         setReport(result)
       }, 'checkingLibrary')
       useEffect(() => {
-        const base = entry.name.split('/').pop().replace(/\.json$/i, '')
-        setName(entry.source === 'slot' ? `${base.slice(0, 76)} (2)` : base.slice(0, 80))
+        const base = entry.workflow && !selection.canvas ? entry.name.split('/').pop().replace(/\.json$/i, '') : entry.name
+        setName(!entry.workflow || (selection.canvas && selection.named) ? `${base} (2)` : base)
         setSaved('')
         setReport(null)
         void check()
       }, [entry])
       const save = () => run(async signal => {
         const result = await libraryRequest(sessionId, { action: 'save', name, workflow: report.workflow }, signal)
-        setSaved(result.persistence.backend === 'memory' ? 'memorySlot' : 'savedSlot')
-        onSaved(result.name, report.nodes)
-      })
+        setSaved(result.name)
+        onSaved()
+      }, 'savingWorkflow')
       const deps = report?.dependencies
       const types = deps && [...new Set(deps.missingNodes.map(item => item.type))]
       return h(React.Fragment, null,
@@ -1653,7 +1653,7 @@ window.__ModuleLoader__.load({
             onChange: e => { setReport(null); setIndex(Number(e.target.value)) }, disabled: busy },
           selection.files.map((item, i) => h('option', { key: i, value: i }, item.name))) : null,
         ),
-        pageHeading(entry.name, entry.source ? sourceLabel(entry.source) : t('checkTitle')),
+        pageHeading(entry.name, t('checkTitle')),
         feedback,
         !report ? (busy ? null : libraryButton(t('retry'), check)) : h(React.Fragment, null,
           h('div', { className: 'dsh-comfyui-library-list' },
@@ -1668,39 +1668,21 @@ window.__ModuleLoader__.load({
               deps.unverified.length ? h('details', null, h('summary', null, `${t('unchecked')} (${deps.unverified.length})`),
                 deps.unverified.map((item, i) => h('p', { key: i }, [item.type, item.input, item.reason].filter(Boolean).join(' · ')))) : null,
             ),
-            h('p', { className: 'dsh-comfyui-sheet-hint' }, t(selection.canvas || entry.source ? 'canvasHint' : 'reviewHint')),
+            h('p', { className: 'dsh-comfyui-sheet-hint' }, t(selection.canvas || !entry.workflow ? 'canvasHint' : 'reviewHint')),
           ),
           h('div', { className: 'dsh-comfyui-library-row' },
-            saved ? h('strong', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, t(saved), ' · ', name) : h(React.Fragment, null,
-              h('label', { className: 'dsh-comfyui-sheet-hint', htmlFor: 'dsh-comfyui-slot' }, t('slotName')),
-              h('input', { id: 'dsh-comfyui-slot', 'aria-label': t('slotName'), placeholder: t('slotName'), value: name, maxLength: 80, disabled: busy, onChange: event => setName(event.target.value) }),
-              libraryButton(t('saveSlot'), save, busy || !name.trim(), selection.canvas),
+            saved ? h('strong', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, t('savedWorkflow'), ` · workflows/${saved}.json`) : h(React.Fragment, null,
+              h('label', { className: 'dsh-comfyui-sheet-hint', htmlFor: 'dsh-comfyui-filename' }, t('fileName')),
+              h('input', { id: 'dsh-comfyui-filename', placeholder: t('fileName'), value: name, disabled: busy, onChange: event => setName(event.target.value) }),
+              libraryButton(t('saveWorkflow'), save, busy || !name.trim(), !!entry.workflow),
             ),
-            selection.canvas ? null : libraryButton(t('openCopy'), () => run(() => onOpen(report.workflow), 'openingLibrary'), busy, true),
+            selection.canvas ? null : libraryButton(t('openCopy'), () => run(() => onOpen(report.workflow, saved || (entry.workflow ? null : entry.name)), 'openingLibrary'), busy, !!saved || !entry.workflow),
           ),
         ),
       )
     }
 
-    /** @param {string} source */
-    function sourceLabel(source) {
-      return source === 'slot' ? 'DSH' : 'ComfyUI'
-    }
-
-    /** Group only exact local names. Each preview still reads the selected store.
-     * @param {{ name: string, source: string }[]} items @param {string} query */
-    function localWorkflows(items, query) {
-      const term = query.trim().toLowerCase()
-      const groups = new Map()
-      for (const item of items) {
-        if (!item.name.toLowerCase().includes(term)) continue
-        if (!groups.has(item.name)) groups.set(item.name, { name: item.name, sources: [] })
-        groups.get(item.name).sources.push(item)
-      }
-      return [...groups.values()]
-    }
-
-    function WorkflowBrowser({ t, sessionId, online, onOpen, readCanvas, canvasName, onDraft, discovery, heading }) {
+    function WorkflowBrowser({ t, sessionId, online, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading }) {
       const { run, busy, feedback, setError } = useLibraryTask(t)
       // Retain public search results when comparing a workflow with installed models.
       const previous = online ? discovery.current : null
@@ -1721,14 +1703,15 @@ window.__ModuleLoader__.load({
         setResult({ ...data, query: term, items: next ? [...result.items, ...data.items] : data.items })
         if (!next && list.current) list.current.scrollTop = 0
       })
-      useEffect(() => { if (!result) void search() }, [])
+      // Disable the preview actions before the first paint while the list loads.
+      useLayoutEffect(() => { if (!result) void search() }, [])
       const choose = (loadFiles, canvas = false) => {
         trigger.current = document.activeElement
         void run(async signal => {
           const files = await loadFiles(signal)
           signal.throwIfAborted()
           scroll.current = list.current?.scrollTop ?? 0
-          setSelection({ files, canvas })
+          setSelection({ files, canvas, named: !!canvasName })
         })
       }
       useLayoutEffect(() => {
@@ -1737,7 +1720,8 @@ window.__ModuleLoader__.load({
         trigger.current?.focus?.({ preventScroll: true })
       }, [selection])
       const items = result?.items ?? []
-      const rows = online ? items : localWorkflows(items, query)
+      const term = query.trim().toLowerCase()
+      const rows = online ? items : items.filter(item => item.name.toLowerCase().includes(term))
       const pick = file => {
         if (file.size > 12_000_000) return setError(t('fileLimit'))
         choose(async signal => (await request({ action: 'file' }, signal, file)).files)
@@ -1759,17 +1743,13 @@ window.__ModuleLoader__.load({
           ),
           feedback,
           result?.warning ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t('localWarning')) : null,
-          !result && !busy ? libraryButton(t('retry'), () => search()) : null,
+          (!result || result.warning) && !busy ? libraryButton(t('retry'), () => search()) : null,
           h('div', { ref: list, className: 'dsh-comfyui-library-list', 'data-kind': online ? 'search' : 'local' },
-            result && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t(!online && !query ? 'emptyLocal' : 'noMatches')) : null,
+            result && !result.warning && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t(!online && !query ? 'emptyLocal' : 'noMatches')) : null,
             ...rows.map((item, index) => {
               if (!online) return h('article', { key: item.name, className: 'dsh-comfyui-library-item' },
-                h('span', { className: 'dsh-comfyui-art', 'aria-hidden': true }, icon('canvas', 20)),
-                h('div', null, h('strong', { title: item.name }, item.name),
-                  h('div', { className: 'dsh-comfyui-library-row' }, ...item.sources.map(entry => h('button', {
-                    key: entry.source, type: 'button', className: 'dsh-comfyui-button', disabled: busy,
-                    onClick: () => choose(() => [entry]),
-                  }, `${t('checkFlow')} ${sourceLabel(entry.source)}`)))),
+                h('div', null, h('strong', { title: item.name }, item.name)),
+                libraryButton(t('checkFlow'), () => choose(() => [item]), busy),
               )
               const supported = item.format && item.sizeKB * 1024 <= 12_000_000
               const info = [item.author, item.base, item.format]
@@ -1791,7 +1771,7 @@ window.__ModuleLoader__.load({
           ),
         ),
         selection ? h(WorkflowPreview, { t, sessionId, selection, onBack: () => setSelection(null), onOpen, onDraft,
-          onSaved: (name, nodes) => { if (!online) setResult(current => ({ ...current, items: [{ name, nodes, source: 'slot' }, ...(current?.items ?? [])] })) },
+          onSaved: () => { onSaved(); if (!online) void search() },
         }) : null,
       )
     }
@@ -1850,7 +1830,7 @@ window.__ModuleLoader__.load({
         h('div', null, h('h2', null, title), subtitle ? h('p', null, subtitle) : null), actions)
     }
 
-    function LibraryPage({ page, t, sessionId, onOpen, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery }) {
+    function LibraryPage({ page, t, sessionId, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery }) {
       const [title, hint] = {
         inputs: ['inputTitle', 'inputHint'], models: ['modelTitle', 'modelHint'],
         civitai: ['findFlows', 'discover'], library: ['myFlows'],
@@ -1861,19 +1841,28 @@ window.__ModuleLoader__.load({
       return h('section', { className: 'dsh-comfyui-page dsh-comfyui-library', 'aria-label': t(title) },
         ['inputs', 'models'].includes(page)
           ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === 'inputs', addImage, onDraft }))
-          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', readCanvas, onOpen, canvasName, onDraft, discovery, heading }),
+          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading }),
       )
     }
 
-    /** A library copy must preserve every open tab, including a modified temporary tab.
-     * @param {any} app @param {any} workflow @param {() => Promise<boolean>} sync @param {string} failure */
-    async function openLibraryCopy(app, workflow, sync, failure) {
+    /** Refresh files saved through userdata without reloading the editor or its tabs.
+     * @param {any} app */
+    async function refreshWorkflowFiles(app) {
+      await app?.extensionManager?.workflow?.syncWorkflows?.()
+    }
+
+    /** Keep each open tab intact. Use a draft copy if the file is already open.
+     * @param {any} app @param {any} workflow @param {() => Promise<boolean>} sync @param {string} failure @param {string | null} [name] */
+    async function openLibraryCopy(app, workflow, sync, failure, name = null) {
       const manager = app?.extensionManager?.workflow
       if (!manager?.openWorkflows || typeof manager.isActive !== 'function') throw new Error(failure)
+      if (name && !fileWorkflow(app, name)) await refreshWorkflowFiles(app)
       const before = readTabs(app)
-      await applyWorkflowGraph(app, structuredClone(workflow))
+      const file = fileWorkflow(app, name)
+      const target = before.some(tab => tab.path === file?.path) ? null : file
+      await applyWorkflowGraph(app, structuredClone(workflow), target)
       const after = readTabs(app)
-      if (!after.some(tab => tab.active && !before.some(old => old.path === tab.path))
+      if (!after.some(tab => tab.active && (!target || tab.path === target.path) && !before.some(old => old.path === tab.path))
         || before.some(old => !after.some(tab => tab.path === old.path))) throw new Error(failure)
       await frameLoadedGraph(app).catch(() => {})
       if (!await sync()) throw new Error('The new tab opened but the Host did not confirm the graph. Check the canvas before retrying.')
@@ -2449,7 +2438,7 @@ window.__ModuleLoader__.load({
      * session's workflow name, so the two sides name the same graph the same
      * way. That placeholder is not a name — see `UNSAVED_WORKFLOW`.
      * @param {any} app - the editor's `comfyAPI.app.app`.
-     * @returns {string | null} the file stem, without folders or `.json`.
+     * @returns {string | null} the workflow path relative to workflows/, without `.json`.
      */
     function workflowNameFromEditor(app) {
       const workflow = app?.extensionManager?.workflow?.activeWorkflow
@@ -2457,6 +2446,10 @@ window.__ModuleLoader__.load({
       const base = filename.split(/[\\/]/).pop() ?? ''
       const name = base.replace(/\.json$/i, '').trim()
       if (name.length === 0 || UNSAVED_WORKFLOW.test(name)) return null
+      const path = workflow.path
+      if (typeof path === 'string' && path.startsWith('workflows/') && path.endsWith(`/${name}.json`)) {
+        return path.slice('workflows/'.length, -5)
+      }
       return name
     }
 
@@ -2549,14 +2542,14 @@ window.__ModuleLoader__.load({
      * freezes its modified dot — and can send the next Save to a different
      * file than the one the tab names.
      * @param {any} app - the editor's `comfyAPI.app.app`.
-     * @param {string} name - the name to show; a saved slot or a reported file.
+     * @param {string} name - the workflow name relative to workflows/.
      * @returns {boolean} whether the label was changed.
      */
     function bindWorkflowLabel(app, name) {
       const workflow = app?.extensionManager?.workflow?.activeWorkflow
       if (workflow === null || workflow === undefined) return false
       if (typeof name !== 'string' || name.length === 0) return false
-      workflow.filename = name
+      workflow.filename = name.split('/').pop()
       workflow.path = `workflows/${name}.json`
       return true
     }
@@ -2575,7 +2568,7 @@ window.__ModuleLoader__.load({
       const api = win?.comfyAPI?.app?.app?.api ?? win?.comfyAPI?.api?.api
       if (typeof api?.fetchApi !== 'function') return false
       try {
-        const response = await api.fetchApi('/userdata?dir=workflows')
+        const response = await api.fetchApi('/userdata?dir=workflows&recurse=true')
         if (response?.ok !== true) return false
         const list = await response.json()
         return Array.isArray(list) && list.includes(`${name}.json`)
@@ -3122,10 +3115,8 @@ window.__ModuleLoader__.load({
     /**
      * The workflow the editor's store holds for `workflows/<name>.json`.
      *
-     * Loading a graph into it is what keeps a loaded file one tab: the tab
-     * carries the file's name and path, Save targets that file, and the sync
-     * reports a name instead of the "Unsaved Workflow" placeholder. A slot with
-     * no file behind it has no entry here.
+     * Loading into this object keeps the file's tab, Save destination and
+     * synced workflow name together.
      * @param {any} app - the editor's `comfyAPI.app.app`.
      * @param {string | null | undefined} name - the workflow name being loaded.
      * @returns {any | null} the store's workflow for that file, or null.
@@ -3235,6 +3226,7 @@ window.__ModuleLoader__.load({
      * @returns {Promise<{applied: number, nodes: number, links: number, operations: {op: string}[]}>}
      */
     async function loadWorkflow(app, workflow, { fit, sync, name = null }) {
+      if (name && !fileWorkflow(app, name)) await refreshWorkflowFiles(app)
       const previous = app?.extensionManager?.workflow?.activeWorkflow ?? null
       const target = loadTarget(app, name)
       const value = await applyWorkflowGraph(app, workflow, target)
@@ -3610,8 +3602,7 @@ window.__ModuleLoader__.load({
               tabs,
               // A canvas without a file reports only that. `file: null` is what
               // tells the Host to drop a name that came from a file, while a name a
-              // workflow tool gave the canvas survives — which is what a temporary
-              // tab opened over a saved slot should do.
+              // workflow tool gave the canvas survives a temporary tab.
               ...(renamed && editorName !== null ? { name: editorName } : {}),
             })
             const savedRevision = Number.isSafeInteger(saved?.revision) ? saved.revision : null
@@ -3838,8 +3829,7 @@ window.__ModuleLoader__.load({
        * Adopt a name the Host holds for this session.
        *
        * The bar always shows it. The editor's tab follows only when the file
-       * really exists, so the panel never invents a save: a name that is only a
-       * slot cannot repoint Save at a path the user cannot find.
+       * really exists, so a stale session label cannot redirect Save.
        * @param {any} app - the editor's `comfyAPI.app.app`.
        * @param {string} name - the Host's name for this session's workflow.
        * @returns {Promise<boolean>} whether the editor's label changed.
@@ -4479,10 +4469,11 @@ window.__ModuleLoader__.load({
               if (!graph?.serialize) throw new Error(t('editorNeeded'))
               return graph.serialize()
             },
-            onOpen: async workflow => {
+            onSaved: () => { void refreshWorkflowFiles(readApp()).catch(() => {}) },
+            onOpen: async (workflow, name) => {
               const app = readApp()
               if (!app) throw new Error(t('editorNeeded'))
-              await openLibraryCopy(app, workflow, async () => (await pushNow(true)).hostRevision != null, t('tabFailed'))
+              await openLibraryCopy(app, workflow, async () => (await pushNow(true)).hostRevision != null, t('tabFailed'), name)
               setPage(current => current === page ? 'canvas' : current)
             },
             addImage: async name => {
@@ -6378,7 +6369,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { localWorkflows, dependencyDraft, openLibraryCopy, applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds },
+      __ops: { dependencyDraft, openLibraryCopy, applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that

@@ -19,6 +19,8 @@ Prefer a loopback `upstream`. The proxy removes the DSH admission cookie (`dsh-a
 
 ## Workflow library
 
+Workflow saves and imports write JSON into the connected ComfyUI server’s user `workflows/` directory. Other sessions using that directory can access those files. The panel only creates new files. The save and import tools can replace a file with `overwrite: true`.
+
 Selecting Civitai sends the search terms to Civitai. The browser requests cover thumbnails from `image.civitai.com` without a referrer. Search and download are also available through the session tool. The Host resolves `CIVITAI_API_KEY` through DSH credentials for each download and sends it only on the initial request to `civitai.com`. Anyone with access to the library can request eligible workflows using that credential. Leave it unset for anonymous access.
 
 The Host checks the workflow type, limits file size, verifies the published SHA-256 when available and reads ZIP members in memory. These checks do not establish trust in a workflow or its custom nodes. Inspect unfamiliar graphs before running them. Input uploads and output reuse write to the connected ComfyUI input directory, shared with other users of that server.

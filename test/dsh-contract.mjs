@@ -10,13 +10,18 @@
  *
  * The DSH checkout is found at `../deepseek-harness` by default; override it
  * with `DSH_ROOT`. Nothing here writes outside the test's temp directory.
+ * Named workflows use an in-memory ComfyUI userdata mock on a random port,
+ * so this file never touches a ComfyUI process on the machine.
  */
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { createUserdata } from './userdata.mjs'
 
 const here = import.meta.dirname
 const root = resolve(process.env.DSH_ROOT ?? join(here, '..', '..', 'deepseek-harness'))
@@ -184,8 +189,17 @@ await scopeFiber.await()
 agent.ctx = scope.ctx
 ctx.provide('agents', { get: id => (id === SESSION_ID ? agent : undefined) })
 
+const userdata = createUserdata()
+const server = createServer((req, res) => {
+  if (!userdata.handle(req, res, new URL(req.url, 'http://localhost'))) res.writeHead(404).end()
+})
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+server.unref()
+const address = server.address()
+assert.ok(address && typeof address !== 'string')
 const pluginFiber = ctx.plugin(Object.assign(inner => apply(inner, {
-  upstream: 'http://127.0.0.1:9',
+  upstream: `http://127.0.0.1:${address.port}`,
   prefix: '/comfyui',
 }), { inject }))
 await pluginFiber.await()
@@ -218,6 +232,11 @@ async function callTool(name, args, callId, signal = AbortSignal.timeout(5000)) 
     throw new Error(`${name} failed: ${text}`)
   }
   return outcome.result
+}
+
+/** @param {any} result - a successful native tool result. */
+function toolJson(result) {
+  return JSON.parse(result.content.find(part => part.type === 'text')?.text)
 }
 
 let tempDir
@@ -270,8 +289,10 @@ try {
     'comfyui_workflow_switch',
   ]
   assert.deepEqual(ctx.tools.schemas(agent).map(tool => tool.name).sort(), expected)
-  const loadSchema = ctx.tools.schemas(agent).find(tool => tool.name === 'comfyui_workflow_load')
-  assert.deepEqual(loadSchema?.parameters?.properties?.source?.enum, ['slot', 'comfyui'])
+  const schemas = Object.fromEntries(ctx.tools.schemas(agent).map(tool => [tool.name, tool]))
+  assert.equal(schemas.comfyui_workflow_load?.parameters?.properties?.source, undefined)
+  assert.equal(schemas.comfyui_workflow_save?.parameters?.properties?.overwrite?.type, 'boolean')
+  assert.equal(schemas.comfyui_workflow_import?.parameters?.properties?.overwrite?.type, 'boolean')
   assert.deepEqual(ctx.tools.schemas().map(tool => tool.name), [],
     'ComfyUI tools must not leak into the global registry')
   const outsider = { id: 'someone-else' }
@@ -292,23 +313,27 @@ try {
   workflowDir = await mkdtemp(join(tmpdir(), 'dsh-comfyui-workflows-'))
   agent.session = { id: SESSION_ID, header: { cwd: workflowDir } }
 
-  // A named workflow writes the real domain table, not only the session slot.
-  const savedResult = await callTool('comfyui_workflow_save', { name: 'contract' }, 'contract-workflow-save')
-  const savedWorkflow = JSON.parse(savedResult.content.find(part => part.type === 'text')?.text)
+  // Exercise both directions through the real tool executor and panel routes.
+  const savedWorkflow = toolJson(await callTool('comfyui_workflow_save', { name: 'contract' }, 'contract-workflow-save'))
   assert.equal(savedWorkflow.saved, 'contract')
-  assert.equal(savedWorkflow.name, 'contract', 'saving a slot names the session after it')
-  assert.equal(savedWorkflow.nodes, 2)
-  assert.equal(tables.get('workflows').get('contract').nodes, 2)
-
-  const listedResult = await callTool('comfyui_workflow_list', {}, 'contract-workflow-list')
-  const listedWorkflows = JSON.parse(listedResult.content.find(part => part.type === 'text')?.text)
-  assert.equal(listedWorkflows.count, 1)
-  assert.equal(listedWorkflows.current, 'contract')
-  assert.equal(listedWorkflows.workflows[0].name, 'contract')
-  assert.equal(listedWorkflows.workflows[0].current, true)
+  assert.equal(savedWorkflow.replaced, false)
+  assert.equal(tables.get('workflows').size, 0)
+  await assert.rejects(callTool('comfyui_workflow_save', { name: 'contract' }, 'contract-workflow-save-exists'), /already exists/i)
+  const replacedWorkflow = toolJson(await callTool(
+    'comfyui_workflow_save', { name: 'contract', overwrite: true }, 'contract-workflow-save-overwrite',
+  ))
+  assert.equal(replacedWorkflow.replaced, true)
 
   const libraryResponse = await post('/api/comfyui/library', { action: 'local', sessionId: SESSION_ID })
-  assert.equal((await libraryResponse.json()).items[0].name, 'contract')
+  assert.equal(libraryResponse.status, 200)
+  assert.deepEqual((await libraryResponse.json()).items, [{ name: 'contract' }])
+  const previewResponse = await post('/api/comfyui/library', {
+    action: 'preview', sessionId: SESSION_ID, name: 'contract',
+  })
+  assert.equal(previewResponse.status, 200)
+  const previewBody = await previewResponse.json()
+  assert.equal(previewBody.source, undefined)
+  assert.deepEqual(previewBody.workflow, WORKFLOW)
   await assert.rejects(callTool('comfyui_library', { action: 'inspect', versionId: -1 }, 'contract-library'), /versionId/)
 
   // ── Workflow files: export and import write real files in the workspace ──
@@ -325,22 +350,33 @@ try {
 
   const importPath = join(workflowDir, 'imported.json')
   await writeFile(importPath, `${JSON.stringify(IMPORT_WORKFLOW, null, 2)}\n`)
-  const importedResult = await callTool(
+  const imported = toolJson(await callTool(
     'comfyui_workflow_import',
     { path: importPath, name: 'imported' },
     'contract-workflow-import',
-  )
-  const imported = JSON.parse(importedResult.content.find(part => part.type === 'text')?.text)
+  ))
   assert.equal(imported.imported, 'imported')
   assert.equal(imported.nodes, 1)
-
-  const relistedResult = await callTool('comfyui_workflow_list', {}, 'contract-workflow-list-imported')
-  const relistedWorkflows = JSON.parse(relistedResult.content.find(part => part.type === 'text')?.text)
-  assert.equal(relistedWorkflows.count, 2)
-  assert.deepEqual(
-    relistedWorkflows.workflows.map(workflow => workflow.name).sort(),
-    ['contract', 'imported'],
+  assert.equal(imported.links, 0)
+  assert.equal(imported.replaced, false)
+  await assert.rejects(
+    callTool('comfyui_workflow_import', { path: importPath, name: 'imported' }, 'contract-workflow-import-exists'),
+    /already exists/i,
   )
+  const reimported = toolJson(await callTool(
+    'comfyui_workflow_import', { path: importPath, name: 'imported', overwrite: true }, 'contract-workflow-import-overwrite',
+  ))
+  assert.equal(reimported.replaced, true)
+
+  const panelSave = await post('/api/comfyui/library', {
+    action: 'save', sessionId: SESSION_ID, name: 'from-panel', workflow: IMPORT_WORKFLOW,
+  })
+  assert.equal(panelSave.status, 200)
+  assert.deepEqual(await panelSave.json(), { name: 'from-panel', replaced: false })
+  const sharedWorkflows = toolJson(await callTool('comfyui_workflow_list', {}, 'contract-workflow-list-panel'))
+  assert.equal(sharedWorkflows.current, 'contract')
+  assert.equal(sharedWorkflows.count, 3)
+  assert.ok(sharedWorkflows.workflows.some(workflow => workflow.name === 'from-panel'))
 
   // ── Load: the panel's long-poll takes the command and answers it ─────────
   // Start the poll first so `panelConnected` sees a waiter; the load tool then
@@ -356,7 +392,7 @@ try {
   const command = polledBody.command
   assert.ok(command !== null && typeof command === 'object', 'the poll should take the load command')
   assert.equal(command.kind, 'workflow')
-  assert.equal(command.workflow.nodes.length, 1)
+  assert.deepEqual(command.workflow, IMPORT_WORKFLOW)
   assert.equal(command.name, 'imported', 'the load names the workflow, so the panel can open its own tab')
 
   const answered = await post('/api/comfyui/commands/result', {
@@ -368,10 +404,10 @@ try {
   assert.equal(answered.status, 200, 'command result should be routed')
   assert.equal((await answered.json()).accepted, true)
 
-  const loadedResult = await loadPending
-  const loaded = JSON.parse(loadedResult.content.find(part => part.type === 'text')?.text)
+  const loaded = toolJson(await loadPending)
   assert.equal(loaded.name, 'imported')
   assert.equal(loaded.nodes, 1)
+  assert.equal(loaded.source, undefined)
 
   // ── Switch: the same channel, with a tab label instead of a graph ────────
   const switchPending = post('/api/comfyui/commands/poll', { sessionId: SESSION_ID, timeoutMs: 1000 })
@@ -430,7 +466,7 @@ try {
   assert.equal(saved.status, 200)
   assert.equal(savedBody.ok, true)
   assert.equal(savedBody.settings.cwd, tempDir)
-  assert.equal(savedBody.health, false, 'the unreachable upstream should report unhealthy')
+  assert.equal(savedBody.health, false, 'the userdata mock does not answer /system_stats')
 
   assert.equal(openedSpec?.name, 'dsh_comfyui')
   assert.equal(openedSpec?.version, 1)
@@ -547,6 +583,8 @@ try {
   assert.ok(tempDir.startsWith(resolve(tmpdir()) + sep))
   console.log('dsh contract test passed')
 } finally {
+  server.closeAllConnections()
+  await new Promise(resolve => server.close(resolve))
   if (workflowDir !== undefined) await rm(workflowDir, { recursive: true, force: true })
   if (tempDir !== undefined) await rm(tempDir, { recursive: true, force: true })
   await Promise.resolve(pluginFiber.dispose()).catch(() => {})

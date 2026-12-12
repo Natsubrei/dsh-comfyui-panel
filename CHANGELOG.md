@@ -13,14 +13,15 @@ the version bump.
 
 ### Added
 
-- **Workflows** lists local DSH slots and ComfyUI files, previews JSON and ZIP dependencies, and saves the canvas to a new DSH slot. **Discover** searches Civitai. **Inputs** uploads images and adds `LoadImage` nodes. **Outputs** lists this session’s recent runs and can copy an image to inputs. **Models** browses installed files. Names and missing dependencies can be added to an Assistant draft.
-- The session tool `comfyui_library` searches Civitai, checks workflow dependencies and can save a new slot without overwriting an existing one. It also lists inputs and installed models and copies saved output images to inputs.
+- **Workflows** lists ComfyUI files, previews JSON and ZIP dependencies, and saves the canvas as a new file. **Discover** searches Civitai. **Inputs** uploads images and adds `LoadImage` nodes. **Outputs** lists this session’s recent runs and can copy an image to inputs. **Models** browses installed files. Names and missing dependencies can be added to an Assistant draft.
+- The session tool `comfyui_library` searches Civitai, checks workflow dependencies and can save a new ComfyUI file without overwriting an existing one. It also lists inputs and installed models and copies saved output images to inputs.
 
 ### Changed
 
 - The top bar uses labeled SVG icons to switch between seven pages. The editor keeps unsaved tabs open. Escape returns to **Canvas**, and **Discover** restores search results and scroll position.
 - **Outputs** replaces **Latest run** with larger previews. Select a run thumbnail in the top bar to open the page.
-- **Workflows** groups identical local names on one card with separate DSH and ComfyUI preview buttons.
+- The panel and workflow tools now share ComfyUI’s `workflows/` directory. The load tool drops `source`. Files saved only in DSH are left untouched and are no longer listed or loaded.
+- `comfyui_workflow_save` and `comfyui_workflow_import` require `overwrite: true` to replace an existing file.
 - **Workflows** and **Outputs** omit redundant subtitles. The **Outputs** heading now aligns with the empty state and run details.
 - **Settings** groups server controls and directories. When the server is stopped and a directory is configured, **Start** is also available on the canvas.
 - **Ask Assistant** keeps the current page open. The Assistant sits beside it on wide screens and folds away on narrow screens when you select a page.
