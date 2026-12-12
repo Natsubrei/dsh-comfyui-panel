@@ -20,6 +20,8 @@ the version bump.
 
 - The top bar uses labeled SVG icons to switch between seven pages. The editor keeps unsaved tabs open. Escape returns to **Canvas**, and **Discover** restores search results and scroll position.
 - **Outputs** replaces **Latest run** with larger previews. Select a run thumbnail in the top bar to open the page.
+- **Workflows** groups identical local names on one card with separate DSH and ComfyUI preview buttons.
+- **Workflows** and **Outputs** omit redundant subtitles. The **Outputs** heading now aligns with the empty state and run details.
 - **Settings** groups server controls and directories. When the server is stopped and a directory is configured, **Start** is also available on the canvas.
 - **Ask Assistant** keeps the current page open. The Assistant sits beside it on wide screens and folds away on narrow screens when you select a page.
 

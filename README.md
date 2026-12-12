@@ -48,7 +48,7 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 ## 工作流与发现
 
-**工作流** 列出 DSH 已保存的工作流和 ComfyUI 用户工作流。点 **检查当前画布** 查看依赖。需要保留副本时，再点 **保存到 DSH**，将当前图另存到新槽位。已有槽位不会被覆盖。
+**工作流** 列出 DSH 已保存的工作流和 ComfyUI 用户工作流。同名工作流共用一张卡片，点 **预检 DSH** 或 **预检 ComfyUI** 查看对应版本。点 **检查当前画布** 查看画布依赖。需要保留副本时，再点 **保存到 DSH**，将当前图另存到新槽位。已有槽位不会被覆盖。
 
 ![工作流页中的画布依赖检查结果和保存副本入口](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
 

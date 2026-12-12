@@ -1090,6 +1090,21 @@ const stage = (service, extra = {}) => overlayPlan({
   })
 }
 
+// A DSH save can share a name with a ComfyUI file. Previews still need both identities.
+{
+  const { localWorkflows } = mod.__ops
+  const slot = { name: 'Emoji', source: 'slot', nodes: 1 }
+  const file = { name: 'Emoji', source: 'comfyui' }
+  const other = { name: 'emoji', source: 'comfyui' }
+  const nested = { name: 'archive/Emoji', source: 'comfyui' }
+  assert.deepEqual(localWorkflows([slot, other, file, nested], ' EMOJI '), [
+    { name: 'Emoji', sources: [slot, file] },
+    { name: 'emoji', sources: [other] },
+    { name: 'archive/Emoji', sources: [nested] },
+  ])
+  assert.deepEqual(localWorkflows([slot, file], 'archive'), [])
+}
+
 // A library copy must not reuse a draft, even when the graph is unnamed.
 {
   const { openLibraryCopy } = mod.__ops

@@ -715,6 +715,15 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     await openPage(tool)
     const snap = await readPages()
     if (!pageFocused(snap, tool)) failedPage = `${tool}: ${pageDetail(snap)}`
+    if (tool === 'library' || tool === 'latest-run') {
+      const aligned = await browser.evaluate(`(() => {
+        const page = document.querySelector('.dsh-comfyui-page')
+        const title = page.querySelector('.dsh-comfyui-page-head h2')
+        const left = page.getBoundingClientRect().left + page.clientLeft + parseFloat(getComputedStyle(page).paddingLeft)
+        return !page.querySelector('.dsh-comfyui-page-head p') && Math.abs(title.getBoundingClientRect().left - left) < 1
+      })()`)
+      record(`${tool} heading starts at the page padding without a subtitle`, aligned === true)
+    }
   }
   record('each page covers the hidden stage and leaves the iframe mounted', failedPage === '', failedPage)
 

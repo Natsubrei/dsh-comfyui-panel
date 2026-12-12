@@ -50,7 +50,7 @@ window.__ModuleLoader__.load({
       draftModel: 'Use this installed model in the current workflow', sourceOnly: 'Open the source for other formats', tooLarge: 'Over 12 MB',
       canvas: 'Canvas', discoverNav: 'Discover', myFlows: 'My workflows', findFlows: 'Discover workflows', checkTitle: 'Workflow preview',
       inputTitle: 'Input images', outputTitle: 'Run outputs', modelTitle: 'Installed models', serverTitle: 'Server settings',
-      directories: 'Directories', serverControls: 'ComfyUI server', localHint: 'Workflows saved in DSH and ComfyUI', outputHint: 'Run history and original files for this session',
+      directories: 'Directories', serverControls: 'ComfyUI server',
       exploreCivitai: 'Explore Civitai', canvasHint: 'Checks node types and supported model loaders. A successful check does not guarantee a run.',
       local: 'Workflows', discover: 'Civitai', inputs: 'Inputs', outputs: 'Outputs', models: 'Models',
       findLocal: 'Filter workflows', findOnline: 'Search Civitai workflows', search: 'Search', filterFiles: 'Filter filenames',
@@ -107,7 +107,7 @@ window.__ModuleLoader__.load({
       runInterrupted: 'Run interrupted',
       runLoading: 'Checking the latest run…',
       runReadFailed: 'Could not read the latest run. Retrying…',
-      runEmpty: 'Run this workflow in the editor or ask the assistant to run it.',
+      runEmpty: 'No runs yet',
       runActive: 'Workflow running',
       runCompleted: 'Run completed',
       runCancelled: 'Run cancelled',
@@ -225,7 +225,7 @@ window.__ModuleLoader__.load({
       draftModel: '在当前工作流中使用这个已安装的模型', sourceOnly: '其他格式，请前往原页', tooLarge: '超过 12 MB',
       canvas: '画布', discoverNav: '发现', myFlows: '我的工作流', findFlows: '发现工作流', checkTitle: '工作流预检',
       inputTitle: '输入图片', outputTitle: '运行输出', modelTitle: '已安装模型', serverTitle: '服务设置',
-      directories: '文件目录', serverControls: 'ComfyUI 服务', localHint: '保存在 DSH 和 ComfyUI 中的工作流', outputHint: '当前会话的运行记录与输出原件',
+      directories: '文件目录', serverControls: 'ComfyUI 服务',
       exploreCivitai: '浏览 Civitai', canvasHint: '检查节点类型和支持的模型加载器。实际运行仍可能受其他依赖、显存等因素影响。',
       local: '工作流', discover: 'Civitai', inputs: '输入', outputs: '输出', models: '模型',
       findLocal: '筛选本地工作流', findOnline: '搜索 Civitai 工作流', search: '搜索', filterFiles: '按文件名筛选',
@@ -280,7 +280,7 @@ window.__ModuleLoader__.load({
       runInterrupted: '运行已中断',
       runLoading: '正在查看最近运行…',
       runReadFailed: '暂时读不到最近运行，正在重试…',
-      runEmpty: '在编辑器中运行工作流，或请助手运行。',
+      runEmpty: '暂无运行记录',
       runActive: '工作流运行中',
       runCompleted: '运行完成',
       runCancelled: '运行已取消',
@@ -649,7 +649,7 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]):hover:enabled {
         background: var(--primary-hover); color: var(--on-primary);
       }
-      .dsh-comfyui-settings-sheet > *, .dsh-comfyui-run-sheet > * { width: min(100%, 880px); margin-inline: auto; box-sizing: border-box; }
+      .dsh-comfyui-settings-sheet > * { width: min(100%, 880px); margin-inline: auto; box-sizing: border-box; }
       .dsh-comfyui-server-card {
         display: grid; gap: 18px; padding: clamp(14px, 2.4cqw, 24px); grid-template-columns: minmax(0, 1fr);
         border: 1px solid var(--line); border-radius: var(--r-lg);
@@ -1653,7 +1653,7 @@ window.__ModuleLoader__.load({
             onChange: e => { setReport(null); setIndex(Number(e.target.value)) }, disabled: busy },
           selection.files.map((item, i) => h('option', { key: i, value: i }, item.name))) : null,
         ),
-        pageHeading(entry.name, t('checkTitle')),
+        pageHeading(entry.name, entry.source ? sourceLabel(entry.source) : t('checkTitle')),
         feedback,
         !report ? (busy ? null : libraryButton(t('retry'), check)) : h(React.Fragment, null,
           h('div', { className: 'dsh-comfyui-library-list' },
@@ -1680,6 +1680,24 @@ window.__ModuleLoader__.load({
           ),
         ),
       )
+    }
+
+    /** @param {string} source */
+    function sourceLabel(source) {
+      return source === 'slot' ? 'DSH' : 'ComfyUI'
+    }
+
+    /** Group only exact local names. Each preview still reads the selected store.
+     * @param {{ name: string, source: string }[]} items @param {string} query */
+    function localWorkflows(items, query) {
+      const term = query.trim().toLowerCase()
+      const groups = new Map()
+      for (const item of items) {
+        if (!item.name.toLowerCase().includes(term)) continue
+        if (!groups.has(item.name)) groups.set(item.name, { name: item.name, sources: [] })
+        groups.get(item.name).sources.push(item)
+      }
+      return [...groups.values()]
     }
 
     function WorkflowBrowser({ t, sessionId, online, onOpen, readCanvas, canvasName, onDraft, discovery, heading }) {
@@ -1718,7 +1736,8 @@ window.__ModuleLoader__.load({
         list.current.scrollTop = scroll.current
         trigger.current?.focus?.({ preventScroll: true })
       }, [selection])
-      const rows = result?.items.filter(item => online || item.name.toLowerCase().includes(query.toLowerCase().trim())) ?? []
+      const items = result?.items ?? []
+      const rows = online ? items : localWorkflows(items, query)
       const pick = file => {
         if (file.size > 12_000_000) return setError(t('fileLimit'))
         choose(async signal => (await request({ action: 'file' }, signal, file)).files)
@@ -1744,21 +1763,28 @@ window.__ModuleLoader__.load({
           h('div', { ref: list, className: 'dsh-comfyui-library-list', 'data-kind': online ? 'search' : 'local' },
             result && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t(!online && !query ? 'emptyLocal' : 'noMatches')) : null,
             ...rows.map((item, index) => {
+              if (!online) return h('article', { key: item.name, className: 'dsh-comfyui-library-item' },
+                h('span', { className: 'dsh-comfyui-art', 'aria-hidden': true }, icon('canvas', 20)),
+                h('div', null, h('strong', { title: item.name }, item.name),
+                  h('div', { className: 'dsh-comfyui-library-row' }, ...item.sources.map(entry => h('button', {
+                    key: entry.source, type: 'button', className: 'dsh-comfyui-button', disabled: busy,
+                    onClick: () => choose(() => [entry]),
+                  }, `${t('checkFlow')} ${sourceLabel(entry.source)}`)))),
+              )
               const supported = item.format && item.sizeKB * 1024 <= 12_000_000
-              const info = online ? [item.author, item.base, item.format] : [item.source === 'slot' ? 'DSH' : 'ComfyUI']
+              const info = [item.author, item.base, item.format]
               return h('article', { key: `${index}-${item.versionId ?? item.name}`, className: 'dsh-comfyui-library-item' },
-                h('span', { className: 'dsh-comfyui-art', 'aria-hidden': true }, icon('canvas', online ? 36 : 20),
+                h('span', { className: 'dsh-comfyui-art', 'aria-hidden': true }, icon('canvas', 36),
                   item.thumbnail ? h('img', { src: item.thumbnail, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', crossOrigin: 'anonymous', onError: e => { e.target.hidden = true } }) : null),
                 h('div', null, h('strong', { title: item.name }, item.name),
                   h('span', { className: 'dsh-comfyui-sheet-hint' }, info.filter(Boolean).join(' · ')),
-                  online ? h('span', { className: 'dsh-comfyui-sheet-hint' }, `${item.downloads.toLocaleString()} ${t('downloads')} · ${item.likes.toLocaleString()} ${t('likes')}`) : null,
-                  online ? h('div', { className: 'dsh-comfyui-library-row' },
+                  h('span', { className: 'dsh-comfyui-sheet-hint' }, `${item.downloads.toLocaleString()} ${t('downloads')} · ${item.likes.toLocaleString()} ${t('likes')}`),
+                  h('div', { className: 'dsh-comfyui-library-row' },
                     supported ? libraryButton(t('checkFlow'), () => choose(async signal => (await request({ action: 'download', versionId: item.versionId }, signal)).files.map(file => ({ ...file, versionId: item.versionId }))), busy)
                       : h('span', { className: 'dsh-comfyui-sheet-hint' }, t(item.format ? 'tooLarge' : 'sourceOnly')),
                     h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer' }, t('sourcePage'), icon('external', 14)),
-                  ) : null,
+                  ),
                 ),
-                online ? null : libraryButton(t('checkFlow'), () => choose(() => [item]), busy),
               )
             }),
             result?.nextCursor ? libraryButton(t('moreResults'), () => search(true), busy) : null,
@@ -1827,9 +1853,9 @@ window.__ModuleLoader__.load({
     function LibraryPage({ page, t, sessionId, onOpen, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery }) {
       const [title, hint] = {
         inputs: ['inputTitle', 'inputHint'], models: ['modelTitle', 'modelHint'],
-        civitai: ['findFlows', 'discover'], library: ['myFlows', 'localHint'],
+        civitai: ['findFlows', 'discover'], library: ['myFlows'],
       }[page]
-      const heading = pageHeading(t(title), t(hint), page === 'library' ? h('button', {
+      const heading = pageHeading(t(title), hint && t(hint), page === 'library' ? h('button', {
         className: 'dsh-comfyui-button', type: 'button', onClick: onDiscover,
       }, icon('civitai'), t('exploreCivitai')) : null)
       return h('section', { className: 'dsh-comfyui-page dsh-comfyui-library', 'aria-label': t(title) },
@@ -1960,7 +1986,7 @@ window.__ModuleLoader__.load({
           }),
       )
       return h('section', { className: 'dsh-comfyui-page dsh-comfyui-run-sheet', 'aria-label': t('outputs') },
-        pageHeading(t('outputTitle'), t('outputHint')), content)
+        pageHeading(t('outputTitle')), content)
     }
 
     /**
@@ -6352,7 +6378,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { dependencyDraft, openLibraryCopy, applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds },
+      __ops: { localWorkflows, dependencyDraft, openLibraryCopy, applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that

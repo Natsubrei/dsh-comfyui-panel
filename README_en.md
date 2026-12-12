@@ -48,7 +48,7 @@ Type `/` to open the command menu. Use the arrow keys to select and Escape to cl
 
 ## Workflows and Discover
 
-**Workflows** lists DSH slots and ComfyUI user workflows. Choose **Check current canvas** to review dependencies. To keep a copy, enter a new slot name and select **Save to DSH**. Existing slots are preserved.
+**Workflows** lists DSH slots and ComfyUI user workflows. Workflows with the same name share a card. Choose **Preview DSH** or **Preview ComfyUI** to check either version. Choose **Check current canvas** to review canvas dependencies. To keep a copy, enter a new slot name and select **Save to DSH**. Existing slots are preserved.
 
 ![Workflows page showing dependency checks and the option to save a copy of the current canvas](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
 
