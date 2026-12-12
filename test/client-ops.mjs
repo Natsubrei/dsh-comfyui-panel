@@ -1089,6 +1089,36 @@ const stage = (service, extra = {}) => overlayPlan({
   })
 }
 
+// A library copy must not reuse a draft, even when the graph is unnamed.
+{
+  const { openLibraryCopy } = mod.__ops
+  const draft = { path: 'draft', isModified: true }
+  const copy = { path: 'copy', isModified: false }
+  const message = mod.__ops.dependencyDraft(key => key, { name: 'test', versionId: 43 }, {
+    missingNodes: [{ type: 'Custom' }, { type: 'Custom' }], missingModels: [{ value: 'q.safetensors' }], unverified: [],
+  })
+  assert.deepEqual(JSON.parse(message.split('\n')[1]), {
+    workflow: 'test', versionId: 43, missingNodes: ['Custom'], missingModels: ['q.safetensors'], unverified: 0,
+  })
+  const openWorkflows = [draft]
+  const workflow = { nodes: [] }
+  const app = {
+    extensionManager: { workflow: { openWorkflows, isActive: tab => tab === openWorkflows.at(-1) } },
+    async loadGraphData(graph, clean, restore, target) {
+      assert.equal(target, null)
+      assert.notEqual(graph, workflow)
+      openWorkflows.push(copy)
+    },
+  }
+  await assert.rejects(openLibraryCopy({}, workflow, async () => true, 'tab missing'), /tab missing/)
+  await openLibraryCopy(app, workflow, async () => true, 'tab missing')
+  assert.deepEqual(openWorkflows, [draft, copy])
+  openWorkflows.pop()
+  await assert.rejects(openLibraryCopy(app, workflow, async () => false, 'tab missing'), /Host did not confirm/)
+  app.loadGraphData = async () => {}
+  await assert.rejects(openLibraryCopy(app, workflow, async () => true, 'tab missing'), /tab missing/)
+}
+
 // The load is not done when the editor shows the graph: the Host has to have
 // it. `syncNow` reports its own failure and returns, so the load must check the
 // result or the tool reports success over a stale mirrored workflow.
@@ -2082,7 +2112,8 @@ const stage = (service, extra = {}) => overlayPlan({
   {
     const body = buttons(render(running, { runOpen: true }))
       .filter(button => button.props['data-action'] !== 'cancel')
-    assert.equal(body.length, 5)
+    assert.equal(body.length, 6)
+    assert.equal(body[4].props['data-tool'], 'library')
     assert.deepEqual(body.slice(0, 4).map(button => button.children), [
       [en.serverStart], [en.serverStop], [en.settings], [en.latestRun],
     ])

@@ -47,6 +47,31 @@ window.__ModuleLoader__.load({
     const DOCK_KEY_STEP = 16
 
     const en = {
+      askLibrary: 'Ask Assistant', draftCheck: 'Help me check these workflow dependencies against my installed models. Suggest alternatives before making changes.',
+      draftModel: 'Use this installed model in the current workflow', sourceOnly: 'Open the source for other formats', tooLarge: 'Over 12 MB',
+      exploreCivitai: 'Explore popular workflows on Civitai →', canvasHint: 'Checks node types and supported model loaders. A successful check does not guarantee a run.',
+      library: 'Library', local: 'Workflows', discover: 'Civitai', inputs: 'Inputs', outputs: 'Outputs', models: 'Models',
+      findLocal: 'Filter workflows', findOnline: 'Search Civitai workflows', search: 'Search', filterFiles: 'Filter filenames',
+      selectFile: 'Import JSON / ZIP', uploadInput: 'Upload image', checkCanvas: 'Check current canvas',
+      fileLimit: 'Choose a workflow up to 12 MB or an input image up to 20 MB.',
+      emptyLocal: 'Import a workflow or explore Civitai. DSH slots and ComfyUI files appear here.',
+      emptyInputs: 'Upload a PNG, JPEG or WebP, or copy an image from Outputs.',
+      noMatches: 'No matches. Try a different search or category.', moreResults: 'Load more', sourcePage: 'Source ↗',
+      byDownloads: 'Most downloaded', byRating: 'Highest rated', byDate: 'Newest', sortBy: 'Sort by',
+      downloads: 'downloads', likes: 'likes', checkFlow: 'Preview', backList: 'Back to results',
+      checkClear: 'No missing nodes or models detected', checkMissing: 'Missing dependencies', checkUnknown: 'Some dependencies could not be verified',
+      missingTypes: 'Missing nodes', missingFiles: 'Missing models', unchecked: 'Unverified', installedOptions: 'Installed options',
+      reviewHint: 'Review third-party workflows before running them. This check does not install or run anything.',
+      waitingLibrary: 'Loading…', checkingLibrary: 'Checking nodes and models…', openingLibrary: 'Opening in the editor…',
+      saveSlot: 'Save to DSH', slotName: 'New slot name', openCopy: 'Open in new tab', chooseEntry: 'Workflow in ZIP',
+      savedSlot: 'Saved in DSH', memorySlot: 'Saved in memory only. Storage is unavailable.',
+      duplicateSlot: 'That name is taken. Enter a different name.', loginDownload: 'This download needs access. Set CIVITAI_API_KEY in DSH or use Source and import the downloaded file.',
+      offlineLibrary: 'Server unavailable. Check the connection and retry.', invalidGraph: 'Select a ComfyUI UI workflow JSON, or a ZIP containing one.',
+      localWarning: 'ComfyUI files are unavailable. Saved DSH workflows are still listed.',
+      copyInput: 'Copy to inputs', copiedInput: 'Available in Inputs', addImage: 'Add LoadImage', copyName: 'Copy name', pickFolder: 'Model category',
+      inputHint: 'Add a LoadImage node to the canvas with the selected image.', modelHint: 'Installed on the connected ComfyUI server. Ask Assistant adds the name to your draft.',
+      copyFailed: 'Could not copy. Select the filename to copy it manually.', editorNeeded: 'Wait for the ComfyUI editor to connect.',
+      tabFailed: 'Could not verify the new tab. Check the canvas before retrying.',
       title: 'ComfyUI',
       description: 'ComfyUI, shared with the model',
       loading: 'Starting ComfyUI…',
@@ -197,6 +222,31 @@ window.__ModuleLoader__.load({
       retry: 'Retry',
     }
     const zh = {
+      askLibrary: '询问助手', draftCheck: '帮我核对这些工作流依赖和本机模型，先建议替代方案，暂时不要修改。',
+      draftModel: '在当前工作流中使用这个已安装的模型', sourceOnly: '其他格式，请前往原页', tooLarge: '超过 12 MB',
+      exploreCivitai: '去 Civitai 发现热门工作流 →', canvasHint: '检查节点类型和支持的模型加载器。实际运行仍可能受其他依赖、显存等因素影响。',
+      library: '资源库', local: '工作流', discover: 'Civitai', inputs: '输入', outputs: '输出', models: '模型',
+      findLocal: '筛选本地工作流', findOnline: '搜索 Civitai 工作流', search: '搜索', filterFiles: '按文件名筛选',
+      selectFile: '导入 JSON / ZIP', uploadInput: '上传图片', checkCanvas: '检查当前画布',
+      fileLimit: '工作流最大 12 MB，输入图片最大 20 MB。',
+      emptyLocal: '可以导入文件，或到 Civitai 找工作流。这里会显示 DSH 槽位和 ComfyUI 文件。',
+      emptyInputs: '上传 PNG、JPEG 或 WebP，也可以从「输出」复制图片到这里。',
+      noMatches: '没有匹配结果，试试其他关键词或分类。', moreResults: '加载更多', sourcePage: '原页 ↗',
+      byDownloads: '下载最多', byRating: '评分最高', byDate: '最新发布', sortBy: '排序方式',
+      downloads: '次下载', likes: '人点赞', checkFlow: '预检', backList: '返回列表',
+      checkClear: '未发现缺失的节点或模型', checkMissing: '缺少依赖', checkUnknown: '部分依赖无法确认',
+      missingTypes: '缺少节点', missingFiles: '缺少模型', unchecked: '未能确认', installedOptions: '本机可选项',
+      reviewHint: '运行前请检查第三方工作流。预检不会安装依赖或执行工作流。',
+      waitingLibrary: '正在加载…', checkingLibrary: '正在检查节点和模型…', openingLibrary: '正在编辑器中打开…',
+      saveSlot: '保存到 DSH', slotName: '新槽位名称', openCopy: '在新标签中打开', chooseEntry: '压缩包中的工作流',
+      savedSlot: '已保存到 DSH', memorySlot: '存储不可用，仅保存在本次运行的内存中。',
+      duplicateSlot: '名称已被使用，请换一个名称。', loginDownload: '下载需要授权。可在 DSH 配置 CIVITAI_API_KEY，或前往原页下载后导入本地文件。',
+      offlineLibrary: '服务暂时不可用，请检查连接后重试。', invalidGraph: '请选择 ComfyUI 画布工作流 JSON，或包含它的 ZIP。',
+      localWarning: '暂时无法读取 ComfyUI 文件，仍可使用 DSH 保存的工作流。',
+      copyInput: '复制到输入', copiedInput: '已加入输入', addImage: '添加 LoadImage', copyName: '复制名称', pickFolder: '模型分类',
+      inputHint: '选择图片，为当前画布添加一个 LoadImage 节点。', modelHint: '这里显示已连接的 ComfyUI 上安装的模型。点「询问助手」可将名称填入草稿。',
+      copyFailed: '未能复制，请选中文件名手动复制。', editorNeeded: '请等待 ComfyUI 编辑器连接。',
+      tabFailed: '无法确认新标签是否打开，请检查画布后再试。',
       title: 'ComfyUI',
       description: '与模型共用的 ComfyUI',
       loading: '正在启动 ComfyUI…',
@@ -612,6 +662,59 @@ window.__ModuleLoader__.load({
       .dsh-comfyui-settings-backdrop { position: absolute; inset: 0; pointer-events: auto; }
       .dsh-comfyui-sheet-saved { color: var(--dsw-alias-state-success-primary); font-size: 12px; line-height: 16px; }
       .dsh-comfyui-sheet-body { display: flex; flex-direction: column; gap: 10px; }
+      .dsh-comfyui-bar [data-tool="library"] { display: flex; align-items: center; gap: 6px; }
+      .dsh-comfyui-library {
+        width: min(700px, 100%); max-height: min(100%, 780px); gap: 12px;
+        container-type: inline-size; overflow-wrap: anywhere;
+      }
+      .dsh-comfyui-library .dsh-comfyui-sheet-head { border: 0; padding: 0; }
+      .dsh-comfyui-library .dsh-comfyui-sheet-head strong { font-size: 18px; letter-spacing: -.02em; }
+      .dsh-comfyui-library-nav, .dsh-comfyui-library-row {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0;
+      }
+      .dsh-comfyui-library-nav {
+        padding: 3px; gap: 2px; background: var(--hover); border-radius: 10px;
+      }
+      .dsh-comfyui-library-nav button { flex: 1 0 auto; padding-inline: 10px; }
+      .dsh-comfyui-library-nav button[aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+      .dsh-comfyui-library-row > :is(input, strong) { min-width: 100px; flex: 1 1 150px; }
+      .dsh-comfyui-library select, .dsh-comfyui-library input {
+        height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; font: inherit;
+        color: var(--ink); background: var(--surface); max-width: 100%; box-sizing: border-box;
+      }
+      .dsh-comfyui-library :focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+      .dsh-comfyui-library .dsh-comfyui-button { min-height: 32px; border-radius: 8px; }
+      .dsh-comfyui-library .dsh-comfyui-button[data-primary="true"] { color: var(--on-primary); background: var(--primary); padding: 0 12px; }
+      .dsh-comfyui-library .dsh-comfyui-button:disabled { opacity: .55; }
+      .dsh-comfyui-library-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow: auto; overscroll-behavior: contain; min-height: 0; }
+      .dsh-comfyui-library-list[data-kind="inputs"] { grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr)); }
+      .dsh-comfyui-library-list[data-kind="search"] { grid-template-columns: repeat(auto-fill, minmax(min(272px, 100%), 1fr)); }
+      .dsh-comfyui-library-item {
+        display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px;
+        min-width: 0; padding: 10px; font-size: 13px; line-height: 18px;
+      }
+      .dsh-comfyui-library-item:hover { border-color: var(--ink2); }
+      .dsh-comfyui-library-item > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
+      .dsh-comfyui-library-item strong { font-weight: 600; user-select: text; }
+      .dsh-comfyui-library-item img { width: 86px; height: 112px; object-fit: cover; border-radius: 7px; background: var(--hover); }
+      .dsh-comfyui-library-item a { color: var(--ink2); text-decoration: none; font-size: 12px; }
+      .dsh-comfyui-library-item a:hover { text-decoration: underline; }
+      .dsh-comfyui-library-item .dsh-comfyui-button, .dsh-comfyui-reuse { background: var(--hover); padding: 0 10px; }
+      .dsh-comfyui-library-item .dsh-comfyui-button:hover { background: var(--active); }
+      .dsh-comfyui-library-list[data-kind="models"] article { flex-wrap: wrap; }
+      .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: min(150px, 100%); }
+      .dsh-comfyui-library-result .dsh-comfyui-button { margin-top: 8px; background: var(--surface); }
+      .dsh-comfyui-library-list[data-kind="inputs"] article { flex-direction: column; align-items: stretch; }
+      .dsh-comfyui-library-list[data-kind="inputs"] img { width: 100%; height: 120px; object-fit: contain; }
+      .dsh-comfyui-library-result { padding: 12px; border-radius: 10px; background: var(--hover); }
+      .dsh-comfyui-library-result[data-status="clear"] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, var(--surface)); }
+      .dsh-comfyui-library-result[data-status="missing"] { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--surface)); }
+      .dsh-comfyui-library-result p { margin: 6px 0 0; }
+      .dsh-comfyui-reuse { width: 100%; margin-top: 5px; font-size: 12px; }
+      @container (max-width: 360px) {
+        .dsh-comfyui-library-item img { width: 58px; height: 85px; }
+        .dsh-comfyui-library-nav button { padding-inline: 6px; }
+      }
       .dsh-comfyui-run-result {
         align-self: flex-start;
         padding: 3px 8px; border-radius: 6px;
@@ -1347,7 +1450,7 @@ window.__ModuleLoader__.load({
      * @param {object} props - the stats, the run, the plan, and the handlers.
      * @returns {any} the bar.
      */
-    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, serviceOpen, runOpen, assistantOpen, onSheet, onAction, onCancel, onToggleAssistant, t }) {
+    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, serviceOpen, runOpen, libraryOpen, assistantOpen, onSheet, onAction, onCancel, onToggleAssistant, t }) {
       const counts = t('stats')
         .replace('{{nodes}}', String(stats.nodes))
         .replace('{{links}}', String(stats.links))
@@ -1423,6 +1526,12 @@ window.__ModuleLoader__.load({
                 onSheet('run', event.currentTarget)
               },
             }, t('latestRun')),
+            h('button', {
+              className: 'dsh-comfyui-button', type: 'button', 'data-tool': 'library',
+              'data-active': libraryOpen ? 'true' : 'false', 'aria-haspopup': 'dialog', 'aria-expanded': libraryOpen,
+              onClick: event => onSheet('library', event.currentTarget),
+            }, h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', stroke: 'currentColor', fill: 'none', strokeWidth: 1.4, 'aria-hidden': true },
+              h('path', { d: 'M2 2.5h4v11H2zM8 2v12m2-11 3.8 10.5' })), t('library')),
             canCancel ? h('span', { key: 'sep', className: 'dsh-comfyui-bar-sep', 'aria-hidden': 'true' }) : null,
             canCancel ? h('button', {
               key: 'cancel',
@@ -1467,8 +1576,303 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** One request at a time per mounted browser. A newer query supersedes the previous response. */
+    function useLibraryTask(t) {
+      const pending = useRef(null)
+      const [busy, setBusy] = useState('')
+      const [error, setError] = useState('')
+      useEffect(() => () => pending.current?.abort(), [])
+      const run = async (operation, label = 'waitingLibrary') => {
+        pending.current?.abort()
+        const controller = new AbortController()
+        pending.current = controller
+        setBusy(label)
+        setError('')
+        try { await operation(controller.signal) } catch (failure) {
+          if (controller.signal.aborted) return
+          const message = failure instanceof Error ? failure.message : String(failure)
+          const key = /CIVITAI_API_KEY/.test(message) ? 'loginDownload'
+            : /Slot already exists/.test(message) ? 'duplicateSlot'
+              : /12 MB|20 MB/.test(message) ? 'fileLimit'
+                : /workflow JSON|end of central directory/i.test(message) ? 'invalidGraph'
+                  : /fetch failed|Failed to fetch|timed out/i.test(message) ? 'offlineLibrary' : null
+          setError(key ? t(key) : message)
+        } finally {
+          if (!controller.signal.aborted) setBusy('')
+        }
+      }
+      const feedback = error ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'alert' }, error)
+        : busy ? h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t(busy)) : null
+      return { run, busy: !!busy, feedback, setError }
+    }
+
+    /** @param {string} sessionId @param {Record<string, any>} args @param {AbortSignal} signal @param {File} [file] */
+    async function libraryRequest(sessionId, args, signal, file) {
+      const query = file ? `?${new URLSearchParams({ file: file.name, action: args.action })}` : ''
+      const response = await fetch(`/api/comfyui/library${query}`, {
+        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
+        headers: { 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
+        body: file ?? JSON.stringify({ sessionId, ...args }),
+      })
+      const data = await response.json().catch(() => null)
+      signal.throwIfAborted()
+      if (!response.ok || !data) throw new Error(data?.error ?? `HTTP ${response.status}`)
+      return data
+    }
+
+    function libraryButton(label, onClick, disabled = false, primary = false) {
+      return h('button', { type: 'button', className: 'dsh-comfyui-button', disabled, 'data-primary': primary, onClick }, label)
+    }
+
+    function FilePicker({ label, images, onFile, busy }) {
+      const ref = useRef(null)
+      return h(React.Fragment, null,
+        h('input', { type: 'file', hidden: true, ref, accept: images ? '.png,.jpg,.jpeg,.webp' : '.json,.zip',
+          onChange: event => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) onFile(file)
+          },
+        }), libraryButton(label, () => ref.current?.click(), busy),
+      )
+    }
+
+    /** Only explicit clicks place a quoted, bounded summary in the editable draft. */
+    function dependencyDraft(t, entry, dependencies) {
+      const details = {
+        workflow: entry.name, versionId: entry.versionId,
+        missingNodes: [...new Set(dependencies.missingNodes.map(node => node.type))].slice(0, 20),
+        missingModels: [...new Set(dependencies.missingModels.map(item => item.value))].slice(0, 20),
+        unverified: dependencies.unverified.length,
+      }
+      return `${t('draftCheck')}\n${JSON.stringify(details).slice(0, 3000)}`
+    }
+
+    /** Show the checked graph, including the selected member in multi-workflow archives. */
+    function WorkflowPreview({ t, sessionId, selection, onBack, onOpen, onSaved, onDraft }) {
+      const { run, busy, feedback } = useLibraryTask(t)
+      const [index, setIndex] = useState(0)
+      const [report, setReport] = useState(null)
+      const [saved, setSaved] = useState('')
+      const [name, setName] = useState('')
+      const entry = selection.files[index]
+      const check = () => run(async signal => {
+        const result = await libraryRequest(sessionId, { action: 'preview', workflow: entry.workflow, source: entry.source, name: entry.name }, signal)
+        setReport(result)
+      }, 'checkingLibrary')
+      useEffect(() => {
+        const base = entry.name.split('/').pop().replace(/\.json$/i, '')
+        setName(entry.source === 'slot' ? `${base.slice(0, 76)} (2)` : base.slice(0, 80))
+        setSaved('')
+        setReport(null)
+        void check()
+      }, [entry])
+      const save = () => run(async signal => {
+        const result = await libraryRequest(sessionId, { action: 'save', name, workflow: report.workflow }, signal)
+        setSaved(result.persistence.backend === 'memory' ? 'memorySlot' : 'savedSlot')
+        onSaved(result.name, report.nodes)
+      })
+      const deps = report?.dependencies
+      const types = deps && [...new Set(deps.missingNodes.map(item => item.type))]
+      return h(React.Fragment, null,
+        h('div', { className: 'dsh-comfyui-library-row' },
+          h('button', { type: 'button', autoFocus: true, className: 'dsh-comfyui-button', onClick: onBack }, `← ${t('backList')}`), h('strong', null, selection.canvas ? t('checkCanvas') : entry.name),
+          selection.files.length > 1 ? h('select', { 'aria-label': t('chooseEntry'), value: index,
+            onChange: e => { setReport(null); setIndex(Number(e.target.value)) }, disabled: busy },
+          selection.files.map((item, i) => h('option', { key: i, value: i }, item.name))) : null,
+        ),
+        feedback,
+        !report ? (busy ? null : libraryButton(t('retry'), check)) : h(React.Fragment, null,
+          h('div', { className: 'dsh-comfyui-library-list' },
+            h('div', { className: 'dsh-comfyui-library-result', 'data-status': deps.status },
+              h('strong', null, t(deps.status === 'clear' ? 'checkClear' : deps.status === 'missing' ? 'checkMissing' : 'checkUnknown')),
+              h('p', null, t('stats').replace('{{nodes}}', report.nodes).replace('{{links}}', report.links)),
+              deps.status === 'clear' ? null : libraryButton(t('askLibrary'), () => onDraft(dependencyDraft(t, entry, deps))),
+              types.length ? h('p', null, t('missingTypes'), ' · ', types.join(', ')) : null,
+              ...deps.missingModels.map(item => h('p', { key: `${item.nodeId}-${item.input}` },
+                t('missingFiles'), ` · #${item.nodeId} ${item.value}`,
+                item.candidates.length ? h('details', { open: deps.missingModels.length === 1 }, h('summary', null, t('installedOptions')), item.candidates.join(', ')) : null)),
+              deps.unverified.length ? h('details', null, h('summary', null, `${t('unchecked')} (${deps.unverified.length})`),
+                deps.unverified.map((item, i) => h('p', { key: i }, [item.type, item.input, item.reason].filter(Boolean).join(' · ')))) : null,
+            ),
+            h('p', { className: 'dsh-comfyui-sheet-hint' }, t(selection.canvas || entry.source ? 'canvasHint' : 'reviewHint')),
+          ),
+          h('div', { className: 'dsh-comfyui-library-row' },
+            saved ? h('strong', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, t(saved), ' · ', name) : h(React.Fragment, null,
+              h('label', { className: 'dsh-comfyui-sheet-hint', htmlFor: 'dsh-comfyui-slot' }, t('slotName')),
+              h('input', { id: 'dsh-comfyui-slot', 'aria-label': t('slotName'), placeholder: t('slotName'), value: name, maxLength: 80, disabled: busy, onChange: event => setName(event.target.value) }),
+              libraryButton(t('saveSlot'), save, busy || !name.trim(), selection.canvas),
+            ),
+            selection.canvas ? null : libraryButton(t('openCopy'), () => run(() => onOpen(report.workflow), 'openingLibrary'), busy, true),
+          ),
+        ),
+      )
+    }
+
+    function WorkflowBrowser({ t, sessionId, online, onOpen, readCanvas, canvasName, onDraft, onDiscover }) {
+      const { run, busy, feedback, setError } = useLibraryTask(t)
+      const [query, setQuery] = useState('')
+      const [sort, setSort] = useState('Most Downloaded')
+      const [result, setResult] = useState(null)
+      const [selection, setSelection] = useState(null)
+      const list = useRef(null)
+      const scroll = useRef(0)
+      const trigger = useRef(null)
+      const request = (args, signal, file = undefined) => libraryRequest(sessionId, args, signal, file)
+      const search = (next = false, order = sort) => run(async signal => {
+        const term = next ? result.query : query
+        const data = await request(online ? { action: 'search', query: term, sort: order, cursor: next ? result.nextCursor : '' } : { action: 'local' }, signal)
+        setResult({ ...data, query: term, items: next ? [...result.items, ...data.items] : data.items })
+        if (!next && list.current) list.current.scrollTop = 0
+      })
+      useEffect(() => { void search() }, [])
+      const choose = (loadFiles, canvas = false) => {
+        trigger.current = document.activeElement
+        void run(async signal => {
+          const files = await loadFiles(signal)
+          signal.throwIfAborted()
+          scroll.current = list.current?.scrollTop ?? 0
+          setSelection({ files, canvas })
+        })
+      }
+      useLayoutEffect(() => {
+        if (selection || !list.current) return
+        list.current.scrollTop = scroll.current
+        trigger.current?.focus?.({ preventScroll: true })
+      }, [selection])
+      const rows = result?.items.filter(item => online || item.name.toLowerCase().includes(query.toLowerCase().trim())) ?? []
+      const pick = file => {
+        if (file.size > 12_000_000) return setError(t('fileLimit'))
+        choose(async signal => (await request({ action: 'file' }, signal, file)).files)
+      }
+      return h(React.Fragment, null,
+        h('div', { style: { display: selection ? 'none' : 'contents' } },
+          h('form', { className: 'dsh-comfyui-library-row', onSubmit: e => { e.preventDefault(); void search() } },
+            h('input', { type: 'search', autoFocus: true, value: query, maxLength: 120, placeholder: t(online ? 'findOnline' : 'findLocal'),
+              'aria-label': t(online ? 'findOnline' : 'findLocal'), onChange: e => setQuery(e.target.value) }),
+            online ? h(React.Fragment, null,
+              h('select', { 'aria-label': t('sortBy'), value: sort, onChange: e => { setSort(e.target.value); void search(false, e.target.value) } },
+                ...[['Most Downloaded', 'byDownloads'], ['Highest Rated', 'byRating'], ['Newest', 'byDate']].map(([value, label]) => h('option', { key: value, value }, t(label)))),
+              h('button', { className: 'dsh-comfyui-button', 'data-primary': true, type: 'submit' }, t('search')),
+            ) : libraryButton(t('checkCanvas'), () => choose(() => [{ name: canvasName || t('title'), workflow: readCanvas() }], true), busy),
+            h(FilePicker, { label: t('selectFile'), images: false, onFile: pick, busy }),
+          ),
+          feedback,
+          online ? null : libraryButton(t('exploreCivitai'), onDiscover),
+          result?.warning ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t('localWarning')) : null,
+          !result && !busy ? libraryButton(t('retry'), () => search()) : null,
+          h('div', { ref: list, className: 'dsh-comfyui-library-list', 'data-kind': online ? 'search' : 'local' },
+            result && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t(!online && !query ? 'emptyLocal' : 'noMatches')) : null,
+            ...rows.map((item, index) => {
+              const supported = item.format && item.sizeKB * 1024 <= 12_000_000
+              const info = online ? [item.author, item.base, item.format] : [item.source === 'slot' ? 'DSH' : 'ComfyUI']
+              return h('article', { key: `${index}-${item.versionId ?? item.name}`, className: 'dsh-comfyui-library-item' },
+                item.thumbnail ? h('img', { src: item.thumbnail, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', crossOrigin: 'anonymous', onError: e => { e.target.hidden = true } }) : null,
+                h('div', null, h('strong', null, item.name),
+                  h('span', { className: 'dsh-comfyui-sheet-hint' }, info.filter(Boolean).join(' · ')),
+                  online ? h('span', { className: 'dsh-comfyui-sheet-hint' }, `${item.downloads.toLocaleString()} ${t('downloads')} · ${item.likes.toLocaleString()} ${t('likes')}`) : null,
+                  online ? h('div', { className: 'dsh-comfyui-library-row' },
+                    supported ? libraryButton(t('checkFlow'), () => choose(async signal => (await request({ action: 'download', versionId: item.versionId }, signal)).files.map(file => ({ ...file, versionId: item.versionId }))), busy)
+                      : h('span', { className: 'dsh-comfyui-sheet-hint' }, t(item.format ? 'tooLarge' : 'sourceOnly')),
+                    h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer' }, t('sourcePage')),
+                  ) : null,
+                ),
+                online ? null : libraryButton(t('checkFlow'), () => choose(() => [item]), busy),
+              )
+            }),
+          ),
+          result?.nextCursor ? libraryButton(t('moreResults'), () => search(true), busy) : null,
+        ),
+        selection ? h(WorkflowPreview, { t, sessionId, selection, onBack: () => setSelection(null), onOpen, onDraft,
+          onSaved: (name, nodes) => { if (!online) setResult(current => ({ ...current, items: [{ name, nodes, source: 'slot' }, ...(current?.items ?? [])] })) },
+        }) : null,
+      )
+    }
+
+    function ResourceBrowser({ t, sessionId, images, addImage, onDraft }) {
+      const { run, busy, feedback, setError } = useLibraryTask(t)
+      const [query, setQuery] = useState('')
+      const [data, setData] = useState(null)
+      const [notice, setNotice] = useState('')
+      const loadPage = async (signal, folder, next, term) => {
+        const page = await libraryRequest(sessionId, { action: images ? 'inputs' : 'models', folder, query: term, offset: next ? data.nextOffset : 0 }, signal)
+        setData({ ...page, query: term, items: next ? [...data.items, ...page.items] : page.items })
+      }
+      const search = (folder = data?.folder, next = false) => run(signal => loadPage(signal, folder, next, next ? data.query : query))
+      useEffect(() => { void search() }, [])
+      const upload = file => {
+        if (file.size > 20 * 1024 * 1024) return setError(t('fileLimit'))
+        void run(async signal => {
+          const { input } = await libraryRequest(sessionId, { action: 'upload' }, signal, file)
+          setNotice(`${t('copiedInput')} · ${input}`)
+          setQuery(input)
+          await loadPage(signal, undefined, false, input)
+        })
+      }
+      return h(React.Fragment, null,
+        h('form', { className: 'dsh-comfyui-library-row', onSubmit: event => { event.preventDefault(); void search() } },
+          data?.categories ? h('select', { value: data.folder, 'aria-label': t('pickFolder'), onChange: event => { void search(event.target.value) } },
+            data.categories.map(name => h('option', { key: name, value: name }, name))) : null,
+          h('input', { type: 'search', value: query, maxLength: 120, placeholder: t('filterFiles'), 'aria-label': t('filterFiles'),
+            onChange: event => setQuery(event.target.value) }),
+          h('button', { className: 'dsh-comfyui-button', type: 'submit' }, t('search')),
+          images ? h(FilePicker, { images, busy, label: t('uploadInput'), onFile: upload }) : null,
+        ),
+        h('p', { className: 'dsh-comfyui-sheet-hint' }, t(images ? 'inputHint' : 'modelHint')),
+        feedback, notice ? h('span', { role: 'status', className: 'dsh-comfyui-sheet-saved' }, notice) : null,
+        data && !data.items.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t(images && !query ? 'emptyInputs' : 'noMatches')) : null,
+        h('div', { className: 'dsh-comfyui-library-list', 'data-kind': images ? 'inputs' : 'models' },
+          data?.items.map(name => h('article', { className: 'dsh-comfyui-library-item', key: name },
+            images ? h('img', { src: `${PANEL_URL}view?${new URLSearchParams({ type: 'input', filename: name, preview: 'webp' })}`, loading: 'lazy', alt: '' }) : null,
+            h('div', null, h('strong', null, name)),
+            images ? null : libraryButton(t('askLibrary'), () => onDraft(`${t('draftModel')} ${JSON.stringify({ folder: data.folder, name })}`)),
+            images ? libraryButton(t('addImage'), () => run(() => addImage(name)), busy)
+              : libraryButton(t('copyName'), async () => {
+                if (await copyText(name)) setNotice(`${t('copied')} · ${name}`)
+                else setError(t('copyFailed'))
+              }),
+          )),
+        ),
+        data?.nextOffset != null ? libraryButton(t('moreResults'), () => search(data.folder, true), busy) : null,
+      )
+    }
+
+    function LibrarySheet({ t, sessionId, onClose, onOpen, readCanvas, addImage, canvasName, onDraft }) {
+      const [tab, setTab] = useState('local')
+      return h('section', { className: 'dsh-comfyui-sheet dsh-comfyui-library', role: 'dialog', 'aria-label': t('library'),
+        onKeyDown: event => {
+          if (event.key !== 'Escape') return
+          event.stopPropagation()
+          onClose()
+        },
+      },
+        h('div', { className: 'dsh-comfyui-sheet-head' }, h('strong', null, t('library')),
+          h('button', { className: 'dsh-comfyui-button dsh-comfyui-icon', type: 'button', 'aria-label': t('close'), onClick: onClose }, '×')),
+        h('nav', { className: 'dsh-comfyui-library-nav', 'aria-label': t('library') },
+          ...['local', 'discover', 'inputs', 'outputs', 'models'].map(key => h('button', { type: 'button', key, 'data-section': key,
+            className: 'dsh-comfyui-button', 'aria-pressed': tab === key, onClick: () => setTab(key) }, t(key)))),
+        tab === 'outputs' ? h(LatestRunSheet, { sessionId, t, onClose, embedded: true })
+          : ['inputs', 'models'].includes(tab) ? h(ResourceBrowser, { key: tab, t, sessionId, images: tab === 'inputs', addImage, onDraft })
+            : h(WorkflowBrowser, { key: tab, t, sessionId, online: tab === 'discover', readCanvas, onOpen, canvasName, onDraft, onDiscover: () => setTab('discover') }),
+      )
+    }
+
+    /** A library copy must preserve every open tab, including a modified temporary tab.
+     * @param {any} app @param {any} workflow @param {() => Promise<boolean>} sync @param {string} failure */
+    async function openLibraryCopy(app, workflow, sync, failure) {
+      const manager = app?.extensionManager?.workflow
+      if (!manager?.openWorkflows || typeof manager.isActive !== 'function') throw new Error(failure)
+      const before = readTabs(app)
+      await applyWorkflowGraph(app, structuredClone(workflow))
+      const after = readTabs(app)
+      if (!after.some(tab => tab.active && !before.some(old => old.path === tab.path))
+        || before.some(old => !after.some(tab => tab.path === old.path))) throw new Error(failure)
+      await frameLoadedGraph(app).catch(() => {})
+      if (!await sync()) throw new Error('The new tab opened but the Host did not confirm the graph. Check the canvas before retrying.')
+    }
+
     /**
-     * @param {{run: any, runs?: {promptId: string}[], t: (key: string) => string, onSelect?: (id: string) => void, onMore?: (offset: number) => void}} props - the selected run and its siblings.
+     * @param {{run: any, runs?: {promptId: string}[], t: (key: string) => string, onSelect?: (id: string) => void, onMore?: (offset: number) => void, onReuse?: (id: string) => void, busy?: boolean}} props - the selected run and its siblings.
      */
     function RunSummary(props) {
       const { run, t, onSelect = () => {}, onMore = () => {} } = props
@@ -1500,7 +1904,10 @@ window.__ModuleLoader__.load({
               h('span', { title: item.filename }, item.filename),
               h('span', { className: 'dsh-comfyui-sheet-hint' }, t('download')),
             ),
-          ))
+          ), props.onReuse && /\.(png|jpe?g|webp)$/i.test(item.filename) ? h('button', {
+            className: 'dsh-comfyui-button dsh-comfyui-reuse', type: 'button', disabled: props.busy,
+            onClick: () => props.onReuse(item.id),
+          }, t('copyInput')) : null)
         })) : (run.status === 'completed' ? h('span', { className: 'dsh-comfyui-sheet-hint' }, t('runNoImages')) : null),
         run.nextOffset == null ? null : h('button', { type: 'button', className: 'dsh-comfyui-button', onClick: () => onMore(run.nextOffset) }, t('runMore')),
         h('code', { className: 'dsh-comfyui-run-id', title: 'prompt_id' }, run.promptId),
@@ -1514,8 +1921,10 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** @param {{sessionId: string, t: (key: string) => string, onClose: () => void}} props */
-    function LatestRunSheet({ sessionId, t, onClose }) {
+    /** @param {{sessionId: string, t: (key: string) => string, onClose: () => void, embedded?: boolean}} props */
+    function LatestRunSheet({ sessionId, t, onClose, embedded = false }) {
+      const { run, busy, feedback } = useLibraryTask(t)
+      const [copied, setCopied] = useState('')
       const [promptId, setPromptId] = useState('')
       const [offset, setOffset] = useState(0)
       const [body, setBody] = useState(undefined)
@@ -1551,6 +1960,24 @@ window.__ModuleLoader__.load({
           clearTimeout(timer)
         }
       }, [offset, promptId, sessionId])
+      const content = h(React.Fragment, null,
+        feedback,
+        copied ? h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, `${t('copiedInput')} · ${copied}`) : null,
+        readFailed ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'status' }, t('runReadFailed')) : null,
+        body === undefined
+          ? (readFailed ? null : h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runLoading')))
+          : h(RunSummary, {
+            run: body.run, runs: body.runs, t, busy,
+            onSelect: id => { setPromptId(id); setOffset(0); setBody(undefined) },
+            onMore: setOffset,
+            onReuse: outputId => run(async signal => {
+              setCopied('')
+              const result = await libraryRequest(sessionId, { action: 'reuse', promptId: body.run.promptId, outputId }, signal)
+              setCopied(result.input)
+            }),
+          }),
+      )
+      if (embedded) return h('div', { className: 'dsh-comfyui-library-list' }, content)
       return h('div', {
         className: 'dsh-comfyui-sheet dsh-comfyui-run-sheet',
         role: 'dialog',
@@ -1568,16 +1995,7 @@ window.__ModuleLoader__.load({
             autoFocus: true, 'aria-label': t('close'), onClick: onClose,
           }, '\u00d7'),
         ),
-        readFailed ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'status' }, t('runReadFailed')) : null,
-        body === undefined
-          ? (readFailed ? null : h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runLoading')))
-          : h(RunSummary, {
-            run: body.run,
-            runs: body.runs,
-            t,
-            onSelect: id => { setPromptId(id); setOffset(0) },
-            onMore: setOffset,
-          }),
+        content,
       )
     }
 
@@ -3253,7 +3671,7 @@ window.__ModuleLoader__.load({
       return { push, snapshot, reset, adopt }
     }
 
-    function ComfyPanel({ sessionId, t, compact, assistantOpen, onToggleAssistant }) {
+    function ComfyPanel({ sessionId, t, compact, assistantOpen, onToggleAssistant, onDraft }) {
       const iframeRef = useRef(null)
       const appRef = useRef(null)
       const lastForcedAtRef = useRef(0)
@@ -3287,6 +3705,7 @@ window.__ModuleLoader__.load({
       const sheetTriggerRef = useRef(/** @type {HTMLButtonElement | null} */ (null))
       const serviceOpen = sheet === 'settings'
       const runOpen = sheet === 'run'
+      const libraryOpen = sheet === 'library'
       useLayoutEffect(() => {
         // Returning to a compact desk can restore its previously open Assistant.
         // A sheet open beside it would then cover that overlay, so close either one.
@@ -4040,6 +4459,7 @@ window.__ModuleLoader__.load({
           plan,
           serviceOpen,
           runOpen,
+          libraryOpen,
           assistantOpen,
           t,
           onToggleAssistant: () => {
@@ -4082,12 +4502,41 @@ window.__ModuleLoader__.load({
             }),
             notice === null ? null : h('div', { className: 'dsh-comfyui-toast' }, notice.text),
             sheet === null ? null : h('div', { className: 'dsh-comfyui-sheets' },
-              serviceOpen ? h('div', {
+              serviceOpen || libraryOpen ? h('div', {
                 className: 'dsh-comfyui-settings-backdrop',
                 'aria-hidden': 'true',
                 onClick: closeSheet,
               }) : null,
               serviceOpen ? serviceDialog : null,
+              libraryOpen ? h(LibrarySheet, {
+                key: sessionId, sessionId, t, onClose: closeSheet, canvasName: stats.name,
+                onDraft: text => { setSheet(null); onDraft(text) },
+                readCanvas: () => {
+                  const app = readApp()
+                  const graph = app?.rootGraph ?? app?.graph
+                  if (!graph?.serialize) throw new Error(t('editorNeeded'))
+                  return graph.serialize()
+                },
+                onOpen: async workflow => {
+                  const app = readApp()
+                  if (!app) throw new Error(t('editorNeeded'))
+                  await openLibraryCopy(app, workflow, async () => (await pushNow(true)).hostRevision != null, t('tabFailed'))
+                  if (sheetTriggerRef.current?.dataset.tool === 'library') closeSheet()
+                },
+                addImage: async name => {
+                  const app = readApp()
+                  if (!app) throw new Error(t('editorNeeded'))
+                  const bounds = nodeBounds(app.rootGraph ?? app.graph)
+                  const pos = bounds ? [bounds.maxX + 80, bounds.minY] : [0, 0]
+                  await applyEdits(app, [{ op: 'add_node', type: 'LoadImage', widgets: { image: name }, pos }], {
+                    liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
+                    sync: async () => (await pushNow(true)).hostRevision ?? null,
+                    onApplied: (_, ids) => flashNodes(app, ids),
+                  })
+                  await frameLoadedGraph(app).catch(() => {})
+                  if (sheetTriggerRef.current?.dataset.tool === 'library') closeSheet()
+                },
+              }) : null,
               runOpen ? h(LatestRunSheet, { sessionId, t, onClose: closeSheet }) : null,
             ),
           ),
@@ -5123,10 +5572,10 @@ window.__ModuleLoader__.load({
 
     /**
      * The session's composer. A line is admitted to the desk session, not answered here.
-     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, width: number | undefined, carry: { text: string, message: string } | null, onSession: (sessionId: string, carry?: { text: string, message: string }) => void }} props - the dock's session and layout controls.
+     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, onSession: (sessionId: string, carry?: { text: string, message: string }) => void }} props - the dock's session and layout controls.
      * @returns {any} the column.
      */
-    function AssistantDock({ t, sessionId, open, width, carry, onSession }) {
+    function AssistantDock({ t, sessionId, open, width, carry, onSession, draftRef }) {
       /** @type {[DockView, (view: DockView) => void]} */
       const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
       /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
@@ -5156,6 +5605,13 @@ window.__ModuleLoader__.load({
       }, [note])
       const logRef = useRef(null)
       const inputRef = useRef(/** @type {HTMLTextAreaElement | null} */ (null))
+      useLayoutEffect(() => {
+        draftRef.current = text => {
+          setDraft(current => current ? `${current}\n${text}` : text)
+          requestAnimationFrame(() => inputRef.current?.focus())
+        }
+        return () => { draftRef.current = null }
+      }, [draftRef])
       useLayoutEffect(() => {
         const field = inputRef.current
         if (field === null) return
@@ -5819,6 +6275,7 @@ window.__ModuleLoader__.load({
     /** Main column: the editor for the desk session, and that session's composer. */
     function Desk() {
       const [{ sessionId, carry }, setSession] = useState({ sessionId: null, carry: null })
+      const draftRef = useRef(null)
       const [wideOpen, setWideOpen] = useState(true)
       const [compactOpen, setCompactOpen] = useState(false)
       const [failed, setFailed] = useState(null)
@@ -5924,7 +6381,12 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'dsh-comfyui-panel' },
             h('div', { className: 'dsh-comfyui-notice' }, failed ?? deskT('loading')),
           )
-          : h(ComfyPanel, { key: sessionId, sessionId, t: deskT, compact, assistantOpen: open, onToggleAssistant: toggleAssistant }),
+          : h(ComfyPanel, { key: sessionId, sessionId, t: deskT, compact, assistantOpen: open, onToggleAssistant: toggleAssistant,
+            onDraft: text => {
+              if (!open) toggleAssistant()
+              draftRef.current?.(text)
+            },
+          }),
         split ? h('div', {
           className: 'dsh-comfyui-dock-resize',
           role: 'separator',
@@ -5944,6 +6406,7 @@ window.__ModuleLoader__.load({
           onKeyDown: resizeWithKey,
         }) : null,
         h(AssistantDock, {
+          draftRef,
           t: deskT,
           sessionId,
           open,
@@ -5958,7 +6421,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds },
+      __ops: { dependencyDraft, openLibraryCopy, applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that

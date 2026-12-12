@@ -61,7 +61,10 @@ export async function searchCivitai({ query = '', cursor = '', sort = SORTS[0] }
     const version = model?.modelVersions?.[0]
     if (!isWorkflow(model) || !Number.isSafeInteger(model.id) || !Number.isSafeInteger(version?.id)) continue
     const file = primaryFile(version)
+    const cover = Array.isArray(version.images) && version.images.find(image => image?.type === 'image' && image.nsfwLevel === 1
+      && typeof image.url === 'string' && image.url.length < 2048 && /^https:\/\/image\.civitai\.com\/[\w-]+\/[\w-]+\/original=true\//u.test(image.url))
     items.push({
+      ...(cover && { thumbnail: cover.url.replace('/original=true/', '/width=320/') }),
       name: String(model.name).slice(0, 160), author: String(model.creator?.username ?? '').slice(0, 80),
       base: String(version.baseModel ?? '').slice(0, 80), versionId: version.id,
       url: `${ORIGIN}/models/${model.id}?modelVersionId=${version.id}`,
@@ -84,6 +87,7 @@ export async function downloadCivitai(versionId, resolveKey, signal) {
   if (version?.id !== versionId || !isWorkflow(version.model) || !file) throw new Error('Expected a public Civitai workflow with a JSON or ZIP file')
   if (file.sizeKB * 1024 > MAX_WORKFLOW_BYTES) throw new Error('Workflow file exceeds 12 MB')
   const key = await resolveKey()
+  if (key && !/^[!-~]+$/u.test(key)) throw new Error('Invalid CIVITAI_API_KEY in DSH')
   let url = new URL(`/api/download/models/${versionId}`, ORIGIN)
   for (let hop = 0; hop < 4; hop++) {
     const headers = !hop && key ? { Authorization: `Bearer ${key}` } : {}

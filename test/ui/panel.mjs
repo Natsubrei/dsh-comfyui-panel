@@ -23,6 +23,26 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Browser, sleep } from './browser.mjs'
 
+/** Read-only browser checks in a disposable desk. @param {Browser} browser @param {() => Promise<void>} [capture] */
+export async function checkLibrary(browser, capture) {
+  const root = '.dsh-comfyui-library'
+  const count = () => browser.evaluate(`document.querySelector('${DOM.stats}')?.dataset.nodes`)
+  const before = await count()
+  await browser.click('[data-tool="library"]')
+  await browser.waitFor(`document.querySelector('${root} form button:not(:disabled)') != null`, { label: 'the local workflow library' })
+  await browser.click(`${root} form button`)
+  await browser.waitFor(`document.querySelector('${root} .dsh-comfyui-library-result, ${root} [role=alert]') != null`, { label: 'the workflow dependency preview', timeout: 20_000 })
+  const error = await browser.evaluate(`document.querySelector('${root} [role=alert]')?.innerText`)
+  if (error) throw new Error(error)
+  await capture?.()
+  await browser.click(`${root} [data-section="models"]`)
+  await browser.waitFor(`document.querySelector('${root} select option') != null`, { label: 'the ComfyUI model categories' })
+  await browser.click(`${root} [data-section="inputs"]`)
+  await browser.waitFor(`document.querySelector('${root} input[type="file"]') != null`, { label: 'the input picker' })
+  await browser.click(`${root} .dsh-comfyui-icon`)
+  if (before !== await count()) throw new Error('Library preview changed the graph')
+}
+
 /** Shell and panel elements the check needs. All are stable, locale-free hooks. */
 export const DOM = {
   panel: '.dsh-comfyui-panel',
@@ -475,7 +495,10 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     await browser.move(x, y)
     await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 })
     try {
-      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + delta, y, buttons: 1 })
+      // Start inside the handle so Chromium establishes capture before crossing the iframe.
+      for (const step of [Math.sign(delta) * 2, delta / 2, delta]) {
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + step, y, button: 'left', buttons: 1 })
+      }
     } finally {
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + delta, y, button: 'left', buttons: 0, clickCount: 1 })
     }
@@ -489,6 +512,7 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     const shrink = initialDock.width - initialDock.min
     const delta = grow >= Math.min(shrink, 32) ? -Math.min(grow, 32) : Math.min(shrink, 32)
     await dragDivider(delta)
+    await browser.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))', { awaitPromise: true })
     resizedDock = await dockSize()
     const change = resizedDock === null ? 0 : resizedDock.width - initialDock.width
     record('dragging the divider transfers width between the assistant and canvas',
@@ -579,13 +603,13 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
       }
     })
   })()`)
-  const labels = ['Start', 'Stop', 'Settings', 'Latest run']
+  const labels = ['Start', 'Stop', 'Settings', 'Latest run', 'Library']
   const hasTextButtons = buttons => {
     if (buttons === null || !buttons.every(button => button.fits)) return false
     const fixed = buttons.filter(button => !button.cancel && !button.assistant)
     const assistant = buttons.filter(button => button.assistant)
     return fixed.length === labels.length
-      && fixed.every((button, index) => button.text === labels[index] && !button.icon)
+      && fixed.every((button, index) => button.text === labels[index] && button.icon === (button.text === 'Library'))
       && assistant.length === 1 && assistant[0].text === '' && assistant[0].icon && assistant[0].label === 'Assistant'
   }
   const buttons = await toolbarButtons()
@@ -593,6 +617,9 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     hasTextButtons(buttons) && buttons.every((button, index) => button.disabled === (index === 0)),
     Array.isArray(buttons) ? buttons.map(button => `${button.text}${button.disabled ? ' (off)' : ''}`).join(' · ') : 'no bar')
   await shoot('01c-toolbar.png')
+
+  await checkLibrary(browser)
+  record('the library previews a graph and lists model folders without changing the canvas', true, '')
 
   const settingsButton = '[data-tool="server"]'
   const sheetGeometry = (selector = '.dsh-comfyui-settings-sheet') => browser.evaluate(`(() => {
@@ -899,6 +926,7 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     const rect = document.querySelector('${DOM.frame}').getBoundingClientRect()
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
   })()`)
+  await browser.move(center.x, center.y)
   await browser.wheel(center.x, center.y, -240)
   await sleep(2500)
   const afterZoom = await readPanel(browser)

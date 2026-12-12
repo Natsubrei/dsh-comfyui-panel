@@ -4,10 +4,11 @@ export const MAX_WORKFLOW_BYTES = 12_000_000
 
 /** @param {any} graph */
 export function validateWorkflow(graph) {
-  if (!Array.isArray(graph?.nodes) || graph.nodes.length > 5000 || !graph.nodes.every(node =>
-    node && (Number.isSafeInteger(node.id) || typeof node.id === 'string') && typeof node.type === 'string' && node.type.trim() && node.type.length <= 256)) {
+  if (!Array.isArray(graph?.nodes) || (graph.links != null && !Array.isArray(graph.links)) || graph.nodes.length > 5000 || !graph.nodes.every(node =>
+    node && (Number.isSafeInteger(node.id) || (typeof node.id === 'string' && node.id.length > 0 && node.id.length <= 128)) && typeof node.type === 'string' && node.type.trim() && node.type.length <= 256)) {
     throw new Error('Expected ComfyUI UI workflow JSON with at most 5000 nodes')
   }
+  if (new Set(graph.nodes.map(node => String(node.id))).size !== graph.nodes.length) throw new Error('Duplicate workflow node IDs')
   if (new Set(graph.nodes.map(node => node.type)).size > 256) throw new Error('Too many node types')
   return graph
 }

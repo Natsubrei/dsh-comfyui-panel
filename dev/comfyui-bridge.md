@@ -49,6 +49,12 @@ In the workflow store at `app.extensionManager.workflow`, `path` identifies the 
 
 For modified-dot debugging, call `tab.changeTracker.captureCanvasState()`. The frontend also calls it on `mouseup` and `keyup`. Its comparison ignores node `order` and `extra.ds`. A wildcard slot (`*`) resolved during load can mark an opened workflow modified.
 
+## Library
+
+Library → Open in new tab passes a cloned UI workflow to `loadGraphData(graph, true, false, null)`. It verifies a newly active path and that all previous paths remain open, frames the graph and waits for an accepted sync. In a disposable desk, edit a temporary tab, import a local JSON, save it to DSH and open a copy. Switch back and verify the first tab still has the edit. Check that preview alone leaves the tab list and revision unchanged.
+
+Inputs use the `LoadImage` combo on `/object_info/LoadImage`. Upload and output reuse post `image`, `type=input`, `overwrite=false` to `/upload/image` and display the returned filename. Verify a same-name upload, add a `LoadImage` and check its image widget and preview. Verify a run with a nested output folder copies the original through `/view`. Model folders and relative names come from `/models` and `/models/{folder}`. Check a nonempty category and a filename filter after an upgrade.
+
 ## Execution events and socket identity
 
 ComfyUI sends execution events to the client associated with the queued prompt. Each sync reports the editor’s `app.api.clientId`, falling back to the iframe’s `window.name` or `sessionStorage`. `comfyui_run` uses that id as `client_id`. A different id leaves the editor without run progress, preview, and history updates even when the PNG reaches disk.
