@@ -59,14 +59,21 @@ if (!existsSync(join(ROOT, 'market/index.json'))) {
       if (typeof version.publishTimestamp !== 'number' || !Number.isInteger(version.publishTimestamp)) {
         fail(`${at}.publishTimestamp must be integer Unix seconds`)
       }
-      if (version.engines?.dsh !== packageJson.engines.dsh) fail(`${at}.engines.dsh must match package.json`)
       if (version.source?.type !== 'git') fail(`${at}.source.type must be "git"`)
-      if (!/^[0-9a-f]{40}$/u.test(String(version.source?.commit))) fail(`${at}.source.commit must be a full SHA`)
-      // The pinned commit must exist here: an index that names a commit nobody
-      // has is an index whose install fails for every user.
-      if (git(['rev-parse', '--verify', '--quiet', `${String(version.source?.commit)}^{commit}`]) === '') {
-        fail(`${at}.source.commit ${String(version.source?.commit).slice(0, 7)} is not in this repository`)
+      const commit = version.source?.commit
+      if (typeof commit !== 'string' || !/^[0-9a-f]{40}$/u.test(commit)) {
+        fail(`${at}.source.commit must be a full SHA`)
+        continue
       }
+      // Development can support a newer Harness before the next release.
+      const manifest = git(['show', `${commit}^{commit}:package.json`])
+      if (!manifest) {
+        fail(`${at}.source.commit ${commit.slice(0, 7)} has no readable package.json in this repository`)
+        continue
+      }
+      const release = JSON.parse(manifest)
+      if (release.name !== plugin.name || release.version !== version.version) fail(`${at} must match the pinned package name and version`)
+      if (!release.engines?.dsh || version.engines?.dsh !== release.engines.dsh) fail(`${at}.engines.dsh must match package.json at ${commit.slice(0, 7)}`)
     }
   }
 

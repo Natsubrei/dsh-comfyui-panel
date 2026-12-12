@@ -18,6 +18,7 @@ the version bump.
 
 ### Changed
 
+- The panel now accepts DSH 0.3.x, including 0.3.0-alpha.1. Each market entry keeps the DSH range declared by its release commit.
 - The top bar uses labeled SVG icons to switch between seven pages. The editor keeps unsaved tabs open. Escape returns to **Canvas**, and **Discover** restores search results and scroll position.
 - **Outputs** replaces **Latest run** with larger previews. Select a run thumbnail in the top bar to open the page.
 - The panel and workflow tools now share ComfyUI’s `workflows/` directory. The load tool drops `source`. Files saved only in DSH are left untouched and are no longer listed or loaded.

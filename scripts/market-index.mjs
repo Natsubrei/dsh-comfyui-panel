@@ -110,11 +110,12 @@ function compareVersions(left, right) {
 
 /**
  * Merge one version into the index, keeping every version already listed.
+ * @param {{version: string, engines: {dsh: string}}} release - package at the pinned commit.
  * @param {string} commit - 40-hex release commit.
  * @param {number} time - Unix seconds.
  * @returns {Array<object>} versions, newest first.
  */
-function versionsWith(commit, time) {
+function versionsWith(release, commit, time) {
   const existing = (() => {
     try {
       return JSON.parse(readFileSync(INDEX_FILE, 'utf8')).plugins?.[0]?.versions ?? []
@@ -122,12 +123,12 @@ function versionsWith(commit, time) {
       return []
     }
   })()
-  const kept = existing.filter(version => version.version !== packageJson.version)
+  const kept = existing.filter(version => version.version !== release.version)
   const added = {
-    version: packageJson.version,
+    version: release.version,
     publishTimestamp: time,
     source: { type: 'git', url: repositoryUrl, commit },
-    engines: { dsh: packageJson.engines.dsh },
+    engines: { dsh: release.engines.dsh },
   }
   return [added, ...kept].sort((left, right) => compareVersions(right.version, left.version))
 }
@@ -159,7 +160,8 @@ function main(argv) {
     console.error(`not a Unix timestamp in seconds: ${String(time)}`)
     return 2
   }
-  const index = { ...INDEX, plugins: [pluginEntry(versionsWith(commit, time))] }
+  const release = JSON.parse(git(['show', `${commit}^{commit}:package.json`]))
+  const index = { ...INDEX, plugins: [pluginEntry(versionsWith(release, commit, time))] }
   const text = `${JSON.stringify(index, null, 2)}\n`
   if (options.dryRun === true) {
     console.log(text)
@@ -167,7 +169,7 @@ function main(argv) {
   }
   mkdirSync(dirname(INDEX_FILE), { recursive: true })
   writeFileSync(INDEX_FILE, text)
-  console.log(`market/index.json: ${packageJson.name}@${packageJson.version} at ${commit.slice(0, 7)}`)
+  console.log(`market/index.json: ${packageJson.name}@${release.version} at ${commit.slice(0, 7)}`)
   return 0
 }
 

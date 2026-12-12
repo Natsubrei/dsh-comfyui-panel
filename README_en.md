@@ -12,7 +12,7 @@ Open the ComfyUI editor inside DeepSeek Harness and ask the model in the right s
 
 ## Install
 
-DSH requires Node.js 24.9 or newer.
+DSH requires Node.js 24.9 or newer. The current source supports DSH `>=0.1.2-alpha.4 <0.4.0-0`. When installing from the plugin market, check the compatibility range for the selected release.
 
 In the DSH web or desktop app, open **Plugins** in the left sidebar, choose **Add plugin → Install a third-party plugin**, and type the npm package name `dsh-comfyui-panel`. You can also install into the `web` profile from the CLI.
 
