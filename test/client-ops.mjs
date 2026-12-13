@@ -2224,6 +2224,67 @@ const stage = (service, extra = {}) => overlayPlan({
     assert.equal(calls.length, 2, 'the next tick retries the discarded snapshot')
   }
 
+  // A new window can sync before its first poll takes edit rights. The Host
+  // rejects that snapshot as not_editor, and an unchanged graph is not posted
+  // again. Once a poll confirms this window is the editor, the owed graph is
+  // posted even though it did not change. A view-only window does not retry.
+  {
+    const { sync, calls } = makeSync(makeState(), [
+      { accepted: false, reason: 'not_editor', revision: 1, name: null },
+      { accepted: true, revision: 2, name: null },
+      { accepted: false, reason: 'not_editor', revision: 2, name: null },
+      { accepted: false, reason: 'not_editor', revision: 2, name: null },
+    ])
+    const rejected = await sync.push(true)
+    assert.equal(rejected.reason, 'not_editor')
+    assert.equal(rejected.accepted, false)
+    assert.equal(sync.owesHost(), true)
+    assert.equal((await sync.push(false)).posted, false, 'an unchanged rejected graph is not reposted by a quiet tick')
+    assert.equal(calls.length, 1)
+
+    sync.setEditing(false)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls.length, 1, 'a view-only confirmation does not repost')
+    assert.equal(sync.owesHost(), true)
+
+    sync.setEditing(true)
+    await new Promise(resolve => setImmediate(resolve))
+    await sync.settled()
+    assert.equal(calls.length, 2, 'becoming the editor posts the owed unchanged graph')
+    assert.equal(sync.owesHost(), false)
+  }
+
+  // The rejection can arrive after the poll already reported editing: true.
+  {
+    const { sync, calls } = makeSync(makeState(), [
+      { accepted: false, reason: 'not_editor', revision: 1, name: null },
+      { accepted: true, revision: 3, name: null },
+    ])
+    sync.setEditing(true)
+    const rejected = await sync.push(true)
+    assert.equal(rejected.reason, 'not_editor')
+    await new Promise(resolve => setImmediate(resolve))
+    await sync.settled()
+    assert.equal(calls.length, 2, 'a late not_editor after editing was confirmed is retried once')
+    assert.equal(sync.owesHost(), false)
+  }
+
+  // A catch-up that is rejected again must not spin while this window stays editor.
+  {
+    const { sync, calls } = makeSync(makeState(), [
+      { accepted: false, reason: 'not_editor', revision: 1, name: null },
+      { accepted: false, reason: 'not_editor', revision: 1, name: null },
+    ])
+    sync.setEditing(true)
+    await sync.push(true)
+    await new Promise(resolve => setImmediate(resolve))
+    await sync.settled()
+    await new Promise(resolve => setImmediate(resolve))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls.length, 2, 'a rejected catch-up does not immediately retry again')
+    assert.equal(sync.owesHost(), true)
+  }
+
   // A quiet tick used to bump the generation, so a post already in flight threw
   // its response away and the bar stayed on syncing. The tick posts nothing and
   // must not cancel the push that is actually sending.

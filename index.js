@@ -60,7 +60,9 @@ export function apply(ctx, rawConfig = {}) {
   const prefix = config.prefix
   const clientId = `dsh-comfyui-${randomUUID()}`
   /** cached /object_info for comfyui_node_info */
-  const objectInfoCache = { at: 0, data: null }
+  const objectInfoCache = { at: 0, data: null, testHoldMs: 0 }
+  // Test hook: host-smoke can pause override validation mid-flight.
+  ctx.__comfyuiObjectInfoCache = objectInfoCache
 
   let deskId = null
   const store = createWorkflowStore(ctx, ctx.logger, restoreWorkflows)
@@ -423,7 +425,7 @@ export function apply(ctx, rawConfig = {}) {
     const synced = sessionStore.sync(sessionId, body)
     if (synced.ok === false) return json({ ok: false, error: synced.error }, 400)
     registerSessionTools(sessionId)
-    return json({ ok: true, accepted: synced.accepted, ...summary(synced.state) })
+    return json({ ok: true, accepted: synced.accepted, ...(synced.reason ? { reason: synced.reason } : {}), ...summary(synced.state) })
   }
 
   function summary(state) {

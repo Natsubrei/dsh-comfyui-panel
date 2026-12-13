@@ -146,6 +146,7 @@ window.__ModuleLoader__.load({
       editorLoading: 'Loading the editor…',
       bridgeUnavailable: 'ComfyUI did not expose its editor API. Check that the panel is served from /comfyui/.',
       syncFailed: 'Could not send the workflow to the Host.',
+      viewOnly: 'View only — another window is editing',
       // Not "Running": the server state already says that, and two "Running"
       // labels in one bar read as one contradictory sentence.
       queued: 'Queued',
@@ -366,6 +367,7 @@ window.__ModuleLoader__.load({
       editorLoading: '正在加载编辑器…',
       bridgeUnavailable: 'ComfyUI 没有暴露编辑器 API。请确认面板是通过 /comfyui/ 同源加载的。',
       syncFailed: '工作流未能发送到 Host。',
+      viewOnly: '只读 — 另一个窗口正在编辑',
       queued: '排队中',
       runNode: '节点 {{node}}',
       runSeconds: '{{seconds}} 秒',
@@ -2569,6 +2571,8 @@ window.__ModuleLoader__.load({
       const [previewUrl, setPreviewUrl] = useState('')
       const [lastSyncAt, setLastSyncAt] = useState(0)
       const [notice, setNotice] = useState(null)
+      const [editingWindow, setEditingWindow] = useState(true)
+      // connectionIdRef is created with the panel so sync can name this window.
       const eventRef = useRef({ pending: null, timer: null, sentAt: 0 })
       const servicePoll = useRef(null)
       /** Bumped by `reload()`: a new key is a new iframe element. */
@@ -2680,6 +2684,7 @@ window.__ModuleLoader__.load({
             editor: readEditor,
             post: payload => postRef.current(payload),
             now: () => Date.now(),
+            connectionId: () => connectionIdRef.current,
             onPost: () => {
               // A post makes this graph the known one, so an iframe load's
               // pending invalidation is satisfied.
@@ -2802,6 +2807,12 @@ window.__ModuleLoader__.load({
        */
       const applySync = useCallback((app, result) => {
         if (result.posted !== true) return
+        // A snapshot the Host refused because this window is not the editor
+        // was not stored. Do not show it as a successful sync.
+        if (result.accepted === false) {
+          setStatus(current => current === 'syncing' ? 'ready' : current)
+          return
+        }
         setStats({ nodes: result.nodes, links: result.links, revision: result.revision, name: result.name, tabs: result.tabs })
         // A tool can name the session (save, load) while the panel is open; the
         // editor's tab follows when the file it names really exists.
@@ -2838,7 +2849,8 @@ window.__ModuleLoader__.load({
 
       const syncNow = useCallback(async (force = true) => {
         try {
-          return (await pushNow(force)).posted === true
+          const result = await pushNow(force)
+          return result.posted === true && result.accepted !== false
         } catch {
           return false
         }
@@ -3141,6 +3153,13 @@ window.__ModuleLoader__.load({
               })
               if (!response.ok) throw new Error(`command poll HTTP ${response.status}`)
               const data = await response.json()
+              if (typeof data?.editing === 'boolean') {
+                setEditingWindow(data.editing)
+                // Confirmation, not the initial editingWindow=true default.
+                // If this window was rejected as not_editor before it held
+                // edit rights, post the current graph now.
+                loopRef.current?.sync?.setEditing?.(data.editing)
+              }
               // The Host answered, so the result route is reachable again:
               // resend receipts that failed earlier, one attempt each.
               await flushCommandReceipts(receiptCacheRef.current, payload => postCommandResult(payload, 0))
@@ -3486,9 +3505,12 @@ window.__ModuleLoader__.load({
       // localized 上午/下午 marker and wrap a narrow bar.
       const syncTime = new Date(lastSyncAt)
       const syncClock = `${String(syncTime.getHours()).padStart(2, '0')}:${String(syncTime.getMinutes()).padStart(2, '0')}`
-      const syncLabel = status === 'syncing'
+      const syncBase = status === 'syncing'
         ? t('syncPending')
         : (lastSyncAt > 0 ? t('syncedAt').replace('{{time}}', syncClock) : '')
+      const syncLabel = editingWindow
+        ? syncBase
+        : [syncBase, t('viewOnly')].filter(part => part !== '').join(' · ')
       // The label is one pure function so node, steps, seconds and cancel
       // failures cannot drift apart; the ticking clock is the only state it
       // reads beyond the run.

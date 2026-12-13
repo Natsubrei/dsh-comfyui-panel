@@ -355,7 +355,8 @@ export function createCommandChannel(options = {}) {
     }
     const eligible = state.connectionId === null || connectionId === state.connectionId
     const live = eligible ? markClaimed(takeCommand(state.queue), connectionId) : null
-    if (live !== null) return Promise.resolve({ body: { ok: true, command: live }, status: 200 })
+    const editing = connectionId !== null && state.connectionId === connectionId
+    if (live !== null) return Promise.resolve({ body: { ok: true, command: live, editing }, status: 200 })
     return new Promise(resolve => {
       let settled = false
       const finish = (body, status) => {
@@ -377,12 +378,12 @@ export function createCommandChannel(options = {}) {
         }
         resolve({ body, status })
       }
-      const timer = setTimeout(() => finish({ ok: true, command: null }, 200), budget)
+      const timer = setTimeout(() => finish({ ok: true, command: null, editing }, 200), budget)
       const waiter = {
         connectionId,
         resolve: command => {
           const claimed = markClaimed(command, connectionId)
-          finish({ ok: true, command: claimed }, 200)
+          finish({ ok: true, command: claimed, editing }, 200)
         },
       }
       state.waiters.push(waiter)

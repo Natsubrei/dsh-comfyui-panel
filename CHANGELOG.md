@@ -42,6 +42,12 @@ the version bump.
 
 ### Fixed
 
+- Workflow sync only accepts mirror updates from the panel connection that currently holds edit rights. A later snapshot from a window that lost edit rights is rejected with `reason: "not_editor"` instead of overwriting the editor's graph. Sync posts include `connectionId`; when no holder exists yet, the first sync still establishes the mirror. The non-editor window shows a view-only hint from command poll.
+- A window whose sync was rejected as `not_editor` posts its current graph once a command poll confirms it holds edit rights, including when that rejection arrives after the confirmation. A window that stays view-only does not keep retrying. A rejected snapshot is not shown as a successful sync.
+- `comfyui_run` serializes seed calculation, `/prompt` submission, and seed-cursor commit per session so concurrent `increment` runs cannot reuse the same seed. GPU waiting stays outside that gate.
+- When `expectedRevision` is set, `comfyui_run` rechecks the synced revision immediately before `/prompt` (after override validation) and returns `WORKFLOW_CHANGED` without queuing if the mirror moved.
+- Recovering a lost `/prompt` advances the seed cursor like a successful submit, ordered by submission sequence so a delayed older recovery cannot roll a newer cursor back. Concurrent `comfyui_progress` lookups for the same `submissionId` share one in-flight recovery. Recovered mappings go through the bounded pending map. Immediate recovery with `wait: true` follows the same wait-and-attach path as a normal queued run.
+
 - **Inputs** upload notices distinguish a new upload, an unchanged existing image, and a ComfyUI-renamed copy.
 - **Models** empty state no longer tells you to click **Ask Assistant** when that button is absent, and can mention `models/<category>`.
 - Civitai authorization errors use slightly larger alert text so the recovery hint is easier to notice.

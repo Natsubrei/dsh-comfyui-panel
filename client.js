@@ -1356,6 +1356,7 @@
     onPost,
     bridgeError,
     allow,
+    connectionId,
     debounceMs = 400,
     snapshotRetries = 3,
     setTimer = (fn, ms) => setTimeout(fn, ms),
@@ -1373,6 +1374,10 @@
     let lastLinks = 0;
     let lastTabs = 0;
     let lastAt = 0;
+    let owedToHost = false;
+    let confirmedEditor = false;
+    let catchUpScheduled = false;
+    let catchUpRunning = false;
     let generation = 0;
     let latest = Promise.resolve({ posted: false });
     let debounceHandle = null;
@@ -1569,6 +1574,7 @@
         const nodes = Array.isArray(workflow.nodes) ? workflow.nodes.length : 0;
         const links = Array.isArray(workflow.links) ? workflow.links.length : 0;
         try {
+          const syncConnectionId = typeof connectionId === "function" ? connectionId() : connectionId;
           const saved = await post({
             sessionId,
             workflow,
@@ -1579,12 +1585,33 @@
             file: editorName,
             pushedAt,
             tabs,
+            ...typeof syncConnectionId === "string" && syncConnectionId.length > 0 ? { connectionId: syncConnectionId } : {},
             ...renamed && editorName !== null ? { name: editorName } : {}
           });
           const savedRevision = Number.isSafeInteger(saved?.revision) ? saved.revision : null;
           const hostRevision = saved?.accepted === true ? savedRevision : null;
           if (started !== generation) return latestView(hostRevision);
-          if (saved?.accepted === false) throw new Error("The Host already received a newer workflow snapshot");
+          if (saved?.accepted === false) {
+            if (saved?.reason === "not_editor") {
+              owedToHost = true;
+              if (confirmedEditor && !catchUpRunning) scheduleCatchUp();
+              return {
+                posted: true,
+                accepted: false,
+                reason: "not_editor",
+                revision,
+                hostRevision: null,
+                name: displayName,
+                nodes,
+                links,
+                tabs: lastTabs,
+                at: lastAt,
+                adoptName: null,
+                snapshotAttempts: captured.attempts
+              };
+            }
+            throw new Error("The Host already received a newer workflow snapshot");
+          }
           revision = Math.max(revision, savedRevision ?? revision);
           lastEditorName = editorName;
           const hostName = typeof saved?.name === "string" && saved.name.length > 0 ? saved.name : null;
@@ -1595,6 +1622,7 @@
           lastLinks = links;
           lastTabs = tabs.length;
           lastAt = now();
+          owedToHost = false;
           return {
             posted: true,
             revision,
@@ -1618,7 +1646,32 @@
       if (debounceWait !== null) return debounceWait.promise.then(() => latest);
       return latest;
     }
-    return { push, snapshot, reset, adopt, settled };
+    function scheduleCatchUp() {
+      if (catchUpScheduled || catchUpRunning || !owedToHost || !confirmedEditor) return;
+      catchUpScheduled = true;
+      queueMicrotask(() => {
+        void runCatchUp();
+      });
+    }
+    async function runCatchUp() {
+      catchUpScheduled = false;
+      if (!owedToHost || !confirmedEditor || catchUpRunning) return;
+      catchUpRunning = true;
+      try {
+        await push(true);
+      } catch {
+      } finally {
+        catchUpRunning = false;
+      }
+    }
+    function setEditing(isEditor) {
+      confirmedEditor = isEditor === true;
+      if (confirmedEditor && owedToHost) scheduleCatchUp();
+    }
+    function owesHost() {
+      return owedToHost;
+    }
+    return { push, snapshot, reset, adopt, settled, setEditing, owesHost };
   }
 
   // client/bridge/receipts.js
@@ -1835,6 +1888,7 @@
         editorLoading: "Loading the editor\u2026",
         bridgeUnavailable: "ComfyUI did not expose its editor API. Check that the panel is served from /comfyui/.",
         syncFailed: "Could not send the workflow to the Host.",
+        viewOnly: "View only \u2014 another window is editing",
         // Not "Running": the server state already says that, and two "Running"
         // labels in one bar read as one contradictory sentence.
         queued: "Queued",
@@ -2130,6 +2184,7 @@
         editorLoading: "\u6B63\u5728\u52A0\u8F7D\u7F16\u8F91\u5668\u2026",
         bridgeUnavailable: "ComfyUI \u6CA1\u6709\u66B4\u9732\u7F16\u8F91\u5668 API\u3002\u8BF7\u786E\u8BA4\u9762\u677F\u662F\u901A\u8FC7 /comfyui/ \u540C\u6E90\u52A0\u8F7D\u7684\u3002",
         syncFailed: "\u5DE5\u4F5C\u6D41\u672A\u80FD\u53D1\u9001\u5230 Host\u3002",
+        viewOnly: "\u53EA\u8BFB \u2014 \u53E6\u4E00\u4E2A\u7A97\u53E3\u6B63\u5728\u7F16\u8F91",
         queued: "\u6392\u961F\u4E2D",
         runNode: "\u8282\u70B9 {{node}}",
         runSeconds: "{{seconds}} \u79D2",
@@ -4344,6 +4399,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const [previewUrl, setPreviewUrl] = useState("");
         const [lastSyncAt, setLastSyncAt] = useState(0);
         const [notice, setNotice] = useState(null);
+        const [editingWindow, setEditingWindow] = useState(true);
         const eventRef = useRef({ pending: null, timer: null, sentAt: 0 });
         const servicePoll = useRef(null);
         const [frameKey, setFrameKey] = useState(0);
@@ -4438,6 +4494,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               editor: readEditor,
               post: (payload) => postRef.current(payload),
               now: () => Date.now(),
+              connectionId: () => connectionIdRef.current,
               onPost: () => {
                 forceNextRef.current = false;
                 setStatus("syncing");
@@ -4531,6 +4588,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, []);
         const applySync = useCallback((app, result) => {
           if (result.posted !== true) return;
+          if (result.accepted === false) {
+            setStatus((current) => current === "syncing" ? "ready" : current);
+            return;
+          }
           setStats({ nodes: result.nodes, links: result.links, revision: result.revision, name: result.name, tabs: result.tabs });
           if (result.adoptName !== null) void adoptWorkflowName(app, result.adoptName);
           setLastSyncAt(result.at);
@@ -4560,7 +4621,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, [applySync, loop, readApp, t]);
         const syncNow = useCallback(async (force = true) => {
           try {
-            return (await pushNow(force)).posted === true;
+            const result = await pushNow(force);
+            return result.posted === true && result.accepted !== false;
           } catch {
             return false;
           }
@@ -4833,6 +4895,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 });
                 if (!response.ok) throw new Error(`command poll HTTP ${response.status}`);
                 const data = await response.json();
+                if (typeof data?.editing === "boolean") {
+                  setEditingWindow(data.editing);
+                  loopRef.current?.sync?.setEditing?.(data.editing);
+                }
                 await flushCommandReceipts(receiptCacheRef.current, (payload2) => postCommandResult(payload2, 0));
                 const command = data?.command;
                 if (command === void 0 || command === null) continue;
@@ -5104,7 +5170,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, [notice]);
         const syncTime = new Date(lastSyncAt);
         const syncClock = `${String(syncTime.getHours()).padStart(2, "0")}:${String(syncTime.getMinutes()).padStart(2, "0")}`;
-        const syncLabel = status === "syncing" ? t("syncPending") : lastSyncAt > 0 ? t("syncedAt").replace("{{time}}", syncClock) : "";
+        const syncBase = status === "syncing" ? t("syncPending") : lastSyncAt > 0 ? t("syncedAt").replace("{{time}}", syncClock) : "";
+        const syncLabel = editingWindow ? syncBase : [syncBase, t("viewOnly")].filter((part) => part !== "").join(" \xB7 ");
         const runText = runLabel(run, t, runningStartedAt === null ? Date.now() : Math.max(Date.now(), runClock));
         const filesTitle = run !== null && Array.isArray(run.files) && run.files.length > 0 ? run.files.join(" \xB7 ") : "";
         const previewNode = run?.preview?.nodeId;

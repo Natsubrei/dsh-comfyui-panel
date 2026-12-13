@@ -53,6 +53,7 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  * @property {any} [clientId]
  * @property {any} [revision]
  * @property {any} [pushedAt]
+ * @property {any} [connectionId]
  * @property {any} [tabs]
  *
  * @typedef {object} PersistedSession
@@ -111,7 +112,7 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  * @typedef {object} SessionStore
  * @property {(sessionId: string) => SessionState | undefined} get
  * @property {(record: PersistedSession) => void} restore
- * @property {(sessionId: string, body: StateSyncBody) => { ok: true, accepted: boolean, state: SessionState } | { ok: false, error: string }} sync
+ * @property {(sessionId: string, body: StateSyncBody) => { ok: true, accepted: boolean, reason?: string, state: SessionState } | { ok: false, error: string }} sync
  * @property {(sessionId: string, connectionId: string | null) => void} setConnectionId
  * @property {(sessionId: string, name: string) => void} rename
  * @property {(sessionId: string, clientId: unknown) => boolean} isPanelClient
@@ -123,7 +124,8 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  * @property {(sessionId: string) => { latest: PanelEvent | null, run: RunRecord | null }} latestRun
  * @property {(sessionId: string, promptId: string) => RunRecord | null} runFor
  * @property {(sessionId: string) => SeedCursor} seedCursor
- * @property {(sessionId: string, cursor: SeedCursor) => void} commitSeedCursor
+ * @property {(sessionId: string) => number} allocateSeedCommitSeq
+ * @property {(sessionId: string, cursor: SeedCursor, seq?: number) => boolean} commitSeedCursor
  * @property {(sessionId: string, promptId: string, meta: ExecutionMeta) => void} noteExecution
  * @property {(sessionId: string, promptId: string) => ExecutionMeta | null} executionFor
  * @property {(sessionId: string, dispose: () => void) => void} trackTools
@@ -149,6 +151,12 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
   const progress = new Map()
   /** @type {Map<string, SeedCursor>} */
   const seedCursors = new Map()
+  /** Last committed seed-cursor sequence per session. Recovery must not roll this back. */
+  /** @type {Map<string, number>} */
+  const seedCommitSeq = new Map()
+  /** Next seed-cursor sequence to issue per session. */
+  /** @type {Map<string, number>} */
+  const seedIssueSeq = new Map()
   /** @type {Map<string, Map<string, ExecutionMeta>>} */
   const executions = new Map()
   /** @type {Map<string, () => void>} */
@@ -185,7 +193,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
    *
    * @param {string} sessionId - the session that synced.
    * @param {StateSyncBody} body - the parsed bridge body.
-   * @returns {{ ok: true, accepted: boolean, state: SessionState } | { ok: false, error: string }} the current record and whether this snapshot was accepted, or why the body was refused.
+   * @returns {{ ok: true, accepted: boolean, reason?: string, state: SessionState } | { ok: false, error: string }} the current record and whether this snapshot was accepted, or why the body was refused.
    */
   function sync(sessionId, body) {
     // View-only canvas state (zoom/pan) is not an edit; drop it before the
@@ -200,7 +208,19 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     // the newer push already stored — the page will not send it again.
     const pushedAt = typeof body?.pushedAt === 'number' && Number.isFinite(body.pushedAt) ? body.pushedAt : null
     if (previous !== undefined && pushedAt !== null && previous.pushedAt != null && pushedAt < previous.pushedAt) {
-      return { ok: true, accepted: false, state: previous }
+      return { ok: true, accepted: false, reason: 'stale', state: previous }
+    }
+    // Edit rights and mirror writes share one holder. A later snapshot from a
+    // window that already lost edit rights must not overwrite the mirror the
+    // current editor is syncing. When no holder exists yet (first sync before
+    // any command poll), accept the snapshot so a single window still works.
+    const holder = previous?.connectionId ?? null
+    const syncConnection = typeof body?.connectionId === 'string' && body.connectionId.length > 0
+      ? body.connectionId
+      : null
+    // Omit connectionId (older clients / tests) keeps pushedAt-only ordering.
+    if (previous !== undefined && holder !== null && syncConnection !== null && syncConnection !== holder) {
+      return { ok: true, accepted: false, reason: 'not_editor', state: previous }
     }
     // The panel reports the name its editor would save under, but only when
     // that name changed: a canvas whose frontend has no file yet sends no
@@ -545,11 +565,32 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
   }
 
   /**
+   * Issue the next seed-cursor commit sequence for this session.
+   * Call inside the per-session submit lock before computing seeds so recovery
+   * can tell an older submission from a later successful one.
+   * @param {string} sessionId
+   * @returns {number}
+   */
+  function allocateSeedCommitSeq(sessionId) {
+    const next = (seedIssueSeq.get(sessionId) ?? 0) + 1
+    seedIssueSeq.set(sessionId, next)
+    return next
+  }
+
+  /**
    * @param {string} sessionId - the session whose walk advanced.
    * @param {SeedCursor} cursor - the cursor the accepted run produced.
+   * @param {number} [seq] - submission sequence; a lower seq than the last commit is ignored.
+   * @returns {boolean} whether the cursor was stored.
    */
-  function commitSeedCursor(sessionId, cursor) {
+  function commitSeedCursor(sessionId, cursor, seq) {
+    if (typeof seq === 'number' && Number.isFinite(seq)) {
+      const last = seedCommitSeq.get(sessionId) ?? 0
+      if (seq < last) return false
+      seedCommitSeq.set(sessionId, seq)
+    }
     seedCursors.set(sessionId, cursor)
+    return true
   }
 
   /**
@@ -614,6 +655,8 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     sessionTools.delete(sessionId)
     progress.delete(sessionId)
     seedCursors.delete(sessionId)
+    seedCommitSeq.delete(sessionId)
+    seedIssueSeq.delete(sessionId)
     executions.delete(sessionId)
     releaseCommands(sessionId)
   }
@@ -641,6 +684,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     latestRun,
     runFor,
     seedCursor,
+    allocateSeedCommitSeq,
     commitSeedCursor,
     noteExecution,
     executionFor,
