@@ -20,6 +20,8 @@ the version bump.
 
 - When a panel has already claimed a command, a timeout, cancel, or unload returns `state: "unknown"` with `retryable: false` instead of telling the model to retry blindly.
 - The panel caches each command result before posting it and resends the same payload on transport failure instead of re-running the command.
+- Workflow load, tab switch and tab close report a claimed-but-unconfirmed command as `state: "unknown"` with `retryable: false`, like edit.
+- The panel resends receipts the Host has not accepted after each successful command poll, without running the command again.
 
 ## [0.16.0] - 2026-12-13
 
