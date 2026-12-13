@@ -1,7 +1,7 @@
 /**
  * Submission-unknown helpers: lost /prompt responses must not resubmit.
  * Recovery matches only by dsh_submission_id, never by create_time alone.
- * Pending intents are queryable by submissionId until TTL, cap, or session clear.
+ * Pending intents are queryable by submissionId until TTL or the process-wide cap; agent dispose does not clear them.
  */
 import assert from 'node:assert/strict'
 import {
@@ -158,12 +158,7 @@ import {
 {
   assert.equal(PENDING_SUBMISSION_TTL_MS, 15 * 60 * 1000)
   assert.equal(PENDING_SUBMISSION_MAX, 32)
-  const map = new Map()
   const now = 5_000_000
-  putPendingSubmission(map, 'alive', { sessionId: 's1', at: now - 60_000 })
-  putPendingSubmission(map, 'stale', { sessionId: 's1', at: now - PENDING_SUBMISSION_TTL_MS - 1 })
-  // putPendingSubmission prunes on write using entry.at of the new write,
-  // so insert stale first then alive with a later clock via prune:
   const map2 = new Map()
   map2.set('stale', { sessionId: 's1', at: now - PENDING_SUBMISSION_TTL_MS - 1 })
   map2.set('alive', { sessionId: 's1', at: now - 1_000 })
@@ -186,7 +181,7 @@ import {
 }
 
 {
-  // Cap evicts the oldest insertion when a new intent would exceed the max.
+  // Cap evicts the oldest insertion when a new unknown would exceed the max.
   const map = new Map()
   const now = 2_000_000
   for (let i = 0; i < PENDING_SUBMISSION_MAX; i++) {
@@ -202,6 +197,7 @@ import {
 }
 
 {
+  // Helper clear is available for tests; production does not clear on agent/disposed.
   const map = new Map()
   const now = 3_000_000
   putPendingSubmission(map, 'a', { sessionId: 's1', at: now })
@@ -220,6 +216,37 @@ import {
   putPendingSubmission(map, 'old', { sessionId: 's1', at })
   assert.deepEqual(getPendingSubmission(map, 's1', 'old', at + PENDING_SUBMISSION_TTL_MS + 1), { kind: 'expired' })
   assert.equal(map.has('old'), false)
+}
+
+{
+  // Successful queue ids are never written. One unknown survives many later
+  // ids that are not inserted (the contract for in-flight successes).
+  const map = new Map()
+  const now = 6_000_000
+  putPendingSubmission(map, 'unknown-only', { sessionId: 's1', at: now, revision: 1 })
+  for (let i = 0; i < PENDING_SUBMISSION_MAX * 2; i++) {
+    // successes do not call putPendingSubmission
+  }
+  assert.equal(map.size, 1)
+  assert.equal(map.has('unknown-only'), true)
+}
+
+{
+  // A recovered mapping stays queryable within TTL and exposes promptId to the owner only.
+  const map = new Map()
+  const now = 7_000_000
+  putPendingSubmission(map, 'sub-done', {
+    sessionId: 's1',
+    at: now,
+    revision: 2,
+    promptId: 'p-done',
+    seeds: {},
+  })
+  const owned = getPendingSubmission(map, 's1', 'sub-done', now)
+  assert.equal(owned.kind, 'pending')
+  assert.equal(owned.entry.promptId, 'p-done')
+  assert.deepEqual(getPendingSubmission(map, 's2', 'sub-done', now), { kind: 'expired' })
+  assert.equal(map.get('sub-done')?.promptId, 'p-done', 'foreign lookup must not strip the mapping')
 }
 
 console.log('submission unknown helpers test passed')

@@ -357,9 +357,11 @@ export function submissionUnknownBody(submissionId, extra = {}) {
 export const PENDING_SUBMISSION_TTL_MS = 15 * 60 * 1000
 
 /**
- * Cap on in-memory unresolved `/prompt` intents for one Host process.
- * A single session should rarely leave more than a few unknown; 32 bounds
- * process-wide debris without dropping a burst of parallel tool failures.
+ * Cap on in-memory submission intents for one Host process: unresolved
+ * `submission_unknown` entries and recently recovered submissionId→promptId
+ * mappings. Successful `/prompt` responses are never stored here, so in-flight
+ * successes cannot evict an unknown. 32 bounds process-wide debris without
+ * dropping a short burst of parallel unknown failures.
  */
 export const PENDING_SUBMISSION_MAX = 32
 
@@ -375,8 +377,11 @@ export function prunePendingSubmissions(map, now = Date.now()) {
 }
 
 /**
- * Remember a submission intent, pruning expired entries and evicting the oldest
- * when the map would exceed PENDING_SUBMISSION_MAX.
+ * Remember an unresolved (or just-recovered) submission intent. Call this only
+ * when a `/prompt` response is lost and immediate recovery failed, or when
+ * recording a successful recovery mapping — not before every queue request.
+ * Prunes expired entries and evicts the oldest when the map would exceed
+ * PENDING_SUBMISSION_MAX.
  * @param {Map<string, any>} map
  * @param {string} submissionId
  * @param {{ sessionId: string, at: number } & Record<string, unknown>} entry
@@ -567,14 +572,11 @@ export function createExecution(deps) {
     sessionDirectory,
   } = deps
 
-  /** In-memory intents for `/prompt` calls whose response may have been lost. Not persisted. */
-  /** @type {Map<string, { sessionId: string, at: number, revision: number, ticket: any, seeds: any, executionNotes: any }>} */
+  /** In-memory intents for lost `/prompt` responses and recent recoveries. Not persisted.
+   * Survives agent/disposed (clear/compaction): the same session id may return with a new agent.
+   * Entries expire by TTL or the process-wide cap — not by dispose. */
+  /** @type {Map<string, { sessionId: string, at: number, revision: number, ticket?: any, seeds?: any, executionNotes?: any, promptId?: string }>} */
   const pendingSubmissions = new Map()
-
-  /** Drop pending intents for a disposed session. */
-  function clearPendingSubmissions(sessionId) {
-    clearPendingSubmissionsForSession(pendingSubmissions, sessionId)
-  }
 
   async function rememberSubmission(sessionId, promptId, order, ticket) {
     const stamped = sessionStore.noteSubmission(sessionId, promptId, order, ticket)
@@ -782,7 +784,9 @@ export function createExecution(deps) {
     const fresh = matches.filter(id => sessionStore.runFor(sessionId, id) === null)
     const promptId = fresh.length === 1 ? fresh[0] : null
     if (promptId === null) return null
-    pendingSubmissions.delete(submissionId)
+    // conflict means another session already owns this promptId. Do not steal
+    // it, and do not drop the pending intent before the claim succeeds — a
+    // premature delete would turn a later lookup into expired.
     const claim = await claimRun(sessionId, promptId)
     if (claim === 'conflict') return null
     const remembered = await rememberSubmission(sessionId, promptId, { at: submittedAt, number: null }, ticket)
@@ -791,6 +795,18 @@ export function createExecution(deps) {
       seeds,
       at: submittedAt,
       ...(executionNotes.overrides ? { overrides: executionNotes.overrides } : {}),
+    })
+    // Keep the submissionId→promptId mapping for TTL so a later progress
+    // lookup returns recovered instead of expired (which invites a resubmit).
+    const previous = pendingSubmissions.get(submissionId)
+    pendingSubmissions.set(submissionId, {
+      sessionId,
+      at: typeof previous?.at === 'number' ? previous.at : submittedAt,
+      revision: state.revision,
+      ticket,
+      seeds,
+      executionNotes,
+      promptId,
     })
     return {
       text: JSON.stringify({
@@ -808,7 +824,6 @@ export function createExecution(deps) {
       }, null, 2),
     }
   }
-
   function runTool(sessionId) {
     return {
       name: 'comfyui_run',
@@ -899,14 +914,6 @@ export function createExecution(deps) {
         const submittedAt = Date.now()
         const ticket = sessionStore.beginSubmission()
         const submissionId = randomUUID()
-        putPendingSubmission(pendingSubmissions, submissionId, {
-          sessionId,
-          at: submittedAt,
-          revision: state.revision,
-          ticket,
-          seeds,
-          executionNotes,
-        })
         /** @type {{ ok: boolean, status: number, data: any, error?: string } | null} */
         let response = null
         try {
@@ -932,9 +939,19 @@ export function createExecution(deps) {
         } catch (error) {
           // Transport lost the response: ComfyUI may already have the prompt.
           // Query the queue once; never resubmit from this failure path.
+          // Only unresolved intents occupy the pending map — write after
+          // immediate recovery fails so in-flight successes cannot evict them.
           const recovered = await recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes)
           if (recovered !== null) return recovered
           const detail = error instanceof Error ? error.message : String(error)
+          putPendingSubmission(pendingSubmissions, submissionId, {
+            sessionId,
+            at: submittedAt,
+            revision: state.revision,
+            ticket,
+            seeds,
+            executionNotes,
+          })
           return {
             text: JSON.stringify(submissionUnknownBody(submissionId, {
               sessionId,
@@ -946,7 +963,6 @@ export function createExecution(deps) {
             }), null, 2),
           }
         }
-        pendingSubmissions.delete(submissionId)
         if (response.ok !== true) {
           throw new Error(`ComfyUI rejected the prompt (HTTP ${response.status}): ${JSON.stringify(response.data)}`)
         }
@@ -1108,6 +1124,12 @@ export function createExecution(deps) {
    * @param {string} sessionId
    * @param {string} submissionId
    */
+  /**
+   * Resolve an unresolved `/prompt` by the Host-issued submission id.
+   * Exact match only; never resubmits; foreign or expired ids return `expired`.
+   * @param {string} sessionId
+   * @param {string} submissionId
+   */
   async function resolveSubmissionById(sessionId, submissionId) {
     const looked = getPendingSubmission(pendingSubmissions, sessionId, submissionId)
     if (looked.kind === 'expired') {
@@ -1122,6 +1144,23 @@ export function createExecution(deps) {
       }
     }
     const entry = looked.entry
+    // Already recovered in this Host process: return the same prompt id without
+    // claiming again.
+    if (typeof entry.promptId === 'string' && entry.promptId.length > 0) {
+      return {
+        text: JSON.stringify({
+          status: 'recovered',
+          prompt_id: entry.promptId,
+          queued: true,
+          recovered: true,
+          submissionId,
+          sessionId,
+          revision: entry.revision,
+          seeds: entry.seeds,
+          ...(entry.executionNotes ?? {}),
+        }, null, 2),
+      }
+    }
     const recovered = await recoverLostSubmission(
       sessionId,
       submissionId,
@@ -1142,7 +1181,6 @@ export function createExecution(deps) {
       }), null, 2),
     }
   }
-
   function progressTool(sessionId) {
     return {
       name: 'comfyui_progress',
@@ -1468,7 +1506,6 @@ export function createExecution(deps) {
     rememberSubmission, claimRun, claimOwner, persistCancellation, cancelledRecord, readExecutionMeta,
     wakeRun, pauseForRun, requireRun, recentRuns, readRun, refreshRun,
     runTool, cancelTool, progressTool, outputsTool,
-    clearPendingSubmissions,
     runHasEnded, cancelReply,
     textOutput, runOutput, attachOutputImages, saveOutputFiles, downloadOutput, downloadOutputImage, imageRouteRefusal,
   }

@@ -39,7 +39,7 @@ the version bump.
 
 ### Fixed
 
-- Unresolved `/prompt` intents stay in a bounded in-memory map (TTL 15 minutes, cap 32) so `comfyui_progress` can look them up by `submissionId`. Session dispose clears that session's pending intents. The `submission_unknown` action text tells the model to pass `submissionId` instead of only calling progress by prompt id.
+- Unresolved `/prompt` intents stay in a bounded in-memory map (TTL 15 minutes, cap 32) so `comfyui_progress` can look them up by `submissionId`. Only lost responses that stay unknown are stored, so successful queue requests do not consume the cap. A recovered submissionId keeps its promptId for the same TTL and returns `recovered` again without re-claiming; agent dispose does not clear these intents because clear/compaction reuse the session id. The `submission_unknown` action text tells the model to pass `submissionId`.
 - Lost `/prompt` recovery matches `extra_data.dsh_submission_id` exactly. The Host stamps that id on every queue request; a missing field stays `submission_unknown` instead of claiming a same-session prompt by create time.
 
 ## [0.16.0] - 2026-12-13

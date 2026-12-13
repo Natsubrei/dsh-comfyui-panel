@@ -124,7 +124,6 @@ export function apply(ctx, rawConfig = {}) {
     rememberSubmission, claimRun, claimOwner, persistCancellation, cancelledRecord,
     pauseForRun, requireRun, recentRuns, readRun, refreshRun,
     runTool, cancelTool, progressTool, outputsTool,
-    clearPendingSubmissions,
     downloadOutputImage,
     textOutput,
   } = execution
@@ -228,7 +227,6 @@ export function apply(ctx, rawConfig = {}) {
     // The same session id can return with a new agent. `forget` clears the
     // association first, so a poll that finishes later cannot merge the old
     // run into that agent. The tracker keeps polling to its own budget.
-    clearPendingSubmissions(sessionId)
     tracker.forget(sessionId)
     sessionStore.release(sessionId)
   })
