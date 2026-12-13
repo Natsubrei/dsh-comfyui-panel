@@ -20,7 +20,7 @@ the version bump.
 
 ### Changed
 
-- Only the panel connection that currently holds edit rights receives commands; a newer window of the same session revokes the previous connection's eligibility.
+- Only the panel connection that currently holds edit rights receives commands. A newly opened window of the same session takes those rights; a window that already lost them does not take them back by polling again. After the holder disconnects, another window can take over.
 - Edit commands carry the Host's tab identity and graph signature so the panel can refuse an edit when the live canvas moved before Host revision caught up.
 - When a panel has already claimed a command, a timeout, cancel, or unload returns `state: "unknown"` with `retryable: false` instead of telling the model to retry blindly.
 - The panel caches each command result before posting it and resends the same payload on transport failure instead of re-running the command.

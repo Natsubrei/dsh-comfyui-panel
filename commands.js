@@ -85,7 +85,7 @@ export function createCommandChannel(options = {}) {
   const receiptTtlMs = Number.isFinite(options.receiptTtlMs) ? Math.max(1_000, options.receiptTtlMs) : RECEIPT_TTL_MS
   const receiptCacheMax = Number.isFinite(options.receiptCacheMax) ? Math.max(1, Math.floor(options.receiptCacheMax)) : RECEIPT_CACHE_MAX
 
-  /** @type {Map<string, { queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void, connectionId: string | null }>, lastPollAt: number, connectionId: string | null }>} */
+  /** @type {Map<string, { queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void, connectionId: string | null }>, lastPollAt: number, connectionId: string | null, seenConnections: Set<string>, holderPollAt: number, holderGone: boolean }>} */
   const queues = new Map()
   /** @type {Map<string, { finish: (outcome: PanelAnswer | ((claimed: boolean) => Error | PanelAnswer)) => void, sessionId: string, record: CommandRecord }>} */
   const pending = new Map()
@@ -96,12 +96,12 @@ export function createCommandChannel(options = {}) {
 
   /**
    * @param {string} sessionId - the session whose panel polls.
-   * @returns {{ queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void, connectionId: string | null }>, lastPollAt: number, connectionId: string | null }} its queue state, created on first use.
+   * @returns {{ queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void, connectionId: string | null }>, lastPollAt: number, connectionId: string | null, seenConnections: Set<string>, holderPollAt: number, holderGone: boolean }} its queue state, created on first use.
    */
   function stateOf(sessionId) {
     let state = queues.get(sessionId)
     if (state === undefined) {
-      state = { queue: [], waiters: [], lastPollAt: 0, connectionId: null }
+      state = { queue: [], waiters: [], lastPollAt: 0, connectionId: null, seenConnections: new Set(), holderPollAt: 0, holderGone: false }
       queues.set(sessionId, state)
     }
     return state
@@ -136,17 +136,14 @@ export function createCommandChannel(options = {}) {
    */
   function enqueue(sessionId, command) {
     const state = stateOf(sessionId)
-    // Prefer the connection that currently holds edit rights. If that panel is
-    // not parked, fall back to an anonymous waiter so older panels and tests
-    // that omit connectionId still receive commands.
+    // Prefer the connection that currently holds edit rights. An anonymous
+    // waiter (older panel or a test that omits connectionId) may receive a
+    // command only while no named connection holds edit rights.
     let index = -1
     if (state.connectionId !== null) {
       index = state.waiters.findIndex(waiter => waiter.connectionId === state.connectionId)
-    }
-    if (index === -1) {
-      index = state.waiters.findIndex(waiter =>
-        state.connectionId === null || waiter.connectionId === null
-      )
+    } else {
+      index = state.waiters.findIndex(waiter => waiter.connectionId === null)
     }
     if (index !== -1) {
       const [waiter] = state.waiters.splice(index, 1)
@@ -324,22 +321,39 @@ export function createCommandChannel(options = {}) {
     const state = stateOf(sessionId)
     state.lastPollAt = Date.now()
     if (connectionId !== null) {
-      // A named connection takes edit rights. Parked polls from any other
-      // connection — including anonymous ones left by older tests or panels —
-      // are dismissed so they cannot claim a later edit.
-      if (state.connectionId !== connectionId) {
+      // A connection that has never polled this session is a newly opened
+      // window and takes edit rights. A connection that already lost them does
+      // not take them back just by polling again: both windows poll on a timer,
+      // so "last poll wins" would bounce edit rights between them.
+      // The previous holder can be replaced once it has gone: its poll was
+      // aborted, or it has neither been parked nor polled for longer than a
+      // poll cycle plus the gap before the next poll.
+      const isNew = !state.seenConnections.has(connectionId)
+      state.seenConnections.add(connectionId)
+      if (state.seenConnections.size > 32) {
+        const oldest = state.seenConnections.values().next().value
+        if (oldest !== undefined && oldest !== state.connectionId) state.seenConnections.delete(oldest)
+      }
+      const holder = state.connectionId
+      const holderParked = holder !== null && state.waiters.some(parked => parked.connectionId === holder)
+      const holderFresh = holderParked || Date.now() - state.holderPollAt < 45_000
+      const holderAvailable = holder === null || holder === connectionId || state.holderGone || !holderFresh
+      if (holder !== connectionId && (isNew || holderAvailable)) {
         const keep = []
         for (const parked of state.waiters) {
           if (parked.connectionId === connectionId) keep.push(parked)
           else parked.resolve(null)
         }
         state.waiters = keep
+        state.connectionId = connectionId
+        state.holderGone = false
       }
-      state.connectionId = connectionId
+      if (state.connectionId === connectionId) {
+        state.holderPollAt = Date.now()
+        state.holderGone = false
+      }
     }
-    const eligible = state.connectionId === null
-      || connectionId === null
-      || connectionId === state.connectionId
+    const eligible = state.connectionId === null || connectionId === state.connectionId
     const live = eligible ? markClaimed(takeCommand(state.queue), connectionId) : null
     if (live !== null) return Promise.resolve({ body: { ok: true, command: live }, status: 200 })
     return new Promise(resolve => {
@@ -351,6 +365,16 @@ export function createCommandChannel(options = {}) {
         options.signal?.removeEventListener('abort', onAbort)
         const index = state.waiters.indexOf(waiter)
         if (index !== -1) state.waiters.splice(index, 1)
+        if (connectionId !== null && connectionId === state.connectionId) {
+          state.holderPollAt = Date.now()
+          // An aborted poll means this panel stopped listening. Another window
+          // may take edit rights on its next poll instead of waiting out the
+          // stale interval. A normal timeout is not a departure: the panel
+          // polls again immediately.
+          if (status === 499 && !state.waiters.some(parked => parked.connectionId === connectionId)) {
+            state.holderGone = true
+          }
+        }
         resolve({ body, status })
       }
       const timer = setTimeout(() => finish({ ok: true, command: null }, 200), budget)

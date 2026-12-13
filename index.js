@@ -617,15 +617,17 @@ export function apply(ctx, rawConfig = {}) {
     const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
     if (sessionId.length === 0) return json({ ok: false, error: 'sessionId is required' }, 400)
     const connectionId = typeof body?.connectionId === 'string' ? body.connectionId : undefined
-    if (typeof connectionId === 'string' && connectionId.length > 0) {
-      sessionStore.setConnectionId(sessionId, connectionId)
-    }
-    const polled = await commands.poll(sessionId, {
+    const polled = commands.poll(sessionId, {
       timeoutMs: body?.timeoutMs,
       signal: request.signal,
       connectionId,
     })
-    return json(polled.body, polled.status)
+    // Record the connection that holds edit rights, not whichever window polled
+    // last. poll() decides that before it waits.
+    const editing = commands.editingConnection(sessionId)
+    if (editing !== null) sessionStore.setConnectionId(sessionId, editing)
+    const answer = await polled
+    return json(answer.body, answer.status)
   }
 
   async function bridgeCommandResult(request) {

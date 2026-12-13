@@ -1881,7 +1881,7 @@ assert.equal(edited.links, 1)
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
   const pollShot = host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/poll',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', timeoutMs: 3000 }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 3000 }) },
   ))
   await delay(30)
   const shotPromise = s1.tools.get('comfyui_screenshot').execute({}, exec)
@@ -1912,7 +1912,7 @@ assert.equal(edited.links, 1)
 {
   const pollBad = host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/poll',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', timeoutMs: 3000 }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 3000 }) },
   ))
   await delay(30)
   const badPromise = s1.tools.get('comfyui_screenshot').execute({}, exec)
@@ -1938,7 +1938,7 @@ assert.equal(edited.links, 1)
   }
   const startPoll = () => host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/poll',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', timeoutMs: 1000 }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 1000 }) },
   ))
   const answerLoad = (command, nodes, links) => host.fetches.get('/api/comfyui/commands/result').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/result',
@@ -2333,7 +2333,7 @@ assert.equal(edited.links, 1)
 {
   const quiet = await host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/poll',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', timeoutMs: 1000 }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 1000 }) },
   ))
   assert.equal((await quiet.json()).command, null)
   // `panelConnected` still holds for its 15 s window, so this edit is queued
@@ -2352,7 +2352,7 @@ assert.equal(edited.links, 1)
   )
   const revived = await host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/poll',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', timeoutMs: 1000 }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 1000 }) },
   ))
   assert.equal((await revived.json()).command, null, 'the abandoned edit must not reach the next agent')
 }

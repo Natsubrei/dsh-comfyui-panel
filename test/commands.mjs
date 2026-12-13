@@ -177,13 +177,43 @@ import { createCommandChannel, takeCommand } from '../commands.js'
   assert.equal(channels.answer('only-new', { ok: true, value: { applied: 1 } }, { sessionId: 's-edit-rights', connectionId: 'panel-new' }).accepted, true)
   await ask
 
-  const parkedNew = channels.poll('s-edit-rights', { timeoutMs: 5000, connectionId: 'panel-new' })
-  const steal = channels.poll('s-edit-rights', { timeoutMs: 1000, connectionId: 'panel-old' })
-  assert.deepEqual(await parkedNew, { body: { ok: true, command: null }, status: 200 }, 'losing edit rights ends the previous poll')
-  assert.equal(channels.editingConnection('s-edit-rights'), 'panel-old')
-  const queued = channels.ask('s-edit-rights', { id: 'for-old', operations: [] }, { timeoutMs: 5000, what: 'edit' })
-  assert.equal((await steal).body.command?.id, 'for-old')
-  channels.answer('for-old', { ok: true, value: { applied: 0 } }, { sessionId: 's-edit-rights', connectionId: 'panel-old' })
+  const parkedNew = channels.poll('s-edit-rights', { timeoutMs: 1500, connectionId: 'panel-new' })
+  const returningOld = channels.poll('s-edit-rights', { timeoutMs: 1000, connectionId: 'panel-old' })
+  assert.deepEqual(await returningOld, { body: { ok: true, command: null }, status: 200 })
+  assert.equal(channels.editingConnection('s-edit-rights'), 'panel-new', 'a window that already lost edit rights does not take them back by polling')
+  const queued = channels.ask('s-edit-rights', { id: 'for-new', operations: [] }, { timeoutMs: 5000, what: 'edit' })
+  assert.equal((await parkedNew).body.command?.id, 'for-new', 'the editing connection still receives the command')
+  channels.answer('for-new', { ok: true, value: { applied: 0 } }, { sessionId: 's-edit-rights', connectionId: 'panel-new' })
   await queued
+}
+
+{
+  const channels = createCommandChannel()
+  await channels.poll('s-anon', { timeoutMs: 1000, connectionId: 'panel-live' })
+  const ask = channels.ask('s-anon', { id: 'held', operations: [] }, { timeoutMs: 4000, what: 'edit' })
+  const anonymous = await channels.poll('s-anon', { timeoutMs: 1000 })
+  assert.equal(anonymous.body.command, null, 'an anonymous poll does not take a command while a named connection holds edit rights')
+  const owner = channels.poll('s-anon', { timeoutMs: 1000, connectionId: 'panel-live' })
+  assert.equal((await owner).body.command?.id, 'held')
+  channels.answer('held', { ok: true, value: {} }, { sessionId: 's-anon', connectionId: 'panel-live' })
+  await ask
+}
+
+{
+  const channels = createCommandChannel()
+  const abort = new AbortController()
+  const holder = channels.poll('s-gone', { timeoutMs: 5000, connectionId: 'panel-closing', signal: abort.signal })
+  await channels.poll('s-gone', { timeoutMs: 1000, connectionId: 'panel-other' })
+  assert.equal(channels.editingConnection('s-gone'), 'panel-other')
+  // panel-other is new, so it takes rights. Close it, then the earlier window can take over.
+  const otherAbort = new AbortController()
+  const other = channels.poll('s-gone', { timeoutMs: 5000, connectionId: 'panel-other', signal: otherAbort.signal })
+  otherAbort.abort()
+  assert.equal((await other).status, 499)
+  const resumed = channels.poll('s-gone', { timeoutMs: 1000, connectionId: 'panel-closing' })
+  assert.equal(channels.editingConnection('s-gone'), 'panel-closing', 'a previous window takes edit rights after the holder disconnects')
+  abort.abort()
+  await holder
+  await resumed
 }
 console.log('commands test passed')
