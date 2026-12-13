@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process'
 /** @type {readonly [string, readonly string[]][]} */
 const LAYERS = [
   ['unit', [
+    'test/assistant-tools.mjs',
     'test/desk.mjs',
     'test/service-plan.mjs',
     'test/projection.mjs',

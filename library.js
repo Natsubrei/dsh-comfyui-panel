@@ -119,6 +119,7 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
     const sessionId = args?.sessionId
     if (typeof sessionId !== 'string' || !sessionId) throw new Error('sessionId is required')
     switch (args.action) {
+      case 'search': return searchCivitai(args, signal, true)
       case 'local': return listLocal()
       case 'download': {
         const file = await downloadCivitai(args.versionId, resolveKey, signal)

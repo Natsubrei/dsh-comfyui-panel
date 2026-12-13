@@ -18,7 +18,8 @@ const slip = Buffer.from('UEsDBBQAAAAAAAAAAAD8wMaJJgAAACYAAAAKAAAALi4vdWkuanNvbn
 function model(type, nsfw, id, file) {
   return {
     id, name: 'Flow', type, nsfw, creator: { username: 'ada' }, stats: { downloadCount: 9, thumbsUpCount: 4 },
-    modelVersions: [{ id: id * 10, baseModel: 'SDXL 1.0', files: [{ primary: true, name: file, sizeKB: 3 }] }],
+    description: id === 1 ? '<p>Detail &amp; texture</p><script>bad()</script><img src="file"><p>2&#215;</p>' : null,
+    modelVersions: [{ id: id * 10, description: 'Version notes', baseModel: 'SDXL 1.0', files: [{ primary: true, name: file, sizeKB: 3 }] }],
   }
 }
 function json(value) {
@@ -64,7 +65,10 @@ try {
   assert.equal(page.searchParams.get('cursor'), null)
   assert.deepEqual(found.items.map(item => [item.versionId, item.format]), [[10, 'JSON'], [20, 'ZIP']])
   assert.equal(found.nextCursor, 'page-2')
-  assert.equal((await searchCivitai({ cursor: 'page-2', sort: 'Most Downloaded' }, signal)).nextCursor, null)
+  assert.equal('description' in found.items[0], false, 'tool responses stay concise')
+  const panelPage = await searchCivitai({ cursor: 'page-2', sort: 'Most Downloaded' }, signal, true)
+  assert.equal(panelPage.nextCursor, null)
+  assert.deepEqual(panelPage.items.map(item => item.description), ['Detail & texture\n2×', 'Version notes'])
   assert.equal(calls[1].url.searchParams.get('cursor'), 'page-2')
   await assert.rejects(searchCivitai({ sort: 'Popular' }, signal), /Invalid Civitai search/)
   assert.equal(calls.length, 2)

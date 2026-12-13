@@ -1126,11 +1126,16 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     }
     const open = list().length
     if (shown() !== open) return { ok: false, why: 'the bar shows ' + String(shown()) + ' of ' + String(open) + ' tabs' }
+    const originalTab = manager.activeWorkflow
     const probe = manager.createNewTemporary()
     await manager.openWorkflow(probe)
     const grew = await waitFor(open + 1)
+    // Closing an active, unloaded probe can leave activeWorkflow pointing at
+    // a removed tab. Restore the editor's real tab before exercising New.
+    if (originalTab && manager.activeWorkflow !== originalTab) await manager.openWorkflow(originalTab)
     await manager.closeWorkflow(probe)
     const shrank = await waitFor(open)
+    if (manager.activeWorkflow !== originalTab || !list().includes(originalTab)) return { ok: false, why: 'tab probe lost the original workflow' }
     if (!grew) return { ok: false, why: 'the bar missed the new tab' }
     if (!shrank) return { ok: false, why: 'the bar kept the closed tab' }
     return { ok: true, why: String(open) + ' tab(s)' }

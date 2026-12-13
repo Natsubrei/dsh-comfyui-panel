@@ -1704,6 +1704,1177 @@
     return accepted;
   }
 
+  // client/assistant/tools.js
+  function toolDetail(value) {
+    const text = typeof value === "string" ? value.trim() : JSON.stringify(value) ?? "";
+    return text.length > 65536 ? text.slice(0, 65536) + "\u2026" : text;
+  }
+  function parsed(text) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+  function prettyDetail(text) {
+    const value = parsed(text);
+    return value && typeof value === "object" ? JSON.stringify(value, null, 2) : text;
+  }
+  var actions = {
+    comfyui_graph_read: ["readingGraph", "readGraph"],
+    comfyui_edit: ["editingGraph", "editedGraph"],
+    comfyui_run: ["generatingImage", "runReturned"],
+    comfyui_progress: ["checkingRun", "checkedRun"],
+    comfyui_outputs: ["readingOutputs", "readOutputs"],
+    comfyui_screenshot: ["takingShot", "tookShot"],
+    comfyui_node_info: ["readingNodes", "readNodes"],
+    comfyui_cancel: ["cancellingRun", "cancelReturned"],
+    comfyui_workflow_save: ["savingGraph", "savedGraph"],
+    comfyui_workflow_load: ["openingGraph", "openedGraph"],
+    comfyui_workflow_list: ["listingGraphs", "listedGraphs"],
+    comfyui_workflow_check: ["checkingGraph", "checkedGraph"],
+    comfyui_workflow_switch: ["switchingGraph", "switchedGraph"],
+    comfyui_workflow_close: ["closingGraph", "closedGraph"],
+    comfyui_workflow_export: ["exportingGraph", "exportedGraph"],
+    comfyui_workflow_import: ["importingGraph", "importedGraph"]
+  };
+  function describeTool(row, t) {
+    const name = row.name ?? "";
+    const result = parsed(row.result ?? "");
+    const state = result?.state ?? result?.result?.state;
+    const running = row.status === "running";
+    const failed = row.status === "error" || result?.ok === false || result?.history?.status?.status_str === "error" || ["partial", "rollback_failed", "rolled_back", "unknown"].includes(state) || result?.status === "submission_unknown";
+    const action = actions[name];
+    let label = action ? t(action[running ? 0 : 1]) : name.replace(/^comfyui_/u, "").replaceAll("_", " ");
+    if (failed) {
+      if (state === "rolled_back") label = t("editRestored");
+      else if (state === "rollback_failed") label = t("editRestoreFailed");
+      else if (state === "unknown" || result?.status === "submission_unknown") label = t("unknownOutcome");
+      else if (state === "partial") label = t("editPartial");
+      else if (result?.syncError) label = t("editSyncFailed");
+      else if (action) label = name === "comfyui_edit" ? t("editFailed") : t("toolFailed");
+    } else if (!running && name === "comfyui_edit") {
+      const ops = result?.result?.operations;
+      if (Array.isArray(ops) && ops.length && ops.length === result.applied && ops.every((op) => op?.id != null)) {
+        label = t("editedNodes").replace("{{n}}", String(new Set(ops.map((op) => String(op.id))).size));
+      } else if (Number.isSafeInteger(result?.applied)) label = t("appliedChanges").replace("{{n}}", String(result.applied));
+    } else if (!running && name === "comfyui_run") {
+      if (result?.cancelled) label = t("runStopped");
+      else if (result?.timedOut) label = t("runWaitExpired");
+      else if (row.images?.length || result?.images?.length) label = t("imageComplete");
+      else if (result?.queued) label = t("imageQueued");
+    }
+    const changes = Array.isArray(result?.overrides) ? result.overrides.filter((change) => change?.nodeId != null && typeof change.field === "string" && Object.hasOwn(change, "from") && Object.hasOwn(change, "to")) : [];
+    return { label, changes, status: failed ? "error" : running ? "running" : "done" };
+  }
+
+  // client/styles/layout.js
+  var layoutStyles = (DOCK_DEFAULT_WIDTH) => `
+.dsh-comfyui-desk {
+  position: relative;
+  box-sizing: border-box;
+  display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  width: 100%; height: 100%; min-width: 0; min-height: 0;
+  container-type: inline-size;
+  padding: 0;
+  overflow: clip;
+  background: var(--base);
+  color: var(--ink);
+  font-family: var(--dsw-font-family, system-ui, sans-serif);
+  font-size: 14px; line-height: 22px;
+}
+.dsh-comfyui-desk[data-split] {
+  grid-template-columns: minmax(0, 1fr) 1px auto;
+}
+.dsh-comfyui-dock-resize {
+  position: relative; z-index: 1; grid-area: 2 / 2; margin-inline: -5px;
+  display: grid; place-items: center;
+  cursor: col-resize; touch-action: none;
+}
+.dsh-comfyui-dock-resize::after {
+  content: ''; width: 1px; height: 100%;
+  background: var(--edge);
+}
+.dsh-comfyui-dock-resize::before {
+  content: ''; position: absolute; z-index: 1; width: 3px; height: 32px; border-radius: 2px;
+  background: color-mix(in srgb, var(--ink2) 70%, var(--surface));
+}
+.dsh-comfyui-dock-resize:is(:hover, :focus-visible)::before { background: var(--accent); }
+@media (pointer: coarse) {
+  .dsh-comfyui-dock-resize { margin-inline: -10px; }
+}
+.dsh-comfyui-dock-resize:is(:hover, :focus-visible)::after,
+.dsh-comfyui-desk[data-resizing] .dsh-comfyui-dock-resize::after {
+  width: 3px; background: var(--accent);
+}
+.dsh-comfyui-dock-resize:focus-visible {
+  outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: -1px;
+}
+.dsh-comfyui-desk[data-resizing] { cursor: col-resize; user-select: none; }
+.dsh-comfyui-desk[data-resizing] .dsh-comfyui-frame { pointer-events: none; }
+.dsh-comfyui-dock {
+  box-sizing: border-box;
+  grid-area: 2 / 3; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
+
+  background: var(--surface);
+}
+.dsh-comfyui-dock[hidden] { display: none; }
+.dsh-comfyui-desk[data-compact] > .dsh-comfyui-dock {
+  grid-area: 2 / 1; justify-self: end; z-index: 6;
+  width: min(${DOCK_DEFAULT_WIDTH}px, 100%);
+  border-inline-start: 1px solid var(--line); box-shadow: var(--dsw-elevation-soft);
+}
+.dsh-comfyui-panel {
+  grid-area: 2 / 1;
+  display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0;
+  container-type: inline-size;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+.dsh-comfyui-visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+.dsh-comfyui-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--state-color);
+  flex: 0 0 auto;
+}
+.dsh-comfyui-state, .dsh-comfyui-run {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dsh-comfyui-state { font-weight: 600; }
+.dsh-comfyui-run { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.dsh-comfyui-run[data-tone="error"] { color: var(--dsw-alias-state-error-primary); font-weight: 500; }
+.dsh-comfyui-preview-link { display: flex; padding: 0; border: 0; background: none; cursor: pointer; }
+.dsh-comfyui-preview {
+  width: 26px; height: 20px; flex: 0 0 auto;
+  object-fit: cover; border-radius: 5px;
+  border: 1px solid var(--line);
+}
+.dsh-comfyui-button {
+  height: 32px; padding: 0 12px; border-radius: var(--r-md, 12px); cursor: pointer;
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent; color: var(--ink2, var(--dsw-alias-label-secondary));
+  font: inherit;
+}
+.dsh-comfyui-button:hover:not(:disabled) {
+  background: var(--hover, var(--dsw-alias-bg-layer-2));
+  color: var(--ink, var(--dsw-alias-label-primary));
+}
+.dsh-comfyui-button:disabled { opacity: .45; cursor: default; }
+.dsh-comfyui-button[data-variant="primary"] {
+  background: var(--primary, var(--dsw-alias-button-primary-fill));
+  color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
+}
+.dsh-comfyui-button[data-variant="primary"]:hover:not(:disabled) {
+  background: var(--primary-hover, var(--dsw-alias-button-primary-hover));
+  color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
+}
+.dsh-comfyui-button:focus-visible {
+  outline: 1px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.dsh-comfyui-stage, .dsh-comfyui-page { grid-area: 2 / 1; min-width: 0; min-height: 0; }
+.dsh-comfyui-stage[inert] { visibility: hidden; }
+.dsh-comfyui-stage {
+  position: relative;
+  flex: 1 1 auto; min-height: 0; display: flex;
+  overflow: clip;
+  border: 0;
+  background: var(--surface);
+}
+.dsh-comfyui-frame { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; background: var(--dsw-alias-bg-base); }
+.dsh-comfyui-overlay {
+  position: absolute; inset: 0; z-index: 1;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-base);
+  font-size: 13px;
+}
+.dsh-comfyui-toast {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+  z-index: 2; max-width: calc(100% - 32px);
+  padding: 8px 14px; border-radius: var(--radius);
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none;
+}
+.dsh-comfyui-empty { padding: 12px; }
+.dsh-comfyui-empty-card {
+  box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: min(420px, 100%); max-height: 100%; overflow: auto;
+  padding: 20px 16px;
+  border: 0;
+  background: var(--surface);
+  text-align: center;
+}
+.dsh-comfyui-empty-mark {
+  display: grid; place-items: center; flex: 0 0 auto;
+  width: 34px; height: 34px; border-radius: var(--r-md);
+  color: var(--ink); background: var(--card);
+}
+.dsh-comfyui-empty-title {
+  margin: 0; color: var(--ink);
+  font-size: 17px; line-height: 23px; font-weight: 650;
+}
+.dsh-comfyui-empty-hint {
+  margin: 0; max-width: 100%;
+  max-height: 6.5em; overflow: auto;
+  line-height: 19px; overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--ink2);
+}
+.dsh-comfyui-empty-link {
+  color: var(--dsw-alias-brand-primary, var(--ink));
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.dsh-comfyui-empty-link:hover { text-decoration-thickness: 2px; }
+.dsh-comfyui-empty-actions { margin-top: 4px; }
+.dsh-comfyui-empty-note, .dsh-comfyui-empty-log {
+  display: block; max-width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px; line-height: 17px;
+  overflow-wrap: anywhere; user-select: text;
+}
+.dsh-comfyui-empty-log { color: var(--ink); }
+.dsh-comfyui-loading {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 20px;
+  border: .5px solid var(--line, var(--dsw-alias-border-l1));
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--dsw-elevation-soft);
+  font-variant-numeric: tabular-nums;
+}
+.dsh-comfyui-spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--dsw-alias-border-l1);
+  border-top-color: var(--dsw-alias-brand-primary);
+  animation: dsh-comfyui-spin .8s linear infinite;
+}
+@keyframes dsh-comfyui-spin { to { transform: rotate(360deg); } }
+.dsh-comfyui-notice {
+  margin: 8px 10px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.dsh-comfyui-notice[data-tone="error"] {
+  color: var(--dsw-alias-state-error-primary);
+  border-color: var(--dsw-alias-state-error-primary);
+}
+`;
+
+  // client/styles/resources.js
+  var resourcesStyles = `
+.dsh-comfyui-page {
+  display: flex; flex-direction: column; gap: var(--space-4); overflow: auto; overscroll-behavior: contain;
+  padding: clamp(12px, 3cqw, 32px);
+  background: var(--surface); color: var(--ink); font-size: var(--body); line-height: var(--leading);
+  overflow-wrap: anywhere; container-type: inline-size;
+}
+.dsh-comfyui-page-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.dsh-comfyui-page-head h2 { margin: 0; font-size: var(--title); font-weight: var(--semibold); line-height: 28px; letter-spacing: -.025em; }
+.dsh-comfyui-page-head p { margin: 4px 0 0; color: var(--ink2); font-size: 13px; }
+.dsh-comfyui-page .dsh-comfyui-button { font-size: 13px; color: var(--ink); background: var(--hover); min-height: var(--control); }
+.dsh-comfyui-page .dsh-comfyui-button:hover:not(:disabled) { background: var(--active); }
+.dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]:enabled) {
+  background: var(--primary); color: var(--on-primary);
+}
+.dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]):hover:enabled {
+  background: var(--primary-hover); color: var(--on-primary);
+}
+.dsh-comfyui-settings-sheet > * { width: min(100%, 780px); margin-inline: auto; box-sizing: border-box; }
+.dsh-comfyui-server-card {
+  display: grid; gap: 12px; padding: 18px 0; grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+}
+.dsh-comfyui-server-card strong { font-size: 16px; font-weight: 600; }
+.dsh-comfyui-server-card .dsh-comfyui-input { height: var(--major); font-size: var(--body); }
+.dsh-comfyui-server-card .dsh-comfyui-library-row { gap: 8px; }
+.dsh-comfyui-server-card .dsh-comfyui-callout {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--surface));
+}
+.dsh-comfyui-server-card .dsh-comfyui-callout[data-saved="true"] {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 9%, var(--surface));
+}
+.dsh-comfyui-server-card .dsh-comfyui-library-row > .dsh-comfyui-field { flex: 1 1 200px; min-width: 0; }
+.dsh-comfyui-server-card .dsh-comfyui-path-row { align-items: end; }
+.dsh-comfyui-server-card .dsh-comfyui-path-row button { height: var(--major); }
+.dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; }
+.dsh-comfyui-server-mode { color: var(--ink2); margin-inline-start: auto; font-size: var(--small); }
+.dsh-comfyui-server-card details { border-top: 1px solid var(--line); padding-top: 14px; }
+.dsh-comfyui-server-card summary { cursor: pointer; font-weight: 500; }
+.dsh-comfyui-server-card details > :not(summary) { margin-top: 12px; }
+.dsh-comfyui-server-card .dsh-comfyui-sheet-foot { gap: 10px; }
+.dsh-comfyui-server-card .dsh-comfyui-sheet-foot .dsh-comfyui-check { margin-inline-end: auto; }
+.dsh-comfyui-server-card .dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: 0; }
+.dsh-comfyui-sheet-foot .dsh-comfyui-library-row { margin-inline-start: auto; justify-content: flex-end; }
+.dsh-comfyui-sheet-saved { color: var(--dsw-alias-state-success-primary); font-size: 12px; line-height: 16px; }
+.dsh-comfyui-sheet-body { display: flex; flex-direction: column; gap: 10px; }
+.dsh-comfyui-library-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; min-width: 0; }
+form.dsh-comfyui-library-row { padding-block: 4px 16px; border-bottom: 1px solid var(--line); }
+.dsh-comfyui-library-row > :is(input, strong) { min-width: 100px; flex: 1 1 150px; }
+.dsh-comfyui-library select, .dsh-comfyui-library input {
+  height: var(--control); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); font: inherit;
+  color: var(--ink); background: var(--surface); max-width: 100%; box-sizing: border-box;
+}
+.dsh-comfyui-library :focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.dsh-comfyui-filter { position: relative; flex: 1 1 180px; min-width: 0; }
+.dsh-comfyui-filter input { width: 100%; padding-inline-end: 36px; }
+.dsh-comfyui-filter input::-webkit-search-cancel-button { display: none; }
+.dsh-comfyui-filter button {
+  position: absolute; inset-inline-end: 4px; top: 4px; display: grid; place-items: center;
+  width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent; color: var(--ink2); cursor: pointer;
+}
+.dsh-comfyui-filter button:hover { background: var(--hover); color: var(--ink); }
+.dsh-comfyui-library input[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); }
+.dsh-comfyui-library-row > .dsh-comfyui-sheet-message { flex-basis: 100%; }
+form.dsh-comfyui-callout { padding-block: 12px; border: none; }
+.dsh-comfyui-page .dsh-comfyui-library-item[data-recent] { border-color: var(--dsw-alias-state-success-primary); }
+.dsh-comfyui-callout { background: var(--hover); border-radius: 10px; padding: 12px 16px; font-size: 13px; line-height: 20px; }
+.dsh-comfyui-library-list {
+  display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 14px;
+  overflow: auto; overscroll-behavior: contain; min-height: min(160px, 40%); padding: 1px;
+}
+.dsh-comfyui-library-list[data-kind="local"] { grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); }
+.dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) {
+  grid-template-columns: repeat(auto-fill, minmax(min(218px, 100%), 1fr));
+}
+.dsh-comfyui-library-list > :is(p, button) { grid-column: 1 / -1; }
+.dsh-comfyui-library-list:not([data-kind]) { min-height: 0; }
+.dsh-comfyui-library-result details { margin-top: 8px; }
+.dsh-comfyui-library-result summary { cursor: pointer; }
+.dsh-comfyui-library-item {
+  display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: var(--r-md);
+  min-width: 0; padding: 12px; font-size: var(--body); line-height: var(--leading);
+}
+.dsh-comfyui-library-item:is(:hover, :focus-within) { border-color: color-mix(in srgb, var(--ink2) 60%, var(--line)); }
+.dsh-comfyui-library-item > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 5px; }
+.dsh-comfyui-library-item strong { font-weight: 600; user-select: text; }
+.dsh-comfyui-art {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px;
+  color: var(--dsw-alias-brand-primary); background: color-mix(in srgb, currentColor 9%, var(--surface));
+}
+.dsh-comfyui-library-item a { display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); text-decoration: none; font-size: 12px; }
+.dsh-comfyui-library-item a:hover { text-decoration: underline; }
+.dsh-comfyui-library-list[data-kind="models"] { gap: 0; }
+.dsh-comfyui-library-list[data-kind="models"] article { border-width: 0 0 1px; border-radius: 0; padding: 14px 0; flex-wrap: wrap; }
+.dsh-comfyui-library-list[data-kind="models"] article > div { min-width: min(150px, 100%); }
+.dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) article { flex-direction: column; align-items: stretch; padding: 12px; }
+.dsh-comfyui-library-list[data-kind="inputs"] img { width: 100%; height: 182px; object-fit: contain; border-radius: var(--radius); background: var(--hover); }
+.dsh-comfyui-library-list[data-kind="inputs"] article:only-child { grid-column: 1 / -1; max-width: 290px; }
+.dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-art { position: relative; width: 100%; height: auto; aspect-ratio: 1.35; overflow: hidden; }
+.dsh-comfyui-library-list[data-kind="search"] strong {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-art {
+  background-image: radial-gradient(color-mix(in srgb, currentColor 15%, transparent) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+.dsh-comfyui-library-list[data-kind="search"] img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
+.dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-library-row { min-height: var(--control); margin-top: auto; padding-top: 10px; justify-content: space-between; }
+.dsh-comfyui-library-result .dsh-comfyui-button { margin-top: 8px; background: var(--surface); }
+.dsh-comfyui-library-result { padding: 20px; border-radius: 10px; background: var(--hover); }
+.dsh-comfyui-library-result[data-status="clear"] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, var(--surface)); }
+.dsh-comfyui-library-result[data-status="missing"] { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--surface)); }
+.dsh-comfyui-library-result p { margin: 6px 0 0; }
+.dsh-comfyui-reuse { width: 100%; margin-top: 8px; }
+@container (min-width: 365px) and (max-width: 480px) {
+  .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .dsh-comfyui-library-list[data-kind="search"] article { padding: 9px; font-size: 13px; line-height: 18px; }
+  .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-button { padding-inline: 8px; }
+}
+@container (max-width: 480px) {
+  .dsh-comfyui-service-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .dsh-comfyui-service-actions .dsh-comfyui-button { justify-content: center; }
+  .dsh-comfyui-library-row:has([data-save-canvas]) .dsh-comfyui-button { flex: 1 1 40%; }
+  .dsh-comfyui-library-row [data-save-canvas] { min-width: 100%; }
+  .dsh-comfyui-library-row #dsh-comfyui-save-name { flex-basis: 100%; }
+  .dsh-comfyui-library-item { padding: 12px; gap: 8px; }
+  .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: calc(100% - 52px); }
+  .dsh-comfyui-page-head h2 { font-size: 20px; line-height: 26px; }
+  .dsh-comfyui-library-row > :is(input[type="search"], .dsh-comfyui-filter) { flex-basis: 100%; }
+}
+.dsh-comfyui-run-result {
+  align-self: flex-start;
+  padding: 3px 8px; border-radius: 6px;
+  background: var(--hover); font-size: 12px; font-weight: 600;
+}
+.dsh-comfyui-run-result:is([data-status="success"], [data-status="completed"]) {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 13%, var(--surface));
+}
+.dsh-comfyui-run-result[data-status="error"] { color: var(--dsw-alias-state-error-primary); }
+.dsh-comfyui-run-id {
+  font-size: 11px; color: var(--ink2);
+  overflow-wrap: anywhere; user-select: all;
+}
+.dsh-comfyui-run-images {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px; margin: 0; padding: 0; list-style: none;
+}
+.dsh-comfyui-run-images li { min-width: 0; }
+.dsh-comfyui-run-image {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--dsw-alias-bg-base);
+  color: var(--ink); text-decoration: none; font-size: 12px;
+}
+.dsh-comfyui-run-image:hover { border-color: var(--dsw-alias-brand-primary); }
+.dsh-comfyui-run-image:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dsh-comfyui-run-image img {
+  width: 100%; height: 210px; object-fit: contain;
+  border-radius: 6px; background: var(--card);
+}
+.dsh-comfyui-run-images li:only-child img { height: clamp(200px, 50vh, 540px); }
+.dsh-comfyui-run-file {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 8px; min-width: 0;
+}
+.dsh-comfyui-run-file > span:first-child {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dsh-comfyui-run-image .dsh-comfyui-sheet-hint {
+  flex: none; color: var(--ink); white-space: nowrap;
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.dsh-comfyui-run-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dsh-comfyui-run-list select { flex: 0 1 auto; max-width: 100%; }
+.dsh-comfyui-run-empty { display: grid; justify-items: start; gap: 12px; }
+.dsh-comfyui-field { display: flex; flex-direction: column; gap: 6px; }
+.dsh-comfyui-field > span { color: var(--ink); font-size: 12px; line-height: 16px; font-weight: 500; }
+.dsh-comfyui-input {
+  height: 36px; min-width: 0; padding: 0 10px;
+  border-radius: 8px; border: 1px solid var(--line);
+  background: var(--dsw-alias-bg-base);
+  color: var(--ink);
+  font: inherit; font-size: 12px;
+}
+.dsh-comfyui-input:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.dsh-comfyui-check {
+  display: flex; align-items: center; gap: 8px; cursor: pointer;
+  color: var(--ink2);
+}
+.dsh-comfyui-check input { margin: 0; accent-color: var(--dsw-alias-brand-primary); }
+.dsh-comfyui-sheet-foot {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 16px;
+}
+.dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: auto; height: 36px; padding: 0 14px; border-radius: 8px; }
+.dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; overflow-wrap: anywhere; }
+.dsh-comfyui-sheet-hint { font-size: 12px; line-height: 17px; }
+.dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; font-size: 13px; line-height: 20px; font-weight: 500; }
+.dsh-comfyui-sheet-hint { color: var(--ink2); }
+`;
+
+  // client/styles/conversation.js
+  var conversationStyles = `
+.dsh-comfyui-dock-head {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+  margin: 0 14px; padding: 14px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.dsh-comfyui-dock-head strong {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 16px; line-height: 22px; font-weight: 650;
+}
+.dsh-comfyui-dock-new {
+  flex: 0 0 auto; margin-left: auto;
+  border: 1px solid var(--line); border-radius: 8px;
+  font-size: 13px;
+}
+.dsh-comfyui-dock-log {
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 16px;
+}
+.dsh-comfyui-dock-row { display: flex; flex-direction: column; align-items: flex-start; }
+.dsh-comfyui-dock-row[data-role="user"] { align-items: flex-end; }
+.dsh-comfyui-dock-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dsh-comfyui-dock-badge {
+  min-width: 0; padding: 1px 7px; border-radius: 999px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+  font-size: 11px; line-height: 16px; letter-spacing: .02em;
+}
+.dsh-comfyui-dock-msg {
+  position: relative; min-width: 0; max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.dsh-comfyui-md-image, .dsh-comfyui-dock-image {
+  display: block; max-width: 100%; height: auto;
+  margin: 6px 0; border-radius: 8px;
+}
+.dsh-comfyui-dock-images { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.dsh-comfyui-md-file { overflow-wrap: anywhere; }
+.dsh-comfyui-dock-row[data-role="user"] .dsh-comfyui-dock-msg {
+  max-width: 88%; padding: 9px 13px; border-radius: var(--r-lg);
+  background: var(--active); color: var(--ink);
+}
+.dsh-comfyui-dock-row[data-role="tool"] { padding-left: 2px; }
+.dsh-comfyui-dock-tool {
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: 100%; padding: 2px 9px 2px 7px;
+  border: .5px solid var(--line); border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  color: var(--ink3);
+  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
+  font-size: 11.5px; line-height: 17px;
+}
+.dsh-comfyui-dock-tool-mark { color: var(--ink3); opacity: .7; }
+.dsh-comfyui-dock-tool-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-comfyui-dock-meta {
+  /* A quiet line under the bubble, never inside it: the bubble is the
+     message, and the time it was sent is beside that. */
+  display: flex; align-items: center; gap: 8px; margin-top: 3px;
+  color: var(--ink3); font-size: 11px; line-height: 16px;
+}
+.dsh-comfyui-dock-action {
+  padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: inherit;
+  cursor: pointer; font: inherit; font-size: 11px; line-height: 16px;
+}
+.dsh-comfyui-dock-action:hover { color: var(--ink); }
+.dsh-comfyui-dock-card {
+  max-width: 100%; min-width: 0;
+  border: .5px solid var(--line); border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  overflow: hidden;
+}
+.dsh-comfyui-dock-card-head {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  padding: 5px 10px 5px 8px;
+  border: 0; background: transparent; cursor: pointer;
+  color: var(--ink2); font: inherit; font-size: 12px; line-height: 18px;
+  text-align: left;
+}
+.dsh-comfyui-dock-card-head:disabled { cursor: default; }
+.dsh-comfyui-dock-card-mark { display: inline-flex; flex: 0 0 auto; color: var(--ink3); font-size: 10px; }
+.dsh-comfyui-dock-card-name {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+}
+.dsh-comfyui-dock-card-status { flex: 0 0 auto; color: var(--ink3); font-size: 11px; }
+.dsh-comfyui-dock-card[data-status="error"] .dsh-comfyui-dock-card-status { color: var(--dsw-alias-state-error-primary); }
+.dsh-comfyui-dock-card-body { border-top: .5px solid var(--line); padding: 6px 10px 8px; }
+.dsh-comfyui-dock-card-block + .dsh-comfyui-dock-card-block { margin-top: 6px; }
+.dsh-comfyui-dock-card-label {
+  display: block; margin-bottom: 2px;
+  color: var(--ink3); font-size: 10.5px; line-height: 15px;
+}
+.dsh-comfyui-dock-card-pre {
+  margin: 0; max-height: 180px; overflow: auto;
+  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
+  font-size: 11.5px; line-height: 17px;
+  white-space: pre-wrap; word-break: break-word;
+  color: var(--ink2);
+}
+.dsh-comfyui-dock-truncated {
+  margin: 0 0 6px; padding: 4px 8px; border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--ink3); font-size: 11px; line-height: 16px;
+}
+.dsh-comfyui-thinking {
+  display: inline-flex; align-items: center; gap: 5px;
+  color: var(--ink3); font-size: 12.5px; line-height: 20px;
+}
+.dsh-comfyui-thinking-dot {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: currentColor; opacity: .35;
+  animation: dsh-comfyui-pulse 1.1s ease-in-out infinite;
+}
+.dsh-comfyui-thinking-dot:nth-child(2) { animation-delay: .15s; }
+.dsh-comfyui-thinking-dot:nth-child(3) { animation-delay: .3s; }
+.dsh-comfyui-thinking-label { margin-left: 3px; }
+@keyframes dsh-comfyui-pulse {
+  0%, 100% { opacity: .25; transform: translateY(0); }
+  50% { opacity: .9; transform: translateY(-1px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-comfyui-thinking-dot { animation: none; opacity: .55; }
+}
+.dsh-comfyui-dock-jump {
+  align-self: center; margin: -4px 0 8px;
+  padding: 4px 12px; border: .5px solid var(--line); border-radius: 999px;
+  background: var(--card); color: var(--ink2);
+  box-shadow: var(--dsw-elevation-soft);
+  cursor: pointer; font: inherit; font-size: 12px; line-height: 18px;
+}
+.dsh-comfyui-dock-jump:hover { color: var(--ink); }
+.dsh-comfyui-dock-jump[hidden] { display: none; }
+.dsh-comfyui-dock-error {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+  margin: 0; padding: 0 18px 8px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 13px; line-height: 18px;
+}
+.dsh-comfyui-dock-error-text { flex: 1 1 auto; min-width: 0; }
+.dsh-comfyui-dock-retry {
+  flex: 0 0 auto; padding: 2px 9px; border: .5px solid currentColor; border-radius: 999px;
+  background: transparent; color: inherit; cursor: pointer;
+  font: inherit; font-size: 12px; line-height: 16px;
+}
+.dsh-comfyui-md { font-size: 14px; line-height: 22px; }
+.dsh-comfyui-md > :first-child { margin-top: 0; }
+.dsh-comfyui-md > :last-child { margin-bottom: 0; }
+.dsh-comfyui-md-p { margin: 0 0 8px; white-space: pre-wrap; }
+.dsh-comfyui-md-heading {
+  margin: 14px 0 6px; font-size: 14.5px; line-height: 21px; font-weight: 600;
+}
+.dsh-comfyui-md-list { margin: 0 0 8px; padding-left: 20px; }
+.dsh-comfyui-md-list li { margin: 2px 0; }
+.dsh-comfyui-md-quote {
+  margin: 0 0 8px; padding: 2px 0 2px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--ink) 22%, transparent);
+  color: var(--ink2);
+}
+.dsh-comfyui-md-rule { margin: 12px 0; border: 0; border-top: .5px solid var(--line); }
+.dsh-comfyui-md-inline-code {
+  padding: 1px 5px; border-radius: 5px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+}
+.dsh-comfyui-md-code {
+  margin: 0 0 8px; border: .5px solid var(--line); border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 80%, transparent);
+  overflow: hidden;
+}
+.dsh-comfyui-md-code-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 3px 6px 3px 10px;
+  border-bottom: .5px solid var(--line);
+  color: var(--ink3);
+  font-size: 11px; line-height: 16px;
+}
+.dsh-comfyui-md-lang { text-transform: lowercase; letter-spacing: .02em; }
+.dsh-comfyui-md-copy {
+  padding: 1px 6px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink3); cursor: pointer;
+  font: inherit; font-size: 11px; line-height: 16px;
+}
+.dsh-comfyui-md-copy:hover { color: var(--ink); }
+.dsh-comfyui-md-pre {
+  margin: 0; padding: 9px 11px; overflow: auto;
+  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
+  font-size: 12.5px; line-height: 19px;
+  tab-size: 2;
+}
+.dsh-comfyui-md-pre code { font: inherit; }
+.dsh-comfyui-md-table-wrap { margin: 0 0 8px; overflow-x: auto; }
+.dsh-comfyui-md-table { border-collapse: collapse; font-size: 13px; line-height: 19px; }
+.dsh-comfyui-md-table th,
+.dsh-comfyui-md-table td { padding: 4px 9px; border: .5px solid var(--line); text-align: left; }
+.dsh-comfyui-md-table th { font-weight: 600; }
+.dsh-comfyui-md a { color: var(--dsw-alias-brand-primary); text-decoration: underline; text-underline-offset: 2px; }
+.dsh-comfyui-dock-row[data-role="user"] .dsh-comfyui-md-p { white-space: pre-wrap; }
+.dsh-comfyui-dock-menu {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 38px);
+  /* Tall enough for the two sections the native menu shows; the log
+     above it is what the space comes from. */
+  z-index: 6; max-height: min(58vh, 440px); overflow: auto;
+  padding: 6px; border: .5px solid var(--line); border-radius: 14px;
+  background: var(--card); box-shadow: var(--dsw-elevation-soft);
+}
+.dsh-comfyui-dock-menu-head {
+  margin: 0; padding: 4px 10px 2px;
+  color: var(--ink3); font-size: 11px; line-height: 16px;
+}
+.dsh-comfyui-dock-menu-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 6px 10px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--ink);
+  cursor: pointer; font: inherit; font-size: 13px; line-height: 19px;
+  text-align: left;
+}
+.dsh-comfyui-dock-menu-item:hover { background: var(--hover); }
+.dsh-comfyui-dock-menu-item[data-active="true"] { color: var(--primary); font-weight: 600; }
+.dsh-comfyui-dock-menu-item[data-active="true"]::after { content: "\xB7"; margin-left: auto; }
+.dsh-comfyui-dock-menu-item[data-selected="true"] { background: var(--hover); }
+.dsh-comfyui-dock-menu-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
+/* A row is the command's own face, the way the native composer shows it:
+   a glyph, a name, and what it does. */
+.dsh-comfyui-dock-menu-icon { flex: 0 0 auto; display: grid; place-items: center; width: 16px; height: 16px; color: var(--ink3); }
+.dsh-comfyui-dock-menu-item:hover .dsh-comfyui-dock-menu-icon { color: var(--ink2); }
+.dsh-comfyui-dock-menu-label { font-size: 13px; line-height: 19px; }
+.dsh-comfyui-dock-menu-item[data-more="true"]::after { content: "\u2026"; margin-left: auto; color: var(--ink3); }
+.dsh-comfyui-dock-menu-detail { color: var(--ink3); font-size: 11px; font-weight: 400; line-height: 15px; }
+.dsh-comfyui-dock-menu > .dsh-comfyui-dock-menu-detail { margin: 0; padding: 2px 10px 8px; }
+.dsh-comfyui-dock-menu-item:disabled { opacity: .5; cursor: default; }
+.dsh-comfyui-dock-menu-empty { margin: 0; padding: 6px 10px; color: var(--ink3); font-size: 12px; }
+.dsh-comfyui-dock-menu-error { margin: 0 0 4px; padding: 4px 10px; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
+.dsh-comfyui-dock-note {
+  margin: 0 12px 6px; padding: 6px 10px; border-radius: 8px;
+  background: color-mix(in srgb, var(--card) 80%, transparent);
+  color: var(--ink2); font-size: 12px; line-height: 17px;
+}
+.dsh-comfyui-dock-note[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
+.dsh-comfyui-dock-controls {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+  margin: 0 12px 7px; min-height: 24px;
+}
+.dsh-comfyui-dock-chip {
+  flex: 0 1 auto; min-width: 0; max-width: 50%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 2px 9px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--dsw-alias-bg-base); color: var(--ink2);
+  cursor: pointer; font: inherit; font-size: 11.5px; line-height: 18px;
+}
+.dsh-comfyui-dock-chip[data-kind="model"] { max-width: 65%; }
+.dsh-comfyui-dock-chip:hover { color: var(--ink); background: var(--hover); }
+.dsh-comfyui-dock-chip:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dsh-comfyui-dock-form {
+  position: relative;
+  /* Centred, not bottom-aligned: an empty field is one line tall, and
+     flex-end left the round send button sitting below that line. */
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+  margin: 0 12px 12px; padding: 6px 8px 6px 12px;
+  border: 1px solid var(--line); border-radius: var(--r-lg);
+  background: var(--dsw-alias-bg-base);
+  transition: border-color .15s ease;
+}
+.dsh-comfyui-dock-form:focus-within { border-color: var(--dsw-alias-brand-primary); }
+.dsh-comfyui-dock-input {
+  flex: 1 1 auto; min-width: 0; box-sizing: border-box;
+  height: 32px; max-height: 120px;
+  resize: none; padding: 5px 0; border: 0; border-radius: 0;
+  background: transparent; overflow-y: auto;
+  color: var(--ink);
+  font: inherit; font-size: 14px; line-height: 22px;
+}
+.dsh-comfyui-dock-input:focus-visible { outline: none; }
+.dsh-comfyui-send {
+  width: 32px; height: 32px; flex: 0 0 auto;
+  display: grid; place-items: center;
+  border: 0; border-radius: 50%; padding: 0; cursor: pointer;
+  background: var(--primary); color: var(--on-primary);
+}
+.dsh-comfyui-send:not(:disabled):hover { background: var(--primary-hover); }
+.dsh-comfyui-send:disabled { background: var(--card); color: var(--ink3); cursor: default; }
+.dsh-comfyui-send:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px;
+}
+.dsh-comfyui-question {
+  width: 100%; box-sizing: border-box;
+  border: .5px solid var(--line); border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  padding: 10px 10px 8px;
+}
+.dsh-comfyui-question-kicker {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 8px; color: var(--ink3); font-size: 11px; line-height: 16px;
+}
+.dsh-comfyui-question-kicker strong { color: var(--ink2); font-weight: 600; }
+.dsh-comfyui-question-item + .dsh-comfyui-question-item {
+  margin-top: 10px; padding-top: 10px; border-top: .5px solid var(--line);
+}
+.dsh-comfyui-question-header { margin: 0 0 2px; color: var(--ink3); font-size: 11px; }
+.dsh-comfyui-question-text { margin: 0; color: var(--ink); font-size: 13.5px; line-height: 20px; }
+.dsh-comfyui-question-hint { margin: 4px 0 0; color: var(--ink3); font-size: 11px; }
+.dsh-comfyui-question-options { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.dsh-comfyui-question-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; text-align: left; cursor: pointer;
+  padding: 7px 8px; border-radius: 8px;
+  border: .5px solid var(--line); background: transparent;
+  color: var(--ink); font: inherit;
+}
+.dsh-comfyui-question-option[aria-checked="true"] {
+  border-color: var(--dsw-alias-brand-primary);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
+}
+.dsh-comfyui-question-option:disabled { cursor: default; }
+.dsh-comfyui-question-option:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dsh-comfyui-question-option-label { font-size: 13px; line-height: 18px; }
+.dsh-comfyui-question-option-detail { color: var(--ink3); font-size: 11.5px; line-height: 16px; }
+.dsh-comfyui-question-badge { margin-left: 6px; color: var(--dsw-alias-brand-primary); font-size: 10.5px; font-weight: 600; }
+.dsh-comfyui-question-custom {
+  width: 100%; box-sizing: border-box; margin-top: 8px;
+  min-height: 36px; max-height: 96px; resize: vertical;
+  padding: 6px 8px; border-radius: 8px;
+  border: .5px solid var(--line); background: var(--dsw-alias-bg-base, transparent);
+  color: var(--ink); font: inherit; font-size: 13px;
+}
+.dsh-comfyui-question-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+.dsh-comfyui-question-skip, .dsh-comfyui-question-submit {
+  border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer;
+}
+.dsh-comfyui-question-skip { border: .5px solid var(--line); background: transparent; color: var(--ink2); }
+.dsh-comfyui-question-submit { border: 0; background: var(--primary); color: var(--on-primary); }
+.dsh-comfyui-question-skip:disabled, .dsh-comfyui-question-submit:disabled { opacity: .5; cursor: default; }
+.dsh-comfyui-question-fault { margin: 8px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
+.dsh-comfyui-question-note { margin: 6px 0 0; color: var(--ink3); font-size: 12px; }
+`;
+
+  // client/styles/workbench.js
+  var workbenchStyles = `
+.dsh-comfyui-desk {
+  --base: var(--dsw-alias-bg-base);
+  --surface: var(--dsw-alias-bg-layer-1);
+  --card: var(--dsw-alias-bg-layer-2);
+  --overlay: var(--dsw-alias-bg-overlay, var(--surface));
+  --ink: var(--dsw-alias-label-primary);
+  --ink2: var(--dsw-alias-label-secondary);
+  --ink3: var(--dsw-alias-label-tertiary, var(--ink2));
+  --line: var(--dsw-alias-border-l1);
+  --edge: var(--dsw-alias-border-l2, var(--line));
+  --accent: var(--dsw-alias-brand-primary);
+  --primary: var(--dsw-alias-button-primary-fill, var(--ink));
+  --on-primary: var(--dsw-alias-label-primary-inverted, var(--base));
+  --primary-hover: var(--dsw-alias-button-primary-hover, var(--primary));
+  --hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, var(--ink) 5%, transparent));
+  --active: var(--dsw-alias-interactive-bg-active, color-mix(in srgb, var(--ink) 9%, transparent));
+  --success: var(--dsw-alias-state-success-primary);
+  --warn: var(--dsw-alias-state-warn-primary);
+  --error: var(--dsw-alias-state-error-primary);
+  --small: 12px; --body: 13px; --section: 15px; --title: 21px; --leading: 20px; --semibold: 600;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
+  --radius: 6px; --r-md: 8px; --r-lg: 11px; --control: 32px; --major: 36px; --icon: 16px;
+  --ease: 140ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) { .dsh-comfyui-desk { --ease: 0s linear; } }
+.dsh-comfyui-desk :where(button, input, select, summary, textarea, a) {
+  transition: color var(--ease), background-color var(--ease), border-color var(--ease);
+}
+.dsh-comfyui-desk :is(button, input, select, summary, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.dsh-comfyui-desk :where(button, select):disabled { opacity: .5; cursor: default; }
+.dsh-comfyui-bar {
+  grid-area: 1 / 1 / 2 / -1; display: grid; align-items: center; min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 4px 8px;
+  padding-block: 7px; font: inherit; font-size: var(--body); line-height: 18px;
+}
+.dsh-comfyui-bar::before { content: ''; position: absolute; inset: auto 0 0; height: 1px; background: var(--line); }
+.dsh-comfyui-bar { position: relative; z-index: 7; background: var(--base); }
+.dsh-comfyui-bar-title { min-width: 0; justify-self: start; max-width: 100%; }
+.dsh-comfyui-bar-title summary, .dsh-comfyui-nav button, .dsh-comfyui-bar button:not(.dsh-comfyui-preview-link),
+.dsh-comfyui-page .dsh-comfyui-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  box-sizing: border-box; cursor: pointer; border-radius: var(--radius); font: inherit; font-weight: 500;
+}
+.dsh-comfyui-bar button:not(.dsh-comfyui-preview-link), .dsh-comfyui-bar-title summary {
+  background: transparent; color: var(--ink2); height: var(--control); border: 0; padding-inline: 8px; white-space: nowrap;
+}
+.dsh-comfyui-bar-title summary { display: flex; list-style: none; max-width: 100%; justify-content: flex-start; }
+.dsh-comfyui-bar-title summary::-webkit-details-marker { display: none; }
+.dsh-comfyui-bar-title svg, .dsh-comfyui-bar-mark { flex: none; display: block; }
+.dsh-comfyui-bar-mark, .dsh-comfyui-current { color: var(--ink); }
+.dsh-comfyui-current { font-weight: var(--semibold); font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.dsh-comfyui-sync-alert { font-size: var(--small); color: var(--ink2); }
+.dsh-comfyui-graph-info {
+  position: absolute; top: calc(100% - 3px); inset-inline-start: 2px; display: grid; gap: 4px;
+  min-width: min(190px, 78cqw); max-width: min(360px, 78cqw); padding: 12px;
+  border-radius: var(--r-md); border: 1px solid var(--edge); background: var(--overlay);
+  box-shadow: var(--dsw-elevation-soft); font-size: var(--small); color: var(--ink2); overflow-wrap: anywhere;
+}
+.dsh-comfyui-graph-info strong { color: var(--ink); font-size: var(--body); }
+.dsh-comfyui-nav { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.dsh-comfyui-bar .dsh-comfyui-nav button { position: relative; padding-inline: 10px; }
+.dsh-comfyui-bar :is(summary, button:not(:disabled)):hover { color: var(--ink); background: var(--hover); }
+.dsh-comfyui-bar .dsh-comfyui-nav button[aria-current], .dsh-comfyui-bar .dsh-comfyui-assistant-toggle[aria-expanded=true] {
+  color: var(--ink); background: var(--active); font-weight: var(--semibold);
+}
+.dsh-comfyui-dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); position: absolute; top: 2px; right: 1px; }
+.dsh-comfyui-bar-controls, .dsh-comfyui-status { display: flex; min-width: 0; gap: 5px; align-items: center; justify-content: end; }
+.dsh-comfyui-bar .dsh-comfyui-state-chip { --state-color: var(--dsw-alias-state-idle-primary); min-width: 0; font-size: var(--small); }
+.dsh-comfyui-state-chip[data-tone=ok] { --state-color: var(--success); }
+.dsh-comfyui-state-chip[data-tone=warn] { --state-color: var(--warn); }
+.dsh-comfyui-state-chip[data-tone=error] { --state-color: var(--error); }
+.dsh-comfyui-state { font-weight: 500; }
+.dsh-comfyui-status:has(.dsh-comfyui-run) .dsh-comfyui-state-chip { flex: none; }
+.dsh-comfyui-status:has(.dsh-comfyui-run) .dsh-comfyui-state-chip[data-tone=ok] .dsh-comfyui-state { position: absolute; clip-path: inset(50%); }
+.dsh-comfyui-bar .dsh-comfyui-button[data-action=cancel] { color: var(--error); }
+.dsh-comfyui-bar .dsh-comfyui-assistant-toggle { width: var(--control); }
+@container (max-width: 1140px) {
+  .dsh-comfyui-bar .dsh-comfyui-nav button { padding-inline: 7px; }
+  .dsh-comfyui-nav svg { display: none; }
+}
+@container (max-width: 900px) {
+  .dsh-comfyui-bar { grid-template-columns: minmax(0,1fr) minmax(0,max-content) auto; padding-block: 4px; }
+  .dsh-comfyui-nav { grid-area: 2 / 1 / 3 / -1; }
+  .dsh-comfyui-bar .dsh-comfyui-nav button { flex: 1; padding-inline: 4px; }
+  .dsh-comfyui-bar-controls { max-width: 50cqw; }
+  .dsh-comfyui-graph-info { top: 36px; z-index: 1; }
+}
+@container (max-width: 520px) {
+  .dsh-comfyui-nav { flex-wrap: wrap; }
+  .dsh-comfyui-bar .dsh-comfyui-nav button { flex: 1 0 22%; font-size: var(--small); padding-inline: 2px; height: 29px; }
+  .dsh-comfyui-bar-mark, .dsh-comfyui-status .dsh-comfyui-preview-link { display: none; }
+  .dsh-comfyui-bar .dsh-comfyui-state-chip { padding-inline: 2px; }
+  .dsh-comfyui-bar .dsh-comfyui-status:has(.dsh-comfyui-run) { flex-direction: column; gap: 0; align-items: end; }
+  .dsh-comfyui-bar .dsh-comfyui-status:has(.dsh-comfyui-run) .dsh-comfyui-state-chip { height: 17px; max-width: 100%; }
+  .dsh-comfyui-bar .dsh-comfyui-status:has(.dsh-comfyui-run) .dsh-comfyui-state-chip[data-tone=ok] { display: none; }
+  .dsh-comfyui-bar .dsh-comfyui-run { max-width: 100%; font-size: var(--small); }
+}
+.dsh-comfyui-page .dsh-comfyui-button { max-width: 100%; height: auto; min-height: var(--control); padding: 5px 11px; font-size: var(--body); }
+.dsh-comfyui-page .dsh-comfyui-button:is([data-primary=true],[data-variant=primary]) { min-height: var(--major); }
+.dsh-comfyui-page .dsh-comfyui-button:disabled { cursor: default; }
+.dsh-comfyui-page .dsh-comfyui-button:active:enabled:not([data-primary=true],[data-variant=primary]) { background: var(--active); }
+.dsh-comfyui-page :is(input:not([type=checkbox]), select) { min-width: 0; border-radius: var(--radius); border-color: var(--edge); }
+.dsh-comfyui-page :is(input,select):hover:enabled { border-color: var(--ink3); }
+.dsh-comfyui-page .dsh-comfyui-filter { min-width: min(160px,100%); }
+.dsh-comfyui-filter > svg { position: absolute; top: 50%; translate: 0 -50%; inset-inline-start: 10px; color: var(--ink2); pointer-events: none; }
+.dsh-comfyui-filter input[type=search] { padding-inline: 32px; }
+.dsh-comfyui-filter button { top: 50%; translate: 0 -50%; inset-inline-end: 2px; }
+.dsh-comfyui-page .dsh-comfyui-sheet-hint { font-size: var(--small); line-height: 18px; }
+.dsh-comfyui-settings-sheet { gap: var(--space-2); }
+.dsh-comfyui-settings-sheet .dsh-comfyui-page-head { padding-block-end: var(--space-2); }
+.dsh-comfyui-server-card strong { font-size: var(--section); }
+.dsh-comfyui-server-card summary { padding: 4px 0; }
+.dsh-comfyui-server-card .dsh-comfyui-sheet-foot { padding-block: 12px; background: var(--surface); }
+.dsh-comfyui-settings-sheet input[aria-invalid=true] { border-color: var(--error); }
+.dsh-comfyui-settings-sheet [data-action=stop]:enabled { color: var(--error); }
+.dsh-comfyui-settings-sheet .dsh-comfyui-field { gap: 6px; }
+.dsh-comfyui-settings-sheet .dsh-comfyui-sheet-message { overflow-wrap: anywhere; }
+.dsh-comfyui-settings-sheet .dsh-comfyui-diagnostic { font-size: var(--small); color: var(--ink2); user-select: text; }
+.dsh-comfyui-settings-sheet .dsh-comfyui-diagnostic summary { color: var(--ink); }
+.dsh-comfyui-settings-sheet .dsh-comfyui-unsaved { color: var(--ink2); font-size: var(--small); border-inline-start: 2px solid var(--warn); padding-inline-start: 8px; }
+`;
+
+  // client/styles/media.js
+  var mediaStyles = `
+.dsh-comfyui-media-tools select { min-width: 0; max-width: 100%; flex: 0 1 170px; }
+.dsh-comfyui-media-upload { display: flex; align-items: center; gap: 10px; color: var(--ink2); font-size: var(--small); }
+.dsh-comfyui-media-upload progress { width: 90px; height: 5px; accent-color: var(--accent); }
+.dsh-comfyui-media-upload span { overflow-wrap: anywhere; }
+.dsh-comfyui-library-list.dsh-comfyui-gallery[data-kind="inputs"],
+.dsh-comfyui-run-images.dsh-comfyui-gallery {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 188px), 1fr));
+  gap: 14px; padding: 2px; align-content: start; align-items: start;
+}
+.dsh-comfyui-gallery[data-kind="inputs"] article.dsh-comfyui-media-card,
+.dsh-comfyui-gallery li.dsh-comfyui-media-card {
+  min-width: 0; display: grid; gap: 6px; padding: 5px; border-radius: var(--radius); border: 1px solid transparent;
+  transition: background-color var(--ease), border-color var(--ease);
+}
+.dsh-comfyui-gallery[data-kind="inputs"] article.dsh-comfyui-media-card:only-child { grid-column: auto; max-width: none; }
+.dsh-comfyui-page .dsh-comfyui-gallery .dsh-comfyui-media-card:hover { background: var(--hover); border-color: var(--line); }
+.dsh-comfyui-page .dsh-comfyui-gallery .dsh-comfyui-media-card:is(:focus-within, [data-recent]) {
+  border-color: var(--accent); background: var(--active);
+}
+.dsh-comfyui-media-card > .dsh-comfyui-button { width: 100%; margin: 0; font-size: var(--small); justify-content: center; }
+.dsh-comfyui-media-tile { position: relative; min-width: 0; }
+.dsh-comfyui-media-tile[data-size]:is(:hover, :focus-within)::after {
+  content: attr(data-size); position: absolute; inset: 7px auto auto 7px; pointer-events: none;
+  padding: 2px 6px; border-radius: 4px; font-size: var(--small); font-variant-numeric: tabular-nums;
+  background: var(--surface); color: var(--ink);
+}
+.dsh-comfyui-media-tile .dsh-comfyui-media-link {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; width: 100%; min-width: 0; padding: 0;
+  color: var(--ink); font: inherit; font-size: var(--small); text-align: start; text-decoration: none;
+  background: transparent; border: none; border-radius: var(--radius); cursor: pointer;
+}
+.dsh-comfyui-media-tile button.dsh-comfyui-media-link { cursor: zoom-in; }
+.dsh-comfyui-gallery .dsh-comfyui-media-tile .dsh-comfyui-media-link :is(img, .dsh-comfyui-media-fallback) {
+  display: grid; place-content: center; justify-items: center; gap: 8px; width: 100%; height: auto; aspect-ratio: 4 / 3;
+  border-radius: max(3px, calc(var(--radius) - 3px)); object-fit: contain; background: var(--hover); color: var(--ink2);
+}
+.dsh-comfyui-gallery .dsh-comfyui-media-tile .dsh-comfyui-media-link img[hidden],
+.dsh-comfyui-gallery .dsh-comfyui-media-tile .dsh-comfyui-media-link img:not([hidden]) + .dsh-comfyui-media-fallback { display: none; }
+.dsh-comfyui-media-link strong, .dsh-comfyui-media-dialog header strong, .dsh-comfyui-model-row :is(strong, span) {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500;
+}
+.dsh-comfyui-media-link .dsh-comfyui-run-file > span:last-child { flex: none; color: var(--accent); }
+.dsh-comfyui-media-link:hover .dsh-comfyui-run-file > span:last-child { text-decoration: underline; }
+.dsh-comfyui-media-tile .dsh-comfyui-media-zoom {
+  position: absolute; inset: 0 0 auto; width: 100%; height: auto; aspect-ratio: 4 / 3; display: grid;
+  place-items: start end; padding: 7px; color: var(--ink); border: 0; background: transparent; cursor: zoom-in;
+}
+.dsh-comfyui-media-zoom svg { background: var(--surface); border-radius: 50%; padding: 6px; box-sizing: content-box; opacity: 0; }
+.dsh-comfyui-media-zoom:is(:hover, :focus-visible) svg { opacity: 1; }
+.dsh-comfyui-media-tile :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dsh-comfyui-run-images.dsh-comfyui-gallery:has(> li:only-child) { grid-template-columns: minmax(0, min(100%, 64vh)); }
+.dsh-comfyui-media-details { color: var(--ink2); font-size: var(--small); }
+.dsh-comfyui-media-details summary { cursor: pointer; }
+.dsh-comfyui-media-dialog {
+  box-sizing: border-box; margin: auto; padding: 0; width: min(96vw, 1600px); height: 92dvh; max-width: 96vw; max-height: 96dvh;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink);
+  font-size: var(--small); overflow: hidden; overscroll-behavior: contain;
+}
+.dsh-comfyui-media-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+.dsh-comfyui-media-dialog::backdrop { background: rgb(0 0 0 / 72%); }
+.dsh-comfyui-media-dialog > :is(header, footer) { display: flex; gap: 8px 16px; align-items: center; padding: 10px 14px; color: var(--ink2); }
+.dsh-comfyui-media-dialog header strong { margin-inline-end: auto; font-size: var(--body); color: var(--ink); }
+.dsh-comfyui-media-dialog header span { flex: none; font-variant-numeric: tabular-nums; }
+.dsh-comfyui-media-dialog > footer { flex-wrap: wrap; overflow: auto; max-height: 16dvh; overflow-wrap: anywhere; user-select: text; }
+.dsh-comfyui-media-dialog > footer > * { min-width: 0; }
+.dsh-comfyui-media-stage { display: flex; overflow: auto; overscroll-behavior: contain; background: var(--base); }
+.dsh-comfyui-media-stage > img { flex: none; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; margin: auto; }
+.dsh-comfyui-media-stage[data-actual="true"] > img { width: auto; height: auto; }
+.dsh-comfyui-media-dialog > p { place-self: center; color: var(--error); }
+.dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
+  padding: 8px; border-bottom: 1px solid var(--line); color: var(--ink2); font-size: var(--small);
+}
+.dsh-comfyui-models .dsh-comfyui-model-row:is(:hover, :focus-within) { background: var(--hover); }
+.dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row > div { display: grid; min-width: 0; gap: 2px; user-select: text; }
+.dsh-comfyui-model-row strong { font-size: var(--body); color: var(--ink); }
+.dsh-comfyui-model-row span { color: var(--ink2); }
+@container (max-width: 450px) {
+  .dsh-comfyui-library-list.dsh-comfyui-gallery[data-kind="inputs"], .dsh-comfyui-run-images.dsh-comfyui-gallery {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 142px), 1fr)); gap: 6px;
+  }
+  .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; padding-inline: 2px; }
+  .dsh-comfyui-model-row > svg { display: none; }
+}
+`;
+
+  // client/styles/workflows.js
+  var workflowStyles = `
+  .dsh-comfyui-flow-tools, .dsh-comfyui-flow-actions {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; flex: none;
+  }
+  .dsh-comfyui-flow-tools > .dsh-comfyui-library-row:first-child > :first-child { flex: 1 1 220px; min-width: 0; }
+  .dsh-comfyui-flow-sort { border-top: 1px solid var(--line); padding-top: 12px; }
+  .dsh-comfyui-flow-sort > [role=status] { flex: 1 1 120px; min-width: 0; font-variant-numeric: tabular-nums; }
+  .dsh-comfyui-flow-sort select { min-width: 0; max-width: min(100%, 22em); text-overflow: ellipsis; }
+  .dsh-comfyui-flow-sort .dsh-comfyui-button { padding-inline: 9px; }
+  .dsh-comfyui-flow-note { flex-basis: 100%; }
+  .dsh-comfyui-flow-list .dsh-comfyui-library-item {
+    position: relative; border-radius: var(--radius); background: var(--card);
+    transition: border-color var(--ease), background var(--ease);
+  }
+  .dsh-comfyui-flow-list .dsh-comfyui-library-item:is(:hover, :focus-within) {
+    border-color: color-mix(in srgb, var(--ink3) 48%, var(--line)); background: var(--hover);
+  }
+  /* One keyboard target per preview. Keep the source link above its hit area. */
+  .dsh-comfyui-flow-list article .dsh-comfyui-button { position: static; }
+  .dsh-comfyui-flow-list article .dsh-comfyui-button::after {
+    content: ''; position: absolute; inset: 0; border-radius: var(--radius); cursor: pointer;
+  }
+  .dsh-comfyui-flow-list article .dsh-comfyui-button:disabled::after { cursor: progress; }
+  .dsh-comfyui-flow-list article a { position: relative; z-index: 1; min-height: 30px; }
+  .dsh-comfyui-flow-list[data-kind=local] { gap: 10px; }
+  .dsh-comfyui-flow-list[data-kind=local] article { padding: 13px; }
+  .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-art,
+  .dsh-comfyui-flow-list[data-kind=search] .dsh-comfyui-art {
+    color: var(--ink3); background: var(--hover); border-radius: var(--radius);
+  }
+  .dsh-comfyui-flow-list[data-kind=local] strong, .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-sheet-hint,
+  .dsh-comfyui-flow-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-button { background: transparent; border-color: transparent; color: var(--ink2); }
+  .dsh-comfyui-flow-list[data-kind=local] article:is(:hover, :focus-within) .dsh-comfyui-button { color: var(--ink); }
+  .dsh-comfyui-library-list.dsh-comfyui-flow-list[data-kind=search] { align-items: start; grid-auto-rows: max-content; }
+  .dsh-comfyui-library-list.dsh-comfyui-flow-list[data-kind=search] article {
+    display: flex; flex-direction: column; align-items: stretch; height: auto; gap: 0; padding: 0;
+    overflow: hidden; background: var(--surface);
+  }
+  .dsh-comfyui-library-list.dsh-comfyui-flow-list[data-kind=search] .dsh-comfyui-art {
+    flex: none; width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 0;
+  }
+  .dsh-comfyui-flow-list[data-kind=search] article > div {
+    flex: none; width: 100%; min-height: min-content; box-sizing: border-box; padding: 12px; gap: 4px;
+  }
+  .dsh-comfyui-flow-list[data-kind=search] article .dsh-comfyui-library-row { margin-top: auto; }
+  .dsh-comfyui-author-notes { position: relative; z-index: 1; color: var(--ink2); font-size: var(--small); line-height: 18px; }
+  .dsh-comfyui-author-notes summary { cursor: pointer; }
+  .dsh-comfyui-author-notes summary:hover { color: var(--ink); }
+  .dsh-comfyui-author-notes p { max-height: 32vh; overflow: auto; white-space: pre-line; user-select: text; }
+  .dsh-comfyui-flow-list .dsh-comfyui-author-notes summary { display: flex; align-items: start; gap: 6px; padding-block: 4px; }
+  .dsh-comfyui-author-notes summary svg { flex: none; margin-top: 2px; }
+  .dsh-comfyui-author-notes[open] summary svg { transform: rotate(180deg); }
+  .dsh-comfyui-author-notes:not([open]) summary span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .dsh-comfyui-author-notes[open] summary span { white-space: pre-line; max-height: 28vh; overflow: auto; overscroll-behavior: contain; }
+  .dsh-comfyui-flow-list[data-kind=search] article .dsh-comfyui-library-row { padding-top: 6px; gap: 6px; }
+  .dsh-comfyui-flow-list[data-kind=search] > button { justify-self: center; min-width: 140px; }
+  .dsh-comfyui-flow-empty {
+    grid-column: 1 / -1; display: grid; justify-items: center; text-align: center;
+    gap: 12px; color: var(--ink2); padding: clamp(24px, 7cqw, 80px) 16px;
+  }
+  .dsh-comfyui-flow-empty svg { color: var(--ink3); }
+  .dsh-comfyui-flow-source { color: var(--ink2); display: inline-flex; gap: 5px; align-items: center; }
+  .dsh-comfyui-flow-review summary { cursor: pointer; font-weight: 500; }
+  .dsh-comfyui-flow-review .dsh-comfyui-library-result { padding: 16px; border-radius: var(--radius); }
+  .dsh-comfyui-flow-review .dsh-comfyui-library-result > div { margin-block-start: 8px; }
+  .dsh-comfyui-flow-types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .dsh-comfyui-flow-types span { padding: 3px 8px; color: var(--ink2); background: var(--hover); border-radius: 5px; font-size: var(--small); }
+  .dsh-comfyui-flow-actions { gap: 8px; border-top: 1px solid var(--line); padding-top: 16px; }
+  .dsh-comfyui-flow-actions form.dsh-comfyui-library-row { border: 0; padding: 0; }
+  .dsh-comfyui-flow-actions summary { color: var(--ink2); cursor: pointer; }
+  .dsh-comfyui-flow-actions details form { margin-block: 12px 6px; }
+  .dsh-comfyui-flow-actions > div { justify-content: flex-end; margin-top: 8px; }
+  .dsh-comfyui-flow-actions > div > span { flex: 1 1 200px; }
+  @container (max-width: 620px) {
+    .dsh-comfyui-flow-tools > .dsh-comfyui-library-row:first-child > :first-child { flex-basis: 100%; }
+    .dsh-comfyui-flow-sort > [role=status], .dsh-comfyui-flow-actions > div > span { flex-basis: 100%; }
+    .dsh-comfyui-flow-sort select { flex: 1 1 0; }
+    .dsh-comfyui-flow-tools .dsh-comfyui-library-row:first-child > button { flex: 1 1 auto; justify-content: center; }
+  }
+  @container (max-width: 480px) {
+    .dsh-comfyui-flow-actions form.dsh-comfyui-library-row > input { flex-basis: 100%; }
+    .dsh-comfyui-flow-list[data-kind=search] article > div { padding: 9px; }
+    .dsh-comfyui-flow-list[data-kind=local] article { gap: 8px; padding: 9px; }
+    .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-art { width: 30px; height: 30px; }
+  }
+`;
+
+  // client/styles/assistant.js
+  var assistantStyles = `
+.dsh-comfyui-dock-head { margin: 0 12px; padding: 10px 0; }
+.dsh-comfyui-dock-head strong { font-size: var(--body); font-weight: 600; }
+.dsh-comfyui-dock-badge { flex: 0 0 auto; max-width: 52%; }
+.dsh-comfyui-dock-head .dsh-comfyui-dock-new { font-size: var(--small); border-color: transparent; color: var(--ink2); }
+.dsh-comfyui-dock-log { overscroll-behavior: contain; padding: 14px 12px; }
+.dsh-comfyui-dock-content { display: flex; flex: none; min-width: 0; flex-direction: column; gap: 14px; }
+.dsh-comfyui-dock-empty { text-align: center; margin: 16px 8px; color: var(--ink3); font-size: var(--body); line-height: 1.65; }
+.dsh-comfyui-dock-row[data-role=user] .dsh-comfyui-dock-msg {
+  box-sizing: border-box; max-width: 91%; background: var(--active); border-radius: 12px 12px 3px 12px; padding: 8px 12px;
+}
+.dsh-comfyui-dock-row[data-role=assistant] .dsh-comfyui-dock-msg { width: 100%; color: var(--ink); }
+.dsh-comfyui-dock-row[data-status=streaming] .dsh-comfyui-md > p:last-child::after {
+  display: inline-block; content: ''; width: 2px; height: 1em; vertical-align: -.1em; margin-left: 3px; background: var(--primary);
+}
+.dsh-comfyui-dock-meta { margin-top: 5px; gap: 7px; font-size: var(--small); }
+.dsh-comfyui-dock-row[data-role=tool] + .dsh-comfyui-dock-row[data-role=tool] { margin-top: -10px; }
+.dsh-comfyui-dock-card { width: 100%; border: 0; background: transparent; border-radius: var(--radius); overflow-wrap: anywhere; }
+.dsh-comfyui-dock-card-head { padding: 6px; transition: background var(--ease); }
+.dsh-comfyui-dock-card-head:hover, .dsh-comfyui-dock-card-head[aria-expanded=true] { background: var(--hover); }
+.dsh-comfyui-dock-card-head:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.dsh-comfyui-dock-card-name { font: inherit; white-space: normal; }
+.dsh-comfyui-dock-card[data-status=error] .dsh-comfyui-dock-card-head, .dsh-comfyui-dock-error { color: var(--error); }
+.dsh-comfyui-dock-card[data-status=running] .dsh-comfyui-dock-card-status { color: var(--accent); }
+.dsh-comfyui-dock-card-body, .dsh-comfyui-dock-diff { background: var(--card); color: var(--ink2); font-size: var(--small); line-height: 1.6; padding: 8px 10px; }
+.dsh-comfyui-dock-card-pre { max-height: min(32vh, 300px); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dsh-comfyui-dock-diff { border-radius: var(--radius); max-height: 148px; overflow: auto; }
+.dsh-comfyui-dock-diff del { color: var(--ink3); }
+.dsh-comfyui-dock-diff ins { color: var(--accent); text-decoration: none; }
+.dsh-comfyui-dock-images { margin: 4px 0; gap: 10px; }
+.dsh-comfyui-dock-images > figure { display: grid; gap: 4px; margin: 0; min-width: 0; }
+.dsh-comfyui-dock-images > figure > button { background: var(--card); border: 0; border-radius: var(--radius); padding: 0; cursor: zoom-in; }
+.dsh-comfyui-dock-images > figure > a { justify-self: end; font-size: var(--small); color: var(--ink2); text-decoration: none; }
+.dsh-comfyui-dock-images > figure > a:hover { color: var(--accent); text-decoration: underline; }
+.dsh-comfyui-dock-image, .dsh-comfyui-dock-msg .dsh-comfyui-md-image { margin: 0 auto; width: 100%; max-height: 55vh; object-fit: contain; cursor: zoom-in; }
+.dsh-comfyui-dock .dsh-comfyui-md { font-size: var(--body); line-height: 1.65; overflow-wrap: anywhere; }
+.dsh-comfyui-dock .dsh-comfyui-md-list { padding-inline-start: 1.55em; }
+.dsh-comfyui-dock .dsh-comfyui-md-list li + li { margin-top: 4px; }
+.dsh-comfyui-dock .dsh-comfyui-md-pre, .dsh-comfyui-dock .dsh-comfyui-md-table-wrap { max-width: 100%; max-height: 40vh; overflow: auto; box-sizing: border-box; }
+.dsh-comfyui-dock .dsh-comfyui-md-pre { font-size: var(--small); line-height: 1.6; white-space: pre; tab-size: 2; background: var(--card); }
+.dsh-comfyui-dock .dsh-comfyui-md-inline-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dsh-comfyui-dock-chip { font-size: var(--small); background: transparent; border-color: transparent; padding: 2px 5px; }
+.dsh-comfyui-dock-chip::after { content: '\u2304'; margin-left: 5px; color: var(--ink3); }
+.dsh-comfyui-dock-form { padding: 6px; border-radius: 12px; background: var(--base); }
+.dsh-comfyui-dock-form:focus-within { border-color: var(--primary); }
+.dsh-comfyui-dock-input { font-size: var(--body); }
+.dsh-comfyui-dock-attach { display: grid; place-items: center; color: var(--ink2); flex: none; background: transparent; border: 0; padding: 6px; cursor: pointer; border-radius: var(--radius); }
+.dsh-comfyui-dock-attach:hover { background: var(--hover); }
+.dsh-comfyui-dock-attach:disabled { opacity: .5; cursor: default; }
+.dsh-comfyui-dock-file { display: flex; align-items: center; align-self: start; gap: 6px; margin: 0 12px 6px; padding: 4px 8px; border-radius: var(--radius); max-width: calc(100% - 40px); background: var(--active); font-size: var(--small); }
+.dsh-comfyui-dock-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-comfyui-dock-file button { display: inline-flex; }
+.dsh-comfyui-dock-error-text, .dsh-comfyui-dock-note { overflow-wrap: anywhere; max-height: 20vh; overflow: auto; }
+.dsh-comfyui-send[data-stop] svg { fill: currentColor; }
+`;
+
   // client/main.js
   window.__ModuleLoader__.load({
     id: "dsh-comfyui-panel",
@@ -1751,12 +2922,38 @@
         myFlows: "My workflows",
         findFlows: "Discover workflows",
         checkTitle: "Workflow preview",
+        flowNameAsc: "Name A\u2013Z",
+        flowNameDesc: "Name Z\u2013A",
+        flowPath: "Folder",
+        flowFolders: "All folders",
+        flowLoaded: "Loaded",
+        flowAll: "All formats",
+        flowReady: "Previewable",
+        flowFilter: "Filter loaded workflows",
+        flowResults: "Results for \u201C{{query}}\u201D",
+        flowReset: "Reset filters",
+        flowRefresh: "Refresh workflows",
+        flowNoResults: "No workflows found. Try fewer keywords or a different model name.",
+        flowNoneLoaded: "No loaded workflows match this filter.",
+        flowAccess: "Civitai requires access. Sign in on Civitai to download the file, then import it here.",
+        flowOffline: "Could not reach Civitai. Retry or import a local file.",
+        flowSlow: "Civitai is limiting requests. Please try again later.",
+        flowSaveHint: "Choose a new name. Existing files are never overwritten.",
+        flowDraft: "Open as draft",
+        flowCopyHint: "Open a copy to edit in a separate tab without changing the saved file.",
+        flowNodeTypes: "Node types",
         inputTitle: "Input images",
         outputTitle: "Run outputs",
         modelTitle: "Installed models",
         serverTitle: "Server settings",
         directories: "Startup settings",
         serverControls: "Connection",
+        graphDetails: "Workflow details",
+        diagnostics: "Diagnostics",
+        storagePaths: "Asset folders",
+        serverLogPath: "Log file",
+        processor: "Processing",
+        serverRequired: "Enter a ComfyUI directory to save.",
         serverPanel: "Panel managed",
         serverAttached: "Adopted local process",
         serverProfile: "Managed by profile",
@@ -1791,6 +2988,8 @@
         inputs: "Inputs",
         outputs: "Outputs",
         models: "Models",
+        discoverIntro: "Explore public workflows from Civitai. Read the author\u2019s notes and check dependencies before opening a workflow.",
+        authorNotes: "Author\u2019s description",
         findLocal: "Filter workflows",
         findOnline: "Search Civitai workflows",
         search: "Search",
@@ -1801,6 +3000,18 @@
         fileLimit: "Choose a workflow up to 12 MB or an input image up to 20 MB.",
         workflowChanged: "The file changed after preview. Review the updated workflow before opening it.",
         imageFormat: "Choose a PNG, JPEG or WebP image.",
+        mediaPreview: "Preview",
+        mediaClose: "Close preview",
+        mediaFailed: "Preview unavailable",
+        mediaVideo: "Video",
+        mediaFile: "File",
+        mediaUploading: "Uploading image\u2026",
+        mediaDetails: "Run details",
+        mediaSource: "Run",
+        mediaInstalled: "Installed",
+        mediaUnavailable: "Cannot read the model list.",
+        mediaActual: "Actual size",
+        mediaFit: "Fit to window",
         emptyModels: "No models installed in this category.",
         emptyModelsPath: "Expected under models/{{folder}} on the connected ComfyUI.",
         emptyLocal: "No files in workflows/ yet. Save the current canvas or import a workflow.",
@@ -1852,7 +3063,7 @@
         localWarning: "Could not read the workflow directory. Check the ComfyUI connection.",
         copyInput: "Copy to inputs",
         copiedInput: "Available in Inputs",
-        addImage: "Add LoadImage",
+        addImage: "Add to canvas",
         copyName: "Copy name",
         pickFolder: "Model category",
         inputHint: "Add a LoadImage node to the canvas with the selected image.",
@@ -1959,6 +3170,66 @@
         assistant: "Assistant",
         assistantResize: "Resize assistant sidebar",
         assistantNew: "New session",
+        dockStop: "Stop assistant response",
+        dockStopFailed: "Could not stop the response. Try again.",
+        dockDismiss: "Dismiss",
+        dockPreview: "Preview image",
+        dockImageError: "Image unavailable",
+        dockAttach: "Attach text, Markdown or JSON \xB7 upload images in Inputs",
+        dockRemove: "Remove attachment",
+        dockAttachmentError: "Choose a non-empty UTF-8 text, Markdown or JSON file. Upload images in Inputs.",
+        dockLimit: "Message and attachments must fit within 4,000 characters.",
+        dockCommandFile: "Remove attachments before running a command.",
+        dockTool: "Tool",
+        dockOverrides: "Temporary changes",
+        dockError: "Error",
+        dockDetails: "Details",
+        dockEmpty: "Ask about your workflow or describe a change.",
+        dockSendHint: "Enter to send \xB7 Shift+Enter for a new line",
+        readingGraph: "Reading workflow",
+        readGraph: "Read workflow",
+        editingGraph: "Editing workflow",
+        editedGraph: "Updated workflow",
+        editedNodes: "Edited nodes \xB7 {{n}}",
+        appliedChanges: "Applied changes \xB7 {{n}}",
+        editFailed: "Edit failed",
+        editPartial: "Some edits failed",
+        editRestored: "Edit failed \xB7 workflow restored",
+        editRestoreFailed: "Edit and restore failed",
+        editSyncFailed: "Could not sync edits",
+        unknownOutcome: "Outcome unknown \xB7 check before retrying",
+        generatingImage: "Generating image",
+        runReturned: "Generation request processed",
+        imageQueued: "Generation queued",
+        imageComplete: "Image generation complete",
+        runStopped: "Generation cancelled",
+        runWaitExpired: "Wait timed out \xB7 check progress",
+        checkingRun: "Checking progress",
+        checkedRun: "Checked progress",
+        readingOutputs: "Reading outputs",
+        readOutputs: "Read outputs",
+        takingShot: "Capturing canvas",
+        tookShot: "Captured canvas",
+        readingNodes: "Reading node details",
+        readNodes: "Read node details",
+        cancellingRun: "Requesting cancellation",
+        cancelReturned: "Cancellation request processed",
+        savingGraph: "Saving workflow",
+        savedGraph: "Saved workflow",
+        openingGraph: "Opening workflow",
+        openedGraph: "Opened workflow",
+        listingGraphs: "Listing workflows",
+        listedGraphs: "Listed workflows",
+        checkingGraph: "Checking workflow",
+        checkedGraph: "Checked workflow",
+        switchingGraph: "Switching workflow",
+        switchedGraph: "Switched workflow",
+        closingGraph: "Closing workflow",
+        closedGraph: "Closed workflow",
+        exportingGraph: "Exporting workflow",
+        exportedGraph: "Exported workflow",
+        importingGraph: "Importing workflow",
+        importedGraph: "Imported workflow",
         assistantNewConfirm: "A new session opens a blank canvas tab and a new conversation. The current tab stays open. An unsent message is cleared. Continue?",
         assistantPlaceholder: "Say what to change",
         assistantSend: "Send",
@@ -2047,12 +3318,38 @@
         myFlows: "\u6211\u7684\u5DE5\u4F5C\u6D41",
         findFlows: "\u53D1\u73B0\u5DE5\u4F5C\u6D41",
         checkTitle: "\u5DE5\u4F5C\u6D41\u9884\u68C0",
+        flowNameAsc: "\u540D\u79F0\u5347\u5E8F",
+        flowNameDesc: "\u540D\u79F0\u964D\u5E8F",
+        flowPath: "\u6309\u6587\u4EF6\u5939",
+        flowFolders: "\u5168\u90E8\u6587\u4EF6\u5939",
+        flowLoaded: "\u5DF2\u52A0\u8F7D",
+        flowAll: "\u5168\u90E8\u683C\u5F0F",
+        flowReady: "\u53EF\u9884\u89C8",
+        flowFilter: "\u7B5B\u9009\u5DF2\u52A0\u8F7D\u7684\u5DE5\u4F5C\u6D41",
+        flowResults: "\u201C{{query}}\u201D\u7684\u641C\u7D22\u7ED3\u679C",
+        flowReset: "\u91CD\u7F6E\u7B5B\u9009",
+        flowRefresh: "\u5237\u65B0\u5DE5\u4F5C\u6D41",
+        flowNoResults: "\u6CA1\u6709\u627E\u5230\u5DE5\u4F5C\u6D41\u3002\u8BD5\u8BD5\u66F4\u77ED\u7684\u5173\u952E\u8BCD\u6216\u5176\u4ED6\u6A21\u578B\u540D\u79F0\u3002",
+        flowNoneLoaded: "\u5DF2\u52A0\u8F7D\u7684\u5DE5\u4F5C\u6D41\u4E2D\u6CA1\u6709\u7B26\u5408\u7B5B\u9009\u6761\u4EF6\u7684\u7ED3\u679C\u3002",
+        flowAccess: "Civitai \u9700\u8981\u6388\u6743\u3002\u53EF\u767B\u5F55 Civitai \u4E0B\u8F7D\u6587\u4EF6\uFF0C\u518D\u4ECE\u672C\u5730\u5BFC\u5165\u3002",
+        flowOffline: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5 Civitai\u3002\u8BF7\u91CD\u8BD5\u6216\u4ECE\u672C\u5730\u5BFC\u5165\u6587\u4EF6\u3002",
+        flowSlow: "Civitai \u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
+        flowSaveHint: "\u8BF7\u4F7F\u7528\u65B0\u540D\u79F0\uFF0C\u5DF2\u6709\u6587\u4EF6\u4E0D\u4F1A\u88AB\u8986\u76D6\u3002",
+        flowDraft: "\u4F5C\u4E3A\u8349\u7A3F\u6253\u5F00",
+        flowCopyHint: "\u6253\u5F00\u526F\u672C\u53EF\u5728\u65B0\u6807\u7B7E\u4E2D\u7F16\u8F91\uFF0C\u539F\u6587\u4EF6\u4FDD\u6301\u4E0D\u53D8\u3002",
+        flowNodeTypes: "\u8282\u70B9\u7C7B\u578B",
         inputTitle: "\u8F93\u5165\u56FE\u7247",
         outputTitle: "\u8FD0\u884C\u8F93\u51FA",
         modelTitle: "\u5DF2\u5B89\u88C5\u6A21\u578B",
         serverTitle: "\u670D\u52A1\u8BBE\u7F6E",
         directories: "\u542F\u52A8\u914D\u7F6E",
         serverControls: "\u5F53\u524D\u8FDE\u63A5",
+        graphDetails: "\u5DE5\u4F5C\u6D41\u8BE6\u60C5",
+        diagnostics: "\u8BCA\u65AD\u4FE1\u606F",
+        storagePaths: "\u7D20\u6750\u76EE\u5F55",
+        serverLogPath: "\u65E5\u5FD7\u6587\u4EF6",
+        processor: "\u8BA1\u7B97\u65B9\u5F0F",
+        serverRequired: "\u586B\u5199 ComfyUI \u76EE\u5F55\u540E\u5373\u53EF\u4FDD\u5B58\u3002",
         serverPanel: "\u9762\u677F\u7BA1\u7406",
         serverAttached: "\u5DF2\u63A5\u7BA1\u672C\u673A\u8FDB\u7A0B",
         serverProfile: "\u7531 profile \u7BA1\u7406",
@@ -2087,6 +3384,8 @@
         inputs: "\u8F93\u5165",
         outputs: "\u8F93\u51FA",
         models: "\u6A21\u578B",
+        discoverIntro: "\u6D4F\u89C8 Civitai \u4E0A\u7684\u516C\u5F00\u5DE5\u4F5C\u6D41\u3002\u5148\u770B\u4F5C\u8005\u4ECB\u7ECD\uFF0C\u518D\u9884\u68C0\u6240\u9700\u7684\u8282\u70B9\u548C\u6A21\u578B\u3002",
+        authorNotes: "\u4F5C\u8005\u4ECB\u7ECD",
         findLocal: "\u7B5B\u9009\u672C\u5730\u5DE5\u4F5C\u6D41",
         findOnline: "\u641C\u7D22 Civitai \u5DE5\u4F5C\u6D41",
         search: "\u641C\u7D22",
@@ -2097,6 +3396,18 @@
         fileLimit: "\u5DE5\u4F5C\u6D41\u6700\u5927 12 MB\uFF0C\u8F93\u5165\u56FE\u7247\u6700\u5927 20 MB\u3002",
         workflowChanged: "\u6587\u4EF6\u5728\u9884\u68C0\u540E\u6709\u53D8\u66F4\uFF0C\u5DF2\u66F4\u65B0\u9884\u68C0\u7ED3\u679C\u3002\u8BF7\u786E\u8BA4\u540E\u518D\u6B21\u6253\u5F00\u3002",
         imageFormat: "\u8BF7\u9009\u62E9 PNG\u3001JPEG \u6216 WebP \u56FE\u7247\u3002",
+        mediaPreview: "\u9884\u89C8",
+        mediaClose: "\u5173\u95ED\u9884\u89C8",
+        mediaFailed: "\u65E0\u6CD5\u9884\u89C8",
+        mediaVideo: "\u89C6\u9891",
+        mediaFile: "\u6587\u4EF6",
+        mediaUploading: "\u6B63\u5728\u4E0A\u4F20\u56FE\u7247\u2026",
+        mediaDetails: "\u8FD0\u884C\u8BE6\u60C5",
+        mediaSource: "\u6765\u6E90\u4EFB\u52A1",
+        mediaInstalled: "\u5DF2\u5B89\u88C5",
+        mediaUnavailable: "\u65E0\u6CD5\u8BFB\u53D6\u6A21\u578B\u5217\u8868\u3002",
+        mediaActual: "\u539F\u59CB\u5C3A\u5BF8",
+        mediaFit: "\u9002\u5E94\u7A97\u53E3",
         emptyModels: "\u6B64\u5206\u7C7B\u4E0B\u8FD8\u6CA1\u6709\u5B89\u88C5\u6A21\u578B\u3002",
         emptyModelsPath: "\u53EF\u5728\u5DF2\u8FDE\u63A5\u7684 ComfyUI \u7684 models/{{folder}} \u4E0B\u67E5\u770B\u3002",
         emptyLocal: "workflows/ \u76EE\u5F55\u91CC\u8FD8\u6CA1\u6709\u6587\u4EF6\u3002\u53EF\u4EE5\u4FDD\u5B58\u5F53\u524D\u753B\u5E03\uFF0C\u6216\u5BFC\u5165\u5DE5\u4F5C\u6D41\u3002",
@@ -2148,7 +3459,7 @@
         localWarning: "\u65E0\u6CD5\u8BFB\u53D6\u5DE5\u4F5C\u6D41\u76EE\u5F55\uFF0C\u8BF7\u68C0\u67E5 ComfyUI \u8FDE\u63A5\u3002",
         copyInput: "\u590D\u5236\u5230\u8F93\u5165",
         copiedInput: "\u5DF2\u52A0\u5165\u8F93\u5165",
-        addImage: "\u6DFB\u52A0 LoadImage",
+        addImage: "\u6DFB\u52A0\u5230\u753B\u5E03",
         copyName: "\u590D\u5236\u540D\u79F0",
         pickFolder: "\u6A21\u578B\u5206\u7C7B",
         inputHint: "\u9009\u62E9\u56FE\u7247\uFF0C\u4E3A\u5F53\u524D\u753B\u5E03\u6DFB\u52A0\u4E00\u4E2A LoadImage \u8282\u70B9\u3002",
@@ -2253,6 +3564,66 @@
         assistant: "\u52A9\u624B",
         assistantResize: "\u8C03\u6574\u52A9\u624B\u680F\u5BBD\u5EA6",
         assistantNew: "\u65B0\u5EFA\u4F1A\u8BDD",
+        dockStop: "\u505C\u6B62\u52A9\u624B\u56DE\u590D",
+        dockStopFailed: "\u672A\u80FD\u505C\u6B62\u56DE\u590D\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+        dockDismiss: "\u5173\u95ED\u63D0\u793A",
+        dockPreview: "\u9884\u89C8\u56FE\u7247",
+        dockImageError: "\u56FE\u7247\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D",
+        dockAttach: "\u6DFB\u52A0\u6587\u672C\u3001Markdown \u6216 JSON\uFF0C\u56FE\u7247\u8BF7\u5230\u8F93\u5165\u9875\u4E0A\u4F20",
+        dockRemove: "\u79FB\u9664\u9644\u4EF6",
+        dockAttachmentError: "\u8BF7\u9009\u62E9\u975E\u7A7A UTF-8 \u6587\u672C\u3001Markdown \u6216 JSON \u6587\u4EF6\u3002\u56FE\u7247\u8BF7\u5230\u8F93\u5165\u9875\u4E0A\u4F20\u3002",
+        dockLimit: "\u6D88\u606F\u4E0E\u9644\u4EF6\u5408\u8BA1\u4E0D\u80FD\u8D85\u8FC7 4000 \u4E2A\u5B57\u7B26\u3002",
+        dockCommandFile: "\u6267\u884C\u547D\u4EE4\u524D\u8BF7\u79FB\u9664\u9644\u4EF6\u3002",
+        dockTool: "\u5DE5\u5177",
+        dockOverrides: "\u672C\u6B21\u8FD0\u884C\u7684\u4E34\u65F6\u8C03\u6574",
+        dockError: "\u9519\u8BEF",
+        dockDetails: "\u8BE6\u60C5",
+        dockEmpty: "\u53EF\u4EE5\u8BE2\u95EE\u5F53\u524D\u5DE5\u4F5C\u6D41\uFF0C\u6216\u63CF\u8FF0\u60F3\u505A\u7684\u6539\u52A8\u3002",
+        dockSendHint: "Enter \u53D1\u9001 \xB7 Shift+Enter \u6362\u884C",
+        readingGraph: "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
+        readGraph: "\u5DF2\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
+        editingGraph: "\u6B63\u5728\u7F16\u8F91\u5DE5\u4F5C\u6D41",
+        editedGraph: "\u5DF2\u66F4\u65B0\u5DE5\u4F5C\u6D41",
+        editedNodes: "\u5DF2\u4FEE\u6539 {{n}} \u4E2A\u8282\u70B9",
+        appliedChanges: "\u5DF2\u5E94\u7528 {{n}} \u9879\u64CD\u4F5C",
+        editFailed: "\u7F16\u8F91\u5931\u8D25",
+        editPartial: "\u90E8\u5206\u7F16\u8F91\u5931\u8D25",
+        editRestored: "\u7F16\u8F91\u5931\u8D25\uFF0C\u5DF2\u6062\u590D\u539F\u5DE5\u4F5C\u6D41",
+        editRestoreFailed: "\u7F16\u8F91\u5931\u8D25\uFF0C\u672A\u80FD\u6062\u590D\u539F\u5DE5\u4F5C\u6D41",
+        editSyncFailed: "\u7F16\u8F91\u7ED3\u679C\u540C\u6B65\u5931\u8D25",
+        unknownOutcome: "\u7ED3\u679C\u672A\u77E5\uFF0C\u8BF7\u5148\u6838\u5B9E\u518D\u91CD\u8BD5",
+        generatingImage: "\u6B63\u5728\u751F\u6210\u56FE\u50CF",
+        runReturned: "\u5DF2\u5904\u7406\u751F\u6210\u8BF7\u6C42",
+        imageQueued: "\u751F\u6210\u4EFB\u52A1\u5DF2\u6392\u961F",
+        imageComplete: "\u56FE\u50CF\u751F\u6210\u5B8C\u6210",
+        runStopped: "\u5DF2\u53D6\u6D88\u751F\u6210",
+        runWaitExpired: "\u7B49\u5F85\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u751F\u6210\u8FDB\u5EA6",
+        checkingRun: "\u6B63\u5728\u67E5\u8BE2\u8FDB\u5EA6",
+        checkedRun: "\u5DF2\u67E5\u8BE2\u8FDB\u5EA6",
+        readingOutputs: "\u6B63\u5728\u8BFB\u53D6\u8F93\u51FA",
+        readOutputs: "\u5DF2\u8BFB\u53D6\u8F93\u51FA",
+        takingShot: "\u6B63\u5728\u622A\u53D6\u753B\u5E03",
+        tookShot: "\u5DF2\u622A\u53D6\u753B\u5E03",
+        readingNodes: "\u6B63\u5728\u8BFB\u53D6\u8282\u70B9\u4FE1\u606F",
+        readNodes: "\u5DF2\u8BFB\u53D6\u8282\u70B9\u4FE1\u606F",
+        cancellingRun: "\u6B63\u5728\u8BF7\u6C42\u53D6\u6D88\u751F\u6210",
+        cancelReturned: "\u5DF2\u5904\u7406\u53D6\u6D88\u8BF7\u6C42",
+        savingGraph: "\u6B63\u5728\u4FDD\u5B58\u5DE5\u4F5C\u6D41",
+        savedGraph: "\u5DF2\u4FDD\u5B58\u5DE5\u4F5C\u6D41",
+        openingGraph: "\u6B63\u5728\u6253\u5F00\u5DE5\u4F5C\u6D41",
+        openedGraph: "\u5DF2\u6253\u5F00\u5DE5\u4F5C\u6D41",
+        listingGraphs: "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u6D41\u5217\u8868",
+        listedGraphs: "\u5DF2\u8BFB\u53D6\u5DE5\u4F5C\u6D41\u5217\u8868",
+        checkingGraph: "\u6B63\u5728\u68C0\u67E5\u5DE5\u4F5C\u6D41",
+        checkedGraph: "\u5DF2\u68C0\u67E5\u5DE5\u4F5C\u6D41",
+        switchingGraph: "\u6B63\u5728\u5207\u6362\u5DE5\u4F5C\u6D41",
+        switchedGraph: "\u5DF2\u5207\u6362\u5DE5\u4F5C\u6D41",
+        closingGraph: "\u6B63\u5728\u5173\u95ED\u5DE5\u4F5C\u6D41",
+        closedGraph: "\u5DF2\u5173\u95ED\u5DE5\u4F5C\u6D41",
+        exportingGraph: "\u6B63\u5728\u5BFC\u51FA\u5DE5\u4F5C\u6D41",
+        exportedGraph: "\u5DF2\u5BFC\u51FA\u5DE5\u4F5C\u6D41",
+        importingGraph: "\u6B63\u5728\u5BFC\u5165\u5DE5\u4F5C\u6D41",
+        importedGraph: "\u5DF2\u5BFC\u5165\u5DE5\u4F5C\u6D41",
         assistantNewConfirm: "\u65B0\u5EFA\u4F1A\u8BDD\u4F1A\u6253\u5F00\u7A7A\u767D\u753B\u5E03\u548C\u65B0\u5BF9\u8BDD\uFF0C\u5F53\u524D\u6807\u7B7E\u4ECD\u4FDD\u7559\u3002\u672A\u53D1\u9001\u7684\u6D88\u606F\u4F1A\u88AB\u6E05\u7A7A\u3002\u786E\u5B9A\u7EE7\u7EED\u5417\uFF1F",
         assistantPlaceholder: "\u8BF4\u8981\u6539\u4EC0\u4E48",
         assistantSend: "\u53D1\u9001",
@@ -2330,844 +3701,15 @@
         codeBlock: "\u4EE3\u7801",
         retry: "\u91CD\u8BD5"
       };
-      const CSS = `
-      .dsh-comfyui-panel {
-        grid-area: 2 / 1;
-        display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0;
-        container-type: inline-size;
-        color: inherit;
-        background: transparent;
-        font: inherit;
-      }
-      .dsh-comfyui-bar {
-        grid-area: 1 / 1 / 2 / -1;
-        display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(140px, 1fr) auto;
-        align-items: center; gap: 6px 8px;
-        min-height: 56px; padding: 2px 0 8px;
-        box-sizing: border-box;
-        color: var(--ink);
-        font-size: 13px; line-height: 18px;
-      }
-      .dsh-comfyui-bar-title {
-        display: flex; align-items: center; gap: 11px;
-        min-width: 0;
-      }
-      .dsh-comfyui-bar-mark {
-        display: grid; place-items: center; flex: 0 0 auto;
-        width: 30px; height: 34px; color: var(--ink);
-      }
-      .dsh-comfyui-bar-title h1 {
-        margin: 0;
-        font-size: 16px; line-height: 22px; font-weight: 650; letter-spacing: -.025em;
-      }
-      .dsh-comfyui-bar-title div { min-width: 0; }
-      .dsh-comfyui-bar-title h1, .dsh-comfyui-bar-title p {
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .dsh-comfyui-bar-title p {
-        margin: 2px 0 0;
-        color: var(--ink2); font-size: 12px; line-height: 16px;
-      }
-      .dsh-comfyui-bar-controls {
-        min-width: 0;
-        display: flex; align-items: center; justify-content: flex-end; gap: 8px;
-      }
-      .dsh-comfyui-status {
-        display: flex; align-items: center; gap: 7px;
-        min-width: 0; max-width: 340px;
-      }
-      .dsh-comfyui-state-chip {
-        --state-color: var(--dsw-alias-state-idle-primary);
-        display: flex; align-items: center; gap: 7px;
-        min-width: 0; min-height: 30px; padding: 0 10px;
-        border-radius: 999px;
-        background: color-mix(in srgb, var(--state-color) 11%, var(--surface));
-      }
-      .dsh-comfyui-state-chip[data-tone="ok"] { --state-color: var(--dsw-alias-state-success-primary); }
-      .dsh-comfyui-state-chip[data-tone="warn"] { --state-color: var(--dsw-alias-state-warn-primary); }
-      .dsh-comfyui-state-chip[data-tone="error"] { --state-color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-nav {
-        display: flex; align-items: center; gap: 3px; padding: 3px; min-width: 0;
-        background: var(--surface); border: 1px solid var(--line); border-radius: 13px;
-      }
-      .dsh-comfyui-nav button, .dsh-comfyui-page .dsh-comfyui-button, .dsh-comfyui-assistant-toggle {
-        display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-        font: inherit; font-weight: 500; border: 0; cursor: pointer; border-radius: 9px;
-      }
-      .dsh-comfyui-nav button {
-        padding: 0 12px; height: 35px; background: transparent; color: var(--ink2); white-space: nowrap;
-      }
-      .dsh-comfyui-nav button svg { flex: none; }
-      .dsh-comfyui-nav button:hover { background: var(--hover); color: var(--ink); }
-      .dsh-comfyui-nav button[aria-current] { background: var(--primary); color: var(--on-primary); font-weight: 600; }
-      .dsh-comfyui-nav button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
-      .dsh-comfyui-bar .dsh-comfyui-assistant-toggle {
-        width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); background: var(--surface);
-      }
-      .dsh-comfyui-bar .dsh-comfyui-assistant-toggle[aria-expanded="true"] { background: var(--active); color: var(--ink); }
-      .dsh-comfyui-bar [data-action="cancel"] { color: var(--dsw-alias-state-error-primary); padding-inline: 6px; }
-      @container (max-width: 1190px) {
-        .dsh-comfyui-nav button { padding-inline: 8px; gap: 5px; }
-        .dsh-comfyui-bar-title { gap: 6px; }
-      }
-      @container (max-width: 1050px) {
-        .dsh-comfyui-bar { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) auto; }
-        .dsh-comfyui-nav { grid-area: 2 / 1 / 3 / -1; }
-        .dsh-comfyui-nav button { flex: 1; }
-      }
-      @container (max-width: 660px) {
-        .dsh-comfyui-nav { gap: 1px; }
-        .dsh-comfyui-nav button { flex-direction: column; gap: 3px; height: 46px; padding: 0 2px; font-size: 11px; line-height: 14px; }
-        .dsh-comfyui-bar-title p { font-size: 11px; }
-        .dsh-comfyui-status { align-items: flex-end; flex-direction: column; gap: 1px; }
-        .dsh-comfyui-status .dsh-comfyui-preview-link { display: none; }
-        .dsh-comfyui-state-chip { min-height: 22px; padding-inline: 7px; font-size: 11px; }
-        .dsh-comfyui-bar-controls { max-width: 44cqw; }
-        .dsh-comfyui-status > span { max-width: 100%; box-sizing: border-box; }
-      }
-      @container (max-width: 380px) {
-        .dsh-comfyui-nav { flex-wrap: wrap; }
-        .dsh-comfyui-nav button { flex: 1 0 21%; flex-direction: row; height: 34px; }
-        .dsh-comfyui-nav button svg { display: none; }
-        .dsh-comfyui-bar-mark { display: none; }
-      }
-      .dsh-comfyui-visually-hidden {
-        position: absolute; width: 1px; height: 1px; overflow: hidden;
-        clip-path: inset(50%); white-space: nowrap;
-      }
-      .dsh-comfyui-dot {
-        width: 7px; height: 7px; border-radius: 50%;
-        background: var(--state-color);
-        flex: 0 0 auto;
-      }
-      .dsh-comfyui-state, .dsh-comfyui-run {
-        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .dsh-comfyui-state { font-weight: 600; }
-      .dsh-comfyui-run { color: var(--ink2); font-variant-numeric: tabular-nums; }
-      .dsh-comfyui-run[data-tone="error"] { color: var(--dsw-alias-state-error-primary); font-weight: 500; }
-      .dsh-comfyui-preview-link { display: flex; padding: 0; border: 0; background: none; cursor: pointer; }
-      .dsh-comfyui-preview {
-        width: 26px; height: 20px; flex: 0 0 auto;
-        object-fit: cover; border-radius: 5px;
-        border: 1px solid var(--line);
-      }
-      .dsh-comfyui-button {
-        height: 32px; padding: 0 12px; border-radius: var(--r-md, 12px); cursor: pointer;
-        flex: 0 0 auto;
-        border: 0;
-        background: transparent; color: var(--ink2, var(--dsw-alias-label-secondary));
-        font: inherit;
-      }
-      .dsh-comfyui-button:hover:not(:disabled) {
-        background: var(--hover, var(--dsw-alias-bg-layer-2));
-        color: var(--ink, var(--dsw-alias-label-primary));
-      }
-      .dsh-comfyui-button:disabled { opacity: .45; cursor: default; }
-      .dsh-comfyui-button[data-variant="primary"] {
-        background: var(--primary, var(--dsw-alias-button-primary-fill));
-        color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
-      }
-      .dsh-comfyui-button[data-variant="primary"]:hover:not(:disabled) {
-        background: var(--primary-hover, var(--dsw-alias-button-primary-hover));
-        color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
-      }
-      .dsh-comfyui-button:focus-visible {
-        outline: 1px solid var(--dsw-alias-brand-primary);
-        outline-offset: 2px;
-      }
-      .dsh-comfyui-stage, .dsh-comfyui-page { grid-area: 2 / 1; min-width: 0; min-height: 0; }
-      .dsh-comfyui-stage[inert] { visibility: hidden; }
-      .dsh-comfyui-stage {
-        position: relative;
-        flex: 1 1 auto; min-height: 0; display: flex;
-        overflow: clip;
-        border: 1px solid var(--line); border-radius: var(--r-lg);
-        background: var(--surface);
-      }
-      .dsh-comfyui-frame { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; background: var(--dsw-alias-bg-base); }
-      .dsh-comfyui-overlay {
-        position: absolute; inset: 0; z-index: 1;
-        display: flex; align-items: center; justify-content: center; gap: 10px;
-        color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-base);
-        font-size: 13px;
-      }
-      .dsh-comfyui-toast {
-        position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
-        z-index: 2; max-width: calc(100% - 32px);
-        padding: 8px 14px; border-radius: 999px;
-        border: 1px solid var(--dsw-alias-border-l1);
-        background: var(--dsw-alias-bg-overlay);
-        color: var(--dsw-alias-label-primary);
-        font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        pointer-events: none;
-      }
-      .dsh-comfyui-empty { padding: 12px; }
-      .dsh-comfyui-empty-card {
-        box-sizing: border-box;
-        display: flex; flex-direction: column; align-items: center; gap: 8px;
-        width: min(420px, 100%); max-height: 100%; overflow: auto;
-        padding: 20px 16px;
-        border: 1px solid var(--line); border-radius: var(--r-lg);
-        background: var(--surface);
-        text-align: center;
-      }
-      .dsh-comfyui-empty-mark {
-        display: grid; place-items: center; flex: 0 0 auto;
-        width: 34px; height: 34px; border-radius: var(--r-md);
-        color: var(--ink); background: var(--card);
-      }
-      .dsh-comfyui-empty-title {
-        margin: 0; color: var(--ink);
-        font-size: 17px; line-height: 23px; font-weight: 650;
-      }
-      .dsh-comfyui-empty-hint {
-        margin: 0; max-width: 100%;
-        max-height: 6.5em; overflow: auto;
-        line-height: 19px; overflow-wrap: anywhere;
-        white-space: pre-wrap;
-        color: var(--ink2);
-      }
-      .dsh-comfyui-empty-link {
-        color: var(--dsw-alias-brand-primary, var(--ink));
-        text-decoration: underline; text-underline-offset: 3px;
-      }
-      .dsh-comfyui-empty-link:hover { text-decoration-thickness: 2px; }
-      .dsh-comfyui-empty-actions { margin-top: 4px; }
-      .dsh-comfyui-empty-note, .dsh-comfyui-empty-log {
-        display: block; max-width: 100%;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 12px; line-height: 17px;
-        overflow-wrap: anywhere; user-select: text;
-      }
-      .dsh-comfyui-empty-log { color: var(--ink); }
-      .dsh-comfyui-loading {
-        display: flex; align-items: center; gap: 10px;
-        padding: 10px 20px;
-        border: .5px solid var(--line, var(--dsw-alias-border-l1));
-        border-radius: 999px;
-        background: var(--surface);
-        box-shadow: var(--dsw-elevation-soft);
-        font-variant-numeric: tabular-nums;
-      }
-      .dsh-comfyui-spinner {
-        width: 14px; height: 14px; border-radius: 50%;
-        border: 2px solid var(--dsw-alias-border-l1);
-        border-top-color: var(--dsw-alias-brand-primary);
-        animation: dsh-comfyui-spin .8s linear infinite;
-      }
-      @keyframes dsh-comfyui-spin { to { transform: rotate(360deg); } }
-      .dsh-comfyui-notice {
-        margin: 8px 10px; padding: 8px 10px; border-radius: 8px;
-        border: 1px solid var(--dsw-alias-border-l1);
-        color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-layer-1);
-      }
-      .dsh-comfyui-notice[data-tone="error"] {
-        color: var(--dsw-alias-state-error-primary);
-        border-color: var(--dsw-alias-state-error-primary);
-      }
-      .dsh-comfyui-page {
-        display: flex; flex-direction: column; gap: 18px; overflow: auto; overscroll-behavior: contain;
-        padding: clamp(16px, 3.2cqw, 40px); border: 1px solid var(--line); border-radius: var(--r-lg);
-        background: var(--surface); color: var(--ink); font-size: 14px; line-height: 20px;
-        overflow-wrap: anywhere; container-type: inline-size;
-      }
-      .dsh-comfyui-page-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-      .dsh-comfyui-page-head h2 { margin: 0; font-size: 24px; font-weight: 650; line-height: 32px; letter-spacing: -.025em; }
-      .dsh-comfyui-page-head p { margin: 4px 0 0; color: var(--ink2); font-size: 13px; }
-      .dsh-comfyui-page .dsh-comfyui-button { font-size: 13px; color: var(--ink); background: var(--hover); min-height: 36px; }
-      .dsh-comfyui-page .dsh-comfyui-button:hover:not(:disabled) { background: var(--active); }
-      .dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]:enabled) {
-        background: var(--primary); color: var(--on-primary);
-      }
-      .dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]):hover:enabled {
-        background: var(--primary-hover); color: var(--on-primary);
-      }
-      .dsh-comfyui-settings-sheet > * { width: min(100%, 880px); margin-inline: auto; box-sizing: border-box; }
-      .dsh-comfyui-server-card {
-        display: grid; gap: 18px; padding: clamp(14px, 2.4cqw, 24px); grid-template-columns: minmax(0, 1fr);
-        border: 1px solid var(--line); border-radius: var(--r-lg);
-      }
-      .dsh-comfyui-server-card strong { font-size: 16px; font-weight: 600; }
-      .dsh-comfyui-server-card .dsh-comfyui-input { height: 40px; font-size: 14px; }
-      .dsh-comfyui-server-card .dsh-comfyui-library-row { gap: 8px; }
-      .dsh-comfyui-server-card .dsh-comfyui-callout {
-        background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--surface));
-      }
-      .dsh-comfyui-server-card .dsh-comfyui-callout[data-saved="true"] {
-        background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 9%, var(--surface));
-      }
-      .dsh-comfyui-server-card .dsh-comfyui-library-row > .dsh-comfyui-field { flex: 1 1 200px; min-width: 0; }
-      .dsh-comfyui-server-card .dsh-comfyui-path-row { align-items: end; }
-      .dsh-comfyui-server-card .dsh-comfyui-path-row button { height: 40px; }
-      .dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; }
-      .dsh-comfyui-server-mode { background: var(--hover); padding: 3px 9px; font-size: 12px; border-radius: 8px; }
-      .dsh-comfyui-server-card details { border-top: 1px solid var(--line); padding-top: 14px; }
-      .dsh-comfyui-server-card summary { cursor: pointer; font-weight: 500; }
-      .dsh-comfyui-server-card details > :not(summary) { margin-top: 12px; }
-      .dsh-comfyui-server-card .dsh-comfyui-sheet-foot { gap: 10px; }
-      .dsh-comfyui-server-card .dsh-comfyui-sheet-foot .dsh-comfyui-check { margin-inline-end: auto; }
-      .dsh-comfyui-server-card .dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: 0; }
-      .dsh-comfyui-sheet-foot .dsh-comfyui-library-row { margin-inline-start: auto; justify-content: flex-end; }
-      .dsh-comfyui-sheet-saved { color: var(--dsw-alias-state-success-primary); font-size: 12px; line-height: 16px; }
-      .dsh-comfyui-sheet-body { display: flex; flex-direction: column; gap: 10px; }
-      .dsh-comfyui-library-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; min-width: 0; }
-      form.dsh-comfyui-library-row { padding-block: 4px 16px; border-bottom: 1px solid var(--line); }
-      .dsh-comfyui-library-row > :is(input, strong) { min-width: 100px; flex: 1 1 150px; }
-      .dsh-comfyui-library select, .dsh-comfyui-library input {
-        height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; font: inherit;
-        color: var(--ink); background: var(--surface); max-width: 100%; box-sizing: border-box;
-      }
-      .dsh-comfyui-library :focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
-      .dsh-comfyui-filter { position: relative; flex: 1 1 180px; min-width: 0; }
-      .dsh-comfyui-filter input { width: 100%; padding-inline-end: 36px; }
-      .dsh-comfyui-filter input::-webkit-search-cancel-button { display: none; }
-      .dsh-comfyui-filter button {
-        position: absolute; inset-inline-end: 4px; top: 4px; display: grid; place-items: center;
-        width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent; color: var(--ink2); cursor: pointer;
-      }
-      .dsh-comfyui-filter button:hover { background: var(--hover); color: var(--ink); }
-      .dsh-comfyui-library input[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-library-row > .dsh-comfyui-sheet-message { flex-basis: 100%; }
-      form.dsh-comfyui-callout { padding-block: 12px; border: none; }
-      .dsh-comfyui-page .dsh-comfyui-library-item[data-recent] { border-color: var(--dsw-alias-state-success-primary); }
-      .dsh-comfyui-callout { background: var(--hover); border-radius: 10px; padding: 12px 16px; font-size: 13px; line-height: 20px; }
-      .dsh-comfyui-library-list {
-        display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 14px;
-        overflow: auto; overscroll-behavior: contain; min-height: min(160px, 40%); padding: 1px;
-      }
-      .dsh-comfyui-library-list[data-kind="local"] { grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); }
-      .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) {
-        grid-template-columns: repeat(auto-fill, minmax(min(218px, 100%), 1fr));
-      }
-      .dsh-comfyui-library-list > :is(p, button) { grid-column: 1 / -1; }
-      .dsh-comfyui-library-list:not([data-kind]) { min-height: 0; }
-      .dsh-comfyui-library-result details { margin-top: 8px; }
-      .dsh-comfyui-library-result summary { cursor: pointer; }
-      .dsh-comfyui-library-item {
-        display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 14px;
-        min-width: 0; padding: 16px; font-size: 14px; line-height: 20px;
-      }
-      .dsh-comfyui-library-item:is(:hover, :focus-within) { border-color: color-mix(in srgb, var(--ink2) 60%, var(--line)); }
-      .dsh-comfyui-library-item > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 5px; }
-      .dsh-comfyui-library-item strong { font-weight: 600; user-select: text; }
-      .dsh-comfyui-art {
-        flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px;
-        color: var(--dsw-alias-brand-primary); background: color-mix(in srgb, currentColor 9%, var(--surface));
-      }
-      .dsh-comfyui-library-item a { display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); text-decoration: none; font-size: 12px; }
-      .dsh-comfyui-library-item a:hover { text-decoration: underline; }
-      .dsh-comfyui-library-list[data-kind="models"] { gap: 0; }
-      .dsh-comfyui-library-list[data-kind="models"] article { border-width: 0 0 1px; border-radius: 0; padding: 14px 0; flex-wrap: wrap; }
-      .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: min(150px, 100%); }
-      .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) article { flex-direction: column; align-items: stretch; padding: 12px; }
-      .dsh-comfyui-library-list[data-kind="inputs"] img { width: 100%; height: 182px; object-fit: contain; border-radius: 9px; background: var(--hover); }
-      .dsh-comfyui-library-list[data-kind="inputs"] article:only-child { grid-column: 1 / -1; max-width: 290px; }
-      .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-art { position: relative; width: 100%; height: auto; aspect-ratio: 1.35; overflow: hidden; }
-      .dsh-comfyui-library-list[data-kind="search"] strong {
-        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-      }
-      .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-art {
-        background-image: radial-gradient(color-mix(in srgb, currentColor 15%, transparent) 1px, transparent 1px);
-        background-size: 14px 14px;
-      }
-      .dsh-comfyui-library-list[data-kind="search"] img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
-      .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-library-row { min-height: 36px; margin-top: auto; padding-top: 10px; justify-content: space-between; }
-      .dsh-comfyui-library-result .dsh-comfyui-button { margin-top: 8px; background: var(--surface); }
-      .dsh-comfyui-library-result { padding: 20px; border-radius: 10px; background: var(--hover); }
-      .dsh-comfyui-library-result[data-status="clear"] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, var(--surface)); }
-      .dsh-comfyui-library-result[data-status="missing"] { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--surface)); }
-      .dsh-comfyui-library-result p { margin: 6px 0 0; }
-      .dsh-comfyui-reuse { width: 100%; margin-top: 8px; }
-      @container (min-width: 365px) and (max-width: 480px) {
-        .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-        .dsh-comfyui-library-list[data-kind="search"] article { padding: 9px; font-size: 13px; line-height: 18px; }
-        .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-button { padding-inline: 8px; }
-      }
-      @container (max-width: 480px) {
-        .dsh-comfyui-service-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-        .dsh-comfyui-service-actions .dsh-comfyui-button { justify-content: center; }
-        .dsh-comfyui-library-row:has([data-save-canvas]) .dsh-comfyui-button { flex: 1 1 40%; }
-        .dsh-comfyui-library-row [data-save-canvas] { min-width: 100%; }
-        .dsh-comfyui-library-row #dsh-comfyui-save-name { flex-basis: 100%; }
-        .dsh-comfyui-library-item { padding: 12px; gap: 8px; }
-        .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: calc(100% - 52px); }
-        .dsh-comfyui-page-head h2 { font-size: 20px; line-height: 26px; }
-        .dsh-comfyui-library-row > :is(input[type="search"], .dsh-comfyui-filter) { flex-basis: 100%; }
-      }
-      .dsh-comfyui-run-result {
-        align-self: flex-start;
-        padding: 3px 8px; border-radius: 6px;
-        background: var(--hover); font-size: 12px; font-weight: 600;
-      }
-      .dsh-comfyui-run-result:is([data-status="success"], [data-status="completed"]) {
-        background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 13%, var(--surface));
-      }
-      .dsh-comfyui-run-result[data-status="error"] { color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-run-id {
-        font-size: 11px; color: var(--ink2);
-        overflow-wrap: anywhere; user-select: all;
-      }
-      .dsh-comfyui-run-images {
-        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-        gap: 10px; margin: 0; padding: 0; list-style: none;
-      }
-      .dsh-comfyui-run-images li { min-width: 0; }
-      .dsh-comfyui-run-image {
-        display: flex; flex-direction: column; gap: 6px; min-width: 0;
-        padding: 8px;
-        border: 1px solid var(--line); border-radius: var(--r-md);
-        background: var(--dsw-alias-bg-base);
-        color: var(--ink); text-decoration: none; font-size: 12px;
-      }
-      .dsh-comfyui-run-image:hover { border-color: var(--dsw-alias-brand-primary); }
-      .dsh-comfyui-run-image:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-      .dsh-comfyui-run-image img {
-        width: 100%; height: 210px; object-fit: contain;
-        border-radius: 6px; background: var(--card);
-      }
-      .dsh-comfyui-run-images li:only-child img { height: clamp(200px, 50vh, 540px); }
-      .dsh-comfyui-run-file {
-        display: flex; align-items: baseline; justify-content: space-between;
-        gap: 8px; min-width: 0;
-      }
-      .dsh-comfyui-run-file > span:first-child {
-        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .dsh-comfyui-run-image .dsh-comfyui-sheet-hint {
-        flex: none; color: var(--ink); white-space: nowrap;
-        text-decoration: underline; text-underline-offset: 2px;
-      }
-      .dsh-comfyui-run-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-      .dsh-comfyui-run-list select { flex: 0 1 auto; max-width: 100%; }
-      .dsh-comfyui-run-empty { display: grid; justify-items: start; gap: 12px; }
-      .dsh-comfyui-field { display: flex; flex-direction: column; gap: 6px; }
-      .dsh-comfyui-field > span { color: var(--ink); font-size: 12px; line-height: 16px; font-weight: 500; }
-      .dsh-comfyui-input {
-        height: 36px; min-width: 0; padding: 0 10px;
-        border-radius: 8px; border: 1px solid var(--line);
-        background: var(--dsw-alias-bg-base);
-        color: var(--ink);
-        font: inherit; font-size: 12px;
-      }
-      .dsh-comfyui-input:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
-      .dsh-comfyui-check {
-        display: flex; align-items: center; gap: 8px; cursor: pointer;
-        color: var(--ink2);
-      }
-      .dsh-comfyui-check input { margin: 0; accent-color: var(--dsw-alias-brand-primary); }
-      .dsh-comfyui-sheet-foot {
-        display: flex; align-items: center; flex-wrap: wrap; gap: 16px;
-      }
-      .dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: auto; height: 36px; padding: 0 14px; border-radius: 8px; }
-      .dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; overflow-wrap: anywhere; }
-      .dsh-comfyui-sheet-hint { font-size: 12px; line-height: 17px; }
-      .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; font-size: 13px; line-height: 20px; font-weight: 500; }
-      .dsh-comfyui-sheet-hint { color: var(--ink2); }
-      .dsh-comfyui-desk {
-        --ink: var(--dsw-alias-label-primary);
-        --ink2: var(--dsw-alias-label-secondary);
-        --ink3: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
-        --on-primary: var(--dsw-alias-label-primary-inverted, var(--dsw-alias-label-primary-foreground));
-        --primary: var(--dsw-alias-button-primary-fill);
-        --primary-hover: var(--dsw-alias-button-primary-hover);
-        --line: var(--dsw-alias-border-l2, var(--dsw-alias-border-l1));
-        --hover: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
-        --active: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-bg-layer-2));
-        --card: var(--dsw-alias-bg-layer-2);
-        --surface: var(--dsw-alias-bg-layer-1);
-        --r-md: var(--dsw-radius-md, 12px);
-        --r-lg: var(--dsw-radius-lg, 16px);
-        position: relative;
-        box-sizing: border-box;
-        display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
-        width: 100%; height: 100%; min-width: 0; min-height: 0;
-        container-type: inline-size;
-        padding: 6px;
-        overflow: clip;
-        background: color-mix(in srgb, var(--ink) 3%, var(--dsw-alias-bg-base));
-        color: var(--ink);
-        font-family: var(--dsw-font-family, system-ui, sans-serif);
-        font-size: 14px; line-height: 22px;
-      }
-      .dsh-comfyui-desk[data-split] {
-        grid-template-columns: minmax(0, 1fr) ${DOCK_HANDLE_WIDTH}px auto;
-      }
-      .dsh-comfyui-dock-resize {
-        position: relative; z-index: 1; grid-area: 2 / 2;
-        display: grid; place-items: center;
-        cursor: col-resize; touch-action: none;
-      }
-      .dsh-comfyui-dock-resize::after {
-        content: ''; width: 3px; height: 28px; border-radius: 2px;
-        background: color-mix(in srgb, var(--ink2) 56%, transparent);
-      }
-      @media (pointer: coarse) {
-        .dsh-comfyui-dock-resize::before { content: ''; position: absolute; inset: 0 -8px; }
-      }
-      .dsh-comfyui-dock-resize:is(:hover, :focus-visible)::after,
-      .dsh-comfyui-desk[data-resizing] .dsh-comfyui-dock-resize::after {
-        background: var(--dsw-alias-brand-primary);
-      }
-      .dsh-comfyui-dock-resize:focus-visible {
-        outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: -1px;
-      }
-      .dsh-comfyui-desk[data-resizing] { cursor: col-resize; user-select: none; }
-      .dsh-comfyui-desk[data-resizing] .dsh-comfyui-frame { pointer-events: none; }
-      .dsh-comfyui-dock {
-        box-sizing: border-box;
-        grid-area: 2 / 3; min-width: 0; min-height: 0;
-        display: flex; flex-direction: column;
-        border: 1px solid var(--line); border-radius: var(--r-lg);
-        background: var(--surface);
-      }
-      .dsh-comfyui-dock[hidden] { display: none; }
-      .dsh-comfyui-desk[data-compact] > .dsh-comfyui-dock {
-        grid-area: 2 / 1; justify-self: end; z-index: 6;
-        width: min(${DOCK_DEFAULT_WIDTH}px, 100%);
-        box-shadow: var(--dsw-elevation-soft);
-      }
-      .dsh-comfyui-dock-head {
-        flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
-        margin: 0 14px; padding: 14px 0 12px;
-        border-bottom: 1px solid var(--line);
-      }
-      .dsh-comfyui-dock-head strong {
-        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        font-size: 16px; line-height: 22px; font-weight: 650;
-      }
-      .dsh-comfyui-dock-new {
-        flex: 0 0 auto; margin-left: auto;
-        border: 1px solid var(--line); border-radius: 8px;
-        font-size: 13px;
-      }
-      .dsh-comfyui-dock-log {
-        flex: 1 1 auto; min-height: 0; overflow: auto;
-        display: flex; flex-direction: column; gap: 14px;
-        padding: 16px;
-      }
-      .dsh-comfyui-dock-row { display: flex; flex-direction: column; align-items: flex-start; }
-      .dsh-comfyui-dock-row[data-role="user"] { align-items: flex-end; }
-      .dsh-comfyui-dock-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
-      .dsh-comfyui-dock-badge {
-        min-width: 0; padding: 1px 7px; border-radius: 999px;
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        background: color-mix(in srgb, var(--primary) 14%, transparent);
-        color: var(--primary);
-        font-size: 11px; line-height: 16px; letter-spacing: .02em;
-      }
-      .dsh-comfyui-dock-msg {
-        position: relative; min-width: 0; max-width: 100%;
-        overflow-wrap: anywhere;
-      }
-      .dsh-comfyui-md-image, .dsh-comfyui-dock-image {
-        display: block; max-width: 100%; height: auto;
-        margin: 6px 0; border-radius: 8px;
-      }
-      .dsh-comfyui-dock-images { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-      .dsh-comfyui-md-file { overflow-wrap: anywhere; }
-      .dsh-comfyui-dock-row[data-role="user"] .dsh-comfyui-dock-msg {
-        max-width: 88%; padding: 9px 13px; border-radius: var(--r-lg);
-        background: var(--active); color: var(--ink);
-      }
-      .dsh-comfyui-dock-row[data-role="tool"] { padding-left: 2px; }
-      .dsh-comfyui-dock-tool {
-        display: inline-flex; align-items: center; gap: 6px;
-        max-width: 100%; padding: 2px 9px 2px 7px;
-        border: .5px solid var(--line); border-radius: 999px;
-        background: color-mix(in srgb, var(--card) 70%, transparent);
-        color: var(--ink3);
-        font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-        font-size: 11.5px; line-height: 17px;
-      }
-      .dsh-comfyui-dock-tool-mark { color: var(--ink3); opacity: .7; }
-      .dsh-comfyui-dock-tool-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .dsh-comfyui-dock-meta {
-        /* A quiet line under the bubble, never inside it: the bubble is the
-           message, and the time it was sent is beside that. */
-        display: flex; align-items: center; gap: 8px; margin-top: 3px;
-        color: var(--ink3); font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-dock-action {
-        padding: 0; border: 0; border-radius: 6px;
-        background: transparent; color: inherit;
-        cursor: pointer; font: inherit; font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-dock-action:hover { color: var(--ink); }
-      .dsh-comfyui-dock-card {
-        max-width: 100%; min-width: 0;
-        border: .5px solid var(--line); border-radius: 10px;
-        background: color-mix(in srgb, var(--card) 70%, transparent);
-        overflow: hidden;
-      }
-      .dsh-comfyui-dock-card-head {
-        display: flex; align-items: center; gap: 7px; width: 100%;
-        padding: 5px 10px 5px 8px;
-        border: 0; background: transparent; cursor: pointer;
-        color: var(--ink2); font: inherit; font-size: 12px; line-height: 18px;
-        text-align: left;
-      }
-      .dsh-comfyui-dock-card-head:disabled { cursor: default; }
-      .dsh-comfyui-dock-card-mark { display: inline-flex; flex: 0 0 auto; color: var(--ink3); font-size: 10px; }
-      .dsh-comfyui-dock-card-name {
-        flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-        font-size: 11.5px;
-      }
-      .dsh-comfyui-dock-card-status { flex: 0 0 auto; color: var(--ink3); font-size: 11px; }
-      .dsh-comfyui-dock-card[data-status="error"] .dsh-comfyui-dock-card-status { color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-dock-card-body { border-top: .5px solid var(--line); padding: 6px 10px 8px; }
-      .dsh-comfyui-dock-card-block + .dsh-comfyui-dock-card-block { margin-top: 6px; }
-      .dsh-comfyui-dock-card-label {
-        display: block; margin-bottom: 2px;
-        color: var(--ink3); font-size: 10.5px; line-height: 15px;
-      }
-      .dsh-comfyui-dock-card-pre {
-        margin: 0; max-height: 180px; overflow: auto;
-        font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-        font-size: 11.5px; line-height: 17px;
-        white-space: pre-wrap; word-break: break-word;
-        color: var(--ink2);
-      }
-      .dsh-comfyui-dock-truncated {
-        margin: 0 0 6px; padding: 4px 8px; border-radius: 8px;
-        background: color-mix(in srgb, var(--ink) 5%, transparent);
-        color: var(--ink3); font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-thinking {
-        display: inline-flex; align-items: center; gap: 5px;
-        color: var(--ink3); font-size: 12.5px; line-height: 20px;
-      }
-      .dsh-comfyui-thinking-dot {
-        width: 5px; height: 5px; border-radius: 50%;
-        background: currentColor; opacity: .35;
-        animation: dsh-comfyui-pulse 1.1s ease-in-out infinite;
-      }
-      .dsh-comfyui-thinking-dot:nth-child(2) { animation-delay: .15s; }
-      .dsh-comfyui-thinking-dot:nth-child(3) { animation-delay: .3s; }
-      .dsh-comfyui-thinking-label { margin-left: 3px; }
-      @keyframes dsh-comfyui-pulse {
-        0%, 100% { opacity: .25; transform: translateY(0); }
-        50% { opacity: .9; transform: translateY(-1px); }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .dsh-comfyui-thinking-dot { animation: none; opacity: .55; }
-      }
-      .dsh-comfyui-dock-jump {
-        align-self: center; margin: -4px 0 8px;
-        padding: 4px 12px; border: .5px solid var(--line); border-radius: 999px;
-        background: var(--card); color: var(--ink2);
-        box-shadow: var(--dsw-elevation-soft);
-        cursor: pointer; font: inherit; font-size: 12px; line-height: 18px;
-      }
-      .dsh-comfyui-dock-jump:hover { color: var(--ink); }
-      .dsh-comfyui-dock-jump[hidden] { display: none; }
-      .dsh-comfyui-dock-error {
-        flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
-        margin: 0; padding: 0 18px 8px;
-        color: var(--dsw-alias-state-error-primary);
-        font-size: 13px; line-height: 18px;
-      }
-      .dsh-comfyui-dock-error-text { flex: 1 1 auto; min-width: 0; }
-      .dsh-comfyui-dock-retry {
-        flex: 0 0 auto; padding: 2px 9px; border: .5px solid currentColor; border-radius: 999px;
-        background: transparent; color: inherit; cursor: pointer;
-        font: inherit; font-size: 12px; line-height: 16px;
-      }
-      .dsh-comfyui-md { font-size: 14px; line-height: 22px; }
-      .dsh-comfyui-md > :first-child { margin-top: 0; }
-      .dsh-comfyui-md > :last-child { margin-bottom: 0; }
-      .dsh-comfyui-md-p { margin: 0 0 8px; white-space: pre-wrap; }
-      .dsh-comfyui-md-heading {
-        margin: 14px 0 6px; font-size: 14.5px; line-height: 21px; font-weight: 600;
-      }
-      .dsh-comfyui-md-list { margin: 0 0 8px; padding-left: 20px; }
-      .dsh-comfyui-md-list li { margin: 2px 0; }
-      .dsh-comfyui-md-quote {
-        margin: 0 0 8px; padding: 2px 0 2px 10px;
-        border-left: 2px solid color-mix(in srgb, var(--ink) 22%, transparent);
-        color: var(--ink2);
-      }
-      .dsh-comfyui-md-rule { margin: 12px 0; border: 0; border-top: .5px solid var(--line); }
-      .dsh-comfyui-md-inline-code {
-        padding: 1px 5px; border-radius: 5px;
-        background: color-mix(in srgb, var(--ink) 8%, transparent);
-        font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-        font-size: 12.5px;
-      }
-      .dsh-comfyui-md-code {
-        margin: 0 0 8px; border: .5px solid var(--line); border-radius: 10px;
-        background: color-mix(in srgb, var(--card) 80%, transparent);
-        overflow: hidden;
-      }
-      .dsh-comfyui-md-code-head {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        padding: 3px 6px 3px 10px;
-        border-bottom: .5px solid var(--line);
-        color: var(--ink3);
-        font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-md-lang { text-transform: lowercase; letter-spacing: .02em; }
-      .dsh-comfyui-md-copy {
-        padding: 1px 6px; border: 0; border-radius: 6px;
-        background: transparent; color: var(--ink3); cursor: pointer;
-        font: inherit; font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-md-copy:hover { color: var(--ink); }
-      .dsh-comfyui-md-pre {
-        margin: 0; padding: 9px 11px; overflow: auto;
-        font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-        font-size: 12.5px; line-height: 19px;
-        tab-size: 2;
-      }
-      .dsh-comfyui-md-pre code { font: inherit; }
-      .dsh-comfyui-md-table-wrap { margin: 0 0 8px; overflow-x: auto; }
-      .dsh-comfyui-md-table { border-collapse: collapse; font-size: 13px; line-height: 19px; }
-      .dsh-comfyui-md-table th,
-      .dsh-comfyui-md-table td { padding: 4px 9px; border: .5px solid var(--line); text-align: left; }
-      .dsh-comfyui-md-table th { font-weight: 600; }
-      .dsh-comfyui-md a { color: var(--dsw-alias-brand-primary); text-decoration: underline; text-underline-offset: 2px; }
-      .dsh-comfyui-dock-row[data-role="user"] .dsh-comfyui-md-p { white-space: pre-wrap; }
-      .dsh-comfyui-dock-menu {
-        position: absolute; left: 0; right: 0; bottom: calc(100% + 38px);
-        /* Tall enough for the two sections the native menu shows; the log
-           above it is what the space comes from. */
-        z-index: 6; max-height: min(58vh, 440px); overflow: auto;
-        padding: 6px; border: .5px solid var(--line); border-radius: 14px;
-        background: var(--card); box-shadow: var(--dsw-elevation-soft);
-      }
-      .dsh-comfyui-dock-menu-head {
-        margin: 0; padding: 4px 10px 2px;
-        color: var(--ink3); font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-dock-menu-item {
-        display: flex; align-items: center; gap: 8px; width: 100%;
-        padding: 6px 10px; border: 0; border-radius: 9px;
-        background: transparent; color: var(--ink);
-        cursor: pointer; font: inherit; font-size: 13px; line-height: 19px;
-        text-align: left;
-      }
-      .dsh-comfyui-dock-menu-item:hover { background: var(--hover); }
-      .dsh-comfyui-dock-menu-item[data-active="true"] { color: var(--primary); font-weight: 600; }
-      .dsh-comfyui-dock-menu-item[data-active="true"]::after { content: "\xB7"; margin-left: auto; }
-      .dsh-comfyui-dock-menu-item[data-selected="true"] { background: var(--hover); }
-      .dsh-comfyui-dock-menu-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
-      /* A row is the command's own face, the way the native composer shows it:
-         a glyph, a name, and what it does. */
-      .dsh-comfyui-dock-menu-icon { flex: 0 0 auto; display: grid; place-items: center; width: 16px; height: 16px; color: var(--ink3); }
-      .dsh-comfyui-dock-menu-item:hover .dsh-comfyui-dock-menu-icon { color: var(--ink2); }
-      .dsh-comfyui-dock-menu-label { font-size: 13px; line-height: 19px; }
-      .dsh-comfyui-dock-menu-item[data-more="true"]::after { content: "\u2026"; margin-left: auto; color: var(--ink3); }
-      .dsh-comfyui-dock-menu-detail { color: var(--ink3); font-size: 11px; font-weight: 400; line-height: 15px; }
-      .dsh-comfyui-dock-menu > .dsh-comfyui-dock-menu-detail { margin: 0; padding: 2px 10px 8px; }
-      .dsh-comfyui-dock-menu-item:disabled { opacity: .5; cursor: default; }
-      .dsh-comfyui-dock-menu-empty { margin: 0; padding: 6px 10px; color: var(--ink3); font-size: 12px; }
-      .dsh-comfyui-dock-menu-error { margin: 0 0 4px; padding: 4px 10px; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
-      .dsh-comfyui-dock-note {
-        margin: 0 12px 6px; padding: 6px 10px; border-radius: 8px;
-        background: color-mix(in srgb, var(--card) 80%, transparent);
-        color: var(--ink2); font-size: 12px; line-height: 17px;
-      }
-      .dsh-comfyui-dock-note[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-dock-controls {
-        flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
-        margin: 0 12px 7px; min-height: 24px;
-      }
-      .dsh-comfyui-dock-chip {
-        flex: 0 1 auto; min-width: 0; max-width: 50%;
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        padding: 2px 9px; border: 1px solid var(--line); border-radius: 8px;
-        background: var(--dsw-alias-bg-base); color: var(--ink2);
-        cursor: pointer; font: inherit; font-size: 11.5px; line-height: 18px;
-      }
-      .dsh-comfyui-dock-chip[data-kind="model"] { max-width: 65%; }
-      .dsh-comfyui-dock-chip:hover { color: var(--ink); background: var(--hover); }
-      .dsh-comfyui-dock-chip:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-      .dsh-comfyui-dock-form {
-        position: relative;
-        /* Centred, not bottom-aligned: an empty field is one line tall, and
-           flex-end left the round send button sitting below that line. */
-        flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
-        margin: 0 12px 12px; padding: 6px 8px 6px 12px;
-        border: 1px solid var(--line); border-radius: var(--r-lg);
-        background: var(--dsw-alias-bg-base);
-        transition: border-color .15s ease;
-      }
-      .dsh-comfyui-dock-form:focus-within { border-color: var(--dsw-alias-brand-primary); }
-      .dsh-comfyui-dock-input {
-        flex: 1 1 auto; min-width: 0; box-sizing: border-box;
-        height: 32px; max-height: 120px;
-        resize: none; padding: 5px 0; border: 0; border-radius: 0;
-        background: transparent; overflow-y: auto;
-        color: var(--ink);
-        font: inherit; font-size: 14px; line-height: 22px;
-      }
-      .dsh-comfyui-dock-input:focus-visible { outline: none; }
-      .dsh-comfyui-send {
-        width: 32px; height: 32px; flex: 0 0 auto;
-        display: grid; place-items: center;
-        border: 0; border-radius: 50%; padding: 0; cursor: pointer;
-        background: var(--primary); color: var(--on-primary);
-      }
-      .dsh-comfyui-send:not(:disabled):hover { background: var(--primary-hover); }
-      .dsh-comfyui-send:disabled { background: var(--card); color: var(--ink3); cursor: default; }
-      .dsh-comfyui-send:focus-visible {
-        outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px;
-      }
-      .dsh-comfyui-question {
-        width: 100%; box-sizing: border-box;
-        border: .5px solid var(--line); border-radius: 12px;
-        background: color-mix(in srgb, var(--card) 88%, transparent);
-        padding: 10px 10px 8px;
-      }
-      .dsh-comfyui-question-kicker {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        margin-bottom: 8px; color: var(--ink3); font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-question-kicker strong { color: var(--ink2); font-weight: 600; }
-      .dsh-comfyui-question-item + .dsh-comfyui-question-item {
-        margin-top: 10px; padding-top: 10px; border-top: .5px solid var(--line);
-      }
-      .dsh-comfyui-question-header { margin: 0 0 2px; color: var(--ink3); font-size: 11px; }
-      .dsh-comfyui-question-text { margin: 0; color: var(--ink); font-size: 13.5px; line-height: 20px; }
-      .dsh-comfyui-question-hint { margin: 4px 0 0; color: var(--ink3); font-size: 11px; }
-      .dsh-comfyui-question-options { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-      .dsh-comfyui-question-option {
-        display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-        width: 100%; text-align: left; cursor: pointer;
-        padding: 7px 8px; border-radius: 8px;
-        border: .5px solid var(--line); background: transparent;
-        color: var(--ink); font: inherit;
-      }
-      .dsh-comfyui-question-option[aria-checked="true"] {
-        border-color: var(--dsw-alias-brand-primary);
-        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
-      }
-      .dsh-comfyui-question-option:disabled { cursor: default; }
-      .dsh-comfyui-question-option:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-      .dsh-comfyui-question-option-label { font-size: 13px; line-height: 18px; }
-      .dsh-comfyui-question-option-detail { color: var(--ink3); font-size: 11.5px; line-height: 16px; }
-      .dsh-comfyui-question-badge { margin-left: 6px; color: var(--dsw-alias-brand-primary); font-size: 10.5px; font-weight: 600; }
-      .dsh-comfyui-question-custom {
-        width: 100%; box-sizing: border-box; margin-top: 8px;
-        min-height: 36px; max-height: 96px; resize: vertical;
-        padding: 6px 8px; border-radius: 8px;
-        border: .5px solid var(--line); background: var(--dsw-alias-bg-base, transparent);
-        color: var(--ink); font: inherit; font-size: 13px;
-      }
-      .dsh-comfyui-question-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 8px; }
-      .dsh-comfyui-question-skip, .dsh-comfyui-question-submit {
-        border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer;
-      }
-      .dsh-comfyui-question-skip { border: .5px solid var(--line); background: transparent; color: var(--ink2); }
-      .dsh-comfyui-question-submit { border: 0; background: var(--primary); color: var(--on-primary); }
-      .dsh-comfyui-question-skip:disabled, .dsh-comfyui-question-submit:disabled { opacity: .5; cursor: default; }
-      .dsh-comfyui-question-fault { margin: 8px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
-      .dsh-comfyui-question-note { margin: 6px 0 0; color: var(--ink3); font-size: 12px; }
-
-    `;
+      const CSS = [
+        layoutStyles(DOCK_DEFAULT_WIDTH),
+        resourcesStyles,
+        conversationStyles,
+        workbenchStyles,
+        workflowStyles,
+        mediaStyles,
+        assistantStyles
+      ].join("\n");
       function probeMissed(service) {
         return service?.state === "running" && service.health === false;
       }
@@ -3243,7 +3785,7 @@
           if (state === "running") return t("serverNotOwned");
           return t("serverStopped");
         };
-        const actions = (
+        const actions2 = (
           /** @type {const} */
           [
             {
@@ -3260,7 +3802,7 @@
             }
           ]
         );
-        return { tone, label, chipTitle, actions, healthy, owned };
+        return { tone, label, chipTitle, actions: actions2, healthy, owned };
       }
       const EDITOR_STALL_SECONDS = 45;
       const CUDA_UNAVAILABLE = /not compiled with CUDA|Found no NVIDIA driver/i;
@@ -3431,6 +3973,7 @@
         models: "M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5",
         server: "M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
         assistant: "M5 3.5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM15 4v16",
+        chat: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h5",
         external: "M14 4h6v6m0-6-9 9m-1-8H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4",
         back: "M14.5 5 7.5 12l7 7",
         right: "m9 5 7 7-7 7",
@@ -3462,7 +4005,7 @@
           t(links === 1 ? "oneLink" : "linkCount").replace("{{n}}", String(links))
         ].join(" \xB7 ");
       }
-      function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, onPage, onCancel, onToggleAssistant, t }) {
+      function TopBar({ stats, syncLabel, syncAt, syncAlert, settingsDirty, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, onPage, onCancel, onToggleAssistant, t }) {
         const counts = graphCounts(t, stats);
         const name = typeof stats.name === "string" ? stats.name : "";
         const statTitle = `${counts} \xB7 rev ${stats.revision}`;
@@ -3471,31 +4014,70 @@
           "header",
           { className: "dsh-comfyui-bar" },
           h(
-            "div",
-            { className: "dsh-comfyui-bar-title" },
-            h("span", { className: "dsh-comfyui-bar-mark" }, h(PanelIcon, { size: 22 })),
+            "details",
+            {
+              className: "dsh-comfyui-bar-title",
+              onBlur: (event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+              },
+              onKeyDown: (event) => {
+                if (event.key !== "Escape" || !event.currentTarget.open) return;
+                event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary").focus();
+              }
+            },
+            h(
+              "summary",
+              { title: [name, t("graphDetails"), statTitle, syncLabel].filter(Boolean).join(" \xB7 ") },
+              h("span", { className: "dsh-comfyui-bar-mark" }, h(PanelIcon, { size: 18 })),
+              h("span", { className: "dsh-comfyui-current" }, name || t("title")),
+              icon("down", 13),
+              syncAlert && h("span", { className: "dsh-comfyui-sync-alert", role: "status" }, syncAlert)
+            ),
             h(
               "div",
-              null,
-              h("h1", { title: name || void 0 }, name || t("title")),
-              syncAt > 0 ? h("p", { title: statTitle }, [page === "canvas" ? name ? t("title") : "" : t("canvas"), counts, syncLabel].filter(Boolean).join(" \xB7 ")) : null
+              { className: "dsh-comfyui-graph-info" },
+              h("strong", null, name || t("graphDetails")),
+              syncAt > 0 && h("p", { style: { margin: 0 } }, counts, ` \xB7 rev ${stats.revision}`),
+              h("span", null, syncLabel || plan.label)
             )
           ),
           h(
             "nav",
-            { className: "dsh-comfyui-nav", "aria-label": t("title") },
-            ...Object.entries(pages).map(([id, key]) => h("button", {
-              key: id,
-              type: "button",
-              "data-tool": id,
-              ref: id === "canvas" ? canvasButton : void 0,
-              "aria-current": page === id ? "page" : void 0,
-              title: id === "civitai" ? t("findOnline") : id === "canvas" ? `${t(key)} \xB7 Esc` : t(key),
-              onClick: () => onPage(id)
-            }, icon(
-              /** @type {keyof typeof pages} */
-              id
-            ), h("span", null, t(key))))
+            { className: "dsh-comfyui-nav", "aria-label": t("title"), onKeyDown: (event) => {
+              const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+              const i = buttons.indexOf(event.target);
+              const target = {
+                ArrowLeft: (i + buttons.length - 1) % buttons.length,
+                ArrowRight: (i + 1) % buttons.length,
+                Home: 0,
+                End: buttons.length - 1
+              }[event.key];
+              if (target === void 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+              event.preventDefault();
+              buttons[target].focus();
+            } },
+            ...Object.entries(pages).map(([id, key]) => h(
+              "button",
+              {
+                key: id,
+                type: "button",
+                "data-tool": id,
+                ref: id === "canvas" ? canvasButton : void 0,
+                "aria-current": page === id ? "page" : void 0,
+                title: id === "civitai" ? t("findOnline") : id === "canvas" ? `${t(key)} \xB7 Esc` : t(key),
+                onClick: () => onPage(id)
+              },
+              icon(
+                /** @type {keyof typeof pages} */
+                id,
+                16
+              ),
+              h("span", null, t(key)),
+              id === "server" && settingsDirty && h("span", { className: "dsh-comfyui-dirty", title: t("serverDirty"), "aria-label": t("serverDirty") })
+            ))
           ),
           h(
             "div",
@@ -3504,8 +4086,14 @@
               "div",
               { className: "dsh-comfyui-status", title: plan.chipTitle },
               h(
-                "span",
-                { className: "dsh-comfyui-state-chip", "data-tone": plan.tone },
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-comfyui-state-chip",
+                  "data-tone": plan.tone,
+                  title: `${plan.chipTitle} \xB7 ${t("settings")}`,
+                  onClick: () => onPage("server")
+                },
                 h("span", { className: "dsh-comfyui-dot", "data-status": plan.tone, "aria-hidden": "true" }),
                 h("span", { className: "dsh-comfyui-state" }, plan.label)
               ),
@@ -3539,7 +4127,7 @@
             "aria-label": t("assistant"),
             title: t("assistant"),
             onClick: onToggleAssistant
-          }, icon("assistant", 19)),
+          }, icon(assistantOpen ? "assistant" : "chat", 18)),
           // The browser check reads these attributes without parsing localized text.
           h("span", {
             className: "dsh-comfyui-stats dsh-comfyui-visually-hidden",
@@ -3592,6 +4180,33 @@
         if (!response.ok || !data) throw new Error(data?.error ?? `HTTP ${response.status}`);
         return data;
       }
+      function SearchField({ value, onChange, placeholder, t }) {
+        const field = useRef(null);
+        const clear = () => {
+          onChange("");
+          field.current?.focus();
+        };
+        return h(
+          "div",
+          { className: "dsh-comfyui-filter" },
+          icon("search", 16),
+          h("input", {
+            type: "search",
+            ref: field,
+            value,
+            placeholder,
+            "aria-label": placeholder,
+            onChange: (event) => onChange(event.target.value),
+            onKeyDown: (event) => {
+              if (event.key !== "Escape" || !value || isComposingKey(event.nativeEvent)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              clear();
+            }
+          }),
+          value && h("button", { type: "button", title: t("clearFilter"), "aria-label": t("clearFilter"), onClick: clear }, icon("clear", 15))
+        );
+      }
       function libraryButton(label, onClick, disabled = false, primary = false) {
         return h("button", { type: "button", className: "dsh-comfyui-button", disabled, "data-primary": primary, onClick }, label);
       }
@@ -3632,7 +4247,8 @@
 ${JSON.stringify(details).slice(0, 3e3)}`;
       }
       function WorkflowPreview({ t, sessionId, selection, onBack, onOpen, onSaved, onDraft }) {
-        const { run, busy, feedback, setError } = useLibraryTask(t);
+        const { run, busy, feedback, error, setError } = useLibraryTask(t);
+        const invalid = error === t("duplicateWorkflow") || error === t("invalidName");
         const [index, setIndex] = useState(0);
         const [report, setReport] = useState(null);
         const [saved, setSaved] = useState("");
@@ -3652,7 +4268,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const save = () => run(async (signal) => {
           const result = await libraryRequest(sessionId, { action: "save", name, workflow: report.workflow }, signal);
           setSaved(result.name);
-          onSaved();
+          onSaved(result.name);
         }, "savingWorkflow");
         const open = (copy = false) => run(async (signal) => {
           const file = saved || (entry.workflow ? null : entry.name);
@@ -3669,6 +4285,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, "openingLibrary");
         const deps = report?.dependencies;
         const types = deps && [...new Set(deps.missingNodes.map((item) => item.type))];
+        const nodeTypes = [...new Set((report?.workflow?.nodes ?? []).map((node) => node?.type).filter((type) => typeof type === "string"))];
+        const source = selection.source;
+        const hasFile = !!saved || !entry.workflow;
+        const canSave = !busy && !invalid && !!name.trim() && name.trim() !== saved;
         return h(
           React.Fragment,
           null,
@@ -3690,14 +4310,21 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               selection.files.map((item, i) => h("option", { key: i, value: i }, item.name))
             ) : null
           ),
-          pageHeading(entry.name, t("checkTitle")),
+          pageHeading(entry.name, t("checkTitle"), source && h("a", { className: "dsh-comfyui-flow-source", href: source.url, target: "_blank", rel: "noopener noreferrer" }, t("sourcePage"), icon("external", 14))),
+          source?.description && h(
+            "details",
+            { className: "dsh-comfyui-author-notes" },
+            h("summary", null, t("authorNotes")),
+            h("p", { dir: "auto" }, source.description)
+          ),
           feedback,
           !report ? busy ? null : libraryButton(t("retry"), check) : h(
             React.Fragment,
             null,
             h(
               "div",
-              { className: "dsh-comfyui-library-list" },
+              { className: "dsh-comfyui-library-list dsh-comfyui-flow-review" },
+              source && h("div", { className: "dsh-comfyui-sheet-hint" }, [source.name, source.author, source.base, source.format].filter(Boolean).join(" \xB7 ")),
               h(
                 "div",
                 { className: "dsh-comfyui-library-result", "data-status": deps.status },
@@ -3719,17 +4346,52 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                   deps.unverified.map((item, i) => h("p", { key: i }, [item.type, item.input, item.reason].filter(Boolean).join(" \xB7 ")))
                 ) : null
               ),
+              nodeTypes.length > 0 && h(
+                "details",
+                null,
+                h("summary", null, `${t("flowNodeTypes")} (${nodeTypes.length})`),
+                h("div", { className: "dsh-comfyui-flow-types" }, nodeTypes.map((type) => h("span", { key: type }, type)))
+              ),
               h("p", { className: "dsh-comfyui-sheet-hint" }, t(selection.canvas || !entry.workflow ? "canvasHint" : "reviewHint"))
             ),
             h(
               "div",
-              { className: "dsh-comfyui-library-row" },
+              { className: "dsh-comfyui-flow-actions" },
               saved ? h("strong", { className: "dsh-comfyui-sheet-saved", role: "status" }, t("savedWorkflow"), ` \xB7 workflows/${saved}.json`) : null,
-              h("label", { className: "dsh-comfyui-sheet-hint", htmlFor: "dsh-comfyui-filename" }, t("fileName")),
-              h("input", { id: "dsh-comfyui-filename", placeholder: t("fileName"), value: name, disabled: busy, onChange: (event) => setName(event.target.value) }),
-              libraryButton(t("saveWorkflow"), save, busy || !name.trim(), !!entry.workflow),
-              !selection.canvas && (saved || !entry.workflow) ? libraryButton(t("openCopy"), () => open(true), busy) : null,
-              selection.canvas ? null : libraryButton(t("openWorkflow"), () => open(), busy, !!saved || !entry.workflow)
+              h(
+                entry.workflow ? React.Fragment : "details",
+                null,
+                !entry.workflow && h("summary", null, t("saveWorkflow")),
+                h(
+                  "form",
+                  { className: "dsh-comfyui-library-row", onSubmit: (event) => {
+                    event.preventDefault();
+                    if (canSave) void save();
+                  } },
+                  h("label", { className: "dsh-comfyui-sheet-hint", htmlFor: "dsh-comfyui-filename" }, t("fileName")),
+                  h("input", {
+                    id: "dsh-comfyui-filename",
+                    placeholder: t("fileName"),
+                    value: name,
+                    disabled: busy,
+                    "aria-invalid": invalid,
+                    "aria-describedby": "dsh-comfyui-flow-save-hint",
+                    onChange: (event) => {
+                      setName(event.target.value);
+                      if (invalid) setError("");
+                    }
+                  }),
+                  h("button", { type: "submit", className: "dsh-comfyui-button", "data-primary": !hasFile, disabled: !canSave }, icon("save"), t("saveWorkflow"))
+                ),
+                h("span", { id: "dsh-comfyui-flow-save-hint", className: "dsh-comfyui-sheet-hint" }, t("flowSaveHint"))
+              ),
+              !selection.canvas && h(
+                "div",
+                { className: "dsh-comfyui-library-row" },
+                hasFile && h("span", { className: "dsh-comfyui-sheet-hint" }, t("flowCopyHint")),
+                hasFile && libraryButton(t("openCopy"), () => open(true), busy),
+                libraryButton(t(hasFile ? "openWorkflow" : "flowDraft"), () => open(), busy, hasFile)
+              )
             )
           )
         );
@@ -3739,7 +4401,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const invalid = error === t("duplicateWorkflow") || error === t("invalidName");
         const previous = online ? discovery.current : null;
         const [query, setQuery] = useState(previous?.query ?? "");
-        const [sort, setSort] = useState(previous?.sort ?? "Most Downloaded");
+        const [sort, setSort] = useState(previous?.sort ?? (online ? "Most Downloaded" : "name"));
+        const [filter, setFilter] = useState(previous?.filter ?? "");
         const [result, setResult] = useState(previous?.result ?? null);
         const [selection, setSelection] = useState(null);
         const [saveTarget, setSaveTarget] = useState(null);
@@ -3753,8 +4416,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const list = useRef(null);
         const scroll = useRef(previous?.scroll ?? 0);
         useLayoutEffect(() => () => {
-          if (online) discovery.current = { query, sort, result, scroll: selection ? scroll.current : list.current?.scrollTop };
-        }, [online, query, sort, result, selection]);
+          if (online) discovery.current = { query, sort, filter, result, scroll: selection ? scroll.current : list.current?.scrollTop };
+        }, [online, query, sort, filter, result, selection]);
         const trigger = useRef(null);
         const saveButton = useRef(null);
         const restoreSaveFocus = useRef(false);
@@ -3776,6 +4439,14 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           setSaveTarget(null);
           restoreSaveFocus.current = true;
         };
+        const afterSave = (name) => {
+          onSaved();
+          if (online) return;
+          setQuery("");
+          setFilter("");
+          setSavedName(name);
+          void search();
+        };
         const saveFile = (event) => {
           event.preventDefault();
           if (busy || invalid || !saveTarget.name.trim()) return;
@@ -3783,30 +4454,30 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             const { name } = saveTarget;
             const workflow = readCanvas();
             const file = await request({ action: "save", name, workflow }, signal);
-            setSavedName(file.name);
             endSave();
-            onSaved();
-            void search();
+            afterSave(file.name);
           }, "savingWorkflow");
         };
-        const search = (next = false, order = sort) => run(async (signal) => {
+        const search = (next = false, order = sort, input = query) => run(async (signal) => {
           if (online && !next) setResult(null);
-          const term2 = next ? result.query : query;
+          const term2 = next ? result.query : input.trim();
           const data = await request(online ? { action: "search", query: term2, sort: order, cursor: next ? result.nextCursor : "" } : { action: "local" }, signal);
-          setResult({ ...data, query: term2, items: next ? [...result.items, ...data.items] : data.items });
+          const combined = next ? [...result.items, ...data.items] : data.items;
+          const items2 = online ? [...new Map(combined.map((item) => [item.versionId, item])).values()] : combined;
+          setResult({ ...data, query: term2, items: items2 });
           if (!next && list.current) list.current.scrollTop = 0;
         });
         useLayoutEffect(() => {
           if (!result) void search();
         }, []);
-        const choose = (loadFiles, canvas = false) => {
+        const choose = (loadFiles, canvas = false, source = null) => {
           trigger.current = document.activeElement;
           setSavedName("");
           void run(async (signal) => {
             const files = await loadFiles(signal);
             signal.throwIfAborted();
             scroll.current = list.current?.scrollTop ?? 0;
-            setSelection({ files, canvas, named: !!canvasName });
+            setSelection({ files, canvas, named: !!canvasName, source });
           });
         };
         useLayoutEffect(() => {
@@ -3816,7 +4487,30 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, [selection]);
         const items = result?.items ?? [];
         const term = query.trim().toLowerCase();
-        const rows = online ? items : items.filter((item) => item.name.toLowerCase().includes(term));
+        const folderOf = (item) => item.name.slice(0, item.name.lastIndexOf("/") + 1);
+        const titleOf = (item) => item.name.slice(folderOf(item).length);
+        const supported = (item) => !!item.format && item.sizeKB * 1024 <= 12e6;
+        const { compare } = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
+        const folders = online ? [] : [...new Set(items.map((item) => `workflows/${folderOf(item)}`))].sort(compare);
+        const rows = online ? items.filter((item) => !filter || (filter === "preview" ? supported(item) : item.format === filter)) : items.filter((item) => (!filter || `workflows/${folderOf(item)}` === filter) && item.name.toLowerCase().includes(term)).sort((a, b) => sort === "folder" ? compare(a.name, b.name) : compare(titleOf(a), titleOf(b)) * (sort === "desc" ? -1 : 1) || compare(a.name, b.name));
+        useLayoutEffect(() => {
+          if (selection || busy || !savedName) return;
+          list.current?.querySelector("[data-recent]")?.scrollIntoView({ block: "nearest" });
+        }, [selection, busy, savedName, result]);
+        const top = () => {
+          if (list.current) list.current.scrollTop = 0;
+        };
+        const updateQuery = (value) => {
+          setQuery(value.slice(0, 120));
+          if (!online) top();
+          else if (!value && (result?.query || !result)) void search(false, sort, "");
+        };
+        const reset = () => {
+          setFilter("");
+          if (!online || !items.length) updateQuery("");
+          top();
+        };
+        const onlineError = online && error && (/Civitai HTTP 40[13]/.test(error) || !result && error === t("loginDownload") ? t("flowAccess") : /Civitai HTTP 429/.test(error) ? t("flowSlow") : error === t("offlineLibrary") || /Civitai HTTP 5|Invalid Civitai (response|results)/.test(error) ? t("flowOffline") : "");
         const pick = (file) => {
           if (file.size > 12e6) return setError(t("fileLimit"));
           choose(async (signal) => (await request({ action: "file" }, signal, file)).files);
@@ -3848,71 +4542,121 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               }),
               h("button", { type: "button", className: "dsh-comfyui-button", "data-back": true, onClick: endSave, disabled: busy }, t("confirmCancel")),
               h("button", { type: "submit", className: "dsh-comfyui-button", "data-primary": true, disabled: busy || invalid || !saveTarget.name.trim() }, icon("save"), t("saveWorkflow")),
+              !invalid && h("span", { className: "dsh-comfyui-sheet-hint dsh-comfyui-flow-note" }, t("flowSaveHint")),
               invalid && h("div", { className: "dsh-comfyui-sheet-message", id: "dsh-comfyui-save-error", role: "alert" }, error)
             ) : h(
               "form",
-              { key: "search", className: "dsh-comfyui-library-row", onSubmit: (e) => {
+              { key: "search", className: "dsh-comfyui-flow-tools", onSubmit: (e) => {
                 e.preventDefault();
-                void search();
+                if (online) void search();
               } },
-              h("input", {
-                type: "search",
-                value: query,
-                maxLength: 120,
-                placeholder: t(online ? "findOnline" : "findLocal"),
-                "aria-label": t(online ? "findOnline" : "findLocal"),
-                onChange: (e) => setQuery(e.target.value)
-              }),
-              online ? h(
-                React.Fragment,
-                null,
-                h(
+              h(
+                "div",
+                { className: "dsh-comfyui-library-row" },
+                h(SearchField, { value: query, onChange: updateQuery, placeholder: t(online ? "findOnline" : "findLocal"), t }),
+                online ? h("button", { className: "dsh-comfyui-button", type: "submit", "data-primary": true }, icon("search"), t("search")) : h("button", {
+                  className: "dsh-comfyui-button",
+                  type: "button",
+                  "data-check-canvas": true,
+                  disabled: busy,
+                  onClick: () => choose(() => [{ name: canvasName || t("title"), workflow: readCanvas() }], true)
+                }, icon("canvas"), t("checkCanvas")),
+                h(FilePicker, { label: t("selectFile"), images: false, onFile: pick, busy, primary: false }),
+                !online && h("button", {
+                  type: "button",
+                  className: "dsh-comfyui-button",
+                  "data-primary": true,
+                  "data-save-canvas": true,
+                  ref: saveButton,
+                  disabled: busy,
+                  onClick: startSave
+                }, icon("save"), t("saveCanvas"))
+              ),
+              h(
+                "div",
+                { className: "dsh-comfyui-library-row dsh-comfyui-flow-sort" },
+                h("span", { role: "status", className: "dsh-comfyui-sheet-hint" }, result && !result.warning && [
+                  online && result.query ? t("flowResults").replace("{{query}}", () => result.query) : "",
+                  `${t(online ? "flowLoaded" : "local")} ${rows.length === items.length ? items.length : `${rows.length} / ${items.length}`}`
+                ].filter(Boolean).join(" \xB7 ")),
+                (online || folders.length > 1 || filter) && h(
                   "select",
-                  { "aria-label": t("sortBy"), value: sort, onChange: (e) => {
-                    setSort(e.target.value);
-                    void search(false, e.target.value);
-                  } },
-                  ...[["Most Downloaded", "byDownloads"], ["Highest Rated", "byRating"], ["Newest", "byDate"]].map(([value, label]) => h("option", { key: value, value }, t(label)))
+                  {
+                    "aria-label": t(online ? "flowFilter" : "flowFolders"),
+                    value: filter,
+                    onChange: (e) => {
+                      setFilter(e.target.value);
+                      top();
+                    }
+                  },
+                  h("option", { value: "" }, t(online ? "flowAll" : "flowFolders")),
+                  online && h("option", { value: "preview" }, t("flowReady")),
+                  (online ? ["JSON", "ZIP"] : folders).map((value) => h("option", { key: value, value }, value))
                 ),
-                h("button", { className: "dsh-comfyui-button", type: "submit" }, icon("search"), t("search"))
-              ) : h("button", {
-                className: "dsh-comfyui-button",
-                type: "button",
-                "data-check-canvas": true,
-                disabled: busy,
-                onClick: () => choose(() => [{ name: canvasName || t("title"), workflow: readCanvas() }], true)
-              }, icon("canvas"), t("checkCanvas")),
-              h(FilePicker, { label: t("selectFile"), images: false, onFile: pick, busy, primary: online }),
-              !online && h("button", {
-                type: "button",
-                className: "dsh-comfyui-button",
-                "data-primary": true,
-                "data-save-canvas": true,
-                ref: saveButton,
-                disabled: busy,
-                onClick: () => startSave()
-              }, icon("save"), t("saveCanvas"))
+                h("select", { "aria-label": t("sortBy"), value: sort, onChange: (e) => {
+                  setSort(e.target.value);
+                  if (online) void search(false, e.target.value);
+                  else top();
+                } }, (online ? [["Most Downloaded", "byDownloads"], ["Highest Rated", "byRating"], ["Newest", "byDate"]] : [["name", "flowNameAsc"], ["desc", "flowNameDesc"], ["folder", "flowPath"]]).map(([value, label]) => h("option", { key: value, value }, t(label)))),
+                !online && h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dsh-comfyui-button",
+                    "aria-label": t("flowRefresh"),
+                    title: t("flowRefresh"),
+                    disabled: busy,
+                    onClick: () => {
+                      setFilter("");
+                      setSavedName("");
+                      void search();
+                    }
+                  },
+                  h(
+                    "svg",
+                    { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+                    h("path", { d: "M20 5v6h-6M20 11a8 8 0 1 0-1.3 5.5" })
+                  )
+                )
+              )
             ),
-            saveTarget && invalid ? null : feedback,
+            saveTarget && invalid ? null : onlineError ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, onlineError) : feedback,
             savedName && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, `${t("savedWorkflow")} \xB7 workflows/${savedName}.json`),
             result?.warning ? h("p", { className: "dsh-comfyui-sheet-hint" }, t("localWarning")) : null,
             (!result || result.warning) && !busy ? libraryButton(t("retry"), () => search()) : null,
             h(
               "div",
-              { ref: list, className: "dsh-comfyui-library-list", "data-kind": online ? "search" : "local", inert: saveTarget ? "inert" : void 0 },
-              result && !result.warning && !rows.length && !busy ? h("p", { className: "dsh-comfyui-sheet-hint" }, t(!online && !query ? "emptyLocal" : "noMatches")) : null,
+              { ref: list, className: "dsh-comfyui-library-list dsh-comfyui-flow-list", "aria-busy": busy, "data-kind": online ? "search" : "local", inert: saveTarget ? "inert" : void 0 },
+              result && !result.warning && !rows.length && !busy ? h(
+                "div",
+                { className: "dsh-comfyui-flow-empty" },
+                icon(items.length || online ? "search" : "library", 28),
+                h("span", null, t(online ? items.length ? "flowNoneLoaded" : "flowNoResults" : items.length ? "noMatches" : "emptyLocal")),
+                (filter || term || online && result.query) && libraryButton(t("flowReset"), reset)
+              ) : null,
               ...rows.map((item, index) => {
                 if (!online) return h(
                   "article",
                   { key: item.name, className: "dsh-comfyui-library-item", "data-recent": savedName === item.name ? "" : void 0 },
-                  h("div", null, h("strong", { title: item.name }, item.name)),
-                  libraryButton(t("checkFlow"), () => choose(() => [item]), busy)
+                  h("span", { className: "dsh-comfyui-art", "aria-hidden": true }, icon("canvas", 20)),
+                  h(
+                    "div",
+                    null,
+                    h("strong", { title: item.name }, titleOf(item)),
+                    h("span", { className: "dsh-comfyui-sheet-hint", title: `workflows/${item.name}.json` }, `workflows/${folderOf(item)}`)
+                  ),
+                  h("button", {
+                    type: "button",
+                    className: "dsh-comfyui-button",
+                    "aria-label": `${t("checkFlow")} ${item.name}`,
+                    disabled: busy,
+                    onClick: () => choose(() => [item])
+                  }, t("checkFlow"), icon("right", 14))
                 );
-                const supported = item.format && item.sizeKB * 1024 <= 12e6;
-                const info = [item.author, item.base, item.format];
+                const info = [item.author, item.base];
                 return h(
                   "article",
-                  { key: `${index}-${item.versionId ?? item.name}`, className: "dsh-comfyui-library-item" },
+                  { key: item.versionId ?? index, className: "dsh-comfyui-library-item" },
                   h(
                     "span",
                     { className: "dsh-comfyui-art", "aria-hidden": true },
@@ -3925,18 +4669,29 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                     "div",
                     null,
                     h("strong", { title: item.name }, item.name),
-                    h("span", { className: "dsh-comfyui-sheet-hint" }, info.filter(Boolean).join(" \xB7 ")),
-                    h("span", { className: "dsh-comfyui-sheet-hint" }, `${item.downloads.toLocaleString()} ${t("downloads")} \xB7 ${item.likes.toLocaleString()} ${t("likes")}`),
+                    h("span", { className: "dsh-comfyui-sheet-hint dsh-comfyui-flow-meta", title: info.filter(Boolean).join(" \xB7 ") }, info.filter(Boolean).join(" \xB7 ")),
+                    item.description && h(
+                      "details",
+                      { className: "dsh-comfyui-author-notes" },
+                      h("summary", { title: t("authorNotes") }, h("span", { dir: "auto" }, item.description), icon("down", 14))
+                    ),
+                    h("span", { className: "dsh-comfyui-sheet-hint" }, `${item.downloads.toLocaleString()} ${t("downloads")}`),
                     h(
                       "div",
                       { className: "dsh-comfyui-library-row" },
-                      supported ? libraryButton(t("checkFlow"), () => choose(async (signal) => (await request({ action: "download", versionId: item.versionId }, signal)).files.map((file) => ({ ...file, versionId: item.versionId }))), busy) : h("span", { className: "dsh-comfyui-sheet-hint" }, t(item.format ? "tooLarge" : "sourceOnly")),
+                      supported(item) ? h("button", {
+                        type: "button",
+                        className: "dsh-comfyui-button",
+                        "aria-label": `${t("checkFlow")} ${item.name}`,
+                        disabled: busy,
+                        onClick: () => choose(async (signal) => (await request({ action: "download", versionId: item.versionId }, signal)).files.map((file) => ({ ...file, versionId: item.versionId })), false, item)
+                      }, t("checkFlow")) : h("span", { className: "dsh-comfyui-sheet-hint" }, t(item.format ? "tooLarge" : "sourceOnly")),
                       h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, t("sourcePage"), icon("external", 14))
                     )
                   )
                 );
               }),
-              result?.nextCursor ? libraryButton(t("moreResults"), () => search(true), busy) : null
+              result?.nextCursor ? libraryButton(t("moreResults"), () => search(true), busy || query.trim() !== result.query) : null
             )
           ),
           selection ? h(WorkflowPreview, {
@@ -3946,11 +4701,116 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             onBack: () => setSelection(null),
             onOpen,
             onDraft,
-            onSaved: () => {
-              onSaved();
-              if (!online) void search();
-            }
+            onSaved: afterSave
           }) : null
+        );
+      }
+      function MediaPreview({ src, name, onClose, t, run }) {
+        const ref = useRef(null);
+        const [size, setSize] = useState("");
+        const [failed, setFailed] = useState(false);
+        const [actual, setActual] = useState(false);
+        useLayoutEffect(() => {
+          const dialog = ref.current;
+          const trigger = document.activeElement;
+          dialog.showModal();
+          dialog.querySelector("[data-media-close]")?.focus({ preventScroll: true });
+          return () => {
+            dialog.close();
+            if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+          };
+        }, []);
+        return h(
+          "dialog",
+          {
+            ref,
+            className: "dsh-comfyui-media-dialog",
+            "aria-label": `${t("mediaPreview")} \xB7 ${name}`,
+            onCancel: (event) => {
+              event.preventDefault();
+              onClose();
+            },
+            onKeyDown: (event) => {
+              if (event.key === "Escape") event.stopPropagation();
+            },
+            onClick: (event) => {
+              if (event.target === event.currentTarget) onClose();
+            }
+          },
+          h(
+            "header",
+            null,
+            h("strong", { title: name }, name),
+            size && h("span", null, size),
+            size && libraryButton(t(actual ? "mediaFit" : "mediaActual"), () => setActual(!actual)),
+            h("button", { type: "button", className: "dsh-comfyui-button", "data-media-close": "", "aria-label": t("mediaClose"), title: t("mediaClose"), onClick: onClose }, icon("clear"))
+          ),
+          failed ? h("p", { role: "alert" }, t("mediaFailed")) : h(
+            "div",
+            { className: "dsh-comfyui-media-stage", "data-actual": actual, tabIndex: actual ? 0 : -1 },
+            h("img", {
+              src,
+              alt: name,
+              onError: () => setFailed(true),
+              onLoad: (event) => setSize(`${event.currentTarget.naturalWidth} \xD7 ${event.currentTarget.naturalHeight}`)
+            })
+          ),
+          run ? h(
+            "footer",
+            null,
+            h("span", null, `${t("mediaSource")} \xB7 ${run.promptId}`),
+            run.startedAt != null && h("span", null, new Date(run.startedAt).toLocaleString()),
+            Object.entries(run.seeds ?? {}).map(([id, seed]) => seed?.field && !seed.overridden && h("code", { key: id }, `${id}.${seed.field} = ${seed.value}`)),
+            run.overrides?.map((item) => h("code", { key: `${item.nodeId}.${item.field}` }, `${item.nodeId}.${item.field} = ${JSON.stringify(item.to)}`))
+          ) : null
+        );
+      }
+      function mediaTile({ name, url, t, onPreview, kind = "image", output = false }) {
+        const image = kind === "image";
+        const label = `${t("mediaPreview")} \xB7 ${name}`;
+        const thumbnail = image ? h("img", {
+          src: `${url}&preview=webp`,
+          alt: "",
+          loading: "lazy",
+          decoding: "async",
+          // Dimensions describe the decoded preview. Read the original only when opened.
+          onLoad: (event) => {
+            const img = event.currentTarget;
+            const tile = img.closest(".dsh-comfyui-media-tile");
+            if (tile) tile.dataset.size = `${img.naturalWidth} \xD7 ${img.naturalHeight}`;
+          },
+          onError: (event) => {
+            event.currentTarget.hidden = true;
+          }
+        }) : null;
+        const fallback = h(
+          "span",
+          { className: "dsh-comfyui-media-fallback" },
+          icon(image ? "inputs" : kind === "video" ? "start" : "library", 24),
+          image ? t("mediaFailed") : `${t(kind === "video" ? "mediaVideo" : "mediaFile")} \xB7 ${name.split(".").pop().toUpperCase()}`
+        );
+        const preview = { type: "button", onClick: () => onPreview({ src: url, name }), "aria-label": label, title: label, "aria-haspopup": "dialog" };
+        return h(
+          "div",
+          { key: url, className: "dsh-comfyui-media-tile" },
+          output ? h(
+            "a",
+            {
+              className: "dsh-comfyui-media-link",
+              href: url,
+              download: name,
+              "aria-label": t("runDownload").replace("{{filename}}", () => name)
+            },
+            thumbnail,
+            fallback,
+            h(
+              "span",
+              { className: "dsh-comfyui-run-file" },
+              h("span", { title: name }, name),
+              h("span", null, t("download"))
+            )
+          ) : h("button", { ...preview, className: "dsh-comfyui-media-link" }, thumbnail, fallback, h("strong", { title: name }, name)),
+          output && image && onPreview ? h("button", { ...preview, className: "dsh-comfyui-media-zoom" }, icon("search")) : null
         );
       }
       function ResourceBrowser({ t, sessionId, images, addImage, onDraft }) {
@@ -3961,6 +4821,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const [data, setData] = useState(null);
         const [notice, setNotice] = useState("");
         const [uploads, setUploads] = useState([]);
+        const [preview, setPreview] = useState(null);
+        const [uploading, setUploading] = useState("");
         const uploaded = uploads[0];
         const results = useRef(null);
         useLayoutEffect(() => {
@@ -3992,58 +4854,46 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           setNotice("");
           if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return setError(t("imageFormat"));
           if (file.size > 20 * 1024 * 1024) return setError(t("fileLimit"));
+          setUploading(file.name);
           void run(async (signal) => {
             const requested = file.name.split(/[\\/]/).pop();
             const known = /* @__PURE__ */ new Set([...data?.items ?? [], ...uploads]);
             const { input } = await libraryRequest(sessionId, { action: "upload" }, signal, file);
             setUploads((previous) => [input, ...previous.filter((name) => name !== input)]);
             const label = input !== requested ? t("uploadCopy") : known.has(requested) ? t("uploadKept") : t("uploaded");
-            setNotice(`${label} \xB7 ${input}`);
+            setNotice(`${label} \xB7 ${input !== requested ? `${requested} \u2192 ` : ""}${input}`);
             if (!data) setData({ query, items: [], nextOffset: null });
-          });
+          }, "mediaUploading").finally(() => setUploading(""));
         };
         return h(
           React.Fragment,
           null,
           h(
             "form",
-            { className: "dsh-comfyui-library-row", onSubmit: (event) => {
+            { className: "dsh-comfyui-library-row dsh-comfyui-media-tools", onSubmit: (event) => {
               event.preventDefault();
-              void search();
+              if (!busy) void search();
             } },
             categories ? h(
               "select",
-              { value: folder, "aria-label": t("pickFolder"), onChange: (event) => {
+              { value: folder, "aria-label": t("pickFolder"), title: t("pickFolder"), onChange: (event) => {
                 void search(event.target.value);
               } },
               categories.map((name) => h("option", { key: name, value: name }, name))
             ) : null,
-            h(
-              "div",
-              { className: "dsh-comfyui-filter" },
-              h("input", {
-                type: "search",
-                value: query,
-                maxLength: 120,
-                placeholder: t("filterFiles"),
-                "aria-label": t("filterFiles"),
-                onChange: (event) => setQuery(event.target.value)
-              }),
-              (query || data?.query) && h("button", {
-                type: "button",
-                title: t("clearFilter"),
-                "aria-label": t("clearFilter"),
-                disabled: busy,
-                onClick: (event) => {
-                  event.currentTarget.previousElementSibling.focus();
-                  clear();
-                }
-              }, icon("clear", 16))
-            ),
+            h(SearchField, { value: query, placeholder: t("filterFiles"), t, onChange: (value) => {
+              setQuery(value.slice(0, 120));
+              if (!value && !uploading && data?.query) clear();
+            } }),
             h("button", { className: "dsh-comfyui-button", type: "submit", disabled: busy, "data-primary": !images }, icon("search"), t("search")),
             images ? h(FilePicker, { images, busy, label: t("uploadInput"), onFile: upload }) : null
           ),
-          feedback,
+          uploading ? h(
+            "div",
+            { className: "dsh-comfyui-media-upload", role: "status" },
+            h("progress", { "aria-label": t("mediaUploading") }),
+            h("span", null, `${t("mediaUploading")} ${uploading}`)
+          ) : feedback,
           notice ? h(
             "div",
             { role: "status", className: "dsh-comfyui-library-row" },
@@ -4055,45 +4905,74 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               libraryButton(t("showInput"), clear, busy)
             ) : null
           ) : null,
-          !busy && !data && feedback ? libraryButton(t("retry"), () => search()) : null,
+          !busy && !data && feedback ? h(
+            "div",
+            { className: "dsh-comfyui-library-row" },
+            !images && h("span", null, t("mediaUnavailable")),
+            libraryButton(t("retry"), () => search())
+          ) : null,
           data && !rows.length && !busy ? h(
             "p",
             { className: "dsh-comfyui-sheet-hint" },
-            data.query.trim() ? t("noMatches") : images ? t("emptyInputs") : [t("emptyModels"), folder ? t("emptyModelsPath").replace("{{folder}}", folder) : null].filter(Boolean).join(" ")
+            data.query.trim() ? t("noMatches") : images ? t("emptyInputs") : [t("emptyModels"), folder ? t("emptyModelsPath").replace("{{folder}}", folder) : null].filter(Boolean).join(" "),
+            !images && !data.query.trim() && h(React.Fragment, null, " ", libraryButton(t("serverRefresh"), () => search(folder)))
           ) : null,
-          !images && rows?.length ? h("p", { className: "dsh-comfyui-sheet-hint" }, t("modelAskHint")) : null,
+          !images && rows?.length ? h(
+            "p",
+            { className: "dsh-comfyui-sheet-hint" },
+            `${t("mediaInstalled")} (${data.total ?? rows.length}) \xB7 ${t("modelAskHint")}`
+          ) : null,
           h(
             "div",
-            { ref: results, className: "dsh-comfyui-library-list", "data-kind": images ? "inputs" : "models" },
-            rows?.map((name) => h(
-              "article",
-              { className: "dsh-comfyui-library-item", key: name, "data-recent": notice && name === uploaded ? "" : void 0 },
-              images ? h("img", { src: `${PANEL_URL}view?${new URLSearchParams({ type: "input", filename: name, preview: "webp" })}`, loading: "lazy", alt: "" }) : null,
-              images ? null : h("span", { className: "dsh-comfyui-art" }, icon("models", 20)),
-              h("div", null, h("strong", null, name)),
-              images ? null : libraryButton(t("askLibrary"), () => onDraft(`${t("draftModel")} ${JSON.stringify({ folder: data.folder, name })}`)),
-              images ? libraryButton(t("addImage"), () => run(() => addImage(name)), busy) : libraryButton(t("copyName"), async () => {
-                if (await copyText(name)) setNotice(`${t("copied")} \xB7 ${name}`);
-                else setError(t("copyFailed"));
-              })
-            )),
+            { ref: results, className: `dsh-comfyui-library-list ${images ? "dsh-comfyui-gallery" : "dsh-comfyui-models"}`, "data-kind": images ? "inputs" : "models" },
+            rows?.map((name) => {
+              if (images) return h(
+                "article",
+                { className: "dsh-comfyui-media-card", key: name, "data-recent": notice && name === uploaded ? "" : void 0 },
+                mediaTile({ name, url: `${PANEL_URL}view?${new URLSearchParams({ type: "input", filename: name })}`, t, onPreview: setPreview }),
+                libraryButton(t("addImage"), () => run(() => addImage(name)), busy)
+              );
+              const parts = name.split(/[\\/]/);
+              const filename = parts.pop();
+              const path = [data.folder, ...parts].join("/");
+              return h(
+                "article",
+                { className: "dsh-comfyui-model-row", key: name },
+                icon("models", 17),
+                h("div", { title: `${data.folder}/${name}` }, h("strong", null, filename), h("span", null, path)),
+                h("button", {
+                  className: "dsh-comfyui-button",
+                  type: "button",
+                  title: t("askLibrary"),
+                  "aria-label": `${t("askLibrary")} \xB7 ${filename}`,
+                  onClick: () => onDraft(`${t("draftModel")} ${JSON.stringify({ folder: data.folder, name })}`)
+                }, icon("assistant")),
+                libraryButton(t("copyName"), async () => {
+                  setNotice("");
+                  setError("");
+                  if (await copyText(name)) setNotice(`${t("copied")} \xB7 ${name}`);
+                  else setError(t("copyFailed"));
+                })
+              );
+            }),
             data?.nextOffset != null ? libraryButton(t("moreResults"), () => search(folder, true), busy) : null
-          )
+          ),
+          preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t })
         );
       }
-      function pageHeading(title, subtitle = "", actions = null) {
+      function pageHeading(title, subtitle = "", actions2 = null) {
         return h(
           "header",
           { className: "dsh-comfyui-page-head" },
           h("div", null, h("h2", null, title), subtitle ? h("p", null, subtitle) : null),
-          actions
+          actions2
         );
       }
       function LibraryPage({ page, t, sessionId, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
         const [title, hint] = {
           inputs: ["inputTitle", "inputHint"],
           models: ["modelTitle", "modelHint"],
-          civitai: ["findFlows", "discover"],
+          civitai: ["findFlows", "discoverIntro"],
           library: ["myFlows", "localFolder"]
         }[page];
         const heading = pageHeading(t(title), hint && t(hint), page === "library" ? h("button", {
@@ -4248,40 +5127,34 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           progress === "" ? null : h("span", { className: "dsh-comfyui-sheet-hint" }, progress),
           Array.isArray(run.overrides) && run.overrides.length > 0 ? h("span", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runOverrides").replace("{{fields}}", () => run.overrides.map((item) => `${item.nodeId}.${item.field}`).join(", "))) : null,
           run.error == null ? null : h("div", { className: "dsh-comfyui-sheet-message" }, run.error),
-          items.length > 0 ? h("ul", { className: "dsh-comfyui-run-images" }, items.map((item) => {
+          items.length > 0 ? h("ul", { className: "dsh-comfyui-run-images dsh-comfyui-gallery" }, items.map((item) => {
             const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: "output" })}`;
-            return h("li", { key: item.id }, h(
-              "a",
-              {
-                className: "dsh-comfyui-run-image",
-                href: url,
-                download: item.filename,
-                "aria-label": t("runDownload").replace("{{filename}}", () => item.filename)
-              },
-              item.kind === "video" ? null : h("img", { src: `${url}&preview=webp`, alt: "", loading: "lazy", onError: (event) => {
-                event.currentTarget.hidden = true;
-              } }),
-              h(
-                "span",
-                { className: "dsh-comfyui-run-file" },
-                h("span", { title: item.filename }, item.filename),
-                h("span", { className: "dsh-comfyui-sheet-hint" }, t("download"))
-              )
-            ), props.onReuse && /\.(png|jpe?g|webp)$/i.test(item.filename) ? h("button", {
-              className: "dsh-comfyui-button dsh-comfyui-reuse",
-              type: "button",
-              disabled: props.busy,
-              onClick: () => props.onReuse(item.id)
-            }, t("copyInput")) : null);
+            return h(
+              "li",
+              { key: item.id, className: "dsh-comfyui-media-card" },
+              mediaTile({ name: item.filename, url, kind: item.kind, t, output: true, onPreview: props.onPreview }),
+              props.onReuse && /\.(png|jpe?g|webp)$/i.test(item.filename) ? h("button", {
+                className: "dsh-comfyui-button dsh-comfyui-reuse",
+                type: "button",
+                disabled: props.busy,
+                onClick: () => props.onReuse(item.id)
+              }, t("copyInput")) : null
+            );
           })) : run.status === "completed" && !run.offset ? h("span", { className: "dsh-comfyui-sheet-hint" }, t("runNoImages")) : null,
           run.previousOffset == null ? null : libraryButton(t("runPrevious"), () => onMore(run.previousOffset)),
           run.nextOffset == null ? null : libraryButton(t("runMore"), () => onMore(run.nextOffset)),
-          h("code", { className: "dsh-comfyui-run-id", title: "prompt_id" }, run.promptId)
+          h(
+            "details",
+            { className: "dsh-comfyui-media-details" },
+            h("summary", null, t("mediaDetails")),
+            h("code", { className: "dsh-comfyui-run-id", title: "prompt_id" }, run.promptId)
+          )
         );
       }
       function OutputsPage({ sessionId, t, onCanvas }) {
         const { run, busy, feedback } = useLibraryTask(t);
         const sheet = useRef(null);
+        const [preview, setPreview] = useState(null);
         const [copy, setCopy] = useState(null);
         const [promptId, setPromptId] = useState("");
         const [page, setPage] = useState(null);
@@ -4340,6 +5213,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             promptId,
             readFailed,
             onCanvas,
+            onPreview: (item) => setPreview({ ...item, run: body.run }),
             onSelect: (id) => {
               setPromptId(id);
               setPage(null);
@@ -4357,7 +5231,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           "section",
           { className: "dsh-comfyui-page dsh-comfyui-run-sheet", ref: sheet, "aria-label": t("outputs") },
           pageHeading(t("outputTitle")),
-          content
+          content,
+          preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t })
         );
       }
       function ComfyPanel({ sessionId, t, compact, assistantOpen, onToggleAssistant, onDraft, panelDirtyRef, panelSessionRef, onSession }) {
@@ -5219,6 +6094,9 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             name: key,
             value: form[key],
             placeholder: t(placeholder),
+            required: key === "cwd",
+            "aria-invalid": key === "cwd" && settingsDirty && !dir ? true : void 0,
+            "aria-describedby": key === "cwd" && settingsDirty && !dir ? "dsh-comfyui-dir-error" : void 0,
             spellCheck: false,
             disabled: serviceBusy,
             onChange: (event) => editService(key, event.target.value)
@@ -5243,7 +6121,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             className: "dsh-comfyui-page dsh-comfyui-settings-sheet",
             "aria-label": t("settings")
           },
-          pageHeading(t("serverTitle")),
+          pageHeading(t("serverTitle"), "", settingsDirty && h("span", { role: "status", className: "dsh-comfyui-unsaved" }, t("serverDirty"))),
           h(
             "div",
             { className: "dsh-comfyui-server-card" },
@@ -5300,7 +6178,15 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               stage.log && h("div", null, h("code", null, stage.log))
             ),
             serviceNote?.tone === "refresh" && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, serviceNote.text),
-            service?.durable === false && h("div", { className: "dsh-comfyui-sheet-message", role: "status" }, t("serverMemory"))
+            service?.durable === false && h("div", { className: "dsh-comfyui-sheet-message", role: "status" }, t("serverMemory")),
+            (service?.pid || service?.logPath || lastSyncAt > 0) && h(
+              "details",
+              { className: "dsh-comfyui-diagnostic" },
+              h("summary", null, t("diagnostics")),
+              service?.pid ? h("div", null, "PID ", h("code", null, service.pid)) : null,
+              service?.logPath && !stage.log && h("div", null, t("serverLogPath"), " \xB7 ", h("code", null, service.logPath)),
+              lastSyncAt > 0 && h("div", null, t("canvas"), " \xB7 ", graphCounts(t, stats), ` \xB7 rev ${stats.revision} \xB7 `, syncLabel)
+            )
           ),
           editable && h(
             "div",
@@ -5314,6 +6200,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 void serviceAction("check");
               }, serviceBusy || !dir)
             ),
+            !dir && settingsDirty && h("div", { role: "alert", id: "dsh-comfyui-dir-error", className: "dsh-comfyui-sheet-message" }, t("serverRequired")),
             checkedPath?.cwd === form.cwd && h(
               "div",
               { className: "dsh-comfyui-sheet-saved", role: "status" },
@@ -5326,9 +6213,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               "details",
               { key: cpuAdvice, open: cpuAdvice ? true : void 0 },
               h("summary", null, t("serverAdvanced")),
+              h("strong", { style: { display: "block" } }, t("storagePaths")),
               hint(t("serverPathHelp")),
               pathField("inputDir", "serverInputDir", "serverInputDirHint"),
               pathField("outputDir", "serverOutputDir", "serverOutputDirHint"),
+              h("strong", { style: { display: "block" } }, t("processor")),
               checkField("cpuMode", "serverCpuMode"),
               hint(t("serverCpuModeHint"))
             ),
@@ -5341,7 +6230,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               h(
                 "div",
                 { className: "dsh-comfyui-library-row" },
-                settingsDirty && nextStart !== "serverNext" && hint(t("serverDirty")),
                 settingsDirty && libraryButton(t("serverUndo"), () => {
                   setServiceEdits({});
                   setServiceNote(null);
@@ -5365,6 +6253,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           null,
           h(TopBar, {
             stats,
+            settingsDirty,
+            syncAlert: !editingWindow ? t("viewOnly") : status === "syncing" ? t("syncPending") : "",
             syncLabel,
             syncAt: lastSyncAt,
             runText,
@@ -5866,24 +6756,20 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }
         return images;
       }
-      function dockToolText(value) {
-        const text = typeof value === "string" ? value.trim() : "";
-        return text.length > 800 ? text.slice(0, 800) + "\u2026" : text;
-      }
       const QUESTION_RECOMMENDED = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/iu;
       function questionRecord(value) {
         return value !== null && typeof value === "object" && !Array.isArray(value);
       }
       function parseClientQuestions(raw) {
-        let parsed = raw;
+        let parsed2 = raw;
         if (typeof raw === "string") {
           try {
-            parsed = JSON.parse(raw);
+            parsed2 = JSON.parse(raw);
           } catch {
             return null;
           }
         }
-        const list = Array.isArray(parsed) ? parsed : questionRecord(parsed) && Array.isArray(parsed.questions) ? parsed.questions : null;
+        const list = Array.isArray(parsed2) ? parsed2 : questionRecord(parsed2) && Array.isArray(parsed2.questions) ? parsed2.questions : null;
         if (list === null || list.length === 0) return null;
         const questions = [];
         const ids = /* @__PURE__ */ new Set();
@@ -5981,12 +6867,12 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           };
         });
       }
-      function questionAnswersMatching(questions, parsed) {
-        if (!questionRecord(parsed) || !Array.isArray(parsed.answers) || parsed.answers.length !== questions.length) return null;
+      function questionAnswersMatching(questions, parsed2) {
+        if (!questionRecord(parsed2) || !Array.isArray(parsed2.answers) || parsed2.answers.length !== questions.length) return null;
         const ids = new Set(questions.map((question) => question.id));
         const used = /* @__PURE__ */ new Set();
         const answers = [];
-        for (const item of parsed.answers) {
+        for (const item of parsed2.answers) {
           if (!questionRecord(item) || typeof item.id !== "string" || !ids.has(item.id) || used.has(item.id)) return null;
           if (!Array.isArray(item.selected) || !item.selected.every((value) => typeof value === "string")) return null;
           if (item.custom !== void 0 && typeof item.custom !== "string") return null;
@@ -6093,15 +6979,15 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           return;
         }
         const text = dockText(message?.content);
-        let parsed = null;
+        let parsed2 = null;
         if (text !== "") {
           try {
-            parsed = JSON.parse(text);
+            parsed2 = JSON.parse(text);
           } catch {
-            parsed = null;
+            parsed2 = null;
           }
         }
-        if (questionRecord(parsed) && parsed.pending === true) {
+        if (questionRecord(parsed2) && parsed2.pending === true) {
           row.questionState = "continued";
           if (row.status !== "error") row.status = "done";
           delete row.result;
@@ -6109,7 +6995,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }
         const errored = data.isError === true || message?.isError === true;
         if (!errored && Array.isArray(row.questions)) {
-          const answers = questionAnswersMatching(row.questions, parsed);
+          const answers = questionAnswersMatching(row.questions, parsed2);
           if (answers !== null) {
             row.questionState = "settled";
             row.answers = answers;
@@ -6153,17 +7039,17 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               const callId = message.source.callId;
               if (typeof callId === "string") {
                 const text2 = dockText(message.content);
-                let parsed = null;
+                let parsed2 = null;
                 if (text2 !== "") {
                   try {
-                    parsed = JSON.parse(text2);
+                    parsed2 = JSON.parse(text2);
                   } catch {
-                    parsed = null;
+                    parsed2 = null;
                   }
                 }
                 rows = rows.map((item) => {
                   if (item.callId !== callId || !Array.isArray(item.questions)) return item;
-                  const answers = questionAnswersMatching(item.questions, parsed) ?? [];
+                  const answers = questionAnswersMatching(item.questions, parsed2) ?? [];
                   return {
                     ...item,
                     questionState: "settled",
@@ -6178,15 +7064,17 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             const rpcId = isUser ? message.source?.rpcId : void 0;
             remember(rpcId);
             const text = dockText(message.content);
-            if (text === "") return;
+            const images = dockImages(message.content);
+            if (text === "" && !images.length) return;
             row = { id: String(seq), role: isUser ? "user" : "assistant", text };
+            if (images.length) row.images = images;
             if (typeof rpcId === "string") row.rpcId = rpcId;
             if (isUser && typeof message.id === "string") row.messageId = message.id;
             if (!isUser && typeof data.usage?.outputTokens === "number") row.tokens = data.usage.outputTokens;
           } else if (event.type === "tool/call") {
             const name = typeof data.name === "string" && data.name.length > 0 ? data.name : "tool";
             row = { id: String(seq), role: "tool", name, text: name, status: "running" };
-            const args = dockToolText(data.arguments);
+            const args = toolDetail(data.arguments);
             if (args !== "" && !/^\{\s*\}$/u.test(args)) row.args = args;
             if (name === "ask_user_question") {
               const questions = parseClientQuestions(data.arguments);
@@ -6202,7 +7090,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             const callId = data.toolCallId ?? data.message?.toolCallId ?? data.message?.source?.callId;
             const call = calls.get(callId);
             if (call === void 0) return;
-            const result = dockToolText(dockText(data.message?.content));
+            const result = toolDetail(dockText(data.message?.content) || data.error?.message || data.message?.error?.message || "");
             const images = dockImages(data.message?.content);
             const status = data.isError === true || data.message?.isError === true ? "error" : "done";
             const duration = typeof time === "number" && typeof call.at === "number" && time >= call.at ? { durationMs: time - call.at } : {};
@@ -6468,12 +7356,17 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         void watchIdentity();
         return { refresh: poll };
       }
-      function DockImages({ images, sessionId }) {
-        const [srcs, setSrcs] = useState(() => images.map(() => ""));
+      function DockImages({ images, sessionId, t }) {
+        const [srcs, setSrcs] = useState(null);
+        const [preview, setPreview] = useState(null);
+        const [attempt, setAttempt] = useState(0);
         useEffect(() => {
           let cancelled = false;
           const session = deskRemote("session");
-          if (sessionId === null || session === null || typeof session.attachment !== "function") return void 0;
+          if (sessionId === null || session === null || typeof session.attachment !== "function") {
+            setSrcs([]);
+            return void 0;
+          }
           void Promise.all(images.map(async (attachment) => {
             try {
               const result = await session.attachment({ sessionId, attachment });
@@ -6491,15 +7384,32 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           return () => {
             cancelled = true;
           };
-        }, [images, sessionId]);
-        const shown = srcs.flatMap((src, index) => src === "" ? [] : [h("img", {
-          key: typeof images[index]?.attachmentId === "string" ? images[index].attachmentId : String(index),
-          className: "dsh-comfyui-dock-image",
-          src,
-          alt: typeof images[index]?.name === "string" ? images[index].name : ""
-        })]);
-        if (shown.length === 0) return null;
-        return h("div", { className: "dsh-comfyui-dock-images" }, shown);
+        }, [images, sessionId, attempt]);
+        if (srcs === null) return h("div", { className: "dsh-comfyui-dock-meta", role: "status" }, t("loading"));
+        const shown = srcs.flatMap((src, index) => {
+          if (!src) return [];
+          const name = images[index]?.name || `image-${index + 1}.${src.slice(11, src.indexOf(";"))}`;
+          return [h(
+            "figure",
+            { key: index },
+            h(
+              "button",
+              { type: "button", title: t("dockPreview"), "aria-label": `${t("dockPreview")} \xB7 ${name}`, onClick: () => setPreview({ src, name }) },
+              h("img", { className: "dsh-comfyui-dock-image", src, alt: name, loading: "lazy" })
+            ),
+            h("a", { href: src, download: name }, t("download"))
+          )];
+        });
+        return h(
+          "div",
+          { className: "dsh-comfyui-dock-images" },
+          shown,
+          shown.length < images.length ? h("button", { type: "button", className: "dsh-comfyui-dock-retry", onClick: () => {
+            setSrcs(null);
+            setAttempt((n) => n + 1);
+          } }, t("dockImageError"), " \xB7 ", t("retry")) : null,
+          preview ? h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }) : null
+        );
       }
       function QuestionCard({ questions, answers = null, state = "open", callId = null, sessionId = null, asked = null, t }) {
         const recorded = answers ?? (Array.isArray(asked?.review) ? asked.review : null);
@@ -6644,6 +7554,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       }
       function DockRow({ row, t, sessionId = null, asked = null }) {
         const [expanded, setExpanded] = useState(false);
+        const [preview, setPreview] = useState(null);
+        const images = row.images?.length ? h(DockImages, { images: row.images, sessionId, t }) : null;
         if (row.role === "turn") {
           const label = dockTurnLabels.get(row.status);
           return h(
@@ -6665,43 +7577,58 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           });
         }
         if (row.role === "tool") {
-          const status = row.status === "error" ? t("toolFailed") : row.status === "done" ? t("toolDone") : t("toolRunning");
-          const timing = typeof row.durationMs === "number" ? " \xB7 " + formatDuration(row.durationMs) : "";
-          const hasDetail = typeof row.args === "string" || typeof row.result === "string";
+          const info = describeTool(row, t);
+          const status = t(info.status === "error" ? "toolFailed" : info.status === "done" ? "toolDone" : "toolRunning");
+          const timing = typeof row.durationMs === "number" ? formatDuration(row.durationMs) : "";
           return h(
             "div",
             { className: "dsh-comfyui-dock-row", "data-role": "tool" },
             h(
               "div",
-              { className: "dsh-comfyui-dock-card", "data-status": row.status ?? "running" },
+              { className: "dsh-comfyui-dock-card", "data-status": info.status },
               h(
                 "button",
                 {
                   type: "button",
                   className: "dsh-comfyui-dock-card-head",
-                  disabled: !hasDetail,
+                  title: `${info.label} \xB7 ${status} \xB7 ${t("dockDetails")}`,
                   "aria-expanded": expanded,
                   onClick: () => setExpanded((value) => !value)
                 },
-                h("span", { className: "dsh-comfyui-dock-card-mark", "aria-hidden": "true" }, hasDetail ? icon(expanded ? "down" : "right", 14) : "\xB7"),
-                h("span", { className: "dsh-comfyui-dock-card-name" }, typeof row.name === "string" ? row.name : row.text),
-                h("span", { className: "dsh-comfyui-dock-card-status" }, status + timing)
+                h("span", { className: "dsh-comfyui-dock-card-mark", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
+                h("span", { className: "dsh-comfyui-dock-card-name" }, info.label),
+                h("span", { className: "dsh-comfyui-dock-card-status", "aria-label": status }, info.status === "running" ? status : timing)
               ),
-              Array.isArray(row.images) && row.images.length > 0 ? h(DockImages, { images: row.images, sessionId }) : null,
+              images,
+              info.changes.length ? h(
+                "div",
+                { className: "dsh-comfyui-dock-diff" },
+                t("dockOverrides"),
+                info.changes.slice(0, expanded ? void 0 : 3).map((change, index) => h(
+                  "div",
+                  { key: index },
+                  h("code", null, `#${change.nodeId} ${change.field}`),
+                  " ",
+                  h("del", null, JSON.stringify(change.from)),
+                  " \u2192 ",
+                  h("ins", null, JSON.stringify(change.to))
+                ))
+              ) : null,
               expanded ? h(
                 "div",
                 { className: "dsh-comfyui-dock-card-body" },
+                h("div", { className: "dsh-comfyui-dock-card-block" }, h("span", { className: "dsh-comfyui-dock-card-label" }, t("dockTool")), " ", h("code", null, row.name ?? row.text), " \xB7 ", status),
                 typeof row.args === "string" ? h(
                   "div",
                   { className: "dsh-comfyui-dock-card-block" },
                   h("span", { className: "dsh-comfyui-dock-card-label" }, t("toolArgs")),
-                  h("pre", { className: "dsh-comfyui-dock-card-pre" }, row.args)
+                  h("pre", { className: "dsh-comfyui-dock-card-pre" }, prettyDetail(row.args))
                 ) : null,
                 typeof row.result === "string" ? h(
                   "div",
                   { className: "dsh-comfyui-dock-card-block" },
-                  h("span", { className: "dsh-comfyui-dock-card-label" }, t("toolResult")),
-                  h("pre", { className: "dsh-comfyui-dock-card-pre" }, row.result)
+                  h("span", { className: "dsh-comfyui-dock-card-label" }, t(info.status === "error" ? "dockError" : "toolResult")),
+                  h("pre", { className: "dsh-comfyui-dock-card-pre" }, prettyDetail(row.result))
                 ) : null
               ) : null
             )
@@ -6712,7 +7639,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         return h(
           "div",
           { className: "dsh-comfyui-dock-row", "data-role": row.role, "data-status": row.status },
-          h("div", { className: "dsh-comfyui-dock-msg" }, renderMarkdown(row.text, t)),
+          h("div", { className: "dsh-comfyui-dock-msg", onClick: (event) => {
+            const image = event.target;
+            if (image.matches?.("img.dsh-comfyui-md-image")) setPreview({ src: image.src, name: image.alt });
+          } }, row.text ? renderMarkdown(row.text, t) : null, images),
+          preview ? h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }) : null,
           h(
             "div",
             { className: "dsh-comfyui-dock-meta" },
@@ -6724,6 +7655,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           )
         );
       }
+      const TranscriptRow = typeof React.memo === "function" ? React.memo(DockRow) : DockRow;
       function isComposingKey(event) {
         return event.isComposing === true || event.keyCode === 229;
       }
@@ -6731,6 +7663,13 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false));
         const [pending, setPending] = useState([]);
         const [draft, setDraft] = useState(carry?.text ?? "");
+        const [attachment, setAttachment] = useState(null);
+        const [attaching, setAttaching] = useState(false);
+        const fileRef = useRef(null);
+        const [stopping, setStopping] = useState(false);
+        const [canStop, setCanStop] = useState(false);
+        const contentRef = useRef(null);
+        const following = useRef(true);
         const [otherSession, setOtherSession] = useState(null);
         const [busy, setBusy] = useState(false);
         const [error, setError] = useState(carry === null ? null : { message: carry.message, text: "" });
@@ -6819,7 +7758,7 @@ ${text}` : text);
               return false;
             }
             if (busy) return false;
-            if (draft.trim() || panelDirtyRef.current?.()) {
+            if (draft.trim() || attachment || attaching || panelDirtyRef.current?.()) {
               setOtherSession(id);
               return false;
             }
@@ -6829,14 +7768,21 @@ ${text}` : text);
           return () => {
             followRef.current = null;
           };
-        }, [busy, draft, followRef, onSession, panelDirtyRef, sessionId]);
+        }, [busy, draft, attachment, attaching, followRef, onSession, panelDirtyRef, sessionId]);
         if (boundSession !== sessionId) {
           const previous = boundSession;
           setOtherSession(null);
           setBoundSession(sessionId);
           epoch.current += 1;
           held.current = { model: null, preset: null };
+          setAttaching(false);
+          setStopping(false);
+          setOptions(null);
+          setNote(null);
+          setQuestionLive(null);
+          following.current = true;
           if (previous !== null) {
+            setAttachment(null);
             setView(dockView(createDockHistory().read(), null, false));
             setPending(() => []);
             setBusy(false);
@@ -6890,17 +7836,36 @@ ${text}` : text);
           setPending((current) => current.some((item) => !pendingVisible(item)) ? current.filter(pendingVisible) : current);
         }, [view]);
         const thinking = !view.reconnecting && view.running && questionLive == null;
+        const workingTool = view.rows.at(-1)?.status === "running";
         useEffect(() => {
+          if (view.running) setCanStop(typeof deskRemote("session")?.cancel === "function");
+          else setCanStop(false);
+        }, [view.running, sessionId, open, view.reconnecting]);
+        useLayoutEffect(() => {
           const log = logRef.current;
-          if (log === null || !open || !stick) return;
-          log.scrollTop = log.scrollHeight;
-        }, [view, pending, open, stick]);
+          if (!log || !open || !stick) return void 0;
+          const followBottom = () => {
+            if (following.current) log.scrollTop = log.scrollHeight;
+          };
+          followBottom();
+          if (typeof ResizeObserver === "undefined") return void 0;
+          const observer = new ResizeObserver(followBottom);
+          observer.observe(log);
+          observer.observe(contentRef.current);
+          return () => observer.disconnect();
+        }, [open, stick, sessionId]);
+        useLayoutEffect(() => {
+          const log = logRef.current;
+          if (log && following.current) log.scrollTop = log.scrollHeight;
+        }, [view, pending, questionLive]);
         const onScroll = (event) => {
           const log = event.currentTarget;
-          setStick(log.scrollHeight - log.scrollTop - log.clientHeight < 64);
+          following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+          setStick(following.current);
         };
         const jumpToLatest = () => {
           const log = logRef.current;
+          following.current = true;
           if (log !== null) log.scrollTop = log.scrollHeight;
           setStick(true);
         };
@@ -6932,7 +7897,7 @@ ${text}` : text);
             if (outcome !== null) setNote(outcome);
             else {
               setError({ message: result?.error?.message ?? t("commandFailed"), text: message });
-              if (retry) setDraft(message);
+              setDraft((value) => value || message);
             }
             void follow.current?.refresh();
             return;
@@ -6945,9 +7910,13 @@ ${text}` : text);
           };
           setBusy(true);
           setError(null);
+          following.current = true;
           setStick(true);
           setPending((current2) => [...current2, { id, text: message, accepted: false }]);
-          if (!retry) setDraft("");
+          if (!retry) {
+            setDraft("");
+            setAttachment(null);
+          } else setDraft((value) => value.trim() === message ? "" : value);
           try {
             const response = await fetch(DESK_CHAT_URL, {
               method: "POST",
@@ -6985,6 +7954,7 @@ ${text}` : text);
           }
         };
         const loadOptions = useCallback(async () => {
+          const generation = epoch.current;
           const session = deskRemote("session");
           const models = deskRemote("models");
           const presets = deskRemote("permissionPresets");
@@ -6993,6 +7963,7 @@ ${text}` : text);
           const presetCatalog = presets === null ? null : await remoteCall(() => presets.catalog());
           const listed = sessionId === null || commands === null ? null : await remoteCall(() => commands.list(sessionId));
           const projected = session === null || sessionId === null ? null : await remoteCall(() => session.projections({ sessionId }));
+          if (generation !== epoch.current) return;
           const values = projected?.ok === true && projected.value?.kind === "sequenced" ? projected.value.values : null;
           const projectedModel = values?.modelSelection;
           let model = projectedModel !== null && typeof projectedModel === "object" && typeof projectedModel.provider === "string" ? projectedModel : catalog?.ok === true ? catalog.value?.default ?? null : null;
@@ -7222,11 +8193,56 @@ ${text}` : text);
         }, [loadOptions, sessionId]);
         const send = (event) => {
           event.preventDefault();
-          void admit(draft.trim());
+          if (attaching || busy) return;
+          if (attachment && draft.trimStart().startsWith("/")) {
+            setError({ message: t("dockCommandFile"), text: "" });
+            return;
+          }
+          const line = [draft.trim(), attachment?.body].filter(Boolean).join("\n\n");
+          if (line.length > 4e3) {
+            setError({ message: t("dockLimit"), text: "" });
+            return;
+          }
+          void admit(line, error?.text === line ? { requestId: error.requestId } : {});
+        };
+        const attach = async (file) => {
+          if (!file || attaching || busy) return;
+          const generation = epoch.current;
+          setAttaching(true);
+          try {
+            if (!/\.(?:txt|md|json)$/iu.test(file.name)) throw new Error(t("dockAttachmentError"));
+            if (file.size > 16e3) throw new Error(t("dockLimit"));
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+            if (!text.trim() || text.includes("\0")) throw new Error(t("dockAttachmentError"));
+            const fence = "`".repeat(Math.max(3, ...Array.from(text.matchAll(/`+/gu), (match) => match[0].length + 1)));
+            const body = `[${file.name.replace(/[\r\n]/gu, " ")}]
+${fence}
+${text}
+${fence}`;
+            if (body.length > 4e3) throw new Error(t("dockLimit"));
+            if (generation !== epoch.current) return;
+            setAttachment({ name: file.name, body });
+            setError(null);
+            inputRef.current?.focus();
+          } catch (reason) {
+            if (generation === epoch.current) setError({ message: reason instanceof Error && reason.message === t("dockLimit") ? reason.message : t("dockAttachmentError"), text: "" });
+          } finally {
+            if (generation === epoch.current) setAttaching(false);
+          }
+        };
+        const stopResponse = async () => {
+          if (!sessionId || stopping) return;
+          const generation = epoch.current;
+          setStopping(true);
+          const reply = await remoteCall(() => deskRemote("session")?.cancel({ sessionId }));
+          if (generation !== epoch.current) return;
+          setStopping(false);
+          if (reply?.ok !== true) setNote({ tone: "error", text: reply?.error?.message || t("dockStopFailed") });
+          void follow.current?.refresh();
         };
         const startNew = () => {
           if (busy) return;
-          if ((draft.trim() || panelDirtyRef.current?.()) && !window.confirm(t("assistantNewConfirm"))) return;
+          if ((draft.trim() || attachment || attaching || panelDirtyRef.current?.()) && !window.confirm(t("assistantNewConfirm"))) return;
           const generation = epoch.current;
           setBusy(true);
           setError(null);
@@ -7282,7 +8298,9 @@ ${text}` : text);
         const badge = view.reconnecting ? "assistantReconnecting" : waiting ? "questionOpen" : thinking ? "assistantWorking" : view.queue.length > 0 ? "assistantQueued" : null;
         const leading = draft.trimStart();
         const slashQuery = leading.startsWith("/") && !/^\/\S*\s/u.test(leading) ? leading.slice(1) : null;
-        const slashOpen = slashQuery !== null && !slashDismissed;
+        const slashOpen = slashQuery !== null && !slashDismissed && !attachment;
+        const title = !view.truncated && view.rows.find((row) => row.role === "user" && row.text)?.text.split("\n")[0].slice(0, 100) || t("assistant");
+        const askedRow = questionRowFor(shown, questionLive);
         const slashSections = slashOpen ? slashMenu(options?.commands, slashQuery, t) : [];
         const slashRows = slashSections.flatMap((section) => section.rows);
         const active = slashRows.length === 0 ? 0 : Math.min(slashIndex, slashRows.length - 1);
@@ -7318,7 +8336,7 @@ ${text}` : text);
             h(
               "div",
               { className: "dsh-comfyui-dock-title" },
-              h("strong", null, t("assistant")),
+              h("strong", { title, "aria-label": `${t("assistant")} \xB7 ${title}` }, title),
               badge === null ? null : h("span", { className: "dsh-comfyui-dock-badge", role: "status" }, t(badge))
             ),
             h("button", {
@@ -7330,36 +8348,42 @@ ${text}` : text);
           ),
           open ? h(
             "div",
-            { className: "dsh-comfyui-dock-log", ref: logRef, onScroll },
-            view.truncated && shown.length > 0 ? h("p", { className: "dsh-comfyui-dock-truncated" }, t("truncated")) : null,
-            shown.map((row) => h(DockRow, {
-              key: row.id,
-              row,
-              t,
-              sessionId,
-              asked: questionTick >= 0 && questionRowFor(shown, questionLive)?.id === row.id ? questionLive : null
-            })),
-            questionLive && questionRowFor(shown, questionLive) == null ? h(QuestionCard, {
-              key: questionLive.key ?? questionLive.callId ?? "live-question",
-              questions: questionLive.questions,
-              state: questionLive.snapshot?.().state === "continued" ? "continued" : "open",
-              callId: questionLive.callId ?? null,
-              sessionId,
-              asked: questionLive,
-              t
-            }) : null,
-            thinking && view.live === "" ? h(
+            { className: "dsh-comfyui-dock-log", ref: logRef, onScroll, tabIndex: 0, "aria-label": t("assistant") },
+            h(
               "div",
-              { className: "dsh-comfyui-dock-row", "data-role": "assistant", "data-thinking": "true" },
-              h(
+              { ref: contentRef, className: "dsh-comfyui-dock-content" },
+              !shown.length && !badge ? h("p", { className: "dsh-comfyui-dock-empty" }, t("dockEmpty")) : null,
+              view.truncated && shown.length > 0 ? h("p", { className: "dsh-comfyui-dock-truncated" }, t("truncated")) : null,
+              shown.map((row) => h(TranscriptRow, {
+                key: `${sessionId}:${row.id}`,
+                row,
+                t,
+                sessionId,
+                asked: askedRow?.id === row.id ? questionLive : null,
+                questionTick: askedRow?.id === row.id ? questionTick : 0
+              })),
+              questionLive && askedRow == null ? h(QuestionCard, {
+                key: questionLive.key ?? questionLive.callId ?? "live-question",
+                questions: questionLive.questions,
+                state: questionLive.snapshot?.().state === "continued" ? "continued" : "open",
+                callId: questionLive.callId ?? null,
+                sessionId,
+                asked: questionLive,
+                t
+              }) : null,
+              thinking && !workingTool && view.live === "" ? h(
                 "div",
-                { className: "dsh-comfyui-thinking" },
-                h("span", { className: "dsh-comfyui-thinking-dot" }),
-                h("span", { className: "dsh-comfyui-thinking-dot" }),
-                h("span", { className: "dsh-comfyui-thinking-dot" }),
-                h("span", { className: "dsh-comfyui-thinking-label" }, t("assistantThinking"))
-              )
-            ) : null
+                { className: "dsh-comfyui-dock-row", "data-role": "assistant", "data-thinking": "true" },
+                h(
+                  "div",
+                  { className: "dsh-comfyui-thinking" },
+                  h("span", { className: "dsh-comfyui-thinking-dot" }),
+                  h("span", { className: "dsh-comfyui-thinking-dot" }),
+                  h("span", { className: "dsh-comfyui-thinking-dot" }),
+                  h("span", { className: "dsh-comfyui-thinking-label" }, t("assistantThinking"))
+                )
+              ) : null
+            )
           ) : null,
           open ? h("button", {
             type: "button",
@@ -7379,8 +8403,9 @@ ${text}` : text);
           open && note !== null ? h("div", { className: "dsh-comfyui-dock-note", "data-tone": note.tone }, note.text) : null,
           open && displayedError !== null ? h(
             "div",
-            { className: "dsh-comfyui-dock-error" },
+            { className: "dsh-comfyui-dock-error", role: "alert" },
             h("span", { className: "dsh-comfyui-dock-error-text" }, displayedError.message),
+            h("button", { type: "button", className: "dsh-comfyui-dock-action", "aria-label": t("dockDismiss"), onClick: () => setError(null) }, icon("clear", 14)),
             displayedError.text.length > 0 && !busy ? h("button", {
               type: "button",
               className: "dsh-comfyui-dock-retry",
@@ -7417,11 +8442,30 @@ ${text}` : text);
               }
             }, typeof options?.model?.model === "string" ? options.model.model : t("model"))
           ) : null,
+          open && attachment ? h(
+            "div",
+            { className: "dsh-comfyui-dock-file" },
+            h("span", null, attachment.name),
+            h("button", { type: "button", "aria-label": t("dockRemove"), className: "dsh-comfyui-dock-action", onClick: () => setAttachment(null) }, icon("clear", 14))
+          ) : null,
           open ? h(
             "form",
             { className: "dsh-comfyui-dock-form", onSubmit: send },
+            h("input", { type: "file", hidden: true, ref: fileRef, accept: ".txt,.md,.json", onChange: (event) => {
+              void attach(event.target.files?.[0]);
+              event.target.value = "";
+            } }),
+            h("button", {
+              type: "button",
+              className: "dsh-comfyui-dock-attach",
+              "aria-label": t("dockAttach"),
+              title: t("dockAttach"),
+              disabled: attaching || busy || !!attachment,
+              onClick: () => fileRef.current?.click()
+            }, icon("upload", 16)),
             h("textarea", {
               ref: inputRef,
+              title: t("dockSendHint"),
               className: "dsh-comfyui-dock-input",
               rows: 1,
               value: draft,
@@ -7455,10 +8499,18 @@ ${text}` : text);
                 }
               }
             }),
-            h("button", {
+            canStop && view.running && !draft.trim() && !attachment ? h("button", {
+              type: "button",
+              className: "dsh-comfyui-send",
+              "data-stop": true,
+              disabled: stopping,
+              onClick: stopResponse,
+              title: t("dockStop"),
+              "aria-label": t("dockStop")
+            }, icon("stop", 16)) : h("button", {
               className: "dsh-comfyui-send",
               type: "submit",
-              disabled: busy || draft.trim() === "",
+              disabled: busy || attaching || !draft.trim() && !attachment,
               "aria-label": busy ? t("assistantSending") : t("assistantSend")
             }, icon("send", 17)),
             slashOpen ? h(

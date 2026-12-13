@@ -27,6 +27,10 @@ the version bump.
 
 ### Changed
 
+- The workbench uses a flatter top bar. Workflow name, revision, and sync time open from the title; server status stays visible. Resource pages and the Assistant share the same spacing, type, and controls.
+- **Discover** cards show the Civitai author’s description under the cover: two lines by default, and the full text when expanded. HTML is removed before display. `comfyui_library` search results omit that text.
+- **Inputs** uses **Add to canvas** for the LoadImage action. Thumbnails open a larger preview.
+
 - Removed the **Earlier DSH workflows** list from **Workflows**. Historical rows remain in DSH storage and are not deleted; the panel no longer lists, previews, downloads, or copies them. The `legacy` library action is gone. Install docs now mention `npm i -g @deepseek-ai/dsh` for installing DSH itself.
 
 

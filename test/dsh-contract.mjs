@@ -328,8 +328,8 @@ try {
   assert.equal(libraryResponse.status, 200)
   const libraryBody = await libraryResponse.json()
   assert.deepEqual(libraryBody.items, [{ name: 'contract' }])
-  assert.deepEqual(libraryBody.legacy, [])
-  assert.equal(libraryBody.legacyWarning, undefined)
+  assert.equal('legacy' in libraryBody, false)
+  assert.equal('legacyWarning' in libraryBody, false)
   const previewResponse = await post('/api/comfyui/library', {
     action: 'preview', sessionId: SESSION_ID, name: 'contract',
   })
@@ -610,12 +610,18 @@ try {
   const claimPoll = post('/api/comfyui/commands/poll', { sessionId: SESSION_ID, timeoutMs: 1000 })
   await new Promise(resolve => setImmediate(resolve))
   const claimedEdit = callTool('comfyui_edit', { operations: [{ op: 'remove_node', id: 1 }] }, 'contract-edit-unload')
-  const rejectedEdit = assert.rejects(claimedEdit, /unloaded after the panel took the command/)
-  assert.ok((await (await claimPoll).json()).command?.id)
+  const claimed = (await (await claimPoll).json()).command
+  assert.ok(claimed?.id)
   const parked = post('/api/comfyui/commands/poll', { sessionId: SESSION_ID, timeoutMs: 25000 })
   await new Promise(resolve => setImmediate(resolve))
   await pluginFiber.dispose()
-  await rejectedEdit
+  const unloaded = toolJson(await claimedEdit)
+  assert.equal(unloaded.id, claimed.id)
+  assert.equal(unloaded.sessionId, SESSION_ID)
+  assert.equal(unloaded.ok, false)
+  assert.equal(unloaded.state, 'unknown')
+  assert.equal(unloaded.retryable, false)
+  assert.match(unloaded.error, /unloaded after the panel took the command/)
   assert.equal((await (await parked).json()).command, null, 'unload releases delivered fetches')
   assert.deepEqual(ctx.tools.schemas(agent).map(tool => tool.name), [])
 

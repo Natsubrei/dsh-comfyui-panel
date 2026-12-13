@@ -26,6 +26,15 @@ import {
   unacceptedReceipts,
   flushCommandReceipts,
 } from './bridge/index.js'
+import { describeTool, prettyDetail, toolDetail } from './assistant/tools.js'
+
+import { layoutStyles } from './styles/layout.js'
+import { resourcesStyles } from './styles/resources.js'
+import { conversationStyles } from './styles/conversation.js'
+import { workbenchStyles } from './styles/workbench.js'
+import { mediaStyles } from './styles/media.js'
+import { workflowStyles } from './styles/workflows.js'
+import { assistantStyles } from './styles/assistant.js'
 
 window.__ModuleLoader__.load({
   id: 'dsh-comfyui-panel',
@@ -74,8 +83,18 @@ window.__ModuleLoader__.load({
       askLibrary: 'Ask Assistant', draftCheck: 'Help me check these workflow dependencies against my installed models. Suggest alternatives before making changes.',
       draftModel: 'Use this installed model in the current workflow', sourceOnly: 'Open the source for other formats', tooLarge: 'Over 12 MB',
       canvas: 'Canvas', discoverNav: 'Discover', myFlows: 'My workflows', findFlows: 'Discover workflows', checkTitle: 'Workflow preview',
+      flowNameAsc: 'Name A–Z', flowNameDesc: 'Name Z–A', flowPath: 'Folder', flowFolders: 'All folders',
+      flowLoaded: 'Loaded', flowAll: 'All formats', flowReady: 'Previewable', flowFilter: 'Filter loaded workflows',
+      flowResults: 'Results for “{{query}}”', flowReset: 'Reset filters', flowRefresh: 'Refresh workflows',
+      flowNoResults: 'No workflows found. Try fewer keywords or a different model name.',
+      flowNoneLoaded: 'No loaded workflows match this filter.', flowAccess: 'Civitai requires access. Sign in on Civitai to download the file, then import it here.',
+      flowOffline: 'Could not reach Civitai. Retry or import a local file.', flowSlow: 'Civitai is limiting requests. Please try again later.',
+      flowSaveHint: 'Choose a new name. Existing files are never overwritten.', flowDraft: 'Open as draft',
+      flowCopyHint: 'Open a copy to edit in a separate tab without changing the saved file.', flowNodeTypes: 'Node types',
       inputTitle: 'Input images', outputTitle: 'Run outputs', modelTitle: 'Installed models', serverTitle: 'Server settings',
       directories: 'Startup settings', serverControls: 'Connection',
+      graphDetails: 'Workflow details', diagnostics: 'Diagnostics', storagePaths: 'Asset folders',
+      serverLogPath: 'Log file', processor: 'Processing', serverRequired: 'Enter a ComfyUI directory to save.',
       serverPanel: 'Panel managed', serverAttached: 'Adopted local process', serverProfile: 'Managed by profile',
       serverRemote: 'Connection only', serverRemoteHint: 'Manage this server where it runs. Local process controls are unavailable for this address.',
       serverProfileHint: 'The DSH profile controls startup. Edit supervise in the profile to change the command or startup options.',
@@ -94,11 +113,16 @@ window.__ModuleLoader__.load({
       serverRefreshed: 'Status refreshed', serverCheckFailed: 'Could not verify the startup settings',
       exploreCivitai: 'Explore Civitai', canvasHint: 'Checks node types and supported model loaders. A successful check does not guarantee a run.',
       local: 'Workflows', discover: 'Civitai', inputs: 'Inputs', outputs: 'Outputs', models: 'Models',
+      discoverIntro: 'Explore public workflows from Civitai. Read the author’s notes and check dependencies before opening a workflow.',
+      authorNotes: 'Author’s description',
       findLocal: 'Filter workflows', findOnline: 'Search Civitai workflows', search: 'Search', filterFiles: 'Filter filenames',
       selectFile: 'Import JSON / ZIP', uploadInput: 'Upload image', checkCanvas: 'Check current canvas',
       fileLimit: 'Choose a workflow up to 12 MB or an input image up to 20 MB.',
       workflowChanged: 'The file changed after preview. Review the updated workflow before opening it.',
       imageFormat: 'Choose a PNG, JPEG or WebP image.',
+      mediaPreview: 'Preview', mediaClose: 'Close preview', mediaFailed: 'Preview unavailable', mediaVideo: 'Video', mediaFile: 'File',
+      mediaUploading: 'Uploading image…', mediaDetails: 'Run details', mediaSource: 'Run', mediaInstalled: 'Installed',
+      mediaUnavailable: 'Cannot read the model list.', mediaActual: 'Actual size', mediaFit: 'Fit to window',
       emptyModels: 'No models installed in this category.', emptyModelsPath: 'Expected under models/{{folder}} on the connected ComfyUI.',
       emptyLocal: 'No files in workflows/ yet. Save the current canvas or import a workflow.',
       saveCanvas: 'Save current canvas', clearFilter: 'Clear filter', uploaded: 'Uploaded', uploadKept: 'Existing image kept', uploadCopy: 'Saved as a copy', showInput: 'Show upload',
@@ -118,7 +142,7 @@ window.__ModuleLoader__.load({
       duplicateWorkflow: 'A file with that name already exists. Choose a different name.', loginDownload: 'This download needs access. Set CIVITAI_API_KEY in DSH or use Source and import the downloaded file.',
       offlineLibrary: 'Server unavailable. Check the connection and retry.', invalidGraph: 'Select a ComfyUI UI workflow JSON, or a ZIP containing one.',
       localWarning: 'Could not read the workflow directory. Check the ComfyUI connection.',
-      copyInput: 'Copy to inputs', copiedInput: 'Available in Inputs', addImage: 'Add LoadImage', copyName: 'Copy name', pickFolder: 'Model category',
+      copyInput: 'Copy to inputs', copiedInput: 'Available in Inputs', addImage: 'Add to canvas', copyName: 'Copy name', pickFolder: 'Model category',
       inputHint: 'Add a LoadImage node to the canvas with the selected image.', modelHint: 'Installed on the connected ComfyUI server.', modelAskHint: 'Ask Assistant adds the name to your draft.',
       copyFailed: 'Could not copy. Select the filename to copy it manually.', editorNeeded: 'Wait for the ComfyUI editor to connect.',
       tabFailed: 'Could not verify the new tab. Check the canvas before retrying.',
@@ -215,6 +239,25 @@ window.__ModuleLoader__.load({
       assistant: 'Assistant',
       assistantResize: 'Resize assistant sidebar',
       assistantNew: 'New session',
+      dockStop: 'Stop assistant response', dockStopFailed: 'Could not stop the response. Try again.',
+      dockDismiss: 'Dismiss', dockPreview: 'Preview image', dockImageError: 'Image unavailable',
+      dockAttach: 'Attach text, Markdown or JSON · upload images in Inputs', dockRemove: 'Remove attachment', dockAttachmentError: 'Choose a non-empty UTF-8 text, Markdown or JSON file. Upload images in Inputs.',
+      dockLimit: 'Message and attachments must fit within 4,000 characters.', dockCommandFile: 'Remove attachments before running a command.',
+      dockTool: 'Tool', dockOverrides: 'Temporary changes', dockError: 'Error', dockDetails: 'Details',
+      dockEmpty: 'Ask about your workflow or describe a change.', dockSendHint: 'Enter to send · Shift+Enter for a new line',
+      readingGraph: 'Reading workflow', readGraph: 'Read workflow', editingGraph: 'Editing workflow', editedGraph: 'Updated workflow',
+      editedNodes: 'Edited nodes · {{n}}', appliedChanges: 'Applied changes · {{n}}', editFailed: 'Edit failed',
+      editPartial: 'Some edits failed', editRestored: 'Edit failed · workflow restored', editRestoreFailed: 'Edit and restore failed',
+      editSyncFailed: 'Could not sync edits', unknownOutcome: 'Outcome unknown · check before retrying',
+      generatingImage: 'Generating image', runReturned: 'Generation request processed', imageQueued: 'Generation queued',
+      imageComplete: 'Image generation complete', runStopped: 'Generation cancelled', runWaitExpired: 'Wait timed out · check progress',
+      checkingRun: 'Checking progress', checkedRun: 'Checked progress', readingOutputs: 'Reading outputs', readOutputs: 'Read outputs',
+      takingShot: 'Capturing canvas', tookShot: 'Captured canvas', readingNodes: 'Reading node details', readNodes: 'Read node details',
+      cancellingRun: 'Requesting cancellation', cancelReturned: 'Cancellation request processed',
+      savingGraph: 'Saving workflow', savedGraph: 'Saved workflow', openingGraph: 'Opening workflow', openedGraph: 'Opened workflow',
+      listingGraphs: 'Listing workflows', listedGraphs: 'Listed workflows', checkingGraph: 'Checking workflow', checkedGraph: 'Checked workflow',
+      switchingGraph: 'Switching workflow', switchedGraph: 'Switched workflow', closingGraph: 'Closing workflow', closedGraph: 'Closed workflow',
+      exportingGraph: 'Exporting workflow', exportedGraph: 'Exported workflow', importingGraph: 'Importing workflow', importedGraph: 'Imported workflow',
       assistantNewConfirm: 'A new session opens a blank canvas tab and a new conversation. The current tab stays open. An unsent message is cleared. Continue?',
       assistantPlaceholder: 'Say what to change',
       assistantSend: 'Send',
@@ -296,8 +339,18 @@ window.__ModuleLoader__.load({
       askLibrary: '询问助手', draftCheck: '帮我核对这些工作流依赖和本机模型，先建议替代方案，暂时不要修改。',
       draftModel: '在当前工作流中使用这个已安装的模型', sourceOnly: '其他格式，请前往原页', tooLarge: '超过 12 MB',
       canvas: '画布', discoverNav: '发现', myFlows: '我的工作流', findFlows: '发现工作流', checkTitle: '工作流预检',
+      flowNameAsc: '名称升序', flowNameDesc: '名称降序', flowPath: '按文件夹', flowFolders: '全部文件夹',
+      flowLoaded: '已加载', flowAll: '全部格式', flowReady: '可预览', flowFilter: '筛选已加载的工作流',
+      flowResults: '“{{query}}”的搜索结果', flowReset: '重置筛选', flowRefresh: '刷新工作流',
+      flowNoResults: '没有找到工作流。试试更短的关键词或其他模型名称。',
+      flowNoneLoaded: '已加载的工作流中没有符合筛选条件的结果。', flowAccess: 'Civitai 需要授权。可登录 Civitai 下载文件，再从本地导入。',
+      flowOffline: '暂时无法连接 Civitai。请重试或从本地导入文件。', flowSlow: 'Civitai 请求过于频繁，请稍后重试。',
+      flowSaveHint: '请使用新名称，已有文件不会被覆盖。', flowDraft: '作为草稿打开',
+      flowCopyHint: '打开副本可在新标签中编辑，原文件保持不变。', flowNodeTypes: '节点类型',
       inputTitle: '输入图片', outputTitle: '运行输出', modelTitle: '已安装模型', serverTitle: '服务设置',
       directories: '启动配置', serverControls: '当前连接',
+      graphDetails: '工作流详情', diagnostics: '诊断信息', storagePaths: '素材目录',
+      serverLogPath: '日志文件', processor: '计算方式', serverRequired: '填写 ComfyUI 目录后即可保存。',
       serverPanel: '面板管理', serverAttached: '已接管本机进程', serverProfile: '由 profile 管理',
       serverRemote: '仅连接', serverRemoteHint: '此地址只提供连接。请在运行 ComfyUI 的机器上管理服务。',
       serverProfileHint: '启动参数由 DSH profile 管理。如需修改启动命令或选项，请编辑 profile 中的 supervise 配置。',
@@ -315,11 +368,16 @@ window.__ModuleLoader__.load({
       serverRefreshed: '状态已刷新', serverCheckFailed: '无法验证启动配置',
       exploreCivitai: '浏览 Civitai', canvasHint: '检查节点类型和支持的模型加载器。实际运行仍可能受其他依赖、显存等因素影响。',
       local: '工作流', discover: 'Civitai', inputs: '输入', outputs: '输出', models: '模型',
+      discoverIntro: '浏览 Civitai 上的公开工作流。先看作者介绍，再预检所需的节点和模型。',
+      authorNotes: '作者介绍',
       findLocal: '筛选本地工作流', findOnline: '搜索 Civitai 工作流', search: '搜索', filterFiles: '按文件名筛选',
       selectFile: '导入 JSON / ZIP', uploadInput: '上传图片', checkCanvas: '检查当前画布',
       fileLimit: '工作流最大 12 MB，输入图片最大 20 MB。',
       workflowChanged: '文件在预检后有变更，已更新预检结果。请确认后再次打开。',
       imageFormat: '请选择 PNG、JPEG 或 WebP 图片。',
+      mediaPreview: '预览', mediaClose: '关闭预览', mediaFailed: '无法预览', mediaVideo: '视频', mediaFile: '文件',
+      mediaUploading: '正在上传图片…', mediaDetails: '运行详情', mediaSource: '来源任务', mediaInstalled: '已安装',
+      mediaUnavailable: '无法读取模型列表。', mediaActual: '原始尺寸', mediaFit: '适应窗口',
       emptyModels: '此分类下还没有安装模型。', emptyModelsPath: '可在已连接的 ComfyUI 的 models/{{folder}} 下查看。',
       emptyLocal: 'workflows/ 目录里还没有文件。可以保存当前画布，或导入工作流。',
       saveCanvas: '保存当前画布', clearFilter: '清除筛选', uploaded: '已上传', uploadKept: '未重复保存，沿用已有图片', uploadCopy: '已另存为副本', showInput: '查看新图',
@@ -339,7 +397,7 @@ window.__ModuleLoader__.load({
       duplicateWorkflow: '已有同名文件，未覆盖。请换一个名称。', loginDownload: '下载需要授权。可在 DSH 配置 CIVITAI_API_KEY，或前往原页下载后导入本地文件。',
       offlineLibrary: '服务暂时不可用，请检查连接后重试。', invalidGraph: '请选择 ComfyUI 画布工作流 JSON，或包含它的 ZIP。',
       localWarning: '无法读取工作流目录，请检查 ComfyUI 连接。',
-      copyInput: '复制到输入', copiedInput: '已加入输入', addImage: '添加 LoadImage', copyName: '复制名称', pickFolder: '模型分类',
+      copyInput: '复制到输入', copiedInput: '已加入输入', addImage: '添加到画布', copyName: '复制名称', pickFolder: '模型分类',
       inputHint: '选择图片，为当前画布添加一个 LoadImage 节点。', modelHint: '这里显示已连接的 ComfyUI 上安装的模型。', modelAskHint: '点「询问助手」可将名称填入草稿。',
       copyFailed: '未能复制，请选中文件名手动复制。', editorNeeded: '请等待 ComfyUI 编辑器连接。',
       tabFailed: '无法确认新标签是否打开，请检查画布后再试。',
@@ -434,6 +492,25 @@ window.__ModuleLoader__.load({
       assistant: '助手',
       assistantResize: '调整助手栏宽度',
       assistantNew: '新建会话',
+      dockStop: '停止助手回复', dockStopFailed: '未能停止回复，请重试。',
+      dockDismiss: '关闭提示', dockPreview: '预览图片', dockImageError: '图片暂时无法加载',
+      dockAttach: '添加文本、Markdown 或 JSON，图片请到输入页上传', dockRemove: '移除附件', dockAttachmentError: '请选择非空 UTF-8 文本、Markdown 或 JSON 文件。图片请到输入页上传。',
+      dockLimit: '消息与附件合计不能超过 4000 个字符。', dockCommandFile: '执行命令前请移除附件。',
+      dockTool: '工具', dockOverrides: '本次运行的临时调整', dockError: '错误', dockDetails: '详情',
+      dockEmpty: '可以询问当前工作流，或描述想做的改动。', dockSendHint: 'Enter 发送 · Shift+Enter 换行',
+      readingGraph: '正在读取工作流', readGraph: '已读取工作流', editingGraph: '正在编辑工作流', editedGraph: '已更新工作流',
+      editedNodes: '已修改 {{n}} 个节点', appliedChanges: '已应用 {{n}} 项操作', editFailed: '编辑失败',
+      editPartial: '部分编辑失败', editRestored: '编辑失败，已恢复原工作流', editRestoreFailed: '编辑失败，未能恢复原工作流',
+      editSyncFailed: '编辑结果同步失败', unknownOutcome: '结果未知，请先核实再重试',
+      generatingImage: '正在生成图像', runReturned: '已处理生成请求', imageQueued: '生成任务已排队',
+      imageComplete: '图像生成完成', runStopped: '已取消生成', runWaitExpired: '等待超时，请检查生成进度',
+      checkingRun: '正在查询进度', checkedRun: '已查询进度', readingOutputs: '正在读取输出', readOutputs: '已读取输出',
+      takingShot: '正在截取画布', tookShot: '已截取画布', readingNodes: '正在读取节点信息', readNodes: '已读取节点信息',
+      cancellingRun: '正在请求取消生成', cancelReturned: '已处理取消请求',
+      savingGraph: '正在保存工作流', savedGraph: '已保存工作流', openingGraph: '正在打开工作流', openedGraph: '已打开工作流',
+      listingGraphs: '正在读取工作流列表', listedGraphs: '已读取工作流列表', checkingGraph: '正在检查工作流', checkedGraph: '已检查工作流',
+      switchingGraph: '正在切换工作流', switchedGraph: '已切换工作流', closingGraph: '正在关闭工作流', closedGraph: '已关闭工作流',
+      exportingGraph: '正在导出工作流', exportedGraph: '已导出工作流', importingGraph: '正在导入工作流', importedGraph: '已导入工作流',
       assistantNewConfirm: '新建会话会打开空白画布和新对话，当前标签仍保留。未发送的消息会被清空。确定继续吗？',
       assistantPlaceholder: '说要改什么',
       assistantSend: '发送',
@@ -512,844 +589,8 @@ window.__ModuleLoader__.load({
       retry: '重试',
     }
 
-    const CSS = `
-      .dsh-comfyui-panel {
-        grid-area: 2 / 1;
-        display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0;
-        container-type: inline-size;
-        color: inherit;
-        background: transparent;
-        font: inherit;
-      }
-      .dsh-comfyui-bar {
-        grid-area: 1 / 1 / 2 / -1;
-        display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(140px, 1fr) auto;
-        align-items: center; gap: 6px 8px;
-        min-height: 56px; padding: 2px 0 8px;
-        box-sizing: border-box;
-        color: var(--ink);
-        font-size: 13px; line-height: 18px;
-      }
-      .dsh-comfyui-bar-title {
-        display: flex; align-items: center; gap: 11px;
-        min-width: 0;
-      }
-      .dsh-comfyui-bar-mark {
-        display: grid; place-items: center; flex: 0 0 auto;
-        width: 30px; height: 34px; color: var(--ink);
-      }
-      .dsh-comfyui-bar-title h1 {
-        margin: 0;
-        font-size: 16px; line-height: 22px; font-weight: 650; letter-spacing: -.025em;
-      }
-      .dsh-comfyui-bar-title div { min-width: 0; }
-      .dsh-comfyui-bar-title h1, .dsh-comfyui-bar-title p {
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .dsh-comfyui-bar-title p {
-        margin: 2px 0 0;
-        color: var(--ink2); font-size: 12px; line-height: 16px;
-      }
-      .dsh-comfyui-bar-controls {
-        min-width: 0;
-        display: flex; align-items: center; justify-content: flex-end; gap: 8px;
-      }
-      .dsh-comfyui-status {
-        display: flex; align-items: center; gap: 7px;
-        min-width: 0; max-width: 340px;
-      }
-      .dsh-comfyui-state-chip {
-        --state-color: var(--dsw-alias-state-idle-primary);
-        display: flex; align-items: center; gap: 7px;
-        min-width: 0; min-height: 30px; padding: 0 10px;
-        border-radius: 999px;
-        background: color-mix(in srgb, var(--state-color) 11%, var(--surface));
-      }
-      .dsh-comfyui-state-chip[data-tone="ok"] { --state-color: var(--dsw-alias-state-success-primary); }
-      .dsh-comfyui-state-chip[data-tone="warn"] { --state-color: var(--dsw-alias-state-warn-primary); }
-      .dsh-comfyui-state-chip[data-tone="error"] { --state-color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-nav {
-        display: flex; align-items: center; gap: 3px; padding: 3px; min-width: 0;
-        background: var(--surface); border: 1px solid var(--line); border-radius: 13px;
-      }
-      .dsh-comfyui-nav button, .dsh-comfyui-page .dsh-comfyui-button, .dsh-comfyui-assistant-toggle {
-        display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-        font: inherit; font-weight: 500; border: 0; cursor: pointer; border-radius: 9px;
-      }
-      .dsh-comfyui-nav button {
-        padding: 0 12px; height: 35px; background: transparent; color: var(--ink2); white-space: nowrap;
-      }
-      .dsh-comfyui-nav button svg { flex: none; }
-      .dsh-comfyui-nav button:hover { background: var(--hover); color: var(--ink); }
-      .dsh-comfyui-nav button[aria-current] { background: var(--primary); color: var(--on-primary); font-weight: 600; }
-      .dsh-comfyui-nav button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
-      .dsh-comfyui-bar .dsh-comfyui-assistant-toggle {
-        width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); background: var(--surface);
-      }
-      .dsh-comfyui-bar .dsh-comfyui-assistant-toggle[aria-expanded="true"] { background: var(--active); color: var(--ink); }
-      .dsh-comfyui-bar [data-action="cancel"] { color: var(--dsw-alias-state-error-primary); padding-inline: 6px; }
-      @container (max-width: 1190px) {
-        .dsh-comfyui-nav button { padding-inline: 8px; gap: 5px; }
-        .dsh-comfyui-bar-title { gap: 6px; }
-      }
-      @container (max-width: 1050px) {
-        .dsh-comfyui-bar { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) auto; }
-        .dsh-comfyui-nav { grid-area: 2 / 1 / 3 / -1; }
-        .dsh-comfyui-nav button { flex: 1; }
-      }
-      @container (max-width: 660px) {
-        .dsh-comfyui-nav { gap: 1px; }
-        .dsh-comfyui-nav button { flex-direction: column; gap: 3px; height: 46px; padding: 0 2px; font-size: 11px; line-height: 14px; }
-        .dsh-comfyui-bar-title p { font-size: 11px; }
-        .dsh-comfyui-status { align-items: flex-end; flex-direction: column; gap: 1px; }
-        .dsh-comfyui-status .dsh-comfyui-preview-link { display: none; }
-        .dsh-comfyui-state-chip { min-height: 22px; padding-inline: 7px; font-size: 11px; }
-        .dsh-comfyui-bar-controls { max-width: 44cqw; }
-        .dsh-comfyui-status > span { max-width: 100%; box-sizing: border-box; }
-      }
-      @container (max-width: 380px) {
-        .dsh-comfyui-nav { flex-wrap: wrap; }
-        .dsh-comfyui-nav button { flex: 1 0 21%; flex-direction: row; height: 34px; }
-        .dsh-comfyui-nav button svg { display: none; }
-        .dsh-comfyui-bar-mark { display: none; }
-      }
-      .dsh-comfyui-visually-hidden {
-        position: absolute; width: 1px; height: 1px; overflow: hidden;
-        clip-path: inset(50%); white-space: nowrap;
-      }
-      .dsh-comfyui-dot {
-        width: 7px; height: 7px; border-radius: 50%;
-        background: var(--state-color);
-        flex: 0 0 auto;
-      }
-      .dsh-comfyui-state, .dsh-comfyui-run {
-        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .dsh-comfyui-state { font-weight: 600; }
-      .dsh-comfyui-run { color: var(--ink2); font-variant-numeric: tabular-nums; }
-      .dsh-comfyui-run[data-tone="error"] { color: var(--dsw-alias-state-error-primary); font-weight: 500; }
-      .dsh-comfyui-preview-link { display: flex; padding: 0; border: 0; background: none; cursor: pointer; }
-      .dsh-comfyui-preview {
-        width: 26px; height: 20px; flex: 0 0 auto;
-        object-fit: cover; border-radius: 5px;
-        border: 1px solid var(--line);
-      }
-      .dsh-comfyui-button {
-        height: 32px; padding: 0 12px; border-radius: var(--r-md, 12px); cursor: pointer;
-        flex: 0 0 auto;
-        border: 0;
-        background: transparent; color: var(--ink2, var(--dsw-alias-label-secondary));
-        font: inherit;
-      }
-      .dsh-comfyui-button:hover:not(:disabled) {
-        background: var(--hover, var(--dsw-alias-bg-layer-2));
-        color: var(--ink, var(--dsw-alias-label-primary));
-      }
-      .dsh-comfyui-button:disabled { opacity: .45; cursor: default; }
-      .dsh-comfyui-button[data-variant="primary"] {
-        background: var(--primary, var(--dsw-alias-button-primary-fill));
-        color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
-      }
-      .dsh-comfyui-button[data-variant="primary"]:hover:not(:disabled) {
-        background: var(--primary-hover, var(--dsw-alias-button-primary-hover));
-        color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
-      }
-      .dsh-comfyui-button:focus-visible {
-        outline: 1px solid var(--dsw-alias-brand-primary);
-        outline-offset: 2px;
-      }
-      .dsh-comfyui-stage, .dsh-comfyui-page { grid-area: 2 / 1; min-width: 0; min-height: 0; }
-      .dsh-comfyui-stage[inert] { visibility: hidden; }
-      .dsh-comfyui-stage {
-        position: relative;
-        flex: 1 1 auto; min-height: 0; display: flex;
-        overflow: clip;
-        border: 1px solid var(--line); border-radius: var(--r-lg);
-        background: var(--surface);
-      }
-      .dsh-comfyui-frame { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; background: var(--dsw-alias-bg-base); }
-      .dsh-comfyui-overlay {
-        position: absolute; inset: 0; z-index: 1;
-        display: flex; align-items: center; justify-content: center; gap: 10px;
-        color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-base);
-        font-size: 13px;
-      }
-      .dsh-comfyui-toast {
-        position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
-        z-index: 2; max-width: calc(100% - 32px);
-        padding: 8px 14px; border-radius: 999px;
-        border: 1px solid var(--dsw-alias-border-l1);
-        background: var(--dsw-alias-bg-overlay);
-        color: var(--dsw-alias-label-primary);
-        font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        pointer-events: none;
-      }
-      .dsh-comfyui-empty { padding: 12px; }
-      .dsh-comfyui-empty-card {
-        box-sizing: border-box;
-        display: flex; flex-direction: column; align-items: center; gap: 8px;
-        width: min(420px, 100%); max-height: 100%; overflow: auto;
-        padding: 20px 16px;
-        border: 1px solid var(--line); border-radius: var(--r-lg);
-        background: var(--surface);
-        text-align: center;
-      }
-      .dsh-comfyui-empty-mark {
-        display: grid; place-items: center; flex: 0 0 auto;
-        width: 34px; height: 34px; border-radius: var(--r-md);
-        color: var(--ink); background: var(--card);
-      }
-      .dsh-comfyui-empty-title {
-        margin: 0; color: var(--ink);
-        font-size: 17px; line-height: 23px; font-weight: 650;
-      }
-      .dsh-comfyui-empty-hint {
-        margin: 0; max-width: 100%;
-        max-height: 6.5em; overflow: auto;
-        line-height: 19px; overflow-wrap: anywhere;
-        white-space: pre-wrap;
-        color: var(--ink2);
-      }
-      .dsh-comfyui-empty-link {
-        color: var(--dsw-alias-brand-primary, var(--ink));
-        text-decoration: underline; text-underline-offset: 3px;
-      }
-      .dsh-comfyui-empty-link:hover { text-decoration-thickness: 2px; }
-      .dsh-comfyui-empty-actions { margin-top: 4px; }
-      .dsh-comfyui-empty-note, .dsh-comfyui-empty-log {
-        display: block; max-width: 100%;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 12px; line-height: 17px;
-        overflow-wrap: anywhere; user-select: text;
-      }
-      .dsh-comfyui-empty-log { color: var(--ink); }
-      .dsh-comfyui-loading {
-        display: flex; align-items: center; gap: 10px;
-        padding: 10px 20px;
-        border: .5px solid var(--line, var(--dsw-alias-border-l1));
-        border-radius: 999px;
-        background: var(--surface);
-        box-shadow: var(--dsw-elevation-soft);
-        font-variant-numeric: tabular-nums;
-      }
-      .dsh-comfyui-spinner {
-        width: 14px; height: 14px; border-radius: 50%;
-        border: 2px solid var(--dsw-alias-border-l1);
-        border-top-color: var(--dsw-alias-brand-primary);
-        animation: dsh-comfyui-spin .8s linear infinite;
-      }
-      @keyframes dsh-comfyui-spin { to { transform: rotate(360deg); } }
-      .dsh-comfyui-notice {
-        margin: 8px 10px; padding: 8px 10px; border-radius: 8px;
-        border: 1px solid var(--dsw-alias-border-l1);
-        color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-layer-1);
-      }
-      .dsh-comfyui-notice[data-tone="error"] {
-        color: var(--dsw-alias-state-error-primary);
-        border-color: var(--dsw-alias-state-error-primary);
-      }
-      .dsh-comfyui-page {
-        display: flex; flex-direction: column; gap: 18px; overflow: auto; overscroll-behavior: contain;
-        padding: clamp(16px, 3.2cqw, 40px); border: 1px solid var(--line); border-radius: var(--r-lg);
-        background: var(--surface); color: var(--ink); font-size: 14px; line-height: 20px;
-        overflow-wrap: anywhere; container-type: inline-size;
-      }
-      .dsh-comfyui-page-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-      .dsh-comfyui-page-head h2 { margin: 0; font-size: 24px; font-weight: 650; line-height: 32px; letter-spacing: -.025em; }
-      .dsh-comfyui-page-head p { margin: 4px 0 0; color: var(--ink2); font-size: 13px; }
-      .dsh-comfyui-page .dsh-comfyui-button { font-size: 13px; color: var(--ink); background: var(--hover); min-height: 36px; }
-      .dsh-comfyui-page .dsh-comfyui-button:hover:not(:disabled) { background: var(--active); }
-      .dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]:enabled) {
-        background: var(--primary); color: var(--on-primary);
-      }
-      .dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]):hover:enabled {
-        background: var(--primary-hover); color: var(--on-primary);
-      }
-      .dsh-comfyui-settings-sheet > * { width: min(100%, 880px); margin-inline: auto; box-sizing: border-box; }
-      .dsh-comfyui-server-card {
-        display: grid; gap: 18px; padding: clamp(14px, 2.4cqw, 24px); grid-template-columns: minmax(0, 1fr);
-        border: 1px solid var(--line); border-radius: var(--r-lg);
-      }
-      .dsh-comfyui-server-card strong { font-size: 16px; font-weight: 600; }
-      .dsh-comfyui-server-card .dsh-comfyui-input { height: 40px; font-size: 14px; }
-      .dsh-comfyui-server-card .dsh-comfyui-library-row { gap: 8px; }
-      .dsh-comfyui-server-card .dsh-comfyui-callout {
-        background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--surface));
-      }
-      .dsh-comfyui-server-card .dsh-comfyui-callout[data-saved="true"] {
-        background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 9%, var(--surface));
-      }
-      .dsh-comfyui-server-card .dsh-comfyui-library-row > .dsh-comfyui-field { flex: 1 1 200px; min-width: 0; }
-      .dsh-comfyui-server-card .dsh-comfyui-path-row { align-items: end; }
-      .dsh-comfyui-server-card .dsh-comfyui-path-row button { height: 40px; }
-      .dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; }
-      .dsh-comfyui-server-mode { background: var(--hover); padding: 3px 9px; font-size: 12px; border-radius: 8px; }
-      .dsh-comfyui-server-card details { border-top: 1px solid var(--line); padding-top: 14px; }
-      .dsh-comfyui-server-card summary { cursor: pointer; font-weight: 500; }
-      .dsh-comfyui-server-card details > :not(summary) { margin-top: 12px; }
-      .dsh-comfyui-server-card .dsh-comfyui-sheet-foot { gap: 10px; }
-      .dsh-comfyui-server-card .dsh-comfyui-sheet-foot .dsh-comfyui-check { margin-inline-end: auto; }
-      .dsh-comfyui-server-card .dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: 0; }
-      .dsh-comfyui-sheet-foot .dsh-comfyui-library-row { margin-inline-start: auto; justify-content: flex-end; }
-      .dsh-comfyui-sheet-saved { color: var(--dsw-alias-state-success-primary); font-size: 12px; line-height: 16px; }
-      .dsh-comfyui-sheet-body { display: flex; flex-direction: column; gap: 10px; }
-      .dsh-comfyui-library-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; min-width: 0; }
-      form.dsh-comfyui-library-row { padding-block: 4px 16px; border-bottom: 1px solid var(--line); }
-      .dsh-comfyui-library-row > :is(input, strong) { min-width: 100px; flex: 1 1 150px; }
-      .dsh-comfyui-library select, .dsh-comfyui-library input {
-        height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; font: inherit;
-        color: var(--ink); background: var(--surface); max-width: 100%; box-sizing: border-box;
-      }
-      .dsh-comfyui-library :focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
-      .dsh-comfyui-filter { position: relative; flex: 1 1 180px; min-width: 0; }
-      .dsh-comfyui-filter input { width: 100%; padding-inline-end: 36px; }
-      .dsh-comfyui-filter input::-webkit-search-cancel-button { display: none; }
-      .dsh-comfyui-filter button {
-        position: absolute; inset-inline-end: 4px; top: 4px; display: grid; place-items: center;
-        width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent; color: var(--ink2); cursor: pointer;
-      }
-      .dsh-comfyui-filter button:hover { background: var(--hover); color: var(--ink); }
-      .dsh-comfyui-library input[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-library-row > .dsh-comfyui-sheet-message { flex-basis: 100%; }
-      form.dsh-comfyui-callout { padding-block: 12px; border: none; }
-      .dsh-comfyui-page .dsh-comfyui-library-item[data-recent] { border-color: var(--dsw-alias-state-success-primary); }
-      .dsh-comfyui-callout { background: var(--hover); border-radius: 10px; padding: 12px 16px; font-size: 13px; line-height: 20px; }
-      .dsh-comfyui-library-list {
-        display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 14px;
-        overflow: auto; overscroll-behavior: contain; min-height: min(160px, 40%); padding: 1px;
-      }
-      .dsh-comfyui-library-list[data-kind="local"] { grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); }
-      .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) {
-        grid-template-columns: repeat(auto-fill, minmax(min(218px, 100%), 1fr));
-      }
-      .dsh-comfyui-library-list > :is(p, button) { grid-column: 1 / -1; }
-      .dsh-comfyui-library-list:not([data-kind]) { min-height: 0; }
-      .dsh-comfyui-library-result details { margin-top: 8px; }
-      .dsh-comfyui-library-result summary { cursor: pointer; }
-      .dsh-comfyui-library-item {
-        display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 14px;
-        min-width: 0; padding: 16px; font-size: 14px; line-height: 20px;
-      }
-      .dsh-comfyui-library-item:is(:hover, :focus-within) { border-color: color-mix(in srgb, var(--ink2) 60%, var(--line)); }
-      .dsh-comfyui-library-item > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 5px; }
-      .dsh-comfyui-library-item strong { font-weight: 600; user-select: text; }
-      .dsh-comfyui-art {
-        flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px;
-        color: var(--dsw-alias-brand-primary); background: color-mix(in srgb, currentColor 9%, var(--surface));
-      }
-      .dsh-comfyui-library-item a { display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); text-decoration: none; font-size: 12px; }
-      .dsh-comfyui-library-item a:hover { text-decoration: underline; }
-      .dsh-comfyui-library-list[data-kind="models"] { gap: 0; }
-      .dsh-comfyui-library-list[data-kind="models"] article { border-width: 0 0 1px; border-radius: 0; padding: 14px 0; flex-wrap: wrap; }
-      .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: min(150px, 100%); }
-      .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) article { flex-direction: column; align-items: stretch; padding: 12px; }
-      .dsh-comfyui-library-list[data-kind="inputs"] img { width: 100%; height: 182px; object-fit: contain; border-radius: 9px; background: var(--hover); }
-      .dsh-comfyui-library-list[data-kind="inputs"] article:only-child { grid-column: 1 / -1; max-width: 290px; }
-      .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-art { position: relative; width: 100%; height: auto; aspect-ratio: 1.35; overflow: hidden; }
-      .dsh-comfyui-library-list[data-kind="search"] strong {
-        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-      }
-      .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-art {
-        background-image: radial-gradient(color-mix(in srgb, currentColor 15%, transparent) 1px, transparent 1px);
-        background-size: 14px 14px;
-      }
-      .dsh-comfyui-library-list[data-kind="search"] img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
-      .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-library-row { min-height: 36px; margin-top: auto; padding-top: 10px; justify-content: space-between; }
-      .dsh-comfyui-library-result .dsh-comfyui-button { margin-top: 8px; background: var(--surface); }
-      .dsh-comfyui-library-result { padding: 20px; border-radius: 10px; background: var(--hover); }
-      .dsh-comfyui-library-result[data-status="clear"] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, var(--surface)); }
-      .dsh-comfyui-library-result[data-status="missing"] { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--surface)); }
-      .dsh-comfyui-library-result p { margin: 6px 0 0; }
-      .dsh-comfyui-reuse { width: 100%; margin-top: 8px; }
-      @container (min-width: 365px) and (max-width: 480px) {
-        .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-        .dsh-comfyui-library-list[data-kind="search"] article { padding: 9px; font-size: 13px; line-height: 18px; }
-        .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-button { padding-inline: 8px; }
-      }
-      @container (max-width: 480px) {
-        .dsh-comfyui-service-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-        .dsh-comfyui-service-actions .dsh-comfyui-button { justify-content: center; }
-        .dsh-comfyui-library-row:has([data-save-canvas]) .dsh-comfyui-button { flex: 1 1 40%; }
-        .dsh-comfyui-library-row [data-save-canvas] { min-width: 100%; }
-        .dsh-comfyui-library-row #dsh-comfyui-save-name { flex-basis: 100%; }
-        .dsh-comfyui-library-item { padding: 12px; gap: 8px; }
-        .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: calc(100% - 52px); }
-        .dsh-comfyui-page-head h2 { font-size: 20px; line-height: 26px; }
-        .dsh-comfyui-library-row > :is(input[type="search"], .dsh-comfyui-filter) { flex-basis: 100%; }
-      }
-      .dsh-comfyui-run-result {
-        align-self: flex-start;
-        padding: 3px 8px; border-radius: 6px;
-        background: var(--hover); font-size: 12px; font-weight: 600;
-      }
-      .dsh-comfyui-run-result:is([data-status="success"], [data-status="completed"]) {
-        background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 13%, var(--surface));
-      }
-      .dsh-comfyui-run-result[data-status="error"] { color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-run-id {
-        font-size: 11px; color: var(--ink2);
-        overflow-wrap: anywhere; user-select: all;
-      }
-      .dsh-comfyui-run-images {
-        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-        gap: 10px; margin: 0; padding: 0; list-style: none;
-      }
-      .dsh-comfyui-run-images li { min-width: 0; }
-      .dsh-comfyui-run-image {
-        display: flex; flex-direction: column; gap: 6px; min-width: 0;
-        padding: 8px;
-        border: 1px solid var(--line); border-radius: var(--r-md);
-        background: var(--dsw-alias-bg-base);
-        color: var(--ink); text-decoration: none; font-size: 12px;
-      }
-      .dsh-comfyui-run-image:hover { border-color: var(--dsw-alias-brand-primary); }
-      .dsh-comfyui-run-image:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-      .dsh-comfyui-run-image img {
-        width: 100%; height: 210px; object-fit: contain;
-        border-radius: 6px; background: var(--card);
-      }
-      .dsh-comfyui-run-images li:only-child img { height: clamp(200px, 50vh, 540px); }
-      .dsh-comfyui-run-file {
-        display: flex; align-items: baseline; justify-content: space-between;
-        gap: 8px; min-width: 0;
-      }
-      .dsh-comfyui-run-file > span:first-child {
-        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .dsh-comfyui-run-image .dsh-comfyui-sheet-hint {
-        flex: none; color: var(--ink); white-space: nowrap;
-        text-decoration: underline; text-underline-offset: 2px;
-      }
-      .dsh-comfyui-run-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-      .dsh-comfyui-run-list select { flex: 0 1 auto; max-width: 100%; }
-      .dsh-comfyui-run-empty { display: grid; justify-items: start; gap: 12px; }
-      .dsh-comfyui-field { display: flex; flex-direction: column; gap: 6px; }
-      .dsh-comfyui-field > span { color: var(--ink); font-size: 12px; line-height: 16px; font-weight: 500; }
-      .dsh-comfyui-input {
-        height: 36px; min-width: 0; padding: 0 10px;
-        border-radius: 8px; border: 1px solid var(--line);
-        background: var(--dsw-alias-bg-base);
-        color: var(--ink);
-        font: inherit; font-size: 12px;
-      }
-      .dsh-comfyui-input:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
-      .dsh-comfyui-check {
-        display: flex; align-items: center; gap: 8px; cursor: pointer;
-        color: var(--ink2);
-      }
-      .dsh-comfyui-check input { margin: 0; accent-color: var(--dsw-alias-brand-primary); }
-      .dsh-comfyui-sheet-foot {
-        display: flex; align-items: center; flex-wrap: wrap; gap: 16px;
-      }
-      .dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: auto; height: 36px; padding: 0 14px; border-radius: 8px; }
-      .dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; overflow-wrap: anywhere; }
-      .dsh-comfyui-sheet-hint { font-size: 12px; line-height: 17px; }
-      .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; font-size: 13px; line-height: 20px; font-weight: 500; }
-      .dsh-comfyui-sheet-hint { color: var(--ink2); }
-      .dsh-comfyui-desk {
-        --ink: var(--dsw-alias-label-primary);
-        --ink2: var(--dsw-alias-label-secondary);
-        --ink3: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
-        --on-primary: var(--dsw-alias-label-primary-inverted, var(--dsw-alias-label-primary-foreground));
-        --primary: var(--dsw-alias-button-primary-fill);
-        --primary-hover: var(--dsw-alias-button-primary-hover);
-        --line: var(--dsw-alias-border-l2, var(--dsw-alias-border-l1));
-        --hover: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
-        --active: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-bg-layer-2));
-        --card: var(--dsw-alias-bg-layer-2);
-        --surface: var(--dsw-alias-bg-layer-1);
-        --r-md: var(--dsw-radius-md, 12px);
-        --r-lg: var(--dsw-radius-lg, 16px);
-        position: relative;
-        box-sizing: border-box;
-        display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
-        width: 100%; height: 100%; min-width: 0; min-height: 0;
-        container-type: inline-size;
-        padding: 6px;
-        overflow: clip;
-        background: color-mix(in srgb, var(--ink) 3%, var(--dsw-alias-bg-base));
-        color: var(--ink);
-        font-family: var(--dsw-font-family, system-ui, sans-serif);
-        font-size: 14px; line-height: 22px;
-      }
-      .dsh-comfyui-desk[data-split] {
-        grid-template-columns: minmax(0, 1fr) ${DOCK_HANDLE_WIDTH}px auto;
-      }
-      .dsh-comfyui-dock-resize {
-        position: relative; z-index: 1; grid-area: 2 / 2;
-        display: grid; place-items: center;
-        cursor: col-resize; touch-action: none;
-      }
-      .dsh-comfyui-dock-resize::after {
-        content: ''; width: 3px; height: 28px; border-radius: 2px;
-        background: color-mix(in srgb, var(--ink2) 56%, transparent);
-      }
-      @media (pointer: coarse) {
-        .dsh-comfyui-dock-resize::before { content: ''; position: absolute; inset: 0 -8px; }
-      }
-      .dsh-comfyui-dock-resize:is(:hover, :focus-visible)::after,
-      .dsh-comfyui-desk[data-resizing] .dsh-comfyui-dock-resize::after {
-        background: var(--dsw-alias-brand-primary);
-      }
-      .dsh-comfyui-dock-resize:focus-visible {
-        outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: -1px;
-      }
-      .dsh-comfyui-desk[data-resizing] { cursor: col-resize; user-select: none; }
-      .dsh-comfyui-desk[data-resizing] .dsh-comfyui-frame { pointer-events: none; }
-      .dsh-comfyui-dock {
-        box-sizing: border-box;
-        grid-area: 2 / 3; min-width: 0; min-height: 0;
-        display: flex; flex-direction: column;
-        border: 1px solid var(--line); border-radius: var(--r-lg);
-        background: var(--surface);
-      }
-      .dsh-comfyui-dock[hidden] { display: none; }
-      .dsh-comfyui-desk[data-compact] > .dsh-comfyui-dock {
-        grid-area: 2 / 1; justify-self: end; z-index: 6;
-        width: min(${DOCK_DEFAULT_WIDTH}px, 100%);
-        box-shadow: var(--dsw-elevation-soft);
-      }
-      .dsh-comfyui-dock-head {
-        flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
-        margin: 0 14px; padding: 14px 0 12px;
-        border-bottom: 1px solid var(--line);
-      }
-      .dsh-comfyui-dock-head strong {
-        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        font-size: 16px; line-height: 22px; font-weight: 650;
-      }
-      .dsh-comfyui-dock-new {
-        flex: 0 0 auto; margin-left: auto;
-        border: 1px solid var(--line); border-radius: 8px;
-        font-size: 13px;
-      }
-      .dsh-comfyui-dock-log {
-        flex: 1 1 auto; min-height: 0; overflow: auto;
-        display: flex; flex-direction: column; gap: 14px;
-        padding: 16px;
-      }
-      .dsh-comfyui-dock-row { display: flex; flex-direction: column; align-items: flex-start; }
-      .dsh-comfyui-dock-row[data-role="user"] { align-items: flex-end; }
-      .dsh-comfyui-dock-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
-      .dsh-comfyui-dock-badge {
-        min-width: 0; padding: 1px 7px; border-radius: 999px;
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        background: color-mix(in srgb, var(--primary) 14%, transparent);
-        color: var(--primary);
-        font-size: 11px; line-height: 16px; letter-spacing: .02em;
-      }
-      .dsh-comfyui-dock-msg {
-        position: relative; min-width: 0; max-width: 100%;
-        overflow-wrap: anywhere;
-      }
-      .dsh-comfyui-md-image, .dsh-comfyui-dock-image {
-        display: block; max-width: 100%; height: auto;
-        margin: 6px 0; border-radius: 8px;
-      }
-      .dsh-comfyui-dock-images { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-      .dsh-comfyui-md-file { overflow-wrap: anywhere; }
-      .dsh-comfyui-dock-row[data-role="user"] .dsh-comfyui-dock-msg {
-        max-width: 88%; padding: 9px 13px; border-radius: var(--r-lg);
-        background: var(--active); color: var(--ink);
-      }
-      .dsh-comfyui-dock-row[data-role="tool"] { padding-left: 2px; }
-      .dsh-comfyui-dock-tool {
-        display: inline-flex; align-items: center; gap: 6px;
-        max-width: 100%; padding: 2px 9px 2px 7px;
-        border: .5px solid var(--line); border-radius: 999px;
-        background: color-mix(in srgb, var(--card) 70%, transparent);
-        color: var(--ink3);
-        font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-        font-size: 11.5px; line-height: 17px;
-      }
-      .dsh-comfyui-dock-tool-mark { color: var(--ink3); opacity: .7; }
-      .dsh-comfyui-dock-tool-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .dsh-comfyui-dock-meta {
-        /* A quiet line under the bubble, never inside it: the bubble is the
-           message, and the time it was sent is beside that. */
-        display: flex; align-items: center; gap: 8px; margin-top: 3px;
-        color: var(--ink3); font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-dock-action {
-        padding: 0; border: 0; border-radius: 6px;
-        background: transparent; color: inherit;
-        cursor: pointer; font: inherit; font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-dock-action:hover { color: var(--ink); }
-      .dsh-comfyui-dock-card {
-        max-width: 100%; min-width: 0;
-        border: .5px solid var(--line); border-radius: 10px;
-        background: color-mix(in srgb, var(--card) 70%, transparent);
-        overflow: hidden;
-      }
-      .dsh-comfyui-dock-card-head {
-        display: flex; align-items: center; gap: 7px; width: 100%;
-        padding: 5px 10px 5px 8px;
-        border: 0; background: transparent; cursor: pointer;
-        color: var(--ink2); font: inherit; font-size: 12px; line-height: 18px;
-        text-align: left;
-      }
-      .dsh-comfyui-dock-card-head:disabled { cursor: default; }
-      .dsh-comfyui-dock-card-mark { display: inline-flex; flex: 0 0 auto; color: var(--ink3); font-size: 10px; }
-      .dsh-comfyui-dock-card-name {
-        flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-        font-size: 11.5px;
-      }
-      .dsh-comfyui-dock-card-status { flex: 0 0 auto; color: var(--ink3); font-size: 11px; }
-      .dsh-comfyui-dock-card[data-status="error"] .dsh-comfyui-dock-card-status { color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-dock-card-body { border-top: .5px solid var(--line); padding: 6px 10px 8px; }
-      .dsh-comfyui-dock-card-block + .dsh-comfyui-dock-card-block { margin-top: 6px; }
-      .dsh-comfyui-dock-card-label {
-        display: block; margin-bottom: 2px;
-        color: var(--ink3); font-size: 10.5px; line-height: 15px;
-      }
-      .dsh-comfyui-dock-card-pre {
-        margin: 0; max-height: 180px; overflow: auto;
-        font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-        font-size: 11.5px; line-height: 17px;
-        white-space: pre-wrap; word-break: break-word;
-        color: var(--ink2);
-      }
-      .dsh-comfyui-dock-truncated {
-        margin: 0 0 6px; padding: 4px 8px; border-radius: 8px;
-        background: color-mix(in srgb, var(--ink) 5%, transparent);
-        color: var(--ink3); font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-thinking {
-        display: inline-flex; align-items: center; gap: 5px;
-        color: var(--ink3); font-size: 12.5px; line-height: 20px;
-      }
-      .dsh-comfyui-thinking-dot {
-        width: 5px; height: 5px; border-radius: 50%;
-        background: currentColor; opacity: .35;
-        animation: dsh-comfyui-pulse 1.1s ease-in-out infinite;
-      }
-      .dsh-comfyui-thinking-dot:nth-child(2) { animation-delay: .15s; }
-      .dsh-comfyui-thinking-dot:nth-child(3) { animation-delay: .3s; }
-      .dsh-comfyui-thinking-label { margin-left: 3px; }
-      @keyframes dsh-comfyui-pulse {
-        0%, 100% { opacity: .25; transform: translateY(0); }
-        50% { opacity: .9; transform: translateY(-1px); }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .dsh-comfyui-thinking-dot { animation: none; opacity: .55; }
-      }
-      .dsh-comfyui-dock-jump {
-        align-self: center; margin: -4px 0 8px;
-        padding: 4px 12px; border: .5px solid var(--line); border-radius: 999px;
-        background: var(--card); color: var(--ink2);
-        box-shadow: var(--dsw-elevation-soft);
-        cursor: pointer; font: inherit; font-size: 12px; line-height: 18px;
-      }
-      .dsh-comfyui-dock-jump:hover { color: var(--ink); }
-      .dsh-comfyui-dock-jump[hidden] { display: none; }
-      .dsh-comfyui-dock-error {
-        flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
-        margin: 0; padding: 0 18px 8px;
-        color: var(--dsw-alias-state-error-primary);
-        font-size: 13px; line-height: 18px;
-      }
-      .dsh-comfyui-dock-error-text { flex: 1 1 auto; min-width: 0; }
-      .dsh-comfyui-dock-retry {
-        flex: 0 0 auto; padding: 2px 9px; border: .5px solid currentColor; border-radius: 999px;
-        background: transparent; color: inherit; cursor: pointer;
-        font: inherit; font-size: 12px; line-height: 16px;
-      }
-      .dsh-comfyui-md { font-size: 14px; line-height: 22px; }
-      .dsh-comfyui-md > :first-child { margin-top: 0; }
-      .dsh-comfyui-md > :last-child { margin-bottom: 0; }
-      .dsh-comfyui-md-p { margin: 0 0 8px; white-space: pre-wrap; }
-      .dsh-comfyui-md-heading {
-        margin: 14px 0 6px; font-size: 14.5px; line-height: 21px; font-weight: 600;
-      }
-      .dsh-comfyui-md-list { margin: 0 0 8px; padding-left: 20px; }
-      .dsh-comfyui-md-list li { margin: 2px 0; }
-      .dsh-comfyui-md-quote {
-        margin: 0 0 8px; padding: 2px 0 2px 10px;
-        border-left: 2px solid color-mix(in srgb, var(--ink) 22%, transparent);
-        color: var(--ink2);
-      }
-      .dsh-comfyui-md-rule { margin: 12px 0; border: 0; border-top: .5px solid var(--line); }
-      .dsh-comfyui-md-inline-code {
-        padding: 1px 5px; border-radius: 5px;
-        background: color-mix(in srgb, var(--ink) 8%, transparent);
-        font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-        font-size: 12.5px;
-      }
-      .dsh-comfyui-md-code {
-        margin: 0 0 8px; border: .5px solid var(--line); border-radius: 10px;
-        background: color-mix(in srgb, var(--card) 80%, transparent);
-        overflow: hidden;
-      }
-      .dsh-comfyui-md-code-head {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        padding: 3px 6px 3px 10px;
-        border-bottom: .5px solid var(--line);
-        color: var(--ink3);
-        font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-md-lang { text-transform: lowercase; letter-spacing: .02em; }
-      .dsh-comfyui-md-copy {
-        padding: 1px 6px; border: 0; border-radius: 6px;
-        background: transparent; color: var(--ink3); cursor: pointer;
-        font: inherit; font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-md-copy:hover { color: var(--ink); }
-      .dsh-comfyui-md-pre {
-        margin: 0; padding: 9px 11px; overflow: auto;
-        font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-        font-size: 12.5px; line-height: 19px;
-        tab-size: 2;
-      }
-      .dsh-comfyui-md-pre code { font: inherit; }
-      .dsh-comfyui-md-table-wrap { margin: 0 0 8px; overflow-x: auto; }
-      .dsh-comfyui-md-table { border-collapse: collapse; font-size: 13px; line-height: 19px; }
-      .dsh-comfyui-md-table th,
-      .dsh-comfyui-md-table td { padding: 4px 9px; border: .5px solid var(--line); text-align: left; }
-      .dsh-comfyui-md-table th { font-weight: 600; }
-      .dsh-comfyui-md a { color: var(--dsw-alias-brand-primary); text-decoration: underline; text-underline-offset: 2px; }
-      .dsh-comfyui-dock-row[data-role="user"] .dsh-comfyui-md-p { white-space: pre-wrap; }
-      .dsh-comfyui-dock-menu {
-        position: absolute; left: 0; right: 0; bottom: calc(100% + 38px);
-        /* Tall enough for the two sections the native menu shows; the log
-           above it is what the space comes from. */
-        z-index: 6; max-height: min(58vh, 440px); overflow: auto;
-        padding: 6px; border: .5px solid var(--line); border-radius: 14px;
-        background: var(--card); box-shadow: var(--dsw-elevation-soft);
-      }
-      .dsh-comfyui-dock-menu-head {
-        margin: 0; padding: 4px 10px 2px;
-        color: var(--ink3); font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-dock-menu-item {
-        display: flex; align-items: center; gap: 8px; width: 100%;
-        padding: 6px 10px; border: 0; border-radius: 9px;
-        background: transparent; color: var(--ink);
-        cursor: pointer; font: inherit; font-size: 13px; line-height: 19px;
-        text-align: left;
-      }
-      .dsh-comfyui-dock-menu-item:hover { background: var(--hover); }
-      .dsh-comfyui-dock-menu-item[data-active="true"] { color: var(--primary); font-weight: 600; }
-      .dsh-comfyui-dock-menu-item[data-active="true"]::after { content: "·"; margin-left: auto; }
-      .dsh-comfyui-dock-menu-item[data-selected="true"] { background: var(--hover); }
-      .dsh-comfyui-dock-menu-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
-      /* A row is the command's own face, the way the native composer shows it:
-         a glyph, a name, and what it does. */
-      .dsh-comfyui-dock-menu-icon { flex: 0 0 auto; display: grid; place-items: center; width: 16px; height: 16px; color: var(--ink3); }
-      .dsh-comfyui-dock-menu-item:hover .dsh-comfyui-dock-menu-icon { color: var(--ink2); }
-      .dsh-comfyui-dock-menu-label { font-size: 13px; line-height: 19px; }
-      .dsh-comfyui-dock-menu-item[data-more="true"]::after { content: "…"; margin-left: auto; color: var(--ink3); }
-      .dsh-comfyui-dock-menu-detail { color: var(--ink3); font-size: 11px; font-weight: 400; line-height: 15px; }
-      .dsh-comfyui-dock-menu > .dsh-comfyui-dock-menu-detail { margin: 0; padding: 2px 10px 8px; }
-      .dsh-comfyui-dock-menu-item:disabled { opacity: .5; cursor: default; }
-      .dsh-comfyui-dock-menu-empty { margin: 0; padding: 6px 10px; color: var(--ink3); font-size: 12px; }
-      .dsh-comfyui-dock-menu-error { margin: 0 0 4px; padding: 4px 10px; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
-      .dsh-comfyui-dock-note {
-        margin: 0 12px 6px; padding: 6px 10px; border-radius: 8px;
-        background: color-mix(in srgb, var(--card) 80%, transparent);
-        color: var(--ink2); font-size: 12px; line-height: 17px;
-      }
-      .dsh-comfyui-dock-note[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
-      .dsh-comfyui-dock-controls {
-        flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
-        margin: 0 12px 7px; min-height: 24px;
-      }
-      .dsh-comfyui-dock-chip {
-        flex: 0 1 auto; min-width: 0; max-width: 50%;
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        padding: 2px 9px; border: 1px solid var(--line); border-radius: 8px;
-        background: var(--dsw-alias-bg-base); color: var(--ink2);
-        cursor: pointer; font: inherit; font-size: 11.5px; line-height: 18px;
-      }
-      .dsh-comfyui-dock-chip[data-kind="model"] { max-width: 65%; }
-      .dsh-comfyui-dock-chip:hover { color: var(--ink); background: var(--hover); }
-      .dsh-comfyui-dock-chip:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-      .dsh-comfyui-dock-form {
-        position: relative;
-        /* Centred, not bottom-aligned: an empty field is one line tall, and
-           flex-end left the round send button sitting below that line. */
-        flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
-        margin: 0 12px 12px; padding: 6px 8px 6px 12px;
-        border: 1px solid var(--line); border-radius: var(--r-lg);
-        background: var(--dsw-alias-bg-base);
-        transition: border-color .15s ease;
-      }
-      .dsh-comfyui-dock-form:focus-within { border-color: var(--dsw-alias-brand-primary); }
-      .dsh-comfyui-dock-input {
-        flex: 1 1 auto; min-width: 0; box-sizing: border-box;
-        height: 32px; max-height: 120px;
-        resize: none; padding: 5px 0; border: 0; border-radius: 0;
-        background: transparent; overflow-y: auto;
-        color: var(--ink);
-        font: inherit; font-size: 14px; line-height: 22px;
-      }
-      .dsh-comfyui-dock-input:focus-visible { outline: none; }
-      .dsh-comfyui-send {
-        width: 32px; height: 32px; flex: 0 0 auto;
-        display: grid; place-items: center;
-        border: 0; border-radius: 50%; padding: 0; cursor: pointer;
-        background: var(--primary); color: var(--on-primary);
-      }
-      .dsh-comfyui-send:not(:disabled):hover { background: var(--primary-hover); }
-      .dsh-comfyui-send:disabled { background: var(--card); color: var(--ink3); cursor: default; }
-      .dsh-comfyui-send:focus-visible {
-        outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px;
-      }
-      .dsh-comfyui-question {
-        width: 100%; box-sizing: border-box;
-        border: .5px solid var(--line); border-radius: 12px;
-        background: color-mix(in srgb, var(--card) 88%, transparent);
-        padding: 10px 10px 8px;
-      }
-      .dsh-comfyui-question-kicker {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        margin-bottom: 8px; color: var(--ink3); font-size: 11px; line-height: 16px;
-      }
-      .dsh-comfyui-question-kicker strong { color: var(--ink2); font-weight: 600; }
-      .dsh-comfyui-question-item + .dsh-comfyui-question-item {
-        margin-top: 10px; padding-top: 10px; border-top: .5px solid var(--line);
-      }
-      .dsh-comfyui-question-header { margin: 0 0 2px; color: var(--ink3); font-size: 11px; }
-      .dsh-comfyui-question-text { margin: 0; color: var(--ink); font-size: 13.5px; line-height: 20px; }
-      .dsh-comfyui-question-hint { margin: 4px 0 0; color: var(--ink3); font-size: 11px; }
-      .dsh-comfyui-question-options { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-      .dsh-comfyui-question-option {
-        display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-        width: 100%; text-align: left; cursor: pointer;
-        padding: 7px 8px; border-radius: 8px;
-        border: .5px solid var(--line); background: transparent;
-        color: var(--ink); font: inherit;
-      }
-      .dsh-comfyui-question-option[aria-checked="true"] {
-        border-color: var(--dsw-alias-brand-primary);
-        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
-      }
-      .dsh-comfyui-question-option:disabled { cursor: default; }
-      .dsh-comfyui-question-option:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-      .dsh-comfyui-question-option-label { font-size: 13px; line-height: 18px; }
-      .dsh-comfyui-question-option-detail { color: var(--ink3); font-size: 11.5px; line-height: 16px; }
-      .dsh-comfyui-question-badge { margin-left: 6px; color: var(--dsw-alias-brand-primary); font-size: 10.5px; font-weight: 600; }
-      .dsh-comfyui-question-custom {
-        width: 100%; box-sizing: border-box; margin-top: 8px;
-        min-height: 36px; max-height: 96px; resize: vertical;
-        padding: 6px 8px; border-radius: 8px;
-        border: .5px solid var(--line); background: var(--dsw-alias-bg-base, transparent);
-        color: var(--ink); font: inherit; font-size: 13px;
-      }
-      .dsh-comfyui-question-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 8px; }
-      .dsh-comfyui-question-skip, .dsh-comfyui-question-submit {
-        border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer;
-      }
-      .dsh-comfyui-question-skip { border: .5px solid var(--line); background: transparent; color: var(--ink2); }
-      .dsh-comfyui-question-submit { border: 0; background: var(--primary); color: var(--on-primary); }
-      .dsh-comfyui-question-skip:disabled, .dsh-comfyui-question-submit:disabled { opacity: .5; cursor: default; }
-      .dsh-comfyui-question-fault { margin: 8px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
-      .dsh-comfyui-question-note { margin: 6px 0 0; color: var(--ink3); font-size: 12px; }
-
-    `
+    const CSS = [layoutStyles(DOCK_DEFAULT_WIDTH), resourcesStyles, conversationStyles,
+      workbenchStyles, workflowStyles, mediaStyles, assistantStyles].join('\n')
 
     // An unresponsive process can still have an editable, unsaved graph.
     function probeMissed(service) {
@@ -1691,6 +932,7 @@ window.__ModuleLoader__.load({
       models: 'M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
       server: 'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
       assistant: 'M5 3.5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM15 4v16',
+      chat: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h5',
       external: 'M14 4h6v6m0-6-9 9m-1-8H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4',
       back: 'M14.5 5 7.5 12l7 7', right: 'm9 5 7 7-7 7', down: 'm5 9 7 7 7-7',
       send: 'M21 3 3 10.5l7 3.5 3.5 7L21 3Zm0 0L10 14',
@@ -1712,7 +954,7 @@ window.__ModuleLoader__.load({
     }
 
     /** @param {object} props - the current page, graph, run, and handlers. */
-    function TopBar({ stats, syncLabel, syncAt, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, onPage, onCancel, onToggleAssistant, t }) {
+    function TopBar({ stats, syncLabel, syncAt, syncAlert, settingsDirty, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, onPage, onCancel, onToggleAssistant, t }) {
       const counts = graphCounts(t, stats)
       const name = typeof stats.name === 'string' ? stats.name : ''
       // Revision stays in the tooltip alongside the synced graph name.
@@ -1721,23 +963,49 @@ window.__ModuleLoader__.load({
         && run.status === 'running'
         && typeof run.promptId === 'string' && run.promptId.length > 0
       return h('header', { className: 'dsh-comfyui-bar' },
-        h('div', { className: 'dsh-comfyui-bar-title' },
-          h('span', { className: 'dsh-comfyui-bar-mark' }, h(PanelIcon, { size: 22 })),
-          h('div', null,
-            h('h1', { title: name || undefined }, name || t('title')),
-            syncAt > 0 ? h('p', { title: statTitle }, [page === 'canvas' ? (name ? t('title') : '') : t('canvas'), counts, syncLabel].filter(Boolean).join(' · ')) : null,
+        h('details', {
+          className: 'dsh-comfyui-bar-title',
+          onBlur: event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false },
+          onKeyDown: event => {
+            if (event.key !== 'Escape' || !event.currentTarget.open) return
+            event.preventDefault()
+            event.stopPropagation()
+            event.currentTarget.open = false
+            event.currentTarget.querySelector('summary').focus()
+          },
+        },
+          h('summary', { title: [name, t('graphDetails'), statTitle, syncLabel].filter(Boolean).join(' · ') },
+            h('span', { className: 'dsh-comfyui-bar-mark' }, h(PanelIcon, { size: 18 })),
+            h('span', { className: 'dsh-comfyui-current' }, name || t('title')),
+            icon('down', 13),
+            syncAlert && h('span', { className: 'dsh-comfyui-sync-alert', role: 'status' }, syncAlert),
+          ),
+          h('div', { className: 'dsh-comfyui-graph-info' },
+            h('strong', null, name || t('graphDetails')),
+            syncAt > 0 && h('p', { style: { margin: 0 } }, counts, ` · rev ${stats.revision}`),
+            h('span', null, syncLabel || plan.label),
           ),
         ),
-        h('nav', { className: 'dsh-comfyui-nav', 'aria-label': t('title') },
+        h('nav', { className: 'dsh-comfyui-nav', 'aria-label': t('title'), onKeyDown: event => {
+          const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+          const i = buttons.indexOf(event.target)
+          const target = { ArrowLeft: (i + buttons.length - 1) % buttons.length, ArrowRight: (i + 1) % buttons.length,
+            Home: 0, End: buttons.length - 1 }[event.key]
+          if (target === undefined || event.altKey || event.ctrlKey || event.metaKey) return
+          event.preventDefault()
+          buttons[target].focus()
+        } },
           ...Object.entries(pages).map(([id, key]) => h('button', {
             key: id, type: 'button', 'data-tool': id, ref: id === 'canvas' ? canvasButton : undefined,
             'aria-current': page === id ? 'page' : undefined, title: id === 'civitai' ? t('findOnline') : id === 'canvas' ? `${t(key)} · Esc` : t(key),
             onClick: () => onPage(id),
-          }, icon(/** @type {keyof typeof pages} */ (id)), h('span', null, t(key)))),
+          }, icon(/** @type {keyof typeof pages} */ (id), 16), h('span', null, t(key)),
+          id === 'server' && settingsDirty && h('span', { className: 'dsh-comfyui-dirty', title: t('serverDirty'), 'aria-label': t('serverDirty') }))),
         ),
         h('div', { className: 'dsh-comfyui-bar-controls' },
           h('div', { className: 'dsh-comfyui-status', title: plan.chipTitle },
-            h('span', { className: 'dsh-comfyui-state-chip', 'data-tone': plan.tone },
+            h('button', { type: 'button', className: 'dsh-comfyui-state-chip', 'data-tone': plan.tone,
+              title: `${plan.chipTitle} · ${t('settings')}`, onClick: () => onPage('server') },
               h('span', { className: 'dsh-comfyui-dot', 'data-status': plan.tone, 'aria-hidden': 'true' }),
               h('span', { className: 'dsh-comfyui-state' }, plan.label),
             ),
@@ -1765,7 +1033,7 @@ window.__ModuleLoader__.load({
           'aria-label': t('assistant'),
           title: t('assistant'),
           onClick: onToggleAssistant,
-        }, icon('assistant', 19)),
+        }, icon(assistantOpen ? 'assistant' : 'chat', 18)),
         // The browser check reads these attributes without parsing localized text.
         h('span', {
           className: 'dsh-comfyui-stats dsh-comfyui-visually-hidden',
@@ -1826,6 +1094,19 @@ window.__ModuleLoader__.load({
       return data
     }
 
+    function SearchField({ value, onChange, placeholder, t }) {
+      const field = useRef(null)
+      const clear = () => { onChange(''); field.current?.focus() }
+      return h('div', { className: 'dsh-comfyui-filter' }, icon('search', 16),
+        h('input', { type: 'search', ref: field, value, placeholder, 'aria-label': placeholder,
+          onChange: event => onChange(event.target.value),
+          onKeyDown: event => {
+            if (event.key !== 'Escape' || !value || isComposingKey(event.nativeEvent)) return
+            event.preventDefault(); event.stopPropagation(); clear()
+          } }),
+        value && h('button', { type: 'button', title: t('clearFilter'), 'aria-label': t('clearFilter'), onClick: clear }, icon('clear', 15)))
+    }
+
     function libraryButton(label, onClick, disabled = false, primary = false) {
       return h('button', { type: 'button', className: 'dsh-comfyui-button', disabled, 'data-primary': primary, onClick }, label)
     }
@@ -1857,7 +1138,8 @@ window.__ModuleLoader__.load({
 
     /** Show the checked graph, including the selected member in multi-workflow archives. */
     function WorkflowPreview({ t, sessionId, selection, onBack, onOpen, onSaved, onDraft }) {
-      const { run, busy, feedback, setError } = useLibraryTask(t)
+      const { run, busy, feedback, error, setError } = useLibraryTask(t)
+      const invalid = error === t('duplicateWorkflow') || error === t('invalidName')
       const [index, setIndex] = useState(0)
       const [report, setReport] = useState(null)
       const [saved, setSaved] = useState('')
@@ -1877,7 +1159,7 @@ window.__ModuleLoader__.load({
       const save = () => run(async signal => {
         const result = await libraryRequest(sessionId, { action: 'save', name, workflow: report.workflow }, signal)
         setSaved(result.name)
-        onSaved()
+        onSaved(result.name)
       }, 'savingWorkflow')
       const open = (copy = false) => run(async signal => {
         const file = saved || (entry.workflow ? null : entry.name)
@@ -1894,6 +1176,10 @@ window.__ModuleLoader__.load({
       }, 'openingLibrary')
       const deps = report?.dependencies
       const types = deps && [...new Set(deps.missingNodes.map(item => item.type))]
+      const nodeTypes = [...new Set((report?.workflow?.nodes ?? []).map(node => node?.type).filter(type => typeof type === 'string'))]
+      const source = selection.source
+      const hasFile = !!saved || !entry.workflow
+      const canSave = !busy && !invalid && !!name.trim() && name.trim() !== saved
       return h(React.Fragment, null,
         h('div', { className: 'dsh-comfyui-library-row' },
           h('button', { type: 'button', autoFocus: true, 'data-back': true, className: 'dsh-comfyui-button', onClick: onBack, disabled: busy && !!report }, icon('back'), t('backList')),
@@ -1901,10 +1187,13 @@ window.__ModuleLoader__.load({
             onChange: e => { setReport(null); setIndex(Number(e.target.value)) }, disabled: busy },
           selection.files.map((item, i) => h('option', { key: i, value: i }, item.name))) : null,
         ),
-        pageHeading(entry.name, t('checkTitle')),
+        pageHeading(entry.name, t('checkTitle'), source && h('a', { className: 'dsh-comfyui-flow-source', href: source.url, target: '_blank', rel: 'noopener noreferrer' }, t('sourcePage'), icon('external', 14))),
+        source?.description && h('details', { className: 'dsh-comfyui-author-notes' },
+          h('summary', null, t('authorNotes')), h('p', { dir: 'auto' }, source.description)),
         feedback,
         !report ? (busy ? null : libraryButton(t('retry'), check)) : h(React.Fragment, null,
-          h('div', { className: 'dsh-comfyui-library-list' },
+          h('div', { className: 'dsh-comfyui-library-list dsh-comfyui-flow-review' },
+            source && h('div', { className: 'dsh-comfyui-sheet-hint' }, [source.name, source.author, source.base, source.format].filter(Boolean).join(' · ')),
             h('div', { className: 'dsh-comfyui-library-result', 'data-status': deps.status },
               h('strong', null, t(deps.status === 'clear' ? 'checkClear' : deps.status === 'missing' ? 'checkMissing' : 'checkUnknown')),
               h('p', null, graphCounts(t, report)),
@@ -1916,15 +1205,27 @@ window.__ModuleLoader__.load({
               deps.unverified.length ? h('details', null, h('summary', null, `${t('unchecked')} (${deps.unverified.length})`),
                 deps.unverified.map((item, i) => h('p', { key: i }, [item.type, item.input, item.reason].filter(Boolean).join(' · ')))) : null,
             ),
+            nodeTypes.length > 0 && h('details', null, h('summary', null, `${t('flowNodeTypes')} (${nodeTypes.length})`),
+              h('div', { className: 'dsh-comfyui-flow-types' }, nodeTypes.map(type => h('span', { key: type }, type)))),
             h('p', { className: 'dsh-comfyui-sheet-hint' }, t(selection.canvas || !entry.workflow ? 'canvasHint' : 'reviewHint')),
           ),
-          h('div', { className: 'dsh-comfyui-library-row' },
+          h('div', { className: 'dsh-comfyui-flow-actions' },
             saved ? h('strong', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, t('savedWorkflow'), ` · workflows/${saved}.json`) : null,
-            h('label', { className: 'dsh-comfyui-sheet-hint', htmlFor: 'dsh-comfyui-filename' }, t('fileName')),
-            h('input', { id: 'dsh-comfyui-filename', placeholder: t('fileName'), value: name, disabled: busy, onChange: event => setName(event.target.value) }),
-            libraryButton(t('saveWorkflow'), save, busy || !name.trim(), !!entry.workflow),
-            !selection.canvas && (saved || !entry.workflow) ? libraryButton(t('openCopy'), () => open(true), busy) : null,
-            selection.canvas ? null : libraryButton(t('openWorkflow'), () => open(), busy, !!saved || !entry.workflow),
+            h(entry.workflow ? React.Fragment : 'details', null,
+              !entry.workflow && h('summary', null, t('saveWorkflow')),
+              h('form', { className: 'dsh-comfyui-library-row', onSubmit: event => { event.preventDefault(); if (canSave) void save() } },
+                h('label', { className: 'dsh-comfyui-sheet-hint', htmlFor: 'dsh-comfyui-filename' }, t('fileName')),
+                h('input', { id: 'dsh-comfyui-filename', placeholder: t('fileName'), value: name, disabled: busy,
+                  'aria-invalid': invalid, 'aria-describedby': 'dsh-comfyui-flow-save-hint', onChange: event => { setName(event.target.value); if (invalid) setError('') } }),
+                h('button', { type: 'submit', className: 'dsh-comfyui-button', 'data-primary': !hasFile, disabled: !canSave }, icon('save'), t('saveWorkflow')),
+              ),
+              h('span', { id: 'dsh-comfyui-flow-save-hint', className: 'dsh-comfyui-sheet-hint' }, t('flowSaveHint')),
+            ),
+            !selection.canvas && h('div', { className: 'dsh-comfyui-library-row' },
+              hasFile && h('span', { className: 'dsh-comfyui-sheet-hint' }, t('flowCopyHint')),
+              hasFile && libraryButton(t('openCopy'), () => open(true), busy),
+              libraryButton(t(hasFile ? 'openWorkflow' : 'flowDraft'), () => open(), busy, hasFile),
+            ),
           ),
         ),
       )
@@ -1936,7 +1237,8 @@ window.__ModuleLoader__.load({
       // Retain public search results when comparing a workflow with installed models.
       const previous = online ? discovery.current : null
       const [query, setQuery] = useState(previous?.query ?? '')
-      const [sort, setSort] = useState(previous?.sort ?? 'Most Downloaded')
+      const [sort, setSort] = useState(previous?.sort ?? (online ? 'Most Downloaded' : 'name'))
+      const [filter, setFilter] = useState(previous?.filter ?? '')
       const [result, setResult] = useState(previous?.result ?? null)
       const [selection, setSelection] = useState(null)
       const [saveTarget, setSaveTarget] = useState(null)
@@ -1948,8 +1250,8 @@ window.__ModuleLoader__.load({
       const list = useRef(null)
       const scroll = useRef(previous?.scroll ?? 0)
       useLayoutEffect(() => () => {
-        if (online) discovery.current = { query, sort, result, scroll: selection ? scroll.current : list.current?.scrollTop }
-      }, [online, query, sort, result, selection])
+        if (online) discovery.current = { query, sort, filter, result, scroll: selection ? scroll.current : list.current?.scrollTop }
+      }, [online, query, sort, filter, result, selection])
       const trigger = useRef(null)
       const saveButton = useRef(null)
       const restoreSaveFocus = useRef(false)
@@ -1971,6 +1273,14 @@ window.__ModuleLoader__.load({
         setSaveTarget(null)
         restoreSaveFocus.current = true
       }
+      const afterSave = name => {
+        onSaved()
+        if (online) return
+        setQuery('')
+        setFilter('')
+        setSavedName(name)
+        void search()
+      }
       const saveFile = event => {
         event.preventDefault()
         if (busy || invalid || !saveTarget.name.trim()) return
@@ -1978,31 +1288,31 @@ window.__ModuleLoader__.load({
           const { name } = saveTarget
           const workflow = readCanvas()
           const file = await request({ action: 'save', name, workflow }, signal)
-          setSavedName(file.name)
           endSave()
-          onSaved()
-          void search()
+          afterSave(file.name)
         }, 'savingWorkflow')
       }
-      const search = (next = false, order = sort) => run(async signal => {
+      const search = (next = false, order = sort, input = query) => run(async signal => {
         // A cursor belongs to one successful search. A failed replacement
         // leaves the new filters in place with a retry, never stale cards.
         if (online && !next) setResult(null)
-        const term = next ? result.query : query
+        const term = next ? result.query : input.trim()
         const data = await request(online ? { action: 'search', query: term, sort: order, cursor: next ? result.nextCursor : '' } : { action: 'local' }, signal)
-        setResult({ ...data, query: term, items: next ? [...result.items, ...data.items] : data.items })
+        const combined = next ? [...result.items, ...data.items] : data.items
+        const items = online ? [...new Map(combined.map(item => [item.versionId, item])).values()] : combined
+        setResult({ ...data, query: term, items })
         if (!next && list.current) list.current.scrollTop = 0
       })
       // Disable the preview actions before the first paint while the list loads.
       useLayoutEffect(() => { if (!result) void search() }, [])
-      const choose = (loadFiles, canvas = false) => {
+      const choose = (loadFiles, canvas = false, source = null) => {
         trigger.current = document.activeElement
         setSavedName('')
         void run(async signal => {
           const files = await loadFiles(signal)
           signal.throwIfAborted()
           scroll.current = list.current?.scrollTop ?? 0
-          setSelection({ files, canvas, named: !!canvasName })
+          setSelection({ files, canvas, named: !!canvasName, source })
         })
       }
       useLayoutEffect(() => {
@@ -2012,7 +1322,35 @@ window.__ModuleLoader__.load({
       }, [selection])
       const items = result?.items ?? []
       const term = query.trim().toLowerCase()
-      const rows = online ? items : items.filter(item => item.name.toLowerCase().includes(term))
+      const folderOf = item => item.name.slice(0, item.name.lastIndexOf('/') + 1)
+      const titleOf = item => item.name.slice(folderOf(item).length)
+      const supported = item => !!item.format && item.sizeKB * 1024 <= 12_000_000
+      const { compare } = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+      const folders = online ? [] : [...new Set(items.map(item => `workflows/${folderOf(item)}`))].sort(compare)
+      const rows = online
+        ? items.filter(item => !filter || (filter === 'preview' ? supported(item) : item.format === filter))
+        : items.filter(item => (!filter || `workflows/${folderOf(item)}` === filter) && item.name.toLowerCase().includes(term))
+          .sort((a, b) => sort === 'folder' ? compare(a.name, b.name)
+            : compare(titleOf(a), titleOf(b)) * (sort === 'desc' ? -1 : 1) || compare(a.name, b.name))
+      useLayoutEffect(() => {
+        if (selection || busy || !savedName) return
+        list.current?.querySelector('[data-recent]')?.scrollIntoView({ block: 'nearest' })
+      }, [selection, busy, savedName, result])
+      const top = () => { if (list.current) list.current.scrollTop = 0 }
+      const updateQuery = value => {
+        setQuery(value.slice(0, 120))
+        if (!online) top()
+        else if (!value && (result?.query || !result)) void search(false, sort, '')
+      }
+      const reset = () => {
+        setFilter('')
+        if (!online || !items.length) updateQuery('')
+        top()
+      }
+      const onlineError = online && error && (
+        /Civitai HTTP 40[13]/.test(error) || (!result && error === t('loginDownload')) ? t('flowAccess')
+          : /Civitai HTTP 429/.test(error) ? t('flowSlow')
+            : error === t('offlineLibrary') || /Civitai HTTP 5|Invalid Civitai (response|results)/.test(error) ? t('flowOffline') : '')
       const pick = file => {
         if (file.size > 12_000_000) return setError(t('fileLimit'))
         choose(async signal => (await request({ action: 'file' }, signal, file)).files)
@@ -2027,55 +1365,147 @@ window.__ModuleLoader__.load({
               onFocus: e => e.target.select(), onChange: e => { setError(''); setSaveTarget({ ...saveTarget, name: e.target.value }) } }),
             h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-back': true, onClick: endSave, disabled: busy }, t('confirmCancel')),
             h('button', { type: 'submit', className: 'dsh-comfyui-button', 'data-primary': true, disabled: busy || invalid || !saveTarget.name.trim() }, icon('save'), t('saveWorkflow')),
+            !invalid && h('span', { className: 'dsh-comfyui-sheet-hint dsh-comfyui-flow-note' }, t('flowSaveHint')),
             invalid && h('div', { className: 'dsh-comfyui-sheet-message', id: 'dsh-comfyui-save-error', role: 'alert' }, error),
-          ) : h('form', { key: 'search', className: 'dsh-comfyui-library-row', onSubmit: e => { e.preventDefault(); void search() } },
-            h('input', { type: 'search', value: query, maxLength: 120, placeholder: t(online ? 'findOnline' : 'findLocal'),
-              'aria-label': t(online ? 'findOnline' : 'findLocal'), onChange: e => setQuery(e.target.value) }),
-            online ? h(React.Fragment, null,
-              h('select', { 'aria-label': t('sortBy'), value: sort, onChange: e => { setSort(e.target.value); void search(false, e.target.value) } },
-                ...[['Most Downloaded', 'byDownloads'], ['Highest Rated', 'byRating'], ['Newest', 'byDate']].map(([value, label]) => h('option', { key: value, value }, t(label)))),
-              h('button', { className: 'dsh-comfyui-button', type: 'submit' }, icon('search'), t('search')),
-            ) : h('button', { className: 'dsh-comfyui-button', type: 'button', 'data-check-canvas': true, disabled: busy,
-              onClick: () => choose(() => [{ name: canvasName || t('title'), workflow: readCanvas() }], true),
-            }, icon('canvas'), t('checkCanvas')),
-            h(FilePicker, { label: t('selectFile'), images: false, onFile: pick, busy, primary: online }),
-            !online && h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-primary': true, 'data-save-canvas': true,
-              ref: saveButton, disabled: busy, onClick: () => startSave() }, icon('save'), t('saveCanvas')),
+          ) : h('form', { key: 'search', className: 'dsh-comfyui-flow-tools', onSubmit: e => { e.preventDefault(); if (online) void search() } },
+            h('div', { className: 'dsh-comfyui-library-row' },
+              h(SearchField, { value: query, onChange: updateQuery, placeholder: t(online ? 'findOnline' : 'findLocal'), t }),
+              online ? h('button', { className: 'dsh-comfyui-button', type: 'submit', 'data-primary': true }, icon('search'), t('search'))
+                : h('button', { className: 'dsh-comfyui-button', type: 'button', 'data-check-canvas': true, disabled: busy,
+                  onClick: () => choose(() => [{ name: canvasName || t('title'), workflow: readCanvas() }], true),
+                }, icon('canvas'), t('checkCanvas')),
+              h(FilePicker, { label: t('selectFile'), images: false, onFile: pick, busy, primary: false }),
+              !online && h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-primary': true, 'data-save-canvas': true,
+                ref: saveButton, disabled: busy, onClick: startSave }, icon('save'), t('saveCanvas')),
+            ),
+            h('div', { className: 'dsh-comfyui-library-row dsh-comfyui-flow-sort' },
+              h('span', { role: 'status', className: 'dsh-comfyui-sheet-hint' }, result && !result.warning && [
+                online && result.query ? t('flowResults').replace('{{query}}', () => result.query) : '',
+                `${t(online ? 'flowLoaded' : 'local')} ${rows.length === items.length ? items.length : `${rows.length} / ${items.length}`}`,
+              ].filter(Boolean).join(' · ')),
+              (online || folders.length > 1 || filter) && h('select', { 'aria-label': t(online ? 'flowFilter' : 'flowFolders'), value: filter,
+                onChange: e => { setFilter(e.target.value); top() } },
+                h('option', { value: '' }, t(online ? 'flowAll' : 'flowFolders')),
+                online && h('option', { value: 'preview' }, t('flowReady')),
+                (online ? ['JSON', 'ZIP'] : folders).map(value => h('option', { key: value, value }, value))),
+              h('select', { 'aria-label': t('sortBy'), value: sort, onChange: e => {
+                setSort(e.target.value)
+                if (online) void search(false, e.target.value)
+                else top()
+              } }, (online ? [['Most Downloaded', 'byDownloads'], ['Highest Rated', 'byRating'], ['Newest', 'byDate']]
+                : [['name', 'flowNameAsc'], ['desc', 'flowNameDesc'], ['folder', 'flowPath']]).map(([value, label]) => h('option', { key: value, value }, t(label)))),
+              !online && h('button', { type: 'button', className: 'dsh-comfyui-button', 'aria-label': t('flowRefresh'), title: t('flowRefresh'), disabled: busy,
+                onClick: () => { setFilter(''); setSavedName(''); void search() } },
+                h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+                  h('path', { d: 'M20 5v6h-6M20 11a8 8 0 1 0-1.3 5.5' }))),
+            ),
           ),
-          saveTarget && invalid ? null : feedback,
+          saveTarget && invalid ? null : onlineError ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'alert' }, onlineError) : feedback,
           savedName && h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, `${t('savedWorkflow')} · workflows/${savedName}.json`),
           result?.warning ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t('localWarning')) : null,
           (!result || result.warning) && !busy ? libraryButton(t('retry'), () => search()) : null,
-          h('div', { ref: list, className: 'dsh-comfyui-library-list', 'data-kind': online ? 'search' : 'local', inert: saveTarget ? 'inert' : undefined },
-            result && !result.warning && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t(!online && !query ? 'emptyLocal' : 'noMatches')) : null,
+          h('div', { ref: list, className: 'dsh-comfyui-library-list dsh-comfyui-flow-list', 'aria-busy': busy, 'data-kind': online ? 'search' : 'local', inert: saveTarget ? 'inert' : undefined },
+            result && !result.warning && !rows.length && !busy ? h('div', { className: 'dsh-comfyui-flow-empty' },
+              icon(items.length || online ? 'search' : 'library', 28),
+              h('span', null, t(online ? items.length ? 'flowNoneLoaded' : 'flowNoResults' : items.length ? 'noMatches' : 'emptyLocal')),
+              (filter || term || (online && result.query)) && libraryButton(t('flowReset'), reset),
+            ) : null,
             ...rows.map((item, index) => {
               if (!online) return h('article', { key: item.name, className: 'dsh-comfyui-library-item', 'data-recent': savedName === item.name ? '' : undefined },
-                h('div', null, h('strong', { title: item.name }, item.name)),
-                libraryButton(t('checkFlow'), () => choose(() => [item]), busy),
+                h('span', { className: 'dsh-comfyui-art', 'aria-hidden': true }, icon('canvas', 20)),
+                h('div', null, h('strong', { title: item.name }, titleOf(item)),
+                  h('span', { className: 'dsh-comfyui-sheet-hint', title: `workflows/${item.name}.json` }, `workflows/${folderOf(item)}`)),
+                h('button', { type: 'button', className: 'dsh-comfyui-button', 'aria-label': `${t('checkFlow')} ${item.name}`, disabled: busy,
+                  onClick: () => choose(() => [item]) }, t('checkFlow'), icon('right', 14)),
               )
-              const supported = item.format && item.sizeKB * 1024 <= 12_000_000
-              const info = [item.author, item.base, item.format]
-              return h('article', { key: `${index}-${item.versionId ?? item.name}`, className: 'dsh-comfyui-library-item' },
+              const info = [item.author, item.base]
+              return h('article', { key: item.versionId ?? index, className: 'dsh-comfyui-library-item' },
                 h('span', { className: 'dsh-comfyui-art', 'aria-hidden': true }, icon('canvas', 36),
                   item.thumbnail ? h('img', { src: item.thumbnail, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', crossOrigin: 'anonymous', onError: e => { e.target.hidden = true } }) : null),
                 h('div', null, h('strong', { title: item.name }, item.name),
-                  h('span', { className: 'dsh-comfyui-sheet-hint' }, info.filter(Boolean).join(' · ')),
-                  h('span', { className: 'dsh-comfyui-sheet-hint' }, `${item.downloads.toLocaleString()} ${t('downloads')} · ${item.likes.toLocaleString()} ${t('likes')}`),
+                  h('span', { className: 'dsh-comfyui-sheet-hint dsh-comfyui-flow-meta', title: info.filter(Boolean).join(' · ') }, info.filter(Boolean).join(' · ')),
+                  item.description && h('details', { className: 'dsh-comfyui-author-notes' },
+                    h('summary', { title: t('authorNotes') }, h('span', { dir: 'auto' }, item.description), icon('down', 14))),
+                  h('span', { className: 'dsh-comfyui-sheet-hint' }, `${item.downloads.toLocaleString()} ${t('downloads')}`),
                   h('div', { className: 'dsh-comfyui-library-row' },
-                    supported ? libraryButton(t('checkFlow'), () => choose(async signal => (await request({ action: 'download', versionId: item.versionId }, signal)).files.map(file => ({ ...file, versionId: item.versionId }))), busy)
+                    supported(item) ? h('button', { type: 'button', className: 'dsh-comfyui-button', 'aria-label': `${t('checkFlow')} ${item.name}`, disabled: busy,
+                      onClick: () => choose(async signal => (await request({ action: 'download', versionId: item.versionId }, signal)).files.map(file => ({ ...file, versionId: item.versionId })), false, item) }, t('checkFlow'))
                       : h('span', { className: 'dsh-comfyui-sheet-hint' }, t(item.format ? 'tooLarge' : 'sourceOnly')),
                     h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer' }, t('sourcePage'), icon('external', 14)),
                   ),
                 ),
               )
             }),
-            result?.nextCursor ? libraryButton(t('moreResults'), () => search(true), busy) : null,
+            result?.nextCursor ? libraryButton(t('moreResults'), () => search(true), busy || query.trim() !== result.query) : null,
           ),
         ),
         selection ? h(WorkflowPreview, { t, sessionId, selection, onBack: () => setSelection(null), onOpen, onDraft,
-          onSaved: () => { onSaved(); if (!online) void search() },
+          onSaved: afterSave,
         }) : null,
       )
+    }
+
+    /** @param {{src: string, name: string, onClose: () => void, t: (key: string) => string, run?: any}} props */
+    function MediaPreview({ src, name, onClose, t, run }) {
+      const ref = useRef(null)
+      const [size, setSize] = useState('')
+      const [failed, setFailed] = useState(false)
+      const [actual, setActual] = useState(false)
+      useLayoutEffect(() => {
+        const dialog = ref.current
+        const trigger = document.activeElement
+        dialog.showModal()
+        dialog.querySelector('[data-media-close]')?.focus({ preventScroll: true })
+        return () => {
+          dialog.close()
+          if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true })
+        }
+      }, [])
+      return h('dialog', {
+        ref, className: 'dsh-comfyui-media-dialog', 'aria-label': `${t('mediaPreview')} · ${name}`,
+        onCancel: event => { event.preventDefault(); onClose() },
+        onKeyDown: event => { if (event.key === 'Escape') event.stopPropagation() },
+        onClick: event => { if (event.target === event.currentTarget) onClose() },
+      }, h('header', null,
+        h('strong', { title: name }, name), size && h('span', null, size),
+        size && libraryButton(t(actual ? 'mediaFit' : 'mediaActual'), () => setActual(!actual)),
+        h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-media-close': '', 'aria-label': t('mediaClose'), title: t('mediaClose'), onClick: onClose }, icon('clear'))),
+      failed ? h('p', { role: 'alert' }, t('mediaFailed')) : h('div', { className: 'dsh-comfyui-media-stage', 'data-actual': actual, tabIndex: actual ? 0 : -1 },
+        h('img', {
+          src, alt: name, onError: () => setFailed(true),
+          onLoad: event => setSize(`${event.currentTarget.naturalWidth} × ${event.currentTarget.naturalHeight}`),
+        })),
+      run ? h('footer', null,
+        h('span', null, `${t('mediaSource')} · ${run.promptId}`),
+        run.startedAt != null && h('span', null, new Date(run.startedAt).toLocaleString()),
+        Object.entries(run.seeds ?? {}).map(([id, seed]) => seed?.field && !seed.overridden && h('code', { key: id }, `${id}.${seed.field} = ${seed.value}`)),
+        run.overrides?.map(item => h('code', { key: `${item.nodeId}.${item.field}` }, `${item.nodeId}.${item.field} = ${JSON.stringify(item.to)}`)),
+      ) : null)
+    }
+
+    /** One lazy thumbnail per asset. Only explicit preview loads the original. */
+    function mediaTile({ name, url, t, onPreview, kind = 'image', output = false }) {
+      const image = kind === 'image'
+      const label = `${t('mediaPreview')} · ${name}`
+      const thumbnail = image ? h('img', { src: `${url}&preview=webp`, alt: '', loading: 'lazy', decoding: 'async',
+        // Dimensions describe the decoded preview. Read the original only when opened.
+        onLoad: event => {
+          const img = event.currentTarget
+          const tile = img.closest('.dsh-comfyui-media-tile')
+          if (tile) tile.dataset.size = `${img.naturalWidth} × ${img.naturalHeight}`
+        },
+        onError: event => { event.currentTarget.hidden = true } }) : null
+      const fallback = h('span', { className: 'dsh-comfyui-media-fallback' },
+        icon(image ? 'inputs' : kind === 'video' ? 'start' : 'library', 24),
+        image ? t('mediaFailed') : `${t(kind === 'video' ? 'mediaVideo' : 'mediaFile')} · ${name.split('.').pop().toUpperCase()}`)
+      const preview = { type: 'button', onClick: () => onPreview({ src: url, name }), 'aria-label': label, title: label, 'aria-haspopup': 'dialog' }
+      return h('div', { key: url, className: 'dsh-comfyui-media-tile' },
+        output ? h('a', { className: 'dsh-comfyui-media-link', href: url, download: name,
+          'aria-label': t('runDownload').replace('{{filename}}', () => name) },
+        thumbnail, fallback, h('span', { className: 'dsh-comfyui-run-file' },
+          h('span', { title: name }, name), h('span', null, t('download'))))
+          : h('button', { ...preview, className: 'dsh-comfyui-media-link' }, thumbnail, fallback, h('strong', { title: name }, name)),
+        output && image && onPreview ? h('button', { ...preview, className: 'dsh-comfyui-media-zoom' }, icon('search')) : null)
     }
 
     function ResourceBrowser({ t, sessionId, images, addImage, onDraft }) {
@@ -2086,6 +1516,8 @@ window.__ModuleLoader__.load({
       const [data, setData] = useState(null)
       const [notice, setNotice] = useState('')
       const [uploads, setUploads] = useState([])
+      const [preview, setPreview] = useState(null)
+      const [uploading, setUploading] = useState('')
       const uploaded = uploads[0]
       const results = useRef(null)
       useLayoutEffect(() => {
@@ -2112,6 +1544,7 @@ window.__ModuleLoader__.load({
         setNotice('')
         if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return setError(t('imageFormat'))
         if (file.size > 20 * 1024 * 1024) return setError(t('fileLimit'))
+        setUploading(file.name)
         void run(async signal => {
           const requested = file.name.split(/[\\/]/).pop()
           const known = new Set([...(data?.items ?? []), ...uploads])
@@ -2121,46 +1554,59 @@ window.__ModuleLoader__.load({
           const label = input !== requested ? t('uploadCopy')
             : known.has(requested) ? t('uploadKept')
               : t('uploaded')
-          setNotice(`${label} · ${input}`)
+          setNotice(`${label} · ${input !== requested ? `${requested} → ` : ''}${input}`)
           if (!data) setData({ query, items: [], nextOffset: null })
-        })
+        }, 'mediaUploading').finally(() => setUploading(''))
       }
       return h(React.Fragment, null,
-        h('form', { className: 'dsh-comfyui-library-row', onSubmit: event => { event.preventDefault(); void search() } },
-          categories ? h('select', { value: folder, 'aria-label': t('pickFolder'), onChange: event => { void search(event.target.value) } },
+        h('form', { className: 'dsh-comfyui-library-row dsh-comfyui-media-tools', onSubmit: event => { event.preventDefault(); if (!busy) void search() } },
+          categories ? h('select', { value: folder, 'aria-label': t('pickFolder'), title: t('pickFolder'), onChange: event => { void search(event.target.value) } },
             categories.map(name => h('option', { key: name, value: name }, name))) : null,
-          h('div', { className: 'dsh-comfyui-filter' },
-            h('input', { type: 'search', value: query, maxLength: 120, placeholder: t('filterFiles'), 'aria-label': t('filterFiles'),
-              onChange: event => setQuery(event.target.value) }),
-            (query || data?.query) && h('button', { type: 'button', title: t('clearFilter'), 'aria-label': t('clearFilter'), disabled: busy,
-              onClick: event => { event.currentTarget.previousElementSibling.focus(); clear() } }, icon('clear', 16))),
+          h(SearchField, { value: query, placeholder: t('filterFiles'), t, onChange: value => {
+            setQuery(value.slice(0, 120))
+            if (!value && !uploading && data?.query) clear()
+          } }),
           h('button', { className: 'dsh-comfyui-button', type: 'submit', disabled: busy, 'data-primary': !images }, icon('search'), t('search')),
           images ? h(FilePicker, { images, busy, label: t('uploadInput'), onFile: upload }) : null,
         ),
-        feedback, notice ? h('div', { role: 'status', className: 'dsh-comfyui-library-row' },
+        uploading ? h('div', { className: 'dsh-comfyui-media-upload', role: 'status' },
+          h('progress', { 'aria-label': t('mediaUploading') }), h('span', null, `${t('mediaUploading')} ${uploading}`)) : feedback,
+        notice ? h('div', { role: 'status', className: 'dsh-comfyui-library-row' },
           h('span', { className: 'dsh-comfyui-sheet-saved' }, notice),
           data && uploaded && !pinned.includes(uploaded) ? h(React.Fragment, null,
             h('span', { className: 'dsh-comfyui-sheet-hint' }, t('hiddenInput')), libraryButton(t('showInput'), clear, busy)) : null) : null,
-        !busy && !data && feedback ? libraryButton(t('retry'), () => search()) : null,
+        !busy && !data && feedback ? h('div', { className: 'dsh-comfyui-library-row' },
+          !images && h('span', null, t('mediaUnavailable')), libraryButton(t('retry'), () => search())) : null,
         data && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' },
           data.query.trim() ? t('noMatches')
             : images ? t('emptyInputs')
-              : [t('emptyModels'), folder ? t('emptyModelsPath').replace('{{folder}}', folder) : null].filter(Boolean).join(' ')) : null,
-        !images && rows?.length ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t('modelAskHint')) : null,
-        h('div', { ref: results, className: 'dsh-comfyui-library-list', 'data-kind': images ? 'inputs' : 'models' },
-          rows?.map(name => h('article', { className: 'dsh-comfyui-library-item', key: name, 'data-recent': notice && name === uploaded ? '' : undefined },
-            images ? h('img', { src: `${PANEL_URL}view?${new URLSearchParams({ type: 'input', filename: name, preview: 'webp' })}`, loading: 'lazy', alt: '' }) : null,
-            images ? null : h('span', { className: 'dsh-comfyui-art' }, icon('models', 20)),
-            h('div', null, h('strong', null, name)),
-            images ? null : libraryButton(t('askLibrary'), () => onDraft(`${t('draftModel')} ${JSON.stringify({ folder: data.folder, name })}`)),
-            images ? libraryButton(t('addImage'), () => run(() => addImage(name)), busy)
-              : libraryButton(t('copyName'), async () => {
+              : [t('emptyModels'), folder ? t('emptyModelsPath').replace('{{folder}}', folder) : null].filter(Boolean).join(' '),
+          !images && !data.query.trim() && h(React.Fragment, null, ' ', libraryButton(t('serverRefresh'), () => search(folder)))) : null,
+        !images && rows?.length ? h('p', { className: 'dsh-comfyui-sheet-hint' },
+          `${t('mediaInstalled')} (${data.total ?? rows.length}) · ${t('modelAskHint')}`) : null,
+        h('div', { ref: results, className: `dsh-comfyui-library-list ${images ? 'dsh-comfyui-gallery' : 'dsh-comfyui-models'}`, 'data-kind': images ? 'inputs' : 'models' },
+          rows?.map(name => {
+            if (images) return h('article', { className: 'dsh-comfyui-media-card', key: name, 'data-recent': notice && name === uploaded ? '' : undefined },
+              mediaTile({ name, url: `${PANEL_URL}view?${new URLSearchParams({ type: 'input', filename: name })}`, t, onPreview: setPreview }),
+              libraryButton(t('addImage'), () => run(() => addImage(name)), busy))
+            const parts = name.split(/[\\/]/)
+            const filename = parts.pop()
+            const path = [data.folder, ...parts].join('/')
+            return h('article', { className: 'dsh-comfyui-model-row', key: name },
+              icon('models', 17),
+              h('div', { title: `${data.folder}/${name}` }, h('strong', null, filename), h('span', null, path)),
+              h('button', { className: 'dsh-comfyui-button', type: 'button', title: t('askLibrary'), 'aria-label': `${t('askLibrary')} · ${filename}`,
+                onClick: () => onDraft(`${t('draftModel')} ${JSON.stringify({ folder: data.folder, name })}`) }, icon('assistant')),
+              libraryButton(t('copyName'), async () => {
+                setNotice('')
+                setError('')
                 if (await copyText(name)) setNotice(`${t('copied')} · ${name}`)
                 else setError(t('copyFailed'))
-              }),
-          )),
+              }))
+          }),
           data?.nextOffset != null ? libraryButton(t('moreResults'), () => search(folder, true), busy) : null,
         ),
+        preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }),
       )
     }
 
@@ -2173,7 +1619,7 @@ window.__ModuleLoader__.load({
     function LibraryPage({ page, t, sessionId, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
       const [title, hint] = {
         inputs: ['inputTitle', 'inputHint'], models: ['modelTitle', 'modelHint'],
-        civitai: ['findFlows', 'discover'], library: ['myFlows', 'localFolder'],
+        civitai: ['findFlows', 'discoverIntro'], library: ['myFlows', 'localFolder'],
       }[page]
       const heading = pageHeading(t(title), hint && t(hint), page === 'library' ? h('button', {
         className: 'dsh-comfyui-button', type: 'button', onClick: onDiscover,
@@ -2318,7 +1764,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * @param {{run: any, runs?: {promptId: string, submittedAt?: number}[], t: (key: string) => string, promptId?: string, onSelect?: (id: string) => void, onMore?: (offset: number) => void, onReuse?: (id: string) => void, onCanvas?: () => void, busy?: boolean, readFailed?: boolean}} props - the selected run and its siblings.
+     * @param {{run: any, runs?: {promptId: string, submittedAt?: number}[], t: (key: string) => string, promptId?: string, onSelect?: (id: string) => void, onMore?: (offset: number) => void, onReuse?: (id: string) => void, onCanvas?: () => void, onPreview?: (preview: {src: string, name: string}) => void, busy?: boolean, readFailed?: boolean}} props - the selected run and its siblings.
      */
     function RunSummary(props) {
       const { run, t, onSelect = () => {}, onMore = () => {} } = props
@@ -2364,25 +1810,19 @@ window.__ModuleLoader__.load({
           ? h('span', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runOverrides').replace('{{fields}}', () => run.overrides.map(item => `${item.nodeId}.${item.field}`).join(', ')))
           : null,
         run.error == null ? null : h('div', { className: 'dsh-comfyui-sheet-message' }, run.error),
-        items.length > 0 ? h('ul', { className: 'dsh-comfyui-run-images' }, items.map(item => {
+        items.length > 0 ? h('ul', { className: 'dsh-comfyui-run-images dsh-comfyui-gallery' }, items.map(item => {
           const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: 'output' })}`
-          return h('li', { key: item.id }, h('a', {
-            className: 'dsh-comfyui-run-image', href: url, download: item.filename,
-            'aria-label': t('runDownload').replace('{{filename}}', () => item.filename),
-          },
-            item.kind === 'video' ? null : h('img', { src: `${url}&preview=webp`, alt: '', loading: 'lazy', onError: event => { event.currentTarget.hidden = true } }),
-            h('span', { className: 'dsh-comfyui-run-file' },
-              h('span', { title: item.filename }, item.filename),
-              h('span', { className: 'dsh-comfyui-sheet-hint' }, t('download')),
-            ),
-          ), props.onReuse && /\.(png|jpe?g|webp)$/i.test(item.filename) ? h('button', {
+          return h('li', { key: item.id, className: 'dsh-comfyui-media-card' },
+            mediaTile({ name: item.filename, url, kind: item.kind, t, output: true, onPreview: props.onPreview }),
+            props.onReuse && /\.(png|jpe?g|webp)$/i.test(item.filename) ? h('button', {
             className: 'dsh-comfyui-button dsh-comfyui-reuse', type: 'button', disabled: props.busy,
             onClick: () => props.onReuse(item.id),
           }, t('copyInput')) : null)
         })) : (run.status === 'completed' && !run.offset ? h('span', { className: 'dsh-comfyui-sheet-hint' }, t('runNoImages')) : null),
         run.previousOffset == null ? null : libraryButton(t('runPrevious'), () => onMore(run.previousOffset)),
         run.nextOffset == null ? null : libraryButton(t('runMore'), () => onMore(run.nextOffset)),
-        h('code', { className: 'dsh-comfyui-run-id', title: 'prompt_id' }, run.promptId),
+        h('details', { className: 'dsh-comfyui-media-details' }, h('summary', null, t('mediaDetails')),
+          h('code', { className: 'dsh-comfyui-run-id', title: 'prompt_id' }, run.promptId)),
       )
     }
 
@@ -2390,6 +1830,7 @@ window.__ModuleLoader__.load({
     function OutputsPage({ sessionId, t, onCanvas }) {
       const { run, busy, feedback } = useLibraryTask(t)
       const sheet = useRef(null)
+      const [preview, setPreview] = useState(null)
       const [copy, setCopy] = useState(null)
       const [promptId, setPromptId] = useState('')
       const [page, setPage] = useState(null)
@@ -2443,6 +1884,7 @@ window.__ModuleLoader__.load({
           ? (readFailed ? null : h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runLoading')))
           : h(RunSummary, {
             run: body.run, runs: body.runs, t, busy, promptId, readFailed, onCanvas,
+            onPreview: item => setPreview({ ...item, run: body.run }),
             onSelect: id => { setPromptId(id); setPage(null); setCopy(null) },
             onMore: offset => setPage(offset ? { promptId: body.run.promptId, offset } : null),
             onReuse: outputId => run(async signal => {
@@ -2453,7 +1895,8 @@ window.__ModuleLoader__.load({
           }),
       )
       return h('section', { className: 'dsh-comfyui-page dsh-comfyui-run-sheet', ref: sheet, 'aria-label': t('outputs') },
-        pageHeading(t('outputTitle')), content)
+        pageHeading(t('outputTitle')), content,
+        preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }))
     }
 
 
@@ -3562,6 +3005,8 @@ window.__ModuleLoader__.load({
       const pathField = (key, label, placeholder) => h('label', { className: 'dsh-comfyui-field' },
         h('span', null, t(label)),
         h('input', { className: 'dsh-comfyui-input', name: key, value: form[key], placeholder: t(placeholder),
+          required: key === 'cwd', 'aria-invalid': key === 'cwd' && settingsDirty && !dir ? true : undefined,
+          'aria-describedby': key === 'cwd' && settingsDirty && !dir ? 'dsh-comfyui-dir-error' : undefined,
           spellCheck: false, disabled: serviceBusy, onChange: event => editService(key, event.target.value) }))
       const checkField = (key, label) => h('label', { className: 'dsh-comfyui-check' },
         h('input', { type: 'checkbox', name: key, checked: form[key], disabled: serviceBusy,
@@ -3570,7 +3015,7 @@ window.__ModuleLoader__.load({
       const settingsPage = page === 'server' && h('section', {
         className: 'dsh-comfyui-page dsh-comfyui-settings-sheet', 'aria-label': t('settings'),
       },
-        pageHeading(t('serverTitle')),
+        pageHeading(t('serverTitle'), '', settingsDirty && h('span', { role: 'status', className: 'dsh-comfyui-unsaved' }, t('serverDirty'))),
         h('div', { className: 'dsh-comfyui-server-card' },
           h('div', { className: 'dsh-comfyui-library-row' },
             h('strong', null, t('serverControls')),
@@ -3598,6 +3043,11 @@ window.__ModuleLoader__.load({
             stage.log && h('div', null, h('code', null, stage.log))),
           serviceNote?.tone === 'refresh' && h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, serviceNote.text),
           service?.durable === false && h('div', { className: 'dsh-comfyui-sheet-message', role: 'status' }, t('serverMemory')),
+          (service?.pid || service?.logPath || lastSyncAt > 0) && h('details', { className: 'dsh-comfyui-diagnostic' },
+            h('summary', null, t('diagnostics')),
+            service?.pid ? h('div', null, 'PID ', h('code', null, service.pid)) : null,
+            service?.logPath && !stage.log && h('div', null, t('serverLogPath'), ' · ', h('code', null, service.logPath)),
+            lastSyncAt > 0 && h('div', null, t('canvas'), ' · ', graphCounts(t, stats), ` · rev ${stats.revision} · `, syncLabel)),
         ),
         editable && h('div', { className: 'dsh-comfyui-server-card' },
           h('strong', null, t('directories')),
@@ -3605,14 +3055,17 @@ window.__ModuleLoader__.load({
             pathField('cwd', 'serverDir', 'serverDirHint'),
             libraryButton(t('serverCheck'), () => { void serviceAction('check') }, serviceBusy || !dir),
           ),
+          !dir && settingsDirty && h('div', { role: 'alert', id: 'dsh-comfyui-dir-error', className: 'dsh-comfyui-sheet-message' }, t('serverRequired')),
           checkedPath?.cwd === form.cwd && h('div', { className: 'dsh-comfyui-sheet-saved', role: 'status' },
             t('serverChecked'), ' · ', h('code', null, checkedPath.command)),
           cpuAdvice && hint(cpuAdvice),
           h('details', { key: cpuAdvice, open: cpuAdvice ? true : undefined },
             h('summary', null, t('serverAdvanced')),
+            h('strong', { style: { display: 'block' } }, t('storagePaths')),
             hint(t('serverPathHelp')),
             pathField('inputDir', 'serverInputDir', 'serverInputDirHint'),
             pathField('outputDir', 'serverOutputDir', 'serverOutputDirHint'),
+            h('strong', { style: { display: 'block' } }, t('processor')),
             checkField('cpuMode', 'serverCpuMode'), hint(t('serverCpuModeHint')),
           ),
           nextStart && h('div', { className: 'dsh-comfyui-callout', role: 'status', 'data-saved': nextStart === 'serverPending' }, t(nextStart)),
@@ -3620,7 +3073,6 @@ window.__ModuleLoader__.load({
             checkField('autoStart', 'serverAutoStart'),
             serviceNote?.tone === 'ok' && h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, serviceNote.text),
             h('div', { className: 'dsh-comfyui-library-row' },
-              settingsDirty && nextStart !== 'serverNext' && hint(t('serverDirty')),
               settingsDirty && libraryButton(t('serverUndo'), () => {
                 setServiceEdits({}); setServiceNote(null); setCheckedPath(null)
               }, serviceBusy),
@@ -3636,6 +3088,8 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null,
         h(TopBar, {
           stats,
+          settingsDirty,
+          syncAlert: !editingWindow ? t('viewOnly') : status === 'syncing' ? t('syncPending') : '',
           syncLabel,
           syncAt: lastSyncAt,
           runText,
@@ -4310,12 +3764,6 @@ window.__ModuleLoader__.load({
       return images
     }
 
-    /** @param {unknown} value - one tool card detail. */
-    function dockToolText(value) {
-      const text = typeof value === 'string' ? value.trim() : ''
-      return text.length > 800 ? text.slice(0, 800) + '…' : text
-    }
-
     /** Same recommendation suffix the installed question card strips. */
     const QUESTION_RECOMMENDED = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/iu
 
@@ -4710,15 +4158,17 @@ window.__ModuleLoader__.load({
           const rpcId = isUser ? message.source?.rpcId : undefined
           remember(rpcId)
           const text = dockText(message.content)
-          if (text === '') return
+          const images = dockImages(message.content)
+          if (text === '' && !images.length) return
           row = { id: String(seq), role: isUser ? 'user' : 'assistant', text }
+          if (images.length) row.images = images
           if (typeof rpcId === 'string') row.rpcId = rpcId
           if (isUser && typeof message.id === 'string') row.messageId = message.id
           if (!isUser && typeof data.usage?.outputTokens === 'number') row.tokens = data.usage.outputTokens
         } else if (event.type === 'tool/call') {
           const name = typeof data.name === 'string' && data.name.length > 0 ? data.name : 'tool'
           row = { id: String(seq), role: 'tool', name, text: name, status: 'running' }
-          const args = dockToolText(data.arguments)
+          const args = toolDetail(data.arguments)
           if (args !== '' && !/^\{\s*\}$/u.test(args)) row.args = args
           if (name === 'ask_user_question') {
             const questions = parseClientQuestions(data.arguments)
@@ -4734,7 +4184,7 @@ window.__ModuleLoader__.load({
           const callId = data.toolCallId ?? data.message?.toolCallId ?? data.message?.source?.callId
           const call = calls.get(callId)
           if (call === undefined) return
-          const result = dockToolText(dockText(data.message?.content))
+          const result = toolDetail(dockText(data.message?.content) || data.error?.message || data.message?.error?.message || '')
           const images = dockImages(data.message?.content)
           const status = data.isError === true || data.message?.isError === true ? 'error' : 'done'
           const duration = typeof time === 'number' && typeof call.at === 'number' && time >= call.at
@@ -5027,15 +4477,17 @@ window.__ModuleLoader__.load({
     /**
      * Pictures a tool attached, read through the session that owns them.
      * A missing read leaves the card's text; it does not show a broken image.
-     * @param {{ images: object[], sessionId: string | null }} props - references and the desk session.
+     * @param {{ images: any[], sessionId: string | null, t: (key:string)=>string }} props - references and the desk session.
      * @returns {any} the pictures, or null before they arrive.
      */
-    function DockImages({ images, sessionId }) {
-      const [srcs, setSrcs] = useState(() => images.map(() => ''))
+    function DockImages({ images, sessionId, t }) {
+      const [srcs, setSrcs] = useState(null)
+      const [preview, setPreview] = useState(null)
+      const [attempt, setAttempt] = useState(0)
       useEffect(() => {
         let cancelled = false
         const session = deskRemote('session')
-        if (sessionId === null || session === null || typeof session.attachment !== 'function') return undefined
+        if (sessionId === null || session === null || typeof session.attachment !== 'function') { setSrcs([]); return undefined }
         void Promise.all(images.map(async attachment => {
           try {
             const result = await session.attachment({ sessionId, attachment })
@@ -5051,15 +4503,19 @@ window.__ModuleLoader__.load({
           if (!cancelled) setSrcs(loaded)
         })
         return () => { cancelled = true }
-      }, [images, sessionId])
-      const shown = srcs.flatMap((src, index) => src === '' ? [] : [h('img', {
-        key: typeof images[index]?.attachmentId === 'string' ? images[index].attachmentId : String(index),
-        className: 'dsh-comfyui-dock-image',
-        src,
-        alt: typeof images[index]?.name === 'string' ? images[index].name : '',
-      })])
-      if (shown.length === 0) return null
-      return h('div', { className: 'dsh-comfyui-dock-images' }, shown)
+      }, [images, sessionId, attempt])
+      if (srcs === null) return h('div', { className: 'dsh-comfyui-dock-meta', role: 'status' }, t('loading'))
+      const shown = srcs.flatMap((src, index) => {
+        if (!src) return []
+        const name = images[index]?.name || `image-${index + 1}.${src.slice(11, src.indexOf(';'))}`
+        return [h('figure', { key: index },
+          h('button', { type: 'button', title: t('dockPreview'), 'aria-label': `${t('dockPreview')} · ${name}`, onClick: () => setPreview({ src, name }) },
+            h('img', { className: 'dsh-comfyui-dock-image', src, alt: name, loading: 'lazy' })),
+          h('a', { href: src, download: name }, t('download')))]
+      })
+      return h('div', { className: 'dsh-comfyui-dock-images' }, shown,
+        shown.length < images.length ? h('button', { type: 'button', className: 'dsh-comfyui-dock-retry', onClick: () => { setSrcs(null); setAttempt(n => n + 1) } }, t('dockImageError'), ' · ', t('retry')) : null,
+        preview ? h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }) : null)
     }
 
     /**
@@ -5178,6 +4634,8 @@ window.__ModuleLoader__.load({
      */
     function DockRow({ row, t, sessionId = null, asked = null }) {
       const [expanded, setExpanded] = useState(false)
+      const [preview, setPreview] = useState(null)
+      const images = row.images?.length ? h(DockImages, { images: row.images, sessionId, t }) : null
       if (row.role === 'turn') {
         const label = dockTurnLabels.get(row.status)
         return h('div', { className: 'dsh-comfyui-dock-note', 'data-role': 'turn', 'data-status': row.status, 'data-tone': row.status === 'aborted' ? 'ok' : 'error' },
@@ -5196,36 +4654,38 @@ window.__ModuleLoader__.load({
         })
       }
       if (row.role === "tool") {
-        const status = row.status === "error" ? t("toolFailed") : row.status === "done" ? t("toolDone") : t("toolRunning")
-        const timing = typeof row.durationMs === "number" ? " · " + formatDuration(row.durationMs) : ""
-        const hasDetail = typeof row.args === "string" || typeof row.result === "string"
+        const info = describeTool(row, t)
+        const status = t(info.status === 'error' ? 'toolFailed' : info.status === 'done' ? 'toolDone' : 'toolRunning')
+        const timing = typeof row.durationMs === 'number' ? formatDuration(row.durationMs) : ''
         return h("div", { className: "dsh-comfyui-dock-row", "data-role": "tool" },
-          h("div", { className: "dsh-comfyui-dock-card", "data-status": row.status ?? "running" },
+          h("div", { className: "dsh-comfyui-dock-card", "data-status": info.status },
             h("button", {
               type: "button",
               className: "dsh-comfyui-dock-card-head",
-              disabled: !hasDetail,
+              title: `${info.label} · ${status} · ${t('dockDetails')}`,
               "aria-expanded": expanded,
               onClick: () => setExpanded(value => !value),
             },
-              h("span", { className: "dsh-comfyui-dock-card-mark", "aria-hidden": "true" }, hasDetail ? icon(expanded ? 'down' : 'right', 14) : '·'),
-              h("span", { className: "dsh-comfyui-dock-card-name" }, typeof row.name === "string" ? row.name : row.text),
-              h("span", { className: "dsh-comfyui-dock-card-status" }, status + timing),
+              h('span', { className: 'dsh-comfyui-dock-card-mark', 'aria-hidden': true }, icon(expanded ? 'down' : 'right', 14)),
+              h('span', { className: 'dsh-comfyui-dock-card-name' }, info.label),
+              h('span', { className: 'dsh-comfyui-dock-card-status', 'aria-label': status }, info.status === 'running' ? status : timing),
             ),
-            Array.isArray(row.images) && row.images.length > 0
-              ? h(DockImages, { images: row.images, sessionId })
-              : null,
+            images,
+            info.changes.length ? h('div', { className: 'dsh-comfyui-dock-diff' }, t('dockOverrides'),
+              info.changes.slice(0, expanded ? undefined : 3).map((change, index) => h('div', { key: index },
+                h('code', null, `#${change.nodeId} ${change.field}`), ' ', h('del', null, JSON.stringify(change.from)), ' → ', h('ins', null, JSON.stringify(change.to))))) : null,
             expanded
               ? h("div", { className: "dsh-comfyui-dock-card-body" },
+                h('div', { className: 'dsh-comfyui-dock-card-block' }, h('span', { className: 'dsh-comfyui-dock-card-label' }, t('dockTool')), ' ', h('code', null, row.name ?? row.text), ' · ', status),
                 typeof row.args === "string"
                   ? h("div", { className: "dsh-comfyui-dock-card-block" },
                     h("span", { className: "dsh-comfyui-dock-card-label" }, t("toolArgs")),
-                    h("pre", { className: "dsh-comfyui-dock-card-pre" }, row.args))
+                    h("pre", { className: "dsh-comfyui-dock-card-pre" }, prettyDetail(row.args)))
                   : null,
                 typeof row.result === "string"
                   ? h("div", { className: "dsh-comfyui-dock-card-block" },
-                    h("span", { className: "dsh-comfyui-dock-card-label" }, t("toolResult")),
-                    h("pre", { className: "dsh-comfyui-dock-card-pre" }, row.result))
+                    h("span", { className: "dsh-comfyui-dock-card-label" }, t(info.status === 'error' ? 'dockError' : 'toolResult')),
+                    h("pre", { className: "dsh-comfyui-dock-card-pre" }, prettyDetail(row.result)))
                   : null)
               : null,
           ))
@@ -5233,7 +4693,11 @@ window.__ModuleLoader__.load({
       const stamp = typeof row.at === "number" ? formatClock(row.at) : ""
       const tokens = typeof row.tokens === "number" ? t("tokens").replace("{{count}}", String(row.tokens)) : ""
       return h("div", { className: "dsh-comfyui-dock-row", "data-role": row.role, 'data-status': row.status },
-        h("div", { className: "dsh-comfyui-dock-msg" }, renderMarkdown(row.text, t)),
+        h('div', { className: 'dsh-comfyui-dock-msg', onClick: event => {
+          const image = event.target
+          if (image.matches?.('img.dsh-comfyui-md-image')) setPreview({ src: image.src, name: image.alt })
+        } }, row.text ? renderMarkdown(row.text, t) : null, images),
+        preview ? h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }) : null,
         h("div", { className: "dsh-comfyui-dock-meta" },
           stamp.length > 0 ? h("span", null, stamp) : null,
           tokens.length > 0 ? h("span", null, tokens) : null,
@@ -5241,6 +4705,10 @@ window.__ModuleLoader__.load({
           row.status === 'sending' ? h('span', null, t('assistantSending')) : null,
           row.role === "assistant" && row.status !== 'streaming' ? h(CopyRow, { text: row.text, t }) : null))
     }
+
+    // Committed rows keep their identity across stream frames. Re-render only
+    // the live message, a changed receipt or a question with a new snapshot.
+    const TranscriptRow = typeof React.memo === 'function' ? React.memo(DockRow) : DockRow
 
     /** Some IMEs end composition just before the confirming keydown.
      * @param {{isComposing?: boolean, keyCode?: number}} event @returns {boolean} */
@@ -5259,6 +4727,13 @@ window.__ModuleLoader__.load({
       /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
       const [pending, setPending] = useState([])
       const [draft, setDraft] = useState(carry?.text ?? '')
+      const [attachment, setAttachment] = useState(null)
+      const [attaching, setAttaching] = useState(false)
+      const fileRef = useRef(null)
+      const [stopping, setStopping] = useState(false)
+      const [canStop, setCanStop] = useState(false)
+      const contentRef = useRef(null)
+      const following = useRef(true)
       const [otherSession, setOtherSession] = useState(null)
       const [busy, setBusy] = useState(false)
       /** @type {[null | { message: string, text: string, requestId?: string }, any]} */
@@ -5342,7 +4817,7 @@ window.__ModuleLoader__.load({
         followRef.current = id => {
           if (id === sessionId) { setOtherSession(null); return false }
           if (busy) return false
-          if (draft.trim() || panelDirtyRef.current?.()) {
+          if (draft.trim() || attachment || attaching || panelDirtyRef.current?.()) {
             setOtherSession(id)
             return false
           }
@@ -5350,14 +4825,21 @@ window.__ModuleLoader__.load({
           return true
         }
         return () => { followRef.current = null }
-      }, [busy, draft, followRef, onSession, panelDirtyRef, sessionId])
+      }, [busy, draft, attachment, attaching, followRef, onSession, panelDirtyRef, sessionId])
       if (boundSession !== sessionId) {
         const previous = boundSession
         setOtherSession(null)
         setBoundSession(sessionId)
         epoch.current += 1
         held.current = { model: null, preset: null }
+        setAttaching(false)
+        setStopping(false)
+        setOptions(null)
+        setNote(null)
+        setQuestionLive(null)
+        following.current = true
         if (previous !== null) {
+          setAttachment(null)
           setView(dockView(createDockHistory().read(), null, false))
           setPending(() => [])
           setBusy(false)
@@ -5409,17 +4891,34 @@ window.__ModuleLoader__.load({
         setPending(current => current.some(item => !pendingVisible(item)) ? current.filter(pendingVisible) : current)
       }, [view])
       const thinking = !view.reconnecting && view.running && questionLive == null
+      const workingTool = view.rows.at(-1)?.status === 'running'
       useEffect(() => {
+        if (view.running) setCanStop(typeof deskRemote('session')?.cancel === 'function')
+        else setCanStop(false)
+      }, [view.running, sessionId, open, view.reconnecting])
+      useLayoutEffect(() => {
         const log = logRef.current
-        if (log === null || !open || !stick) return
-        log.scrollTop = log.scrollHeight
-      }, [view, pending, open, stick])
+        if (!log || !open || !stick) return undefined
+        const followBottom = () => { if (following.current) log.scrollTop = log.scrollHeight }
+        followBottom()
+        if (typeof ResizeObserver === 'undefined') return undefined
+        const observer = new ResizeObserver(followBottom)
+        observer.observe(log)
+        observer.observe(contentRef.current)
+        return () => observer.disconnect()
+      }, [open, stick, sessionId])
+      useLayoutEffect(() => {
+        const log = logRef.current
+        if (log && following.current) log.scrollTop = log.scrollHeight
+      }, [view, pending, questionLive])
       const onScroll = event => {
         const log = event.currentTarget
-        setStick(log.scrollHeight - log.scrollTop - log.clientHeight < 64)
+        following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 24
+        setStick(following.current)
       }
       const jumpToLatest = () => {
         const log = logRef.current
+        following.current = true
         if (log !== null) log.scrollTop = log.scrollHeight
         setStick(true)
       }
@@ -5457,7 +4956,7 @@ window.__ModuleLoader__.load({
           if (outcome !== null) setNote(outcome)
           else {
             setError({ message: result?.error?.message ?? t('commandFailed'), text: message })
-            if (retry) setDraft(message)
+            setDraft(value => value || message)
           }
           void follow.current?.refresh()
           return
@@ -5470,9 +4969,11 @@ window.__ModuleLoader__.load({
         }
         setBusy(true)
         setError(null)
+        following.current = true
         setStick(true)
         setPending(current => [...current, { id, text: message, accepted: false }])
-        if (!retry) setDraft('')
+        if (!retry) { setDraft(''); setAttachment(null) }
+        else setDraft(value => value.trim() === message ? '' : value)
         try {
           const response = await fetch(DESK_CHAT_URL, {
             method: 'POST',
@@ -5510,6 +5011,7 @@ window.__ModuleLoader__.load({
         }
       }
       const loadOptions = useCallback(async () => {
+        const generation = epoch.current
         const session = deskRemote('session')
         const models = deskRemote('models')
         const presets = deskRemote('permissionPresets')
@@ -5523,6 +5025,7 @@ window.__ModuleLoader__.load({
         const projected = session === null || sessionId === null
           ? null
           : await remoteCall(() => session.projections({ sessionId }))
+        if (generation !== epoch.current) return
         const values = projected?.ok === true && projected.value?.kind === 'sequenced'
           ? projected.value.values
           : null
@@ -5791,11 +5294,46 @@ window.__ModuleLoader__.load({
       }, [loadOptions, sessionId])
       const send = event => {
         event.preventDefault()
-        void admit(draft.trim())
+        if (attaching || busy) return
+        if (attachment && draft.trimStart().startsWith('/')) { setError({ message: t('dockCommandFile'), text: '' }); return }
+        const line = [draft.trim(), attachment?.body].filter(Boolean).join('\n\n')
+        if (line.length > 4000) { setError({ message: t('dockLimit'), text: '' }); return }
+        void admit(line, error?.text === line ? { requestId: error.requestId } : {})
+      }
+      /** @param {File} file */
+      const attach = async file => {
+        if (!file || attaching || busy) return
+        const generation = epoch.current
+        setAttaching(true)
+        try {
+          if (!/\.(?:txt|md|json)$/iu.test(file.name)) throw new Error(t('dockAttachmentError'))
+          if (file.size > 16000) throw new Error(t('dockLimit'))
+          const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
+          if (!text.trim() || text.includes('\0')) throw new Error(t('dockAttachmentError'))
+          const fence = '`'.repeat(Math.max(3, ...Array.from(text.matchAll(/`+/gu), match => match[0].length + 1)))
+          const body = `[${file.name.replace(/[\r\n]/gu, ' ')}]\n${fence}\n${text}\n${fence}`
+          if (body.length > 4000) throw new Error(t('dockLimit'))
+          if (generation !== epoch.current) return
+          setAttachment({ name: file.name, body })
+          setError(null)
+          inputRef.current?.focus()
+        } catch (reason) {
+          if (generation === epoch.current) setError({ message: reason instanceof Error && reason.message === t('dockLimit') ? reason.message : t('dockAttachmentError'), text: '' })
+        } finally { if (generation === epoch.current) setAttaching(false) }
+      }
+      const stopResponse = async () => {
+        if (!sessionId || stopping) return
+        const generation = epoch.current
+        setStopping(true)
+        const reply = await remoteCall(() => deskRemote('session')?.cancel({ sessionId }))
+        if (generation !== epoch.current) return
+        setStopping(false)
+        if (reply?.ok !== true) setNote({ tone: 'error', text: reply?.error?.message || t('dockStopFailed') })
+        void follow.current?.refresh()
       }
       const startNew = () => {
         if (busy) return
-        if ((draft.trim() || panelDirtyRef.current?.()) && !window.confirm(t('assistantNewConfirm'))) return
+        if ((draft.trim() || attachment || attaching || panelDirtyRef.current?.()) && !window.confirm(t('assistantNewConfirm'))) return
         const generation = epoch.current
         setBusy(true)
         setError(null)
@@ -5854,7 +5392,9 @@ window.__ModuleLoader__.load({
       // reader types past it into the argument.
       const leading = draft.trimStart()
       const slashQuery = leading.startsWith('/') && !/^\/\S*\s/u.test(leading) ? leading.slice(1) : null
-      const slashOpen = slashQuery !== null && !slashDismissed
+      const slashOpen = slashQuery !== null && !slashDismissed && !attachment
+      const title = (!view.truncated && view.rows.find(row => row.role === 'user' && row.text)?.text.split('\n')[0].slice(0, 100)) || t('assistant')
+      const askedRow = questionRowFor(shown, questionLive)
       const slashSections = slashOpen ? slashMenu(options?.commands, slashQuery, t) : []
       const slashRows = slashSections.flatMap(section => section.rows)
       const active = slashRows.length === 0 ? 0 : Math.min(slashIndex, slashRows.length - 1)
@@ -5887,7 +5427,7 @@ window.__ModuleLoader__.load({
       },
         h('header', { className: 'dsh-comfyui-dock-head' },
           h('div', { className: 'dsh-comfyui-dock-title' },
-            h('strong', null, t('assistant')),
+            h('strong', { title, 'aria-label': `${t('assistant')} · ${title}` }, title),
             badge === null ? null : h('span', { className: 'dsh-comfyui-dock-badge', role: 'status' }, t(badge)),
           ),
           h('button', {
@@ -5897,15 +5437,18 @@ window.__ModuleLoader__.load({
             onClick: startNew,
           }, t('assistantNew')),
         ),
-        open ? h('div', { className: 'dsh-comfyui-dock-log', ref: logRef, onScroll },
+        open ? h('div', { className: 'dsh-comfyui-dock-log', ref: logRef, onScroll, tabIndex: 0, 'aria-label': t('assistant') },
+          h('div', { ref: contentRef, className: 'dsh-comfyui-dock-content' },
+          !shown.length && !badge ? h('p', { className: 'dsh-comfyui-dock-empty' }, t('dockEmpty')) : null,
           view.truncated && shown.length > 0
             ? h('p', { className: 'dsh-comfyui-dock-truncated' }, t('truncated'))
             : null,
-          shown.map(row => h(DockRow, {
-            key: row.id, row, t, sessionId,
-            asked: questionTick >= 0 && questionRowFor(shown, questionLive)?.id === row.id ? questionLive : null,
+          shown.map(row => h(TranscriptRow, {
+            key: `${sessionId}:${row.id}`, row, t, sessionId,
+            asked: askedRow?.id === row.id ? questionLive : null,
+            questionTick: askedRow?.id === row.id ? questionTick : 0,
           })),
-          questionLive && questionRowFor(shown, questionLive) == null
+          questionLive && askedRow == null
             ? h(QuestionCard, {
               key: questionLive.key ?? questionLive.callId ?? 'live-question',
               questions: questionLive.questions,
@@ -5914,13 +5457,13 @@ window.__ModuleLoader__.load({
               sessionId, asked: questionLive, t,
             })
             : null,
-          thinking && view.live === '' ? h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'assistant', 'data-thinking': 'true' },
+          thinking && !workingTool && view.live === '' ? h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'assistant', 'data-thinking': 'true' },
             h('div', { className: 'dsh-comfyui-thinking' },
               h('span', { className: 'dsh-comfyui-thinking-dot' }),
               h('span', { className: 'dsh-comfyui-thinking-dot' }),
               h('span', { className: 'dsh-comfyui-thinking-dot' }),
               h('span', { className: 'dsh-comfyui-thinking-label' }, t('assistantThinking')))) : null,
-        ) : null,
+        )) : null,
         open ? h('button', {
           type: 'button',
           className: 'dsh-comfyui-dock-jump',
@@ -5934,8 +5477,9 @@ window.__ModuleLoader__.load({
         open && note !== null
           ? h('div', { className: 'dsh-comfyui-dock-note', 'data-tone': note.tone }, note.text)
           : null,
-        open && displayedError !== null ? h('div', { className: 'dsh-comfyui-dock-error' },
+        open && displayedError !== null ? h('div', { className: 'dsh-comfyui-dock-error', role: 'alert' },
           h('span', { className: 'dsh-comfyui-dock-error-text' }, displayedError.message),
+          h('button', { type: 'button', className: 'dsh-comfyui-dock-action', 'aria-label': t('dockDismiss'), onClick: () => setError(null) }, icon('clear', 14)),
           displayedError.text.length > 0 && !busy
             ? h('button', {
               type: 'button',
@@ -5960,9 +5504,17 @@ window.__ModuleLoader__.load({
             onClick: () => { setOptions(null); void loadOptions(); setMenu('model') },
           }, typeof options?.model?.model === 'string' ? options.model.model : t('model')),
         ) : null,
+        open && attachment ? h('div', { className: 'dsh-comfyui-dock-file' }, h('span', null, attachment.name),
+          h('button', { type: 'button', 'aria-label': t('dockRemove'), className: 'dsh-comfyui-dock-action', onClick: () => setAttachment(null) }, icon('clear', 14))) : null,
         open ? h('form', { className: 'dsh-comfyui-dock-form', onSubmit: send },
+          h('input', { type: 'file', hidden: true, ref: fileRef, accept: '.txt,.md,.json', onChange: event => {
+            void attach(event.target.files?.[0]); event.target.value = ''
+          } }),
+          h('button', { type: 'button', className: 'dsh-comfyui-dock-attach', 'aria-label': t('dockAttach'), title: t('dockAttach'),
+            disabled: attaching || busy || !!attachment, onClick: () => fileRef.current?.click() }, icon('upload', 16)),
           h('textarea', {
             ref: inputRef,
+            title: t('dockSendHint'),
             className: 'dsh-comfyui-dock-input',
             rows: 1,
             value: draft,
@@ -5996,10 +5548,13 @@ window.__ModuleLoader__.load({
               }
             },
           }),
-          h('button', {
+          canStop && view.running && !draft.trim() && !attachment ? h('button', {
+            type: 'button', className: 'dsh-comfyui-send', 'data-stop': true, disabled: stopping,
+            onClick: stopResponse, title: t('dockStop'), 'aria-label': t('dockStop'),
+          }, icon('stop', 16)) : h('button', {
             className: 'dsh-comfyui-send',
             type: 'submit',
-            disabled: busy || draft.trim() === '',
+            disabled: busy || attaching || (!draft.trim() && !attachment),
             'aria-label': busy ? t('assistantSending') : t('assistantSend'),
           }, icon('send', 17)),
           slashOpen
@@ -6234,4 +5789,3 @@ window.__ModuleLoader__.load({
     }
   },
 })
-

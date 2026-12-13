@@ -43,9 +43,28 @@ async function metadata(url, signal) {
   try { return JSON.parse(bytes.toString()) } catch { throw new Error('Invalid Civitai response') }
 }
 
+/** Civitai descriptions contain HTML. Keep only bounded text for React text nodes.
+ * @param {unknown} value */
+function descriptionText(value) {
+  if (typeof value !== 'string') return ''
+  const entities = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' }
+  const text = value.slice(0, 32768)
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/giu, '')
+    .replace(/<\/?(?:br|p|li|div|h[1-6])\b[^<>]*>/giu, '\n')
+    .replace(/<[^<>]*>/gu, '')
+    .replace(/&(amp|quot|apos|lt|gt|nbsp|#\d{1,7}|#x[\da-f]{1,6});/giu, (_, key) => {
+      if (!key.startsWith('#')) return entities[key.toLowerCase()]
+      const code = Number(key.slice(1).replace(/^x/iu, '0x'))
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
+    })
+    .replace(/[^\S\n]+/gu, ' ').replace(/ *\n[ \n]*/gu, '\n').trim()
+  return text.length > 4096 ? `${text.slice(0, 4096)}…` : text
+}
+
 /** Only return display metadata. In particular, never follow a server-provided nextPage or download URL.
- * @param {{query?: string, cursor?: string, sort?: string}} options @param {AbortSignal} signal */
-export async function searchCivitai({ query = '', cursor = '', sort = SORTS[0] }, signal) {
+ * @param {{query?: string, cursor?: string, sort?: string}} options @param {AbortSignal} signal
+ * @param {boolean} [withDescription] - only the panel needs author prose. */
+export async function searchCivitai({ query = '', cursor = '', sort = SORTS[0] }, signal, withDescription = false) {
   if (typeof query !== 'string' || query.length > 120 || typeof cursor !== 'string' || cursor.length > 512 || !SORTS.includes(sort)) throw new Error('Invalid Civitai search')
   const url = new URL('/api/v1/models', ORIGIN)
   for (const type of TYPES) url.searchParams.append('types', type)
@@ -64,6 +83,7 @@ export async function searchCivitai({ query = '', cursor = '', sort = SORTS[0] }
     const cover = Array.isArray(version.images) && version.images.find(image => image?.type === 'image' && image.nsfwLevel === 1
       && typeof image.url === 'string' && image.url.length < 2048 && /^https:\/\/image\.civitai\.com\/[\w-]+\/[\w-]+\/original=true\//u.test(image.url))
     items.push({
+      ...(withDescription && { description: descriptionText(model.description) || descriptionText(version.description) }),
       ...(cover && { thumbnail: cover.url.replace('/original=true/', '/width=320/') }),
       name: String(model.name).slice(0, 160), author: String(model.creator?.username ?? '').slice(0, 80),
       base: String(version.baseModel ?? '').slice(0, 80), versionId: version.id,
