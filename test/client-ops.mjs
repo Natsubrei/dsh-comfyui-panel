@@ -381,6 +381,27 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(shouldReloadEditor(null, running, true), false)
 }
 
+{
+  const timeout = { ...failed, owned: true, pid: 123 }
+  assert.deepEqual(matrix(plan(timeout)), [['start', true], ['stop', false]])
+  assert.equal(stage(timeout).canStart, false)
+  assert.equal(stage({ ...stopped, controllerError: 'Missing directory' }).hint, 'Missing directory')
+  const remote = { ...stopped, remote: true }
+  assert.deepEqual(matrix(plan(remote)), off)
+  assert.equal(stage(remote).canStart, false)
+  assert.equal(stage(remote).hint, en.serverRemoteHint)
+  const { serviceForm } = mod.__ops
+  assert.equal(serviceForm(remote, {}).editable, false)
+  assert.equal(serviceForm({ ...running, configured: true }, {}).editable, false)
+  assert.equal(serviceForm({ ...stopped, detected: '/opt/ComfyUI' }, {}).needsSave, true)
+  const restored = { ...stopped, settings: { cwd: '/opt/ComfyUI', autoStart: true } }
+  const edited = serviceForm(restored, { cwd: '/srv/ComfyUI' })
+  assert.equal(edited.values.cwd, '/srv/ComfyUI')
+  assert.equal(edited.values.autoStart, true, 'late restore fills untouched fields')
+  assert.equal(edited.dirty, true)
+  assert.equal(serviceForm(restored, {}).needsSave, false)
+}
+
 // Stopped + still "loading" is the bug: not a spinner, a way to start it.
 {
   const result = stage(stopped)
@@ -1318,6 +1339,28 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.deepEqual(readTabs({}), [], 'a frontend without the store reports no tabs rather than failing')
 }
 
+// Replacing the session remounts the editor, including its inactive tabs.
+{
+  const { hasUnsavedWorkflow, isComposingKey } = mod.__ops
+  const active = { isTemporary: true, isModified: false, path: 'workflows/Unsaved Workflow.json' }
+  const other = { path: 'workflows/example.json', isModified: false }
+  const app = { extensionManager: { workflow: { activeWorkflow: active, openWorkflows: [other] } }, graph: { _nodes: [] } }
+  assert.equal(hasUnsavedWorkflow(null), false)
+  assert.equal(hasUnsavedWorkflow(app), false, 'an untouched blank tab needs no prompt')
+  app.graph._nodes.push({ id: 1 })
+  assert.equal(hasUnsavedWorkflow(app), true, 'a temporary graph still needs saving')
+  active.isTemporary = false
+  assert.equal(hasUnsavedWorkflow(app), false)
+  other.isModified = true
+  assert.equal(hasUnsavedWorkflow(app), true, 'a modified inactive tab needs a prompt')
+  other.isModified = false
+  active.isModified = true
+  assert.equal(hasUnsavedWorkflow(app), true, 'check the active tab even when omitted by the tab list')
+  assert.equal(isComposingKey({ isComposing: true, keyCode: 13 }), true)
+  assert.equal(isComposingKey({ isComposing: false, keyCode: 229 }), true)
+  assert.equal(isComposingKey({ isComposing: false, keyCode: 13 }), false)
+}
+
 // Switching a tab loads that tab's own state. Reading the file instead would
 // throw away the edits the tab is holding, which is exactly what the user is
 // coming back to.
@@ -2169,12 +2212,32 @@ const stage = (service, extra = {}) => overlayPlan({
     const page = walk(RunSummary({ run: { ...running, previousOffset: 0, offset: 8, items: [] }, t: text, onMore: value => { offset = value } }))
     page.find(node => node.type === 'button' && node.children[0] === en.runPrevious).props.onClick()
     assert.equal(offset, 0)
-    let selected
-    const history = walk(RunSummary({ run: { ...running, promptId: 'old' }, runs: [{ promptId: 'latest' }, { promptId: 'old' }], t: text, onSelect: id => { selected = id } }))
-    const follow = history.find(node => node.props.title === 'latest')
-    assert.ok(follow.children[0].includes(en.runLatest))
+    const submittedAt = 1_700_000_002_000
+    const runs = [{ promptId: 'latest' }, { promptId: 'old', submittedAt }]
+    const run = { ...running, promptId: 'old', items: [{ id: 'img', filename, subfolder, kind: 'image' }] }
+    const selected = []
+    const history = walk(RunSummary({ run, runs, t: text, promptId: 'old', onSelect: id => selected.push(id) }))
+    const chooser = history.find(node => node.type === 'select')
+    assert.equal(chooser.props['aria-label'], en.runHistory)
+    assert.equal(chooser.props.value, 'old')
+    assert.ok(history.find(node => node.props.value === 'old' && node.type === 'option').children[0].includes(new Date(submittedAt).toLocaleString(undefined, { hour12: false })))
+    const follow = buttons(history).find(node => node.children[0] === en.runLatest)
+    assert.ok(history.indexOf(chooser) < history.findIndex(node => node.type === 'img'))
+    assert.ok(history.indexOf(follow) < history.findIndex(node => node.type === 'img'))
+    chooser.props.onChange({ target: { value: 'old' } })
+    chooser.props.onChange({ target: { value: 'latest' } })
     follow.props.onClick()
-    assert.equal(selected, '', 'selecting the latest run resumes following new outputs')
+    assert.deepEqual(selected, ['old', '', ''], 'both latest controls resume following new outputs')
+    const switching = walk(RunSummary({ run, runs, t: text, promptId: '', readFailed: true }))
+    assert.equal(switching.find(node => node.type === 'select').props.value, 'latest')
+    assert.ok(!switching.some(node => node.type === 'img'), 'failed switches keep history without showing the previous images')
+    const pinned = walk(RunSummary({ run, runs: runs.slice(0, 1), t: text, promptId: 'old' }))
+    assert.ok(pinned.some(node => node.type === 'option' && node.props.value === 'old'), 'a pinned run can leave the most recent list')
+    let wentToCanvas = false
+    const empty = walk(RunSummary({ run: null, t: text, onCanvas: () => { wentToCanvas = true } }))
+    assert.equal(empty.find(node => node.props.role === 'status').children[0], en.runEmpty)
+    buttons(empty).find(node => node.children[0] === en.runCanvas).props.onClick()
+    assert.equal(wentToCanvas, true)
     assert.equal(summary.filter(node => node.type === 'img').length, 1, 'a video has a download without a preview')
     const link = summary.find(node => node.type === 'a')
     const original = new URL(link.props.href, 'http://dsh.local')

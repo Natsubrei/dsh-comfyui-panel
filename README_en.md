@@ -31,7 +31,7 @@ If DSH was already running, restart it after the CLI install and refresh the bro
 ## Quick start
 
 1. Open **ComfyUI** from the DSH left sidebar.
-2. Wait for **Server online** or **External** in the top bar. To start ComfyUI from the panel, open **Settings**, select the ComfyUI directory, click **Save**, then **Start**. When a directory is already saved, **Start** in the center of the stopped canvas launches it. The default address is `http://127.0.0.1:8188`. See [Settings](#settings) to change ports.
+2. Wait for **Server online** or **External** in the top bar. To start a local ComfyUI, open **Settings**, enter the ComfyUI directory, click **Check directory**, then **Save and start**. With a saved directory you can also click **Start** on the stopped canvas. The default address is `http://127.0.0.1:8188`. See [Settings](#settings) to change ports.
 3. In the input at the bottom of the Assistant sidebar, describe what you want. For example, “Set the sampling steps to 20, run it, and send me the result.” The model uses the canvas and tools in that session.
 
 The workbench frame follows DSH’s light or dark theme. The top bar has **Canvas**, **Workflows**, **Discover**, **Inputs**, **Outputs**, **Models**, and **Settings**, plus the workflow name, graph counts, sync time, and server status. **Cancel** appears while a run can be cancelled. Select the Assistant icon at the right end to show or hide the conversation. On another page, Escape returns to **Canvas**, with the graph you were editing still there. On a narrow screen the bar wraps.
@@ -40,7 +40,7 @@ On a wide window the Assistant stays beside the current page. On a narrow window
 
 ![ComfyUI workflow canvas, top bar with seven entries, and right conversation sidebar](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
 
-Drag the divider on the left edge of the Assistant sidebar to resize it, or focus the divider with Tab and use the left and right arrow keys. **New** switches both the canvas and the conversation. The previous session keeps its history. After collapsing the sidebar, select the Assistant icon again to restore it at the previous width. Click the model or permission above the input to switch it. Enabling `danger-full-access` requires confirmation.
+Drag the divider on the left edge of the Assistant sidebar to resize it, or focus the divider with Tab and use the left and right arrow keys. **New session** switches both the canvas and the conversation. The previous session keeps its history. The panel asks for confirmation when it detects a draft, preview or unsaved edit. During IME composition, Enter stays with the input method. On narrow screens Escape closes the menu first, then the Assistant. Click the model or permission above the input to switch it. Enabling `danger-full-access` requires confirmation.
 
 Type `/` to open the command menu. Use the arrow keys to select and Escape to close it. Commands that take arguments fill the input for you to finish. Other commands run immediately.
 
@@ -62,7 +62,7 @@ Civitai searches request public workflows with the adult content filter enabled.
 ## Inputs, Outputs, and Models
 
 - **Inputs** lists top-level PNG, JPEG, and WebP files available to `LoadImage`. Upload an image up to 20 MB to see it immediately. ComfyUI deduplicates or renames conflicting files. **Add LoadImage** adds a node to the current canvas and returns to **Canvas**.
-- **Outputs** lists this session’s ten most recent runs, including status, the failed node, and the reason. It distinguishes an unreachable ComfyUI, a run still being confirmed, and a run that can no longer be confirmed. Each page shows up to eight saved images or videos. Use **More outputs** or **Previous page** to browse. Switching runs resets the page. You can download the originals, preview images, or copy a saved PNG, JPEG, or WebP image to inputs. These runs remain available after DSH restarts.
+- **Outputs** lists this session’s ten most recent runs by time and short ID at the top. Choose **Follow latest** to resume automatic updates. Each page shows up to eight saved images or videos. Switching runs resets the page. You can download the originals, preview images, or copy a saved PNG, JPEG, or WebP image to inputs. Failed runs show the node and reason. These runs remain available after DSH restarts.
 - **Models** filters installed files by ComfyUI category and filename. If a category fails to load, choose **Retry** to reload your selection. Copy a relative path, or use **Ask Assistant** to add the model name and category to the draft. Ask Assistant stays on the current page.
 
 ![Outputs page showing a completed run, its output preview, and a download link](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
@@ -98,13 +98,14 @@ While the panel is open, the Host also tracks runs started from the ComfyUI edit
 
 ## Settings
 
-- **Use a running ComfyUI server.** The panel uses the server at `upstream`. If ComfyUI Desktop uses a different port, set the address below.
-- **Start ComfyUI from the panel.** In **Settings** on the top bar, choose the directory containing `main.py`. For Windows portable, choose the outer folder you extracted. After saving, use **Start** or **Stop** on the same page, or enable **Start with DSH**. When that directory is already saved, the stopped canvas has **Start** in the center. If startup fails, the card in the center of the canvas shows the error and a selectable log path. If a running process briefly stops responding, the panel keeps the canvas open and retries the connection.
-- **Custom input and output directories.** In **Settings**, fill in absolute paths for the input and output directories. Leave them empty to use the ComfyUI defaults (`ComfyUI/input` and `ComfyUI/output`). These directories are passed to ComfyUI as `--input-directory` and `--output-directory`, and take effect after a restart.
+- **Connection** shows the server address and who manages the process. Only direct local HTTP connections support process controls. Remote servers, HTTPS and proxies with a path prefix show **Connection only**. Manage them on the server host. If ComfyUI Desktop uses a different port, set the address below.
+- **Startup settings** take the directory containing `main.py` on the DSH host. For Windows portable, enter the outer folder you extracted. **Check directory** checks the entry file and shows the Python command without executing it. You can enable **Start with DSH**. A warning appears if settings are only in memory.
+- Under **Input, output and CPU options**, use absolute paths or leave the fields empty for the ComfyUI defaults. Saved changes to directories or CPU mode apply on the next start. **Restart** interrupts jobs for everyone using the server and reloads the canvas. Save your work first.
+- **Startup errors** appear on the canvas and in Settings, with a log path when available. If startup times out while the process is alive, wait or stop it before trying again. The panel keeps the editor open during a brief connection loss.
 - **When the GPU stays unused.** `Torch not compiled with CUDA enabled` means this PyTorch has neither CUDA nor ROCm, so it does not say whether the card is NVIDIA or AMD. **Run on CPU** adds `--cpu`: ComfyUI can start, slowly, with the GPU idle. Install the CUDA build for NVIDIA or the ROCm build for AMD, then leave it off. A ROCm build needs no extra flag.
 - **Adopt a running process.** On Linux, the panel checks the process’s working directory using `/proc` or `lsof`. If it cannot verify the process, the top bar shows **External**. Stop an external process where it was launched. A server already running on Windows also stays external.
 
-![Settings page with Start, Stop, the ComfyUI directory, input and output directories, Start with DSH, Run on CPU, and Save](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
+![Connection details and process controls in Settings](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
 
 To change the address, use the same `id` to override the plugin row in the profile’s `cordis.patch.yml`. The patch replaces `config`, and `prefix` is fixed at `/comfyui`.
 
@@ -117,7 +118,7 @@ To change the address, use the same `id` to override the plugin row in the profi
         prefix: /comfyui
 ```
 
-Panel settings are saved in `dsh_comfyui`. For a custom launch command, health checks, or restart policy, add a [supervise block](docs/supervise.md) to the plugin row. It takes precedence at startup.
+Panel settings are saved in `dsh_comfyui`. For a custom launch command, health checks, or restart policy, add a [supervise block](docs/supervise.md) to the plugin row. While enabled, the profile owns startup settings. The panel hides the form and preserves the command across restarts.
 
 ## Compatibility and trust
 

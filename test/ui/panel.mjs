@@ -663,6 +663,7 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
       root: page === null ? '' : (roots.find(name => page.classList.contains(name)) ?? ''),
       kind: page?.getAttribute('data-kind') || page?.querySelector('.dsh-comfyui-library-list[data-kind]')?.getAttribute('data-kind') || '',
       operable: hitOwns(page ?? stage),
+      panelInert: stage.closest('.dsh-comfyui-panel')?.inert === true,
       covers: page !== null && box !== undefined && page.closest('${DOM.stage}') === null
         && box.left <= stageBox.left + 1 && box.top <= stageBox.top + 1
         && box.right >= stageBox.right - 1 && box.bottom >= stageBox.bottom - 1,
@@ -686,9 +687,11 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     const expected = PAGE[tool]
     if (snap === null || expected === undefined || snap.sameFrame !== true || snap.loads !== 0 || snap.chrome === true) return false
     if (snap.current !== tool) return false
-    if (tool === 'canvas') return snap.pages === 0 && snap.stage === 'live' && snap.operable === true
+    const covered = snap.compact && !snap.dockHidden
+    if (snap.panelInert !== covered || snap.operable !== !covered) return false
+    if (tool === 'canvas') return snap.pages === 0 && snap.stage === 'live'
     return snap.pages === 1 && snap.root === expected.root && snap.kind === expected.kind
-      && snap.stage === 'parked' && snap.covers === true && snap.operable === true
+      && snap.stage === 'parked' && snap.covers === true
   }
   const pageFocused = (snap, tool) => pageOpen(snap, tool) && snap.focus === tool
   const openPage = async tool => {
@@ -710,7 +713,22 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     await browser.evaluate(`document.querySelector('.dsh-comfyui-bar [data-action="start"], .dsh-comfyui-bar [data-action="stop"]') === null`) === true)
   await shoot('01c-toolbar.png')
 
-  await checkLibrary(browser)
+  const cancelNewSession = () => browser.evaluate(`(() => {
+    const confirm = window.confirm
+    const fetch = window.fetch
+    let prompted = false, requested = false
+    try {
+      window.confirm = () => { prompted = true; return false }
+      window.fetch = () => { requested = true; return Promise.reject(new Error('unexpected request')) }
+      document.querySelector('.dsh-comfyui-dock-new').click()
+      return prompted && !requested
+    } finally { window.confirm = confirm; window.fetch = fetch }
+  })()`)
+  await checkLibrary(browser, async () => {
+    const cancelled = await cancelNewSession()
+    const kept = await browser.evaluate(`document.querySelector('#dsh-comfyui-filename') !== null`)
+    record('New session asks before abandoning a workflow preview', cancelled === true && kept === true)
+  })
   record('the library previews a graph and lists model folders without changing the canvas', true, '')
   const afterLibrary = await readPages()
   record('browsing the library leaves the same iframe document',
@@ -747,16 +765,22 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     const state = typeof service?.state === 'string' ? service.state : ''
     const starting = state === 'starting' || state === 'restarting'
     const dir = page?.querySelector('input.dsh-comfyui-input')?.value?.trim() ?? ''
-    const canStart = service !== null && !healthy && !starting && dir !== ''
-    const canStop = service !== null && owned && (state === 'running' || starting)
+    const timedOut = state === 'failed' && owned && service.pid != null
+    const canStart = service !== null && !healthy && !starting && !timedOut && state !== 'running' && (dir !== '' || service.configured)
+    const canStop = service !== null && owned && (state === 'running' || starting || timedOut)
+    const restart = page?.querySelector('[data-action="restart"]')
     return {
-      placed: start !== null && stop !== null
+      locked: service?.remote || service?.configured,
+      origin: !!service?.origin && page?.querySelector('.dsh-comfyui-server-origin')?.textContent === service.origin,
+      placed: (service?.remote ? !start && !stop && !restart : !!start && !!stop)
         && document.querySelector('.dsh-comfyui-bar [data-action="start"], .dsh-comfyui-bar [data-action="stop"]') === null,
-      matches: start !== null && stop !== null && start.disabled === !canStart && stop.disabled === !canStop,
+      matches: service?.remote || (start !== null && stop !== null && start.disabled === !canStart && stop.disabled === !canStop
+        && !!restart === (owned && state === 'running')),
       detail: (owned ? 'owned' : 'external') + ' ' + (state || 'unknown'),
     }
   })()`, { awaitPromise: true })
-  record('start and stop live in settings',
+  record('settings show the target address', lifecycle?.origin === true)
+  record('settings offer process controls according to ownership',
     lifecycle !== null && lifecycle.placed === true && lifecycle.matches === true,
     lifecycle === null ? 'no settings' : lifecycle.detail)
 
@@ -767,7 +791,7 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     const footer = document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-sheet-foot')
     if (footer === null) return null
     const check = footer.querySelector('.dsh-comfyui-check')
-    const save = [...footer.querySelectorAll('button')].find(button => button.dataset.action !== 'start' && button.dataset.action !== 'stop') ?? null
+    const save = footer.querySelector('button[data-variant="primary"]')
     if (check === null || save === null) return null
     const a = check.getBoundingClientRect()
     const b = save.getBoundingClientRect()
@@ -777,7 +801,10 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
       border: getComputedStyle(footer).borderTopWidth,
     }
   })()`)
-  record('the checkbox and Save share one row without a divider above them',
+  if (lifecycle?.locked) {
+    record('profile and connection-only settings have no editable launch fields', foot === null && await browser.evaluate(
+      `document.querySelector('.dsh-comfyui-settings-sheet input') === null`))
+  } else record('the checkbox and Save share one row without a divider above them',
     foot !== null && foot.gap <= 6 && foot.overlap > 0 && foot.border === '0px',
     foot === null
       ? 'the checkbox is not in the footer'
@@ -807,6 +834,20 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   record('the nav switches directly from the canvas to latest run',
     runSheetReady === true && pageFocused(latestSnap, 'latest-run'), pageDetail(latestSnap))
   record('latest run opens and reads the session', runSheetReady === true, '')
+  const runControls = await browser.evaluate(`(() => {
+    const sheet = document.querySelector('.dsh-comfyui-run-sheet')
+    const history = sheet?.querySelector('.dsh-comfyui-run-list select')
+    if (!history) return sheet?.querySelector('.dsh-comfyui-run-empty button') ? 'empty' : 'missing'
+    const first = sheet.querySelector('.dsh-comfyui-run-images')
+    return history.value && history.getAttribute('aria-label') && (!first || history.getBoundingClientRect().bottom <= first.getBoundingClientRect().top) ? 'history' : 'missing'
+  })()`)
+  record('outputs offers run selection above previews or a path to the canvas', runControls === 'history' || runControls === 'empty', runControls)
+  if (runControls === 'empty') {
+    await browser.click('.dsh-comfyui-run-empty button')
+    const fromEmpty = await readPages()
+    record('the empty state returns to the same canvas', pageFocused(fromEmpty, 'canvas'), pageDetail(fromEmpty))
+    await openPage('latest-run')
+  }
   await pressEscape()
   await browser.waitFor(
     `document.querySelector(${JSON.stringify(navButton('canvas'))})?.getAttribute('aria-current') === 'page'`,
@@ -838,6 +879,20 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   })()`, { label: 'the model menu above the multi-line draft', timeout: 3000 }).catch(() => false)
   record('the model menu leaves multi-line drafts visible', menuClear === true)
   await browser.click('.dsh-comfyui-dock-input')
+
+  const composing = await browser.evaluate(`(() => {
+    const field = document.querySelector('.dsh-comfyui-dock-input')
+    let submitted = false
+    const block = event => { submitted = true; event.preventDefault(); event.stopPropagation() }
+    field.form.addEventListener('submit', block, true)
+    try {
+      const enter = options => field.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter', bubbles: true, cancelable: true, ...options,
+      }))
+      return enter({ isComposing: true }) && enter({ keyCode: 229 }) && !submitted
+    } finally { field.form.removeEventListener('submit', block, true) }
+  })()`)
+  record('confirming an IME candidate does not submit the draft', composing === true)
 
   // Typing a slash opens the session's commands the way the native composer
   // opens them. The model and the permission are chips beside the field, so
@@ -1296,6 +1351,24 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     record('opening the compact Assistant does not change the page',
       pageOpen(overLibrary, 'library') && overLibrary?.dockHidden === false && libraryOverlap > 0,
       pageDetail(overLibrary))
+    const focusInside = await browser.evaluate(`(() => {
+      const field = document.querySelector('.dsh-comfyui-dock-input')
+      const behind = document.querySelector('.dsh-comfyui-library input[type=search]')
+      if (!behind || document.activeElement !== field) return false
+      behind.focus()
+      return document.activeElement === field
+    })()`)
+    record('the compact Assistant takes focus and blocks focus behind it', focusInside === true)
+    await browser.click('.dsh-comfyui-dock-chip[data-kind=model]')
+    await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-menu') !== null`, { label: 'the compact model picker' })
+    await pressEscape()
+    await browser.waitFor(`!document.querySelector('.dsh-comfyui-dock-menu') && document.activeElement.matches('.dsh-comfyui-dock-input')`,
+      { label: 'Escape to close only the picker' })
+    await pressEscape()
+    const returned = await browser.waitFor(`document.activeElement.matches('${assistantToggle}') && document.querySelector('.dsh-comfyui-dock[hidden]') !== null`,
+      { label: 'Escape to return focus to the Assistant toggle' }).catch(() => false)
+    record('Escape closes the picker before the compact Assistant and restores focus', returned === true && pageOpen(await readPages(), 'library'))
+    await browser.click(assistantToggle)
     await browser.viewport(viewport.width, viewport.height)
     await browser.waitFor(`document.querySelector('.dsh-comfyui-desk:not([data-compact])') !== null`,
       { label: 'the expanded workbench' })
@@ -1325,7 +1398,32 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   }
 
   // Last, because it points the page at a new session and remounts the editor.
-  await browser.click('.dsh-comfyui-dock-new')
+  await browser.evaluate(`(() => {
+    const field = document.querySelector('.dsh-comfyui-dock-input')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'unsent draft')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  const cancelled = await cancelNewSession()
+  const keptDraft = await browser.evaluate(`document.querySelector('.dsh-comfyui-dock-input').value === 'unsent draft'`)
+  record('cancelling New session keeps the draft and sends no request', cancelled === true && keptDraft === true)
+  // Simulate another window changing the desk while this one was in the background.
+  await browser.evaluate(`(() => {
+    const fetch = window.fetch
+    try {
+      window.fetch = (url, options) => url === '/api/comfyui/desk'
+        ? Promise.resolve(Response.json({ ok: true, sessionId: 'other-window' })) : fetch(url, options)
+      window.dispatchEvent(new Event('focus'))
+    } finally { window.fetch = fetch }
+  })()`)
+  const deferred = await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-note button') !== null
+    && document.querySelector('.dsh-comfyui-dock-input')?.value === 'unsent draft'`,
+  { label: 'the cross-window switch prompt', timeout: 3000 }).catch(() => false)
+  record('a desk change in another window waits for the draft owner', deferred === true)
+  await browser.evaluate(`(() => {
+    const confirm = window.confirm
+    window.confirm = () => true
+    try { document.querySelector('.dsh-comfyui-dock-new').click() } finally { window.confirm = confirm }
+  })()`)
   let replaced = ''
   {
     const deadline = Date.now() + 15_000
@@ -1340,8 +1438,9 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
       await sleep(250)
     }
   }
-  const composerBack = await browser.evaluate(`document.querySelector('.dsh-comfyui-dock-input') !== null`)
-  record('New starts another session', replaced.length > 0 && composerBack === true,
+  const composerBack = await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-input')?.value === ''`,
+    { label: 'a clean composer in the new session' }).catch(() => false)
+  record('New session starts another session with an empty draft', replaced.length > 0 && composerBack === true,
     replaced.length > 0 ? replaced : 'the page kept the same session')
 
   // Only what the panel's own open/close cycle logs counts: the host and its

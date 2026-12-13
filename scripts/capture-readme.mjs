@@ -304,6 +304,8 @@ async function runWorkflow(browser) {
  * @param {Browser} browser - the page.
  */
 async function fillExampleDirectory(browser) {
+  await browser.waitFor(`document.querySelector('.dsh-comfyui-server-mode') !== null`, { label: 'the server configuration source' })
+  if (!await browser.evaluate(`!!document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-input')`)) return
   await browser.evaluate(`(() => {
     const field = document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-input')
     if (field === null) return

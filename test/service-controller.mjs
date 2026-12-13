@@ -4,10 +4,13 @@
  * The process probes are injected, so no ComfyUI is involved.
  */
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { mock } from 'node:test'
 import { createServiceController } from '../service.js'
+import { createSupervisor } from '../supervisor.js'
 
 /** A supervisor stand-in that records what the controller asked it to do. */
 function fakeSupervisor() {
@@ -22,8 +25,8 @@ function fakeSupervisor() {
       state.pid = pid
       state.attached = true
     },
-    async start() { calls.start += 1 },
-    async stop() { calls.stop += 1 },
+    async start() { calls.start += 1; state.state = 'starting' },
+    async stop() { calls.stop += 1; state.state = 'stopped'; state.pid = null; state.attached = false },
   }
 }
 
@@ -175,6 +178,187 @@ function makeController(initial = {}) {
   assert.equal(controller.settings.cwd, join(bundle, 'ComfyUI'))
   assert.throws(() => controller.save({ cwd: join(bundle, 'ComfyUI', 'models'), autoStart: false }), /does not contain main\.py/)
   rmSync(bundle, { recursive: true, force: true })
+}
+
+// Connection-only mode never looks for a local listener or restores auto-start,
+// even with a matching checkout and a profile launch command.
+for (const enabled of [true, false]) {
+  const controller = createServiceController({
+    upstream: 'https://gpu.example:8443', config: { enabled, cwd },
+    probe: async () => true, logger: {},
+    findListener: () => assert.fail('remote adoption queried the local listener'),
+    makeSupervisor: () => assert.fail('remote connection attempted to supervise'),
+  })
+  controller.restore({ cwd, autoStart: true })
+  const state = await controller.adopt(true)
+  assert.equal(state.remote, true)
+  assert.equal(state.settings, null)
+  assert.equal(state.detected, null)
+  assert.equal(state.state, 'external')
+  assert.equal(state.owned, false)
+  assert.equal(state.restartRequired, false)
+  assert.equal((await controller.adopt(false)).state, 'stopped')
+  assert.throws(() => controller.save({ cwd }), /connection-only/)
+  for (const op of ['start', 'stop', 'restart']) await assert.rejects(controller[op](), /connection-only/)
+  await controller.shutdown()
+}
+
+// A profile command and environment survive both an attempted edit and restart.
+{
+  const plans = []
+  const controller = createServiceController({
+    upstream: 'http://localhost:8188', config: { enabled: true, cwd, command: 'custom', env: { DEVICE: 'cpu' } },
+    probe: async () => false, logger: {},
+    makeSupervisor: ({ config }) => { plans.push(config); return fakeSupervisor() },
+  })
+  controller.restore({ cwd: join(cwd, 'other') })
+  await controller.start()
+  assert.throws(() => controller.prepare({ cwd }), /profile/)
+  assert.throws(() => controller.save({ cwd }), /profile/)
+  assert.throws(() => controller.commitSettings({ cwd }), /profile/)
+  const restarted = await controller.restart()
+  assert.equal(restarted.configured, true)
+  assert.equal(restarted.restartRequired, false)
+  assert.equal(plans.length, 2)
+  assert.equal(plans[1].command, 'custom')
+  assert.deepEqual(plans[1].env, { DEVICE: 'cpu' })
+  await controller.shutdown()
+}
+
+{
+  const { controller, answers } = makeController({ healthy: false })
+  controller.restore({ cwd: join(cwd, 'moved'), autoStart: true })
+  await assert.rejects(controller.start(), /does not contain main\.py/)
+  const failed = controller.snapshot()
+  assert.match(failed.controllerError, /does not contain main\.py/)
+  const clean = controller.prepare({ cwd, autoStart: false, inputDir: '', ignored: true })
+  assert.deepEqual(clean, { cwd, autoStart: false })
+  assert.deepEqual(controller.snapshot(), failed, 'preparation cannot change settings before the write succeeds')
+  assert.equal(controller.commitSettings(clean).controllerError, null)
+  answers.healthy = true
+  assert.equal((await controller.adopt()).attached, true)
+  assert.equal(controller.save({ cwd, autoStart: true }).restartRequired, false)
+  const other = join(cwd, 'other')
+  mkdirSync(other)
+  writeFileSync(join(other, 'main.py'), '')
+  for (const change of [{ cwd: other }, { cpuMode: true }, { inputDir: cwd }, { outputDir: cwd }]) {
+    assert.equal(controller.save({ cwd, ...change }).restartRequired, true)
+    assert.equal(controller.save({ cwd }).restartRequired, false)
+  }
+  assert.equal(controller.save({ cwd, cpuMode: true }).restartRequired, true)
+  assert.equal((await controller.stop()).restartRequired, false)
+  answers.healthy = false
+  assert.equal((await controller.start()).restartRequired, false)
+  await controller.shutdown()
+}
+
+// No supervisor may be created once a pending startup or adoption was cancelled.
+for (const operation of ['start', 'adopt']) {
+  /** @type {(healthy: boolean) => void} */
+  let finish
+  const controller = createServiceController({
+    upstream: 'http://localhost:8188', config: { enabled: true, cwd }, logger: {},
+    probe: () => new Promise(resolve => { finish = resolve }),
+    findListener: () => assert.fail('late adoption'), makeSupervisor: () => assert.fail('late supervisor'),
+  })
+  const pending = controller[operation]()
+  await controller.shutdown()
+  finish(operation === 'adopt')
+  await pending
+}
+
+// Real supervisor logic, virtual time, and no real processes or network calls.
+mock.timers.enable({ apis: ['Date', 'setInterval'] })
+try {
+  const tick = async ms => {
+    mock.timers.tick(ms)
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  const make = () => {
+    const calls = { probes: 0, spawns: 0, stops: 0 }
+    const answers = { probe: async () => false }
+    const controller = createServiceController({
+      upstream: 'http://localhost:8188', logger: undefined,
+      config: { enabled: true, cwd, logPath: join(cwd, 'fake.log'), startTimeoutMs: 500, probeIntervalMs: 1000 },
+      probe: () => { calls.probes++; return answers.probe() },
+      findListener: () => 4242, serves: () => true,
+      makeSupervisor: options => createSupervisor({ ...options, spawnChild: () => {
+        calls.spawns++
+        const proc = Object.assign(new EventEmitter(), { pid: 4000 + calls.spawns, kill(signal) {
+          calls.stops++
+          proc.emit('exit', null, signal)
+        } })
+        return proc
+      } }),
+    })
+    return { controller, calls, answers }
+  }
+  for (const operation of ['stop', 'shutdown']) {
+    const { controller, calls } = make()
+    await controller.start()
+    await tick(1000)
+    assert.equal(controller.snapshot().state, 'failed')
+    assert.equal(controller.snapshot().pid, 4001)
+    assert.equal(controller.snapshot().owned, true)
+    await controller.start()
+    assert.equal(calls.spawns, 1, 'a timed-out live child cannot be replaced by Start')
+    assert.equal(controller.snapshot(true).state, 'running')
+    assert.equal(controller.snapshot(true).owned, true)
+    await controller[operation]()
+    assert.equal(calls.stops, 1)
+    assert.equal(controller.snapshot().pid, null)
+  }
+  {
+    const { controller, calls } = make()
+    await controller.start()
+    await tick(1000)
+    assert.equal((await controller.restart()).pid, 4002)
+    assert.equal(calls.stops, 1, 'restart stops the timed-out child before replacing it')
+    await controller.shutdown()
+    assert.equal(calls.stops, 2)
+  }
+  {
+    const { controller, calls, answers } = make()
+    /** @type {(healthy: boolean) => void} */
+    let finish
+    answers.probe = async () => calls.probes === 2 ? new Promise(resolve => { finish = resolve }) : false
+    const start = controller.start()
+    await tick(0)
+    assert.equal(calls.probes, 2, 'the supervisor is still checking the port')
+    await controller.restart()
+    finish(false)
+    await start
+    assert.equal(calls.spawns, 1, 'a superseded startup cannot race the new supervisor')
+    await controller.shutdown()
+  }
+  {
+    const { controller, calls } = make()
+    await controller.adopt(true)
+    await controller.shutdown()
+    await tick(4000)
+    assert.deepEqual(calls, { probes: 0, spawns: 0, stops: 0 }, 'unloading an adopted PID cancels monitoring')
+  }
+  for (const phase of ['boot', 'monitor']) {
+    const { controller, calls, answers } = make()
+    await controller.start()
+    if (phase === 'monitor') {
+      answers.probe = async () => true
+      await tick(1000)
+    }
+    /** @type {(healthy: boolean) => void} */
+    let finish
+    answers.probe = () => new Promise(resolve => { finish = resolve })
+    await tick(1000)
+    await controller.shutdown()
+    const probes = calls.probes
+    finish(true)
+    await tick(0)
+    await tick(5000)
+    assert.equal(controller.snapshot().state, 'stopped')
+    assert.equal(calls.probes, probes, 'a late health result cannot re-arm monitoring')
+  }
+} finally {
+  mock.timers.reset()
 }
 
 rmSync(cwd, { recursive: true, force: true })

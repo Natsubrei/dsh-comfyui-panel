@@ -24,11 +24,17 @@ the version bump.
 - The panel and workflow tools now share ComfyUI’s `workflows/` directory. The load tool drops `source`. Files saved only in DSH are left untouched and are no longer listed or loaded.
 - `comfyui_workflow_save` and `comfyui_workflow_import` require `overwrite: true` to replace an existing file.
 - **Workflows** and **Outputs** omit redundant subtitles. The **Outputs** heading now aligns with the empty state and run details.
-- **Settings** groups server controls and directories. When the server is stopped and a directory is configured, **Start** is also available on the canvas.
+- **Settings** shows the server address and management mode. Check the directory, discard changes or save and start in one step. Saved startup changes are marked until the next start.
+- **Outputs** puts the run selector above the preview. Switch back to the latest run or open the canvas from an empty history.
+- **New session** asks before dropping drafts, previews or unsaved edits. A session change in another window can be deferred while editing.
 - **Ask Assistant** keeps the current page open. The Assistant sits beside it on wide screens and folds away on narrow screens when you select a page.
 
 ### Fixed
 
+- Remote and proxied connections no longer trigger local process management. Ambiguous listeners stay external. Profile commands survive panel restarts.
+- A process that exceeds the startup timeout stays stoppable. Unloading cancels monitoring and leaves adopted processes running.
+- A rejected settings write preserves the previous launch plan. The panel flags memory-only settings and keeps edits during status updates. Startup errors appear both on the canvas and in Settings.
+- The Assistant leaves composition keys to the IME. On narrow screens, keyboard focus stays out of the covered page and Escape closes the open menu first.
 - The editor accepts the authenticated owner passed by DSH WebServer. The Assistant reads the model catalog from the new `models` namespace when available.
 - One missed health check of a panel-managed ComfyUI does not reload an editor that is already usable.
 - If a settings request times out, the panel resumes status checks without repeating the action.

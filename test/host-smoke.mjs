@@ -414,7 +414,8 @@ assert.equal(restoredRead.nodes.find(node => node.id === 1).widgets.steps, 8)
 assert.equal(restoredRead.nodes.find(node => node.id === 1).inputs.latent_image, '2:0')
 const restoredStatus = parse(await restoredScope.tools.get('comfyui_status').execute({}, execOf('s-restored')))
 assert.equal(restoredStatus.persistence.backend, 'storage')
-assert.equal(restoredStatus.service.state, 'stopped')
+assert.equal(restoredStatus.service.state, 'external', 'a healthy upstream without a configured checkout is external')
+assert.equal(restoredStatus.service.owned, false)
 assert.equal(restoredStatus.service.settings, null)
 assert.equal(restoredStatus.panelConnected, false)
 
@@ -2422,12 +2423,25 @@ const initialService = await serviceGet.json()
 assert.equal(serviceGet.status, 200)
 assert.equal(initialService.ok, true)
 assert.equal(initialService.health, true)
+assert.equal(initialService.origin, `http://127.0.0.1:${UPSTREAM_PORT}`)
+assert.equal(initialService.remote, false)
 assert.equal(initialService.settings, null)
 assert.equal(initialService.frontend.status, 'verified')
 assert.ok(initialService.detected === null || typeof initialService.detected === 'string')
 
 const comfyRoot = mkdtempSync(join(tmpdir(), 'dsh-comfyui-service-'))
 writeFileSync(join(comfyRoot, 'main.py'), '')
+const requestService = async (target, body = undefined) => {
+  const response = await target.fetches.get('/api/comfyui/service').fetch(new Request('http://host/api/comfyui/service',
+    body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }))
+  return response.json()
+}
+const checked = await requestService(host, { action: 'check', settings: { cwd: comfyRoot } })
+assert.equal(checked.cwd, comfyRoot)
+assert.ok(checked.command, 'directory check reports the interpreter without executing it')
+assert.equal((await requestService(host)).settings, null)
+assert.equal(storage.state.settings.has('service'), false)
+assert.match((await requestService(host, { action: 'check', settings: { cwd: tmpdir() } })).error, /main\.py/)
 const saveService = await host.fetches.get('/api/comfyui/service').fetch(new Request('http://127.0.0.1/api/comfyui/service', {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
@@ -2436,6 +2450,7 @@ const saveService = await host.fetches.get('/api/comfyui/service').fetch(new Req
 const savedService = await saveService.json()
 assert.equal(saveService.status, 200)
 assert.equal(savedService.ok, true)
+assert.equal(savedService.durable, true)
 assert.equal(savedService.settings.cwd, comfyRoot)
 // The mock upstream listens from this checkout, not from comfyRoot, so the
 // saved settings describe a different server: it stays external, with its pid.
@@ -2450,6 +2465,52 @@ assert.equal(storedSettings.cwd, comfyRoot)
 assert.equal(storedSettings.autoStart, false)
 assert.equal(storedSettings.inputDir, undefined, 'a save without inputDir stores no inputDir')
 assert.equal(storedSettings.outputDir, undefined, 'a save without outputDir stores no outputDir')
+
+// Exercise connection-only controls against the mock port, without contacting a remote server.
+{
+  const proxyStorage = createStorage()
+  proxyStorage.state.desk.set('session', { sessionId: 'proxy-desk' })
+  proxyStorage.state.settings.set('service', { cwd: comfyRoot, autoStart: true, updatedAt: Date.now() })
+  const proxyHost = createHost(proxyStorage)
+  const proxyScope = addAgent(proxyHost, 'proxy-desk')
+  const origin = `http://127.0.0.1:${UPSTREAM_PORT}`
+  apply(proxyHost, { upstream: `http://user:private-marker@127.0.0.1:${UPSTREAM_PORT}/gateway?key=private-marker`, prefix: '/comfyui' })
+  try {
+    const view = await requestService(proxyHost)
+    assert.equal(view.remote, true)
+    assert.equal(view.origin, origin)
+    assert.equal(view.settings, null)
+    assert.equal(view.owned, false)
+    for (const action of ['check', 'save', 'start', 'stop', 'restart']) {
+      const denied = await requestService(proxyHost, { action, settings: { cwd: comfyRoot } })
+      assert.equal(denied.ok, false)
+      assert.match(denied.error, /connection-only/)
+    }
+    const report = parse(await proxyScope.tools.get('comfyui_status').execute({}, execOf('proxy-desk')))
+    assert.match(diagnosticRow(report, 'upstream').action, /connection-only/)
+    assert.match(diagnosticRow(report, 'supervisor').action, /connection-only/)
+    assert.equal(report.upstream, origin)
+    assert.doesNotMatch(JSON.stringify(report), /private-marker/)
+    assert.equal(proxyStorage.state.settings.get('service').autoStart, true)
+  } finally {
+    proxyHost.dispose()
+  }
+}
+
+// Failed storage must not install the new launch plan in memory.
+{
+  const table = storage.state.settings
+  const original = table.set
+  table.set = () => { throw new Error('settings write rejected') }
+  try {
+    const failedSave = await requestService(host, { action: 'save', settings: { cwd: comfyRoot, cpuMode: true } })
+    assert.equal(failedSave.ok, false)
+    assert.match(failedSave.error, /settings write rejected/)
+    assert.equal((await requestService(host)).settings.cpuMode, undefined)
+  } finally {
+    table.set = original
+  }
+}
 
 // Optional input/output directories round-trip through save and storage.
 {
@@ -2541,6 +2602,9 @@ assert.match(stoppedExternal.error, /started outside the plugin/)
   })
   apply(memoryHost, { upstream: `http://127.0.0.1:${UPSTREAM_PORT}`, prefix: '/comfyui' })
   try {
+    const buffered = await requestService(memoryHost, { action: 'save', settings: { cwd: comfyRoot } })
+    assert.equal(buffered.durable, false)
+    assert.equal((await requestService(memoryHost)).durable, false)
     const readMemoryDesk = () => memoryHost.fetches.get('/api/comfyui/desk').fetch(new Request('http://host/api/comfyui/desk'))
     assert.equal((await (await readMemoryDesk()).json()).sessionId, 'memory-desk')
     if (memoryScope === undefined) throw new Error('the memory desk did not register tools')
@@ -2568,6 +2632,8 @@ assert.match(stoppedExternal.error, /started outside the plugin/)
     mountStorage({ storageDomain: late })
     assert.equal((await (await readMemoryDesk()).json()).sessionId, 'memory-desk')
     assert.equal(late.state.desk.get('session').sessionId, 'memory-desk')
+    assert.equal(late.state.settings.get('service').cwd, comfyRoot)
+    assert.equal((await requestService(memoryHost)).durable, true)
     assert.equal(late.state.workflows.size, 0, 'mounting storage does not migrate the ComfyUI file')
   } finally {
     memoryHost.dispose()
@@ -2926,6 +2992,13 @@ try {
   assert.equal(restarted.ok, true)
   const runningAgain = await waitForHealth(true)
   assert.notEqual(runningAgain.pid, running.pid)
+  const updated = await servicePost({ action: 'save', settings: { cwd: panelRoot, cpuMode: true } })
+  assert.equal(updated.restartRequired, true)
+  assert.equal(updated.pid, runningAgain.pid)
+  assert.equal((await servicePost({ action: 'restart' })).ok, true)
+  const applied = await waitForHealth(true)
+  assert.notEqual(applied.pid, runningAgain.pid)
+  assert.equal(applied.restartRequired, false)
   await servicePost({ action: 'stop' })
   await waitForHealth(false)
 } finally {

@@ -545,6 +545,7 @@ export function createWorkflowStore(ctx, logger, onRestore) {
   return {
     /** Whether writes survive a Host restart. */
     get backend() { return domain === null ? 'memory' : 'storage' },
+    get settingsPending() { return pendingSettings !== null },
     /** Why persistence is off, when it is. */
     get reason() { return reason },
     /**

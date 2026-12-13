@@ -24,7 +24,15 @@ import {
   frontendReport,
   installedFrontendVersion,
   pythonCommand,
+  stopsOnUnload,
+  uniqueListener,
 } from '../service.js'
+
+assert.equal(uniqueListener('LISTEN users:(("python",pid=31,fd=7))'), 31)
+assert.equal(uniqueListener('LISTEN pid=31\nLISTEN pid=42'), null)
+assert.equal(uniqueListener('LISTEN pid=31\nLISTEN'), null)
+assert.equal(uniqueListener('31\n42\n'), null)
+assert.equal(uniqueListener('31\n31\n'), 31)
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-comfyui-plan-'))
 try {
@@ -46,6 +54,14 @@ try {
     assert.equal(checkoutDir(join(root, 'nowhere')), null)
     const plan = planFromSettings({ cwd: bundle, autoStart: false }, 'http://127.0.0.1:8188', { platform: 'win32' })
     assert.equal(plan.cwd, join(bundle, 'ComfyUI'))
+    const v6 = planFromSettings({ cwd: bundle }, 'http://[::1]:8191/')
+    assert.deepEqual(v6.args.slice(1, 5), ['--listen', '::1', '--port', '8191'])
+    const local = planFromSettings({ cwd: bundle }, 'http://localhost:8192/')
+    assert.deepEqual(local.args.slice(1, 5), ['--listen', '127.0.0.1', '--port', '8192'])
+    for (const upstream of ['http://gpu.example:8188', 'http://localhost:8188/proxy', 'https://127.0.0.1:8188',
+      'http://127.0.0.1', 'http://localhost:0', 'http://localhost:8188/?target=other', 'http://user@localhost:8188']) {
+      assert.throws(() => planFromSettings({ cwd: bundle }, upstream), /connection-only/, upstream)
+    }
   }
 
   // The flag belongs to the portable layout, so it must appear exactly when the
@@ -208,6 +224,10 @@ try {
 } finally {
   rmSync(root, { recursive: true, force: true })
 }
+
+assert.equal(stopsOnUnload({ state: 'failed', pid: 1234 }), true)
+assert.equal(stopsOnUnload({ state: 'failed', pid: null }), false)
+assert.equal(stopsOnUnload({ state: 'failed', pid: 1234, attached: true }), false)
 
 // A start failure keeps the exception line. The traceback, ANSI color, routine
 // INFO lines, and a word cut in half by the byte window are not the message.

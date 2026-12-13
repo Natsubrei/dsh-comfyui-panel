@@ -50,7 +50,20 @@ window.__ModuleLoader__.load({
       draftModel: 'Use this installed model in the current workflow', sourceOnly: 'Open the source for other formats', tooLarge: 'Over 12 MB',
       canvas: 'Canvas', discoverNav: 'Discover', myFlows: 'My workflows', findFlows: 'Discover workflows', checkTitle: 'Workflow preview',
       inputTitle: 'Input images', outputTitle: 'Run outputs', modelTitle: 'Installed models', serverTitle: 'Server settings',
-      directories: 'Directories', serverControls: 'ComfyUI server',
+      directories: 'Startup settings', serverControls: 'Connection',
+      serverPanel: 'Panel managed', serverAttached: 'Adopted local process', serverProfile: 'Managed by profile',
+      serverRemote: 'Connection only', serverRemoteHint: 'Manage this server where it runs. Local process controls are unavailable for this address.',
+      serverProfileHint: 'The DSH profile controls startup. Edit supervise in the profile to change the command or startup options.',
+      serverAdvanced: 'Input, output and CPU options', serverPathHelp: 'Use absolute paths on the DSH host. Leave input and output blank for the defaults.',
+      serverCheck: 'Check directory', serverChecked: 'Found main.py. Python command', serverRefresh: 'Refresh status',
+      serverSaveStart: 'Save and start', serverRestart: 'Restart', serverUndo: 'Discard changes',
+      serverDirty: 'Unsaved changes', serverPending: 'Saved changes take effect on the next start.',
+      serverMemory: 'Settings are in memory only. They may be lost when DSH restarts.',
+      serverTimeoutLive: 'Startup timed out, but the process is still running. Wait or stop it before trying again.',
+      serverConfirmStop: 'Stop ComfyUI? This interrupts active jobs for all connected users.',
+      serverConfirmRestart: 'Restart ComfyUI with the saved settings? This interrupts active jobs and reloads the canvas. Save your work first.',
+      serverReading: 'Checking the connection…', serverReadError: 'Could not read server status. Retrying…',
+      serverRefreshed: 'Status refreshed', serverCheckFailed: 'Could not verify the startup settings',
       exploreCivitai: 'Explore Civitai', canvasHint: 'Checks node types and supported model loaders. A successful check does not guarantee a run.',
       local: 'Workflows', discover: 'Civitai', inputs: 'Inputs', outputs: 'Outputs', models: 'Models',
       findLocal: 'Filter workflows', findOnline: 'Search Civitai workflows', search: 'Search', filterFiles: 'Filter filenames',
@@ -110,7 +123,8 @@ window.__ModuleLoader__.load({
       runInterrupted: 'Run interrupted',
       runLoading: 'Checking run outputs…',
       runReadFailed: 'Could not read run outputs. Retrying…',
-      runEmpty: 'No runs yet',
+      runEmpty: 'No runs in this session yet. Run a workflow on the canvas to see its outputs here.',
+      runCanvas: 'Go to canvas',
       runActive: 'Workflow running',
       runCompleted: 'Run completed',
       runCancelled: 'Run cancelled',
@@ -122,7 +136,7 @@ window.__ModuleLoader__.load({
       runNoImages: 'This run has no saved PNG, JPEG, or WebP images.',
       runMore: 'More outputs',
       runPrevious: 'Previous page',
-      runOthers: 'Other runs', runLatest: 'Follow latest',
+      runHistory: 'Runs in this session', runLatest: 'Follow latest', runFollowing: 'Following latest',
       runDownload: 'Download {{filename}}',
       runCancel: 'Cancel',
       runCancelling: 'Cancelling…',
@@ -166,13 +180,17 @@ window.__ModuleLoader__.load({
       barUnknown: 'Checking',
       assistant: 'Assistant',
       assistantResize: 'Resize assistant sidebar',
-      assistantNew: 'New',
+      assistantNew: 'New session',
+      assistantNewConfirm: 'A new session switches both the canvas and chat. Unsaved edits, previews and drafts may be lost. Continue?',
       assistantPlaceholder: 'Say what to change',
       assistantSend: 'Send',
       assistantSending: 'Sending…',
       assistantFailed: 'The assistant did not answer',
       assistantClosed: 'The editor is still opening.',
       assistantSessionChanged: 'The desk session changed. Send the draft when ready.',
+      assistantOtherSession: 'The active session changed elsewhere. Your edits are still here.',
+      assistantSwitch: 'Switch session',
+      assistantSwitchConfirm: 'Switch to the active session? Unsaved edits and drafts in this tab may be lost.',
       sectionAdd: 'Add',
       sectionCommands: 'Commands',
       commandGoal: 'Goal',
@@ -231,7 +249,20 @@ window.__ModuleLoader__.load({
       draftModel: '在当前工作流中使用这个已安装的模型', sourceOnly: '其他格式，请前往原页', tooLarge: '超过 12 MB',
       canvas: '画布', discoverNav: '发现', myFlows: '我的工作流', findFlows: '发现工作流', checkTitle: '工作流预检',
       inputTitle: '输入图片', outputTitle: '运行输出', modelTitle: '已安装模型', serverTitle: '服务设置',
-      directories: '文件目录', serverControls: 'ComfyUI 服务',
+      directories: '启动配置', serverControls: '当前连接',
+      serverPanel: '面板管理', serverAttached: '已接管本机进程', serverProfile: '由 profile 管理',
+      serverRemote: '仅连接', serverRemoteHint: '此地址只提供连接。请在运行 ComfyUI 的机器上管理服务。',
+      serverProfileHint: '启动参数由 DSH profile 管理。如需修改启动命令或选项，请编辑 profile 中的 supervise 配置。',
+      serverAdvanced: '输入、输出与 CPU 选项', serverPathHelp: '请填写 DSH 所在机器上的绝对路径。输入和输出目录留空时使用默认值。',
+      serverCheck: '检测目录', serverChecked: '已找到 main.py，Python 启动命令', serverRefresh: '刷新状态',
+      serverSaveStart: '保存并启动', serverRestart: '重启', serverUndo: '撤销修改',
+      serverDirty: '有未保存的修改', serverPending: '配置已保存，下次启动时生效。',
+      serverMemory: '配置目前仅保存在内存中，重启 DSH 后可能丢失。',
+      serverTimeoutLive: '启动超时，进程仍在运行。可继续等待，或先停止进程再重试。',
+      serverConfirmStop: '停止 ComfyUI 会中断所有用户正在运行的任务。确定停止吗？',
+      serverConfirmRestart: '按已保存的配置重启 ComfyUI 会中断所有用户正在运行的任务并重新加载画布。请先保存工作。确定重启吗？',
+      serverReading: '正在检查连接…', serverReadError: '暂时无法读取服务状态，正在重试…',
+      serverRefreshed: '状态已刷新', serverCheckFailed: '无法验证启动配置',
       exploreCivitai: '浏览 Civitai', canvasHint: '检查节点类型和支持的模型加载器。实际运行仍可能受其他依赖、显存等因素影响。',
       local: '工作流', discover: 'Civitai', inputs: '输入', outputs: '输出', models: '模型',
       findLocal: '筛选本地工作流', findOnline: '搜索 Civitai 工作流', search: '搜索', filterFiles: '按文件名筛选',
@@ -289,7 +320,8 @@ window.__ModuleLoader__.load({
       runInterrupted: '运行已中断',
       runLoading: '正在读取运行输出…',
       runReadFailed: '暂时读不到运行输出，正在重试…',
-      runEmpty: '暂无运行记录',
+      runEmpty: '本会话暂无运行记录。在画布上运行工作流后，可以在这里查看产物。',
+      runCanvas: '去画布',
       runActive: '工作流运行中',
       runCompleted: '运行完成',
       runCancelled: '运行已取消',
@@ -301,7 +333,7 @@ window.__ModuleLoader__.load({
       runNoImages: '这次运行没有保存 PNG、JPEG 或 WebP 图片。',
       runMore: '更多产物',
       runPrevious: '上一页',
-      runOthers: '其他运行', runLatest: '跟随最新运行',
+      runHistory: '本会话运行记录', runLatest: '跟随最新运行', runFollowing: '正在跟随最新运行',
       runDownload: '下载 {{filename}}',
       runCancel: '取消',
       runCancelling: '正在取消…',
@@ -345,13 +377,17 @@ window.__ModuleLoader__.load({
       barUnknown: '检查中',
       assistant: '助手',
       assistantResize: '调整助手栏宽度',
-      assistantNew: '新建',
+      assistantNew: '新建会话',
+      assistantNewConfirm: '新建会话会同时切换画布和对话，当前预检、草稿和未保存的修改可能丢失。确定继续吗？',
       assistantPlaceholder: '说要改什么',
       assistantSend: '发送',
       assistantSending: '发送中…',
       assistantFailed: '助手没有回复',
       assistantClosed: '编辑器还在打开。',
       assistantSessionChanged: '工作台会话已切换，草稿可重新发送。',
+      assistantOtherSession: '其他窗口已切换会话。当前编辑仍保留在这里。',
+      assistantSwitch: '切换会话',
+      assistantSwitchConfirm: '切换到最新会话可能丢失本页未保存的修改和草稿。确定切换吗？',
       sectionAdd: '添加',
       sectionCommands: '指令',
       commandGoal: '目标',
@@ -668,6 +704,18 @@ window.__ModuleLoader__.load({
       }
       .dsh-comfyui-server-card strong { font-size: 16px; font-weight: 600; }
       .dsh-comfyui-server-card .dsh-comfyui-input { height: 40px; font-size: 14px; }
+      .dsh-comfyui-server-card .dsh-comfyui-library-row { gap: 8px; }
+      .dsh-comfyui-server-card .dsh-comfyui-library-row > .dsh-comfyui-field { flex: 1 1 200px; min-width: 0; }
+      .dsh-comfyui-server-card .dsh-comfyui-path-row { align-items: end; }
+      .dsh-comfyui-server-card .dsh-comfyui-path-row button { height: 40px; }
+      .dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; }
+      .dsh-comfyui-server-mode { background: var(--hover); padding: 3px 9px; font-size: 12px; border-radius: 8px; }
+      .dsh-comfyui-server-card details { border-top: 1px solid var(--line); padding-top: 14px; }
+      .dsh-comfyui-server-card summary { cursor: pointer; font-weight: 500; }
+      .dsh-comfyui-server-card details > :not(summary) { margin-top: 12px; }
+      .dsh-comfyui-server-card .dsh-comfyui-sheet-foot { gap: 10px; }
+      .dsh-comfyui-server-card .dsh-comfyui-sheet-foot .dsh-comfyui-check { margin-inline-end: auto; }
+      .dsh-comfyui-server-card .dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: 0; }
       .dsh-comfyui-sheet-saved { color: var(--dsw-alias-state-success-primary); font-size: 12px; line-height: 16px; }
       .dsh-comfyui-sheet-body { display: flex; flex-direction: column; gap: 10px; }
       .dsh-comfyui-library-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; min-width: 0; }
@@ -779,12 +827,9 @@ window.__ModuleLoader__.load({
         flex: none; color: var(--ink); white-space: nowrap;
         text-decoration: underline; text-underline-offset: 2px;
       }
-      .dsh-comfyui-run-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-      .dsh-comfyui-run-list button {
-        text-align: start; overflow-wrap: anywhere;
-        border-radius: 8px; background: var(--dsw-alias-bg-base);
-        height: auto; min-height: 32px; padding-block: 4px;
-      }
+      .dsh-comfyui-run-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .dsh-comfyui-run-list select { flex: 0 1 auto; max-width: 100%; }
+      .dsh-comfyui-run-empty { display: grid; justify-items: start; gap: 12px; }
       .dsh-comfyui-field { display: flex; flex-direction: column; gap: 6px; }
       .dsh-comfyui-field > span { color: var(--ink); font-size: 12px; line-height: 16px; font-weight: 500; }
       .dsh-comfyui-input {
@@ -1170,6 +1215,24 @@ window.__ModuleLoader__.load({
       return !hasEditor || !probeMissed(previous) || previous.pid !== current.pid
     }
 
+    /** A timed-out boot can still have a live child. */
+    function timedOutProcess(service) {
+      return service?.state === 'failed' && service.owned === true && service.pid != null
+    }
+
+    /** Merge only user edits, so late storage recovery can still fill untouched fields. */
+    function serviceForm(service, edits) {
+      const saved = service?.settings
+      const defaults = {
+        cwd: saved?.cwd ?? service?.detected ?? '', inputDir: saved?.inputDir ?? '', outputDir: saved?.outputDir ?? '',
+        autoStart: saved?.autoStart === true, cpuMode: saved?.cpuMode === true,
+      }
+      const values = { ...defaults, ...edits }
+      const dirty = Object.keys(edits).some(key => values[key] !== defaults[key])
+      const editable = !!service && !service.remote && !service.configured
+      return { values, dirty, editable, needsSave: editable && (dirty || !saved) }
+    }
+
     /** Keep the toolbar status and the server controls on Settings in sync. */
     function barPlan({ status, service, busy = false, dir = '', t }) {
       const known = service !== null && service !== undefined
@@ -1194,7 +1257,7 @@ window.__ModuleLoader__.load({
       } else if (known && failed) {
         tone = 'error'
         label = t('barFailed')
-        chipTitle = t('serverStartFailed')
+        chipTitle = t(timedOutProcess(service) ? 'serverTimeoutLive' : 'serverStartFailed')
       } else if (checking) {
         tone = 'warn'
         chipTitle = t('serverChecking')
@@ -1211,19 +1274,20 @@ window.__ModuleLoader__.load({
         if (status === 'error') label = `${label} · ${t('error')}`
       } else if (known) {
         label = t('barStopped')
-        chipTitle = needDir ? t('serverPick') : t('serverStopped')
+        chipTitle = service.remote ? t('serverRemoteHint') : needDir ? t('serverPick') : t('serverStopped')
       }
 
       // One fixed set of controls, always in the same order and always present:
       // what changes is whether a button can be pressed, never whether it is
       // there, so controls stay in place under the pointer.
-      const canStart = known && !busy && !healthy && !starting && !checking && !needDir
-      const canStop = known && owned && !busy && (state === 'running' || starting)
+      const canStart = known && !service.remote && !busy && !healthy && !starting && !checking && !timedOutProcess(service) && (!needDir || service.configured)
+      const canStop = known && !service.remote && owned && !busy && (state === 'running' || starting || timedOutProcess(service))
       const whyNotStart = () => {
         if (!known) return t('barUnknown')
         if (busy) return t('serverBusy')
         if (starting) return t('serverStarting')
-        if (checking) return chipTitle
+        if (checking || timedOutProcess(service)) return chipTitle
+        if (service.remote) return t('serverRemoteHint')
         if (healthy) return owned ? t('serverAlreadyRunning') : t('serverNotOwned')
         return t('serverPick')
       }
@@ -1343,8 +1407,9 @@ window.__ModuleLoader__.load({
       // `=== false`, not `!healthy`: a snapshot without a health field (an older
       // Host) must fall through to the spinner, not claim the server is down.
       if (known && service.health === false && !starting && !probeMissed(service)) {
-        const failed = state === 'failed'
-        const error = failed && typeof service.lastError === 'string' ? service.lastError.trim() : ''
+        if (service.remote) return { ...idle, stage: 'stopped', title: t('notRunning'), hint: t('serverRemoteHint'), needDir: false }
+        const failed = state === 'failed' || !!service.controllerError
+        const error = failed ? String(service.controllerError || service.lastError || '').trim() : ''
         const log = failed && typeof service.logPath === 'string' ? service.logPath.trim() : ''
         // Keep compatibility with supervisor snapshots that append the log to the error.
         const suffix = `; see ${log}`
@@ -1358,7 +1423,7 @@ window.__ModuleLoader__.load({
           cpuHint: failed ? cpuModeFix(service, t, 'serverCpuModeFix') : '',
           title: failed ? t('serverStartFailed') : t('notRunning'),
           seconds: 0,
-          canStart: !needDir,
+          canStart: !needDir && !timedOutProcess(service) && !service.controllerError,
           needDir,
           dir: failed ? '' : String(dir ?? '').trim(),
         }
@@ -1717,7 +1782,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function WorkflowBrowser({ t, sessionId, online, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading }) {
+    function WorkflowBrowser({ t, sessionId, online, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
       const { run, busy, feedback, setError } = useLibraryTask(t)
       // Retain public search results when comparing a workflow with installed models.
       const previous = online ? discovery.current : null
@@ -1725,6 +1790,10 @@ window.__ModuleLoader__.load({
       const [sort, setSort] = useState(previous?.sort ?? 'Most Downloaded')
       const [result, setResult] = useState(previous?.result ?? null)
       const [selection, setSelection] = useState(null)
+      useLayoutEffect(() => {
+        previewRef.current = selection !== null
+        return () => { previewRef.current = false }
+      }, [previewRef, selection])
       const list = useRef(null)
       const scroll = useRef(previous?.scroll ?? 0)
       useLayoutEffect(() => () => {
@@ -1885,7 +1954,7 @@ window.__ModuleLoader__.load({
         h('div', null, h('h2', null, title), subtitle ? h('p', null, subtitle) : null), actions)
     }
 
-    function LibraryPage({ page, t, sessionId, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery }) {
+    function LibraryPage({ page, t, sessionId, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
       const [title, hint] = {
         inputs: ['inputTitle', 'inputHint'], models: ['modelTitle', 'modelHint'],
         civitai: ['findFlows', 'discover'], library: ['myFlows'],
@@ -1896,7 +1965,7 @@ window.__ModuleLoader__.load({
       return h('section', { className: 'dsh-comfyui-page dsh-comfyui-library', 'aria-label': t(title) },
         ['inputs', 'models'].includes(page)
           ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === 'inputs', addImage, onDraft }))
-          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading }),
+          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading, previewRef }),
       )
     }
 
@@ -1924,11 +1993,13 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * @param {{run: any, runs?: {promptId: string, submittedAt?: number}[], t: (key: string) => string, onSelect?: (id: string) => void, onMore?: (offset: number) => void, onReuse?: (id: string) => void, busy?: boolean}} props - the selected run and its siblings.
+     * @param {{run: any, runs?: {promptId: string, submittedAt?: number}[], t: (key: string) => string, promptId?: string, onSelect?: (id: string) => void, onMore?: (offset: number) => void, onReuse?: (id: string) => void, onCanvas?: () => void, busy?: boolean, readFailed?: boolean}} props - the selected run and its siblings.
      */
     function RunSummary(props) {
       const { run, t, onSelect = () => {}, onMore = () => {} } = props
-      if (run === null) return h('p', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runEmpty'))
+      if (run === null) return h('div', { className: 'dsh-comfyui-run-empty' },
+        h('p', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runEmpty')),
+        libraryButton(t('runCanvas'), props.onCanvas, false, true))
       const status = {
         queued: 'queued', running: 'runActive', success: 'runCompleted', completed: 'runCompleted',
         error: 'runFailed', interrupted: 'runInterrupted', cancelled: 'runCancelled', lost: 'runLost', unknown: 'runChecking',
@@ -1938,8 +2009,28 @@ window.__ModuleLoader__.load({
       const progress = run.status === 'running' ? runLabel(run, t) : run.status === 'error' ? node : ''
       const notice = Object.hasOwn(observation, run.observation) ? t(observation[run.observation]) : ''
       const listed = Array.isArray(props.runs) ? props.runs : []
+      const latest = listed[0]?.promptId
+      const selected = (props.promptId ?? run.promptId) || latest || run.promptId
+      // A pinned run can age out of the ten most recent submissions.
+      const choices = listed.some(item => item.promptId === selected) ? listed : [...listed, { promptId: selected, submittedAt: run.startedAt }]
+      const history = h('div', { className: 'dsh-comfyui-run-list' },
+        h('select', {
+          className: 'dsh-comfyui-input', 'aria-label': t('runHistory'), value: selected, disabled: choices.length === 1,
+          onChange: event => onSelect(event.target.value === latest ? '' : event.target.value),
+        }, choices.map(item => {
+          const time = item.submittedAt != null && new Date(item.submittedAt).toLocaleString(undefined, { hour12: false })
+          return h('option', { key: item.promptId, value: item.promptId, title: item.promptId },
+            [time, item.promptId.slice(0, 8)].filter(Boolean).join(' · '))
+        })),
+        selected === latest ? h('span', { className: 'dsh-comfyui-sheet-hint' }, t('runFollowing'))
+          : libraryButton(t('runLatest'), () => onSelect('')),
+      )
+      // Keep the chooser usable on a failed switch without labeling old images as the new run.
+      if (selected !== run.promptId) return h('div', { className: 'dsh-comfyui-sheet-body' }, history,
+        props.readFailed ? null : h('span', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runLoading')))
       const items = Array.isArray(run.items) ? run.items : []
       return h('div', { className: 'dsh-comfyui-sheet-body' },
+        history,
         h('strong', { className: 'dsh-comfyui-run-result', role: 'status', 'data-status': run.status },
           t(Object.hasOwn(status, run.status) ? status[run.status] : 'runUnknown')),
         notice === '' ? null : h('span', { className: 'dsh-comfyui-sheet-hint' }, notice),
@@ -1964,28 +2055,22 @@ window.__ModuleLoader__.load({
         run.previousOffset == null ? null : libraryButton(t('runPrevious'), () => onMore(run.previousOffset)),
         run.nextOffset == null ? null : libraryButton(t('runMore'), () => onMore(run.nextOffset)),
         h('code', { className: 'dsh-comfyui-run-id', title: 'prompt_id' }, run.promptId),
-        listed.length > 1 ? h('div', { className: 'dsh-comfyui-run-list' },
-          h('span', { className: 'dsh-comfyui-sheet-hint' }, t('runOthers')),
-          ...listed.filter(item => item.promptId !== run.promptId).map(item => {
-            const latest = item === listed[0]
-            const time = item.submittedAt && new Date(item.submittedAt).toLocaleString(undefined, { hour12: false })
-            return h('button', {
-              key: item.promptId, type: 'button', className: 'dsh-comfyui-button', title: item.promptId,
-              onClick: () => onSelect(latest ? '' : item.promptId),
-            }, [latest && t('runLatest'), time, item.promptId.slice(0, 8)].filter(Boolean).join(' · '))
-          }),
-        ) : null,
       )
     }
 
-    /** @param {{sessionId: string, t: (key: string) => string}} props */
-    function OutputsPage({ sessionId, t }) {
+    /** @param {{sessionId: string, t: (key: string) => string, onCanvas: () => void}} props */
+    function OutputsPage({ sessionId, t, onCanvas }) {
       const { run, busy, feedback } = useLibraryTask(t)
+      const sheet = useRef(null)
       const [copy, setCopy] = useState(null)
       const [promptId, setPromptId] = useState('')
       const [page, setPage] = useState(null)
       const [body, setBody] = useState(undefined)
       const [readFailed, setReadFailed] = useState(false)
+      // Reset only after navigation succeeds. Regular status polls must preserve the reader's position.
+      useLayoutEffect(() => {
+        if (sheet.current) sheet.current.scrollTop = 0
+      }, [body?.run?.promptId, body?.run?.offset])
       useEffect(() => {
         const controller = new AbortController()
         let timer
@@ -2029,7 +2114,7 @@ window.__ModuleLoader__.load({
         body === undefined
           ? (readFailed ? null : h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runLoading')))
           : h(RunSummary, {
-            run: body.run, runs: body.runs, t, busy,
+            run: body.run, runs: body.runs, t, busy, promptId, readFailed, onCanvas,
             onSelect: id => { setPromptId(id); setPage(null); setCopy(null) },
             onMore: offset => setPage(offset ? { promptId: body.run.promptId, offset } : null),
             onReuse: outputId => run(async signal => {
@@ -2039,7 +2124,7 @@ window.__ModuleLoader__.load({
             }),
           }),
       )
-      return h('section', { className: 'dsh-comfyui-page dsh-comfyui-run-sheet', 'aria-label': t('outputs') },
+      return h('section', { className: 'dsh-comfyui-page dsh-comfyui-run-sheet', ref: sheet, 'aria-label': t('outputs') },
         pageHeading(t('outputTitle')), content)
     }
 
@@ -3208,6 +3293,14 @@ window.__ModuleLoader__.load({
       return label !== null && UNSAVED_WORKFLOW.test(label)
     }
 
+    /** @param {any} app - editor at the instant New session is clicked. @returns {boolean} */
+    function hasUnsavedWorkflow(app) {
+      const active = app?.extensionManager?.workflow?.activeWorkflow
+      if (active?.isModified === true || openTabEntries(app).some(tab => tab.isModified === true)) return true
+      // A newly imported graph can be temporary before the first edit.
+      return isDraftTab(active) && (app.rootGraph ?? app.graph)?._nodes?.length > 0
+    }
+
     /**
      * The open tab whose label is exactly `name`, when only one tab has it.
      *
@@ -3717,7 +3810,7 @@ window.__ModuleLoader__.load({
       return { push, snapshot, reset, adopt }
     }
 
-    function ComfyPanel({ sessionId, t, compact, assistantOpen, onToggleAssistant, onDraft }) {
+    function ComfyPanel({ sessionId, t, compact, assistantOpen, onToggleAssistant, onDraft, panelDirtyRef }) {
       const iframeRef = useRef(null)
       const appRef = useRef(null)
       const lastForcedAtRef = useRef(0)
@@ -3744,29 +3837,28 @@ window.__ModuleLoader__.load({
       const servicePoll = useRef(null)
       /** Bumped by `reload()`: a new key is a new iframe element. */
       const [frameKey, setFrameKey] = useState(0)
-      const serviceDraftRef = useRef({ loaded: false })
       const previousService = useRef(null)
       const [service, setService] = useState(null)
       const [page, setPage] = useState('canvas')
       const canvasButton = useRef(/** @type {HTMLButtonElement | null} */ (null))
       const discovery = useRef(null)
-      const [serviceCwd, setServiceCwd] = useState('')
-      const [serviceInputDir, setServiceInputDir] = useState('')
-      const [serviceOutputDir, setServiceOutputDir] = useState('')
-      const [serviceAutoStart, setServiceAutoStart] = useState(false)
-      const [serviceCpuMode, setServiceCpuMode] = useState(false)
+      const [serviceEdits, setServiceEdits] = useState({})
+      const { values: form, dirty: settingsDirty, editable, needsSave } = serviceForm(service, serviceEdits)
+      const [serviceReadError, setServiceReadError] = useState(false)
+      const [refreshing, setRefreshing] = useState(false)
+      const [checkedPath, setCheckedPath] = useState(null)
       const [serviceBusy, setServiceBusy] = useState(false)
       /**
        * Feedback from the latest settings request, either an error, or the save that
        * landed. Null until one of them happens.
        */
       const [serviceNote, setServiceNote] = useState(
-        /** @type {{ tone: 'ok' | 'error', text: string } | null} */ (null),
+        /** @type {{ tone: 'ok' | 'error' | 'refresh', text: string, launch?: boolean } | null} */ (null),
       )
       // A save is answered once. Left in place it would still say "Saved" after
       // the next change, so it retires on its own; an error stays.
       useEffect(() => {
-        if (serviceNote?.tone !== 'ok') return undefined
+        if (!serviceNote || serviceNote.tone === 'error') return undefined
         const timer = setTimeout(() => setServiceNote(null), 2500)
         return () => clearTimeout(timer)
       }, [serviceNote])
@@ -3790,6 +3882,12 @@ window.__ModuleLoader__.load({
         const app = readApp()
         return app === null ? null : editorAdapter(app, iframeRef.current?.contentWindow)
       }, [readApp])
+
+      const previewRef = useRef(false)
+      useLayoutEffect(() => {
+        panelDirtyRef.current = () => settingsDirty || previewRef.current || hasUnsavedWorkflow(readApp())
+        return () => { panelDirtyRef.current = null }
+      }, [panelDirtyRef, settingsDirty, readApp])
 
       // One loop per session: it owns the last signature, both names and the
       // revision, which have to survive every re-render.
@@ -3830,46 +3928,47 @@ window.__ModuleLoader__.load({
       }
       const loop = loopRef.current.sync
 
-      const loadService = useCallback(async () => {
+      const loadService = useCallback(async (manual = false) => {
+        if (manual) {
+          servicePoll.current?.abort()
+          servicePoll.current = null
+          setRefreshing(true)
+        }
         if (servicePoll.current) return
         const request = new AbortController()
         servicePoll.current = request
         try {
           // A stalled Host request must release the poll slot for the next check.
           const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)])
-          const response = await fetch(SERVICE_URL, { signal })
-          if (!response.ok) return
+          const response = await fetch(SERVICE_URL, { signal, cache: 'no-store' })
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
           const data = await response.json()
-          if (signal.aborted || data?.ok !== true) return
+          signal.throwIfAborted()
+          if (data?.ok !== true) throw new Error('Missing service status')
           setService(data)
-          if (!serviceDraftRef.current.loaded) {
-            serviceDraftRef.current.loaded = true
-            setServiceCwd(data.settings?.cwd ?? data.detected ?? '')
-            setServiceInputDir(data.settings?.inputDir ?? '')
-            setServiceOutputDir(data.settings?.outputDir ?? '')
-            setServiceAutoStart(data.settings?.autoStart === true)
-            setServiceCpuMode(data.settings?.cpuMode === true)
-          }
+          setServiceReadError(false)
+          if (manual) setServiceNote({ tone: 'refresh', text: tRef.current('serverRefreshed') })
         } catch {
-          // The Host may be restarting; the next poll retries.
+          if (!request.signal.aborted) setServiceReadError(true)
         } finally {
           if (servicePoll.current === request) servicePoll.current = null
+          if (manual) setRefreshing(false)
         }
       }, [])
 
-      const serviceAction = useCallback(async (action) => {
+      const serviceAction = async action => {
+        if (serviceBusy) return
+        if (action === 'stop' && !window.confirm(t('serverConfirmStop'))) return
+        if (action === 'restart' && !window.confirm(t('serverConfirmRestart'))) return
+        servicePoll.current?.abort()
         setServiceBusy(true)
         setServiceNote(null)
+        setCheckedPath(null)
         // Allow time for process shutdown and probes. Only status reads retry.
         const signal = AbortSignal.timeout(30_000)
         try {
           const body = { action }
-          if (action === 'save' || action === 'start') {
-            body.settings = { cwd: serviceCwd.trim(), autoStart: serviceAutoStart }
-            if (serviceInputDir.trim() !== '') body.settings.inputDir = serviceInputDir.trim()
-            if (serviceOutputDir.trim() !== '') body.settings.outputDir = serviceOutputDir.trim()
-            if (serviceCpuMode) body.settings.cpuMode = true
-          }
+          if (action === 'check' || action === 'save' || (action === 'start' && needsSave)) body.settings = form
           const response = await fetch(SERVICE_URL, {
             method: 'POST',
             signal,
@@ -3879,27 +3978,24 @@ window.__ModuleLoader__.load({
           const data = await response.json().catch(() => ({}))
           signal.throwIfAborted()
           if (!response.ok || data?.ok !== true) throw new Error(data?.error ?? `HTTP ${response.status}`)
-          setService(data)
-          serviceDraftRef.current.loaded = true
-          if (action !== 'stop' && data.settings) {
-            setServiceCwd(data.settings.cwd)
-            setServiceInputDir(data.settings.inputDir ?? '')
-            setServiceOutputDir(data.settings.outputDir ?? '')
-            setServiceAutoStart(data.settings.autoStart === true)
-            setServiceCpuMode(data.settings.cpuMode === true)
+          if (action === 'check') {
+            setCheckedPath({ cwd: form.cwd, command: data.command })
+            return
           }
-          // Saving changes nothing on screen, so say it happened. A start or
-          // stop already shows its result in the bar.
-          if (action === 'save') setServiceNote({ tone: 'ok', text: t('serverSaved') })
+          setService(data)
+          setServiceReadError(false)
+          if (body.settings) setServiceEdits({})
+          if (action === 'save' && data.durable !== false && !data.restartRequired) setServiceNote({ tone: 'ok', text: t('serverSaved') })
         } catch (error) {
           setServiceNote({
             tone: 'error',
-            text: signal.aborted ? t('serverTimedOut') : `${t('serverFailed')}: ${error instanceof Error ? error.message : String(error)}`,
+            launch: action === 'start' || action === 'restart',
+            text: signal.aborted ? t('serverTimedOut') : `${t(action === 'check' ? 'serverCheckFailed' : 'serverFailed')}: ${error instanceof Error ? error.message : String(error)}`,
           })
         } finally {
           setServiceBusy(false)
         }
-      }, [serviceAutoStart, serviceCwd, serviceInputDir, serviceOutputDir, serviceCpuMode, t])
+      }
 
       /**
        * Adopt a name the Host holds for this session.
@@ -4364,12 +4460,18 @@ window.__ModuleLoader__.load({
         )
       }
 
-      const plan = barPlan({ status, service, busy: serviceBusy, dir: serviceCwd, t })
-      const stage = overlayPlan({ status, service, bootSeconds, dir: serviceCwd, t })
-      const dir = serviceCwd.trim()
-      const notOwnedHint = plan.healthy && !plan.owned ? t('serverExternalHint') : ''
-      const dirHint = dir === '' ? t('serverDirHint') : ''
-      const severity = service !== null && service.controllerError !== null && service.controllerError !== undefined
+      const dir = form.cwd.trim()
+      const plan = barPlan({ status, service, busy: serviceBusy || serviceReadError, dir, t })
+      const stage = overlayPlan({ status, service, bootSeconds, dir, t })
+      const failure = serviceNote?.tone === 'error' ? serviceNote.text : stage.failed ? stage.hint : ''
+      // The canvas shortcut must never implicitly save a settings draft.
+      if (stage.stage === 'stopped') {
+        if (needsSave || serviceNote?.launch || serviceReadError) stage.canStart = false
+        if (serviceReadError || serviceNote?.launch) stage.hint = serviceReadError ? t('serverReadError') : failure
+        else if (needsSave && !stage.needDir) stage.hint = t('serverPick')
+      }
+      const mode = service?.remote ? 'serverRemote' : service?.configured ? 'serverProfile'
+        : service?.attached ? 'serverAttached' : plan.healthy && !plan.owned ? 'barExternal' : 'serverPanel'
       const cpuAdvice = cpuModeFix(service, t, 'serverCpuModeFixHere')
       const navigate = next => {
         if (compact && assistantOpen) onToggleAssistant()
@@ -4377,24 +4479,27 @@ window.__ModuleLoader__.load({
         if (next === 'canvas') canvasButton.current?.focus()
       }
       const onEscape = event => {
-        if (page === 'canvas' || event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+        if ((compact && assistantOpen) || page === 'canvas' || event.key !== 'Escape' || event.defaultPrevented || isComposingKey(event.nativeEvent)) return
         event.stopPropagation()
         navigate('canvas')
       }
-      /** A checkbox in the settings footer: label, state, and a note reset. */
-      const footerCheck = (checked, onChange, label, title) =>
-        h('label', { className: 'dsh-comfyui-check', ...(title === undefined ? {} : { title }) },
-          h('input', {
-            type: 'checkbox',
-            checked,
-            disabled: serviceBusy,
-            onChange: event => {
-              onChange(/** @type {HTMLInputElement} */ (event.target).checked)
-              setServiceNote(null)
-            },
-          }),
-          h('span', null, label),
-        )
+      const editService = (key, value) => {
+        setServiceNote(null)
+        setCheckedPath(null)
+        setServiceEdits(current => {
+          const next = { ...current, [key]: value }
+          if (value === serviceForm(service, {}).values[key]) delete next[key]
+          return next
+        })
+      }
+      const pathField = (key, label, placeholder) => h('label', { className: 'dsh-comfyui-field' },
+        h('span', null, t(label)),
+        h('input', { className: 'dsh-comfyui-input', name: key, value: form[key], placeholder: t(placeholder),
+          spellCheck: false, disabled: serviceBusy, onChange: event => editService(key, event.target.value) }))
+      const checkField = (key, label) => h('label', { className: 'dsh-comfyui-check' },
+        h('input', { type: 'checkbox', name: key, checked: form[key], disabled: serviceBusy,
+          onChange: event => editService(key, event.target.checked) }), t(label))
+      const hint = text => h('div', { className: 'dsh-comfyui-sheet-hint' }, text)
       const settingsPage = page === 'server' && h('section', {
         className: 'dsh-comfyui-page dsh-comfyui-settings-sheet', 'aria-label': t('settings'),
       },
@@ -4402,87 +4507,60 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-comfyui-server-card' },
           h('div', { className: 'dsh-comfyui-library-row' },
             h('strong', null, t('serverControls')),
-            h('span', { className: 'dsh-comfyui-sheet-hint' }, plan.chipTitle),
-            ...plan.actions.map(action => h('button', {
+            service && h('span', { className: 'dsh-comfyui-server-mode' }, t(mode)),
+          ),
+          h('div', { className: 'dsh-comfyui-library-row' },
+            h('div', { style: { marginInlineEnd: 'auto', minWidth: 0 } },
+              service && h('code', { className: 'dsh-comfyui-server-origin' }, service.origin),
+              hint(serviceReadError ? t('serverReadError') : service ? plan.chipTitle : t('serverReading'))),
+            libraryButton(t(refreshing ? 'serverReading' : 'serverRefresh'), () => { void loadService(true) }, serviceBusy || refreshing),
+            !service?.remote && plan.actions.map(action => h('button', {
               key: action.action, className: 'dsh-comfyui-button', 'data-action': action.action, type: 'button',
               disabled: action.disabled, title: action.title, onClick: () => { void serviceAction(action.action) },
-            }, icon(action.action, 15), action.label)),
+            }, icon(action.action, 15), action.action === 'start' && needsSave && !action.disabled ? t('serverSaveStart') : action.label)),
+            !service?.remote && plan.owned && service.state === 'running' && h('button', {
+              type: 'button', className: 'dsh-comfyui-button', 'data-action': 'restart',
+              disabled: serviceBusy || settingsDirty || serviceReadError, title: settingsDirty ? t('serverDirty') : t('serverRestart'),
+              onClick: () => { void serviceAction('restart') },
+            }, t('serverRestart')),
           ),
-          notOwnedHint === '' ? null : h('div', { className: 'dsh-comfyui-sheet-hint' }, notOwnedHint),
+          service?.remote ? hint(t('serverRemoteHint')) : plan.healthy && !plan.owned ? hint(t('serverExternalHint')) : null,
+          service?.configured && !service.remote && hint(t('serverProfileHint')),
+          failure && h('div', { className: 'dsh-comfyui-sheet-message', role: 'alert' }, failure,
+            stage.log && h('div', null, h('code', null, stage.log))),
+          serviceNote?.tone === 'refresh' && h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, serviceNote.text),
+          service?.restartRequired && service.durable !== false && hint(t('serverPending')),
+          service?.durable === false && h('div', { className: 'dsh-comfyui-sheet-message', role: 'status' }, t('serverMemory')),
         ),
-        h('div', { className: 'dsh-comfyui-server-card' },
+        editable && h('div', { className: 'dsh-comfyui-server-card' },
           h('strong', null, t('directories')),
-          h('label', { className: 'dsh-comfyui-field' },
-            h('span', null, t('serverDir')),
-            h('input', {
-              className: 'dsh-comfyui-input',
-              value: serviceCwd,
-              placeholder: t('serverDirHint'),
-              spellCheck: false,
-              disabled: serviceBusy,
-              onChange: event => {
-                setServiceCwd(/** @type {HTMLInputElement} */ (event.target).value)
-                setServiceNote(null)
-              },
-            }),
+          h('div', { className: 'dsh-comfyui-library-row dsh-comfyui-path-row' },
+            pathField('cwd', 'serverDir', 'serverDirHint'),
+            libraryButton(t('serverCheck'), () => { void serviceAction('check') }, serviceBusy || !dir),
           ),
-          h('label', { className: 'dsh-comfyui-field' },
-            h('span', null, t('serverInputDir')),
-            h('input', {
-              className: 'dsh-comfyui-input',
-              value: serviceInputDir,
-              placeholder: t('serverInputDirHint'),
-              spellCheck: false,
-              disabled: serviceBusy,
-              onChange: event => {
-                setServiceInputDir(/** @type {HTMLInputElement} */ (event.target).value)
-                setServiceNote(null)
-              },
-            }),
+          checkedPath?.cwd === form.cwd && h('div', { className: 'dsh-comfyui-sheet-saved', role: 'status' },
+            t('serverChecked'), ' · ', h('code', null, checkedPath.command)),
+          cpuAdvice && hint(cpuAdvice),
+          h('details', { key: cpuAdvice, open: cpuAdvice ? true : undefined },
+            h('summary', null, t('serverAdvanced')),
+            hint(t('serverPathHelp')),
+            pathField('inputDir', 'serverInputDir', 'serverInputDirHint'),
+            pathField('outputDir', 'serverOutputDir', 'serverOutputDirHint'),
+            checkField('cpuMode', 'serverCpuMode'), hint(t('serverCpuModeHint')),
           ),
-          h('label', { className: 'dsh-comfyui-field' },
-            h('span', null, t('serverOutputDir')),
-            h('input', {
-              className: 'dsh-comfyui-input',
-              value: serviceOutputDir,
-              placeholder: t('serverOutputDirHint'),
-              spellCheck: false,
-              disabled: serviceBusy,
-              onChange: event => {
-                setServiceOutputDir(/** @type {HTMLInputElement} */ (event.target).value)
-                setServiceNote(null)
-              },
-            }),
+          h('div', { className: 'dsh-comfyui-sheet-foot' },
+            checkField('autoStart', 'serverAutoStart'),
+            settingsDirty && hint(t('serverDirty')),
+            serviceNote?.tone === 'ok' && h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, serviceNote.text),
+            settingsDirty && libraryButton(t('serverUndo'), () => {
+              setServiceEdits({}); setServiceNote(null); setCheckedPath(null)
+            }, serviceBusy),
+            h('button', {
+              className: 'dsh-comfyui-button', 'data-variant': 'primary', type: 'button',
+              disabled: serviceBusy || !dir || (!needsSave && service.durable !== false),
+              onClick: () => { void serviceAction('save') },
+            }, t('serverSave')),
           ),
-          dirHint === '' ? null : h('div', { className: 'dsh-comfyui-sheet-hint' }, dirHint),
-          serviceNote?.tone === 'error'
-            ? h('div', { className: 'dsh-comfyui-sheet-message' }, serviceNote.text)
-            : null,
-          severity ? h('div', { className: 'dsh-comfyui-sheet-message' }, String(service.controllerError)) : null,
-          // The failure card already says why the start failed. Repeating the
-          // log here pushes Run on CPU below the fold; the settings page only names the
-          // checkbox when that failure is a missing CUDA build.
-          cpuAdvice === '' ? null : h('div', { className: 'dsh-comfyui-sheet-hint' },
-            cpuAdvice, ' ',
-            h('a', {
-              className: 'dsh-comfyui-empty-link',
-              href: 'https://docs.comfy.org/installation',
-              target: '_blank',
-              rel: 'noreferrer',
-            }, t('installTorchLink')),
-          ),
-        ),
-        h('div', { className: 'dsh-comfyui-sheet-foot' },
-          footerCheck(serviceAutoStart, setServiceAutoStart, t('serverAutoStart')),
-          footerCheck(serviceCpuMode, setServiceCpuMode, t('serverCpuMode'), t('serverCpuModeHint')),
-          serviceNote?.tone === 'ok' ? h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, serviceNote.text) : null,
-          h('button', {
-            className: 'dsh-comfyui-button',
-            'data-variant': 'primary',
-            type: 'button',
-            disabled: serviceBusy || dir === '',
-            onClick: () => { void serviceAction('save') },
-          }, t('serverSave')),
         ),
       )
 
@@ -4501,7 +4579,7 @@ window.__ModuleLoader__.load({
           assistantOpen, onToggleAssistant, t,
           onCancel: () => { void cancelRun() },
         }),
-        h('div', { className: 'dsh-comfyui-panel', onKeyDown: onEscape },
+        h('div', { className: 'dsh-comfyui-panel', onKeyDown: onEscape, inert: compact && assistantOpen ? 'inert' : undefined },
           message === '' ? null : h('div', { className: 'dsh-comfyui-notice', 'data-tone': status === 'error' ? 'error' : 'info' }, message),
           // Keep the editor at its real size. React 18 forwards inert only as a string attribute.
           h('div', { className: 'dsh-comfyui-stage', inert: page === 'canvas' ? undefined : 'inert' },
@@ -4532,9 +4610,9 @@ window.__ModuleLoader__.load({
             notice === null ? null : h('div', { className: 'dsh-comfyui-toast' }, notice.text),
           ),
           settingsPage,
-          page === 'latest-run' ? h(OutputsPage, { sessionId, t }) : null,
+          page === 'latest-run' ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate('canvas') }) : null,
           ['library', 'civitai', 'inputs', 'models'].includes(page) ? h(LibraryPage, {
-            key: page, page, sessionId, t, canvasName: stats.name, discovery, onDraft,
+            key: page, page, sessionId, t, canvasName: stats.name, discovery, onDraft, previewRef,
             onDiscover: () => navigate('civitai'),
             readCanvas: () => {
               const app = readApp()
@@ -5599,17 +5677,24 @@ window.__ModuleLoader__.load({
           row.role === "assistant" && row.status !== 'streaming' ? h(CopyRow, { text: row.text, t }) : null))
     }
 
+    /** Some IMEs end composition just before the confirming keydown.
+     * @param {{isComposing?: boolean, keyCode?: number}} event @returns {boolean} */
+    function isComposingKey(event) {
+      return event.isComposing === true || event.keyCode === 229
+    }
+
     /**
      * The session's composer. A line is admitted to the desk session, not answered here.
-     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, onSession: (sessionId: string, carry?: { text: string, message: string }) => void }} props - the dock's session and layout controls.
+     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, panelDirtyRef: { current: (() => boolean) | null }, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void }} props - the dock's session and layout controls.
      * @returns {any} the column.
      */
-    function AssistantDock({ t, sessionId, open, width, carry, onSession, draftRef }) {
+    function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, draftRef, panelDirtyRef, followRef }) {
       /** @type {[DockView, (view: DockView) => void]} */
       const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
       /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
       const [pending, setPending] = useState([])
       const [draft, setDraft] = useState(carry?.text ?? '')
+      const [otherSession, setOtherSession] = useState(null)
       const [busy, setBusy] = useState(false)
       /** @type {[null | { message: string, text: string, requestId?: string }, any]} */
       const [error, setError] = useState(carry === null ? null : { message: carry.message, text: '' })
@@ -5634,6 +5719,9 @@ window.__ModuleLoader__.load({
       }, [note])
       const logRef = useRef(null)
       const inputRef = useRef(/** @type {HTMLTextAreaElement | null} */ (null))
+      useLayoutEffect(() => {
+        if (floating) inputRef.current?.focus({ preventScroll: true })
+      }, [floating])
       useLayoutEffect(() => {
         draftRef.current = text => {
           setDraft(current => current ? `${current}\n${text}` : text)
@@ -5663,8 +5751,23 @@ window.__ModuleLoader__.load({
       // with nothing local to discard; a later switch must not keep it, and a
       // carried draft is the line the session change failed to admit.
       const [boundSession, setBoundSession] = useState(sessionId)
+      // Both focus and the desk watcher can discover a change in another tab.
+      useLayoutEffect(() => {
+        followRef.current = id => {
+          if (id === sessionId) { setOtherSession(null); return false }
+          if (busy) return false
+          if (draft.trim() || panelDirtyRef.current?.()) {
+            setOtherSession(id)
+            return false
+          }
+          onSession(id)
+          return true
+        }
+        return () => { followRef.current = null }
+      }, [busy, draft, followRef, onSession, panelDirtyRef, sessionId])
       if (boundSession !== sessionId) {
         const previous = boundSession
+        setOtherSession(null)
         setBoundSession(sessionId)
         epoch.current += 1
         held.current = { model: null, preset: null }
@@ -5673,10 +5776,15 @@ window.__ModuleLoader__.load({
           setPending(() => [])
           setBusy(false)
           setStick(true)
+          setSlashDismissed(false)
+          setSlashIndex(0)
+          setMenu(null)
+          setConfirmPreset(null)
           if (carry !== null && carry !== undefined) {
             setDraft(typeof carry.text === 'string' ? carry.text : '')
             setError({ message: typeof carry.message === 'string' ? carry.message : '', text: '' })
           } else {
+            setDraft('')
             setError(null)
           }
         }
@@ -5693,8 +5801,7 @@ window.__ModuleLoader__.load({
           publish: next => { if (current()) setView(next) },
           adopt: id => {
             if (!current() || busyRef.current) return false
-            onSession(id)
-            return true
+            return followRef.current?.(id) ?? false
           },
           // `?current=1` reads the bound id. `current: true` marks a Host that
           // does not resume an agent for that read. An older answer stops the
@@ -5793,7 +5900,10 @@ window.__ModuleLoader__.load({
             setPending(current => current.filter(item => item.id !== id))
             setDraft(current => current === '' ? message : current)
             setError({ message: t('assistantSessionChanged'), text: '' })
-            onSession(body.sessionId, { text: message, message: t('assistantSessionChanged') })
+            if (panelDirtyRef.current?.() || inputRef.current?.value?.trim()) {
+              setError(null)
+              setOtherSession(body.sessionId)
+            } else onSession(body.sessionId, { text: message, message: t('assistantSessionChanged') })
           } else if (body?.ok !== true) {
             failed(typeof body?.error === 'string' ? body.error : '')
           } else {
@@ -6099,6 +6209,7 @@ window.__ModuleLoader__.load({
       }
       const startNew = () => {
         if (busy) return
+        if ((draft.trim() || panelDirtyRef.current?.()) && !window.confirm(t('assistantNewConfirm'))) return
         const generation = epoch.current
         setBusy(true)
         setError(null)
@@ -6159,6 +6270,16 @@ window.__ModuleLoader__.load({
         hidden: !open,
         style: { width },
         'aria-label': t('assistant'),
+        onKeyDown: event => {
+          if (event.key !== 'Escape' || event.defaultPrevented || isComposingKey(event.nativeEvent)) return
+          if (!slashOpen && menu === null) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (slashOpen) setSlashDismissed(true)
+          setConfirmPreset(null)
+          setMenu(null)
+          inputRef.current?.focus({ preventScroll: true })
+        },
       },
         h('header', { className: 'dsh-comfyui-dock-head' },
           h('div', { className: 'dsh-comfyui-dock-title' },
@@ -6190,6 +6311,10 @@ window.__ModuleLoader__.load({
           hidden: stick || shown.length === 0,
           onClick: jumpToLatest,
         }, t('assistantJump')) : null,
+        open && otherSession && h('div', { className: 'dsh-comfyui-dock-note', role: 'status' },
+          t('assistantOtherSession'), ' ', libraryButton(t('assistantSwitch'), () => {
+            if (window.confirm(t('assistantSwitchConfirm'))) onSession(otherSession)
+          }, busy)),
         open && note !== null
           ? h('div', { className: 'dsh-comfyui-dock-note', 'data-tone': note.tone }, note.text)
           : null,
@@ -6233,6 +6358,7 @@ window.__ModuleLoader__.load({
               setSlashDismissed(false)
             },
             onKeyDown: event => {
+              if (isComposingKey(event.nativeEvent)) return
               if (slashOpen) {
                 if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                   event.preventDefault()
@@ -6240,11 +6366,6 @@ window.__ModuleLoader__.load({
                     const step = event.key === 'ArrowDown' ? 1 : -1
                     setSlashIndex((active + step + slashRows.length) % slashRows.length)
                   }
-                  return
-                }
-                if (event.key === 'Escape') {
-                  event.preventDefault()
-                  setSlashDismissed(true)
                   return
                 }
                 if (event.key === 'Enter' && !event.shiftKey && slashRows.length > 0) {
@@ -6303,6 +6424,9 @@ window.__ModuleLoader__.load({
     function Desk() {
       const [{ sessionId, carry }, setSession] = useState({ sessionId: null, carry: null })
       const draftRef = useRef(null)
+      const panelDirtyRef = useRef(null)
+      const followRef = useRef(null)
+      const opener = useRef(/** @type {HTMLElement | null} */ (null))
       const [wideOpen, setWideOpen] = useState(true)
       const [compactOpen, setCompactOpen] = useState(false)
       const [failed, setFailed] = useState(null)
@@ -6358,6 +6482,10 @@ window.__ModuleLoader__.load({
       }
       function toggleAssistant() {
         endResize()
+        if (compact && !open) {
+          const active = document.activeElement
+          opener.current = active instanceof HTMLElement && deskRef.current?.contains(active) ? active : null
+        }
         if (compact) setCompactOpen(value => !value)
         else setWideOpen(value => !value)
       }
@@ -6385,7 +6513,7 @@ window.__ModuleLoader__.load({
           .then(response => response.json())
           .then(body => {
             if (controller.signal.aborted) return
-            if (body?.ok === true && typeof body.sessionId === 'string') onSession(body.sessionId)
+            if (body?.ok === true && typeof body.sessionId === 'string') followRef.current?.(body.sessionId)
             else setFailed(typeof body?.error === 'string' ? body.error : deskT('assistantFailed'))
           })
           .catch(() => { if (!controller.signal.aborted) setFailed(deskT('assistantFailed')) })
@@ -6399,6 +6527,17 @@ window.__ModuleLoader__.load({
       return h('div', {
         className: 'dsh-comfyui-desk',
         ref: deskRef,
+        onKeyDown: event => {
+          if (!compact || !open || event.key !== 'Escape' || event.defaultPrevented || isComposingKey(event.nativeEvent)) return
+          event.preventDefault()
+          event.stopPropagation()
+          setCompactOpen(false)
+          // Restore focus after React removes inert from the underlying page.
+          requestAnimationFrame(() => {
+            const target = opener.current?.isConnected ? opener.current : deskRef.current?.querySelector('.dsh-comfyui-assistant-toggle')
+            target?.focus({ preventScroll: true })
+          })
+        },
         'data-compact': compact ? '' : undefined,
         'data-split': split ? '' : undefined,
         'data-resizing': resizing ? '' : undefined,
@@ -6408,7 +6547,7 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'dsh-comfyui-panel' },
             h('div', { className: 'dsh-comfyui-notice' }, failed ?? deskT('loading')),
           )
-          : h(ComfyPanel, { key: sessionId, sessionId, t: deskT, compact, assistantOpen: open, onToggleAssistant: toggleAssistant,
+          : h(ComfyPanel, { key: sessionId, sessionId, t: deskT, compact, assistantOpen: open, onToggleAssistant: toggleAssistant, panelDirtyRef,
             onDraft: text => {
               if (!open) toggleAssistant()
               draftRef.current?.(text)
@@ -6433,10 +6572,11 @@ window.__ModuleLoader__.load({
           onKeyDown: resizeWithKey,
         }) : null,
         h(AssistantDock, {
-          draftRef,
+          draftRef, panelDirtyRef, followRef,
           t: deskT,
           sessionId,
           open,
+          floating: compact && open,
           width: split ? width : undefined,
           carry,
           onSession,
@@ -6448,7 +6588,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { dependencyDraft, openLibraryCopy, applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds },
+      __ops: { dependencyDraft, openLibraryCopy, applyOperation, applyEdits, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that

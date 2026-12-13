@@ -25,7 +25,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { randomUUID } from 'node:crypto'
 import { digestLine, layoutReport, projectFromWorkflow } from './projection.js'
 import { createWorkflowStore, RunOwnerNotDurable } from './storage.js'
-import { createServiceController, frontendReport } from './service.js'
+import { createServiceController, frontendReport, planFromSettings } from './service.js'
 import { needsCpuMode } from './supervisor.js'
 import { createCommandChannel } from './commands.js'
 import { createSessionStore, submissionOrder, validWorkflowName } from './session-store.js'
@@ -93,13 +93,13 @@ export function apply(ctx, rawConfig = {}) {
   /** @type {Map<string, Promise<any[] | null>>} */
   const promptObservations = new Map()
 
-  ctx.logger?.info(`dsh-comfyui: upstream ${upstream.href}, panel ${prefix}/`)
+  ctx.logger?.info(`dsh-comfyui: upstream ${upstream.origin}, panel ${prefix}/`)
 
   // A `supervise` config, when present, starts ComfyUI at boot; otherwise the
   // panel decides. Unloading stops a child this plugin spawned; a ComfyUI it
   // only adopted is left running.
   ctx.effect(() => {
-    if (config.supervise.enabled) {
+    if (!service.remote && config.supervise.enabled) {
       void service.start().catch(error => ctx.logger?.warn(`dsh-comfyui: could not start ComfyUI: ${String(error)}`))
     }
     return () => { void service.shutdown() }
@@ -116,7 +116,7 @@ export function apply(ctx, rawConfig = {}) {
     if (deskId === null && restored.deskId !== null) deskId = restored.deskId
     if (deskId !== null) registerSessionTools(deskId)
     if (restored.sessions.length > 0) ctx.logger?.info(`dsh-comfyui: restored ${restored.sessions.length} workflow(s) from storage`)
-    if (restored.settings !== null && service.settings === null && !config.supervise.enabled) {
+    if (!service.remote && restored.settings !== null && service.settings === null && !config.supervise.enabled) {
       service.restore(restored.settings)
       if (restored.settings.autoStart === true) {
         void service.start().catch(error => ctx.logger?.warn(`dsh-comfyui: could not auto-start ComfyUI: ${String(error)}`))
@@ -831,6 +831,10 @@ export function apply(ctx, rawConfig = {}) {
    * @returns {Promise<{ok: boolean, status: number, data: any, error?: string}>} the probe outcome.
    */
   async function readSystemStats() {
+    // Fetch includes the full URL in its embedded-credentials TypeError.
+    if (upstream.username || upstream.password) {
+      return { ok: false, status: 0, data: null, error: 'Health checks do not support credentials in the upstream URL.' }
+    }
     return fetchJson('/system_stats', 2500).catch(error => ({
       ok: false,
       status: 0,
@@ -854,6 +858,8 @@ export function apply(ctx, rawConfig = {}) {
     }
     return {
       ...service.snapshot(stats.ok === true),
+      origin: upstream.origin,
+      durable: !store.settingsPending,
       health: stats.ok === true,
       frontend: frontendReport(stats.ok === true ? stats.data : null),
     }
@@ -873,10 +879,16 @@ export function apply(ctx, rawConfig = {}) {
     }
     const action = typeof body?.action === 'string' ? body.action : ''
     try {
-      if (action === 'save' || action === 'start') {
-        if (body?.settings !== undefined) service.save(body.settings)
-        const record = service.record()
-        if (record !== null) await store.saveSettings(record)
+      if (action === 'check') {
+        const settings = service.prepare(body.settings)
+        const { command } = planFromSettings(settings, upstream)
+        return json({ ok: true, cwd: settings.cwd, command })
+      }
+      if (action === 'save' || (action === 'start' && body.settings !== undefined)) {
+        const settings = service.prepare(body.settings)
+        // A rejected write must leave the previously accepted launch plan intact.
+        await store.saveSettings({ ...settings, updatedAt: Date.now() })
+        service.commitSettings(settings)
       }
       if (action === 'start') await service.start()
       else if (action === 'stop') await service.stop()
@@ -1140,14 +1152,21 @@ export function apply(ctx, rawConfig = {}) {
     const starting = serviceFacts.state === 'starting' || serviceFacts.state === 'restarting'
     const failure = health.status > 0 ? `HTTP ${health.status}` : (health.error ?? 'no response')
     const pid = Number.isInteger(serviceFacts.pid) ? ` (pid ${serviceFacts.pid})` : ''
+    const startAdvice = serviceFacts.remote
+      ? 'This address is connection-only. Check ComfyUI where it runs and verify the upstream address.'
+      : serviceFacts.state === 'failed' && serviceFacts.owned && serviceFacts.pid != null
+        ? `The process is still running${pid}. Wait for it to respond or stop it before starting again.`
+        : 'Start ComfyUI from the panel, or point upstream at a running server.'
 
     /** @type {DiagnosticRow} */
-    const supervisor = serviceFacts.state === 'failed'
+    const supervisor = serviceFacts.state === 'failed' || (!upstreamOk && serviceFacts.controllerError)
       ? {
           layer: 'supervisor',
           ok: false,
-          detail: `ComfyUI failed to start: ${serviceFacts.lastError ?? 'the supervisor stopped restarting it'}.`,
-          action: needsCpuMode(serviceFacts.lastError) && serviceFacts.settings?.cpuMode !== true
+          detail: `ComfyUI failed to start: ${serviceFacts.controllerError ?? serviceFacts.lastError ?? 'the supervisor stopped restarting it'}.`,
+          action: serviceFacts.owned && serviceFacts.pid != null ? startAdvice
+            : serviceFacts.configured ? 'Check the profile supervise command, working directory and log.'
+            : needsCpuMode(serviceFacts.lastError) && serviceFacts.settings?.cpuMode !== true
             ? 'This PyTorch has no CUDA or ROCm, so an NVIDIA or AMD GPU stays unused. Run on CPU in Settings starts it slowly. Install the CUDA build for NVIDIA or the ROCm build for AMD (https://docs.comfy.org/installation), then leave Run on CPU off.'
             : 'Check the configured ComfyUI directory and its log, then start it again from the panel.',
         }
@@ -1180,7 +1199,7 @@ export function apply(ctx, rawConfig = {}) {
                 layer: 'supervisor',
                 ok: false,
                 detail: 'ComfyUI is not running and the panel is not managing it.',
-                action: 'Start ComfyUI from the panel, or point upstream at a running server.',
+                action: startAdvice,
               }
 
     return [
@@ -1188,9 +1207,9 @@ export function apply(ctx, rawConfig = {}) {
         layer: 'upstream',
         ok: upstreamOk,
         detail: upstreamOk
-          ? `Upstream ${upstream.href} answered /system_stats with HTTP ${health.status}.`
-          : `Upstream ${upstream.href} did not answer /system_stats: ${failure}.`,
-        ...(upstreamOk ? {} : { action: 'Start ComfyUI from the panel, or point upstream at a running server.' }),
+          ? `Upstream ${upstream.origin} answered /system_stats with HTTP ${health.status}.`
+          : `Upstream ${upstream.origin} did not answer /system_stats: ${failure}.`,
+        ...(upstreamOk ? {} : { action: startAdvice }),
       },
       {
         layer: 'frontend',
@@ -1276,7 +1295,7 @@ export function apply(ctx, rawConfig = {}) {
         return {
           text: JSON.stringify({
             sessionId,
-            upstream: upstream.href,
+            upstream: upstream.origin,
             connected: health.ok === true,
             system: health.ok === true ? health.data : null,
             error: health.ok === true ? undefined : (health.error ?? `HTTP ${health.status}`),

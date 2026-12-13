@@ -1,6 +1,8 @@
 # Starting ComfyUI from the profile
 
-Use the panel’s **Settings** for everyday startup. For a custom command, environment, or restart policy, add `supervise` under the plugin’s `config` in the profile’s `cordis.patch.yml`. It takes precedence at startup and can run any command in this trusted profile file. See the [security policy](../SECURITY.md).
+Use the panel’s **Settings** for everyday startup. For a custom command, environment, or restart policy, add `supervise` under the plugin’s `config` in the profile’s `cordis.patch.yml`. While enabled, the profile controls every start and restart. The panel hides its startup form. This trusted profile file can run any command. See the [security policy](../SECURITY.md).
+
+Process management requires an HTTP root URL on `127.0.0.1`, `localhost` or `[::1]` with an explicit nonzero, non-default port and no credentials, query or fragment. Other URLs use **Connection only** mode, even with `supervise.enabled`. Start and stop those servers where they run.
 
 ```yaml
 - insert:
@@ -27,6 +29,6 @@ Use the panel’s **Settings** for everyday startup. For a custom command, envir
 | `restartDelayMs`, `maxRestarts` | `5000` ms and `5` attempts. |
 | `probeIntervalMs`, `startTimeoutMs` | `20000` ms between probes and `120000` ms to wait for startup. |
 
-The plugin uses a healthy upstream without starting a duplicate. If it verifies that the listener belongs to `cwd`, it adopts the process and enables **Stop**. Otherwise the service shows as **External** and you stop it where it was launched. On unload, the plugin stops children it started during that load. Adopted and external processes keep running.
+The plugin uses a healthy upstream without starting a duplicate. If it can identify a single listener PID and verify its working directory against `cwd`, it adopts the process and enables **Stop**. Ambiguous listeners remain **External**. Stop those processes where they were launched. On unload, the plugin cancels monitoring and stops children it started during that load. Adopted and external processes keep running.
 
-Health checks use `/system_stats`. When heavy jobs make it slow to answer, adjust the startup or restart settings for the workload.
+Health checks use `/system_stats`. If startup times out and the child is still alive, wait for a successful probe or use **Stop** before starting again. When heavy jobs make it slow to answer, adjust the startup or restart settings for the workload.

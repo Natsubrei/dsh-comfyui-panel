@@ -146,9 +146,10 @@ function failureMessage(summary, log) {
  * @param options.config - normalized `supervise` config.
  * @param options.probe - resolves true when the upstream answers `/system_stats`.
  * @param options.logger - host logger.
+ * @param [options.spawnChild] - process factory for isolated supervision tests.
  * @returns start/stop controls plus a status snapshot.
  */
-export function createSupervisor({ config, probe, logger }) {
+export function createSupervisor({ config, probe, logger, spawnChild = spawn }) {
   const logPath = config.logPath ?? defaultLogPath()
   const status = {
     enabled: true,
@@ -183,6 +184,12 @@ export function createSupervisor({ config, probe, logger }) {
     }
   }
 
+  // Detaching must also invalidate probes already waiting for the server.
+  const cancel = () => {
+    stopping = true
+    clearTimers()
+  }
+
   const schedule = (delayMs, action) => {
     if (startTimer !== null) clearTimeout(startTimer)
     startTimer = setTimeout(() => {
@@ -210,11 +217,12 @@ export function createSupervisor({ config, probe, logger }) {
   }
 
   const monitor = () => {
-    if (monitorTimer !== null) return
-    monitorTimer = setInterval(() => {
+    if (stopping || monitorTimer !== null) return
+    const timer = setInterval(() => {
       void (async () => {
         if (stopping) return
         const healthy = await probe().catch(() => false)
+        if (stopping || monitorTimer !== timer) return
         if (healthy) {
           healthyMisses = 0
           if (status.state === 'starting') status.state = child === null ? 'external' : 'running'
@@ -249,6 +257,7 @@ export function createSupervisor({ config, probe, logger }) {
         }
       })()
     }, config.probeIntervalMs)
+    monitorTimer = timer
     monitorTimer.unref?.()
   }
 
@@ -267,10 +276,11 @@ export function createSupervisor({ config, probe, logger }) {
   const waitForHealthy = () => {
     if (bootTimer !== null) return
     const deadline = Date.now() + config.startTimeoutMs
-    bootTimer = setInterval(() => {
+    const timer = setInterval(() => {
       void (async () => {
         if (stopping) return
         const healthy = await probe().catch(() => false)
+        if (stopping || bootTimer !== timer) return
         if (healthy) {
           clearInterval(bootTimer)
           bootTimer = null
@@ -293,11 +303,14 @@ export function createSupervisor({ config, probe, logger }) {
         }
       })()
     }, 1000)
+    bootTimer = timer
     bootTimer.unref?.()
   }
 
   const launch = async () => {
     if (stopping || child !== null) return
+    // Boot probes are the only monitor until this particular child is ready.
+    clearTimers()
     let log = null
     try {
       mkdirSync(dirname(logPath), { recursive: true })
@@ -309,7 +322,7 @@ export function createSupervisor({ config, probe, logger }) {
     status.lastError = null
     let proc
     try {
-      proc = spawn(config.command, config.args, {
+      proc = spawnChild(config.command, config.args, {
         cwd: config.cwd,
         env: { ...process.env, ...config.env },
         stdio: ['ignore', log ?? 'ignore', log ?? 'ignore'],
@@ -331,6 +344,7 @@ export function createSupervisor({ config, probe, logger }) {
     status.state = 'starting'
     logger?.info(`dsh-comfyui: started ComfyUI pid ${proc.pid} (log ${logPath})`)
     proc.once('error', error => {
+      if (stopping || child !== proc) return
       status.lastError = error instanceof Error ? error.message : String(error)
       logger?.error(`dsh-comfyui: ComfyUI process error: ${status.lastError}`)
       // A spawn failure (no pid) never emits 'exit'; report it instead of
@@ -345,13 +359,11 @@ export function createSupervisor({ config, probe, logger }) {
       }
     })
     proc.once('exit', (code, signal) => {
+      if (child !== proc) return
       child = null
       status.pid = null
       status.startedAt = null
-      if (bootTimer !== null) {
-        clearInterval(bootTimer)
-        bootTimer = null
-      }
+      clearTimers()
       status.lastExit = { code, signal, at: Date.now() }
       if (stopping) {
         status.state = 'stopped'
@@ -386,6 +398,8 @@ export function createSupervisor({ config, probe, logger }) {
   }
 
   return {
+    /** Unload monitoring without signalling a process we only adopted. */
+    cancel,
     /**
      * Begin supervising. A healthy port that this supervisor did not spawn is
      * left external; the controller adopts a checkout it may stop before
@@ -393,12 +407,9 @@ export function createSupervisor({ config, probe, logger }) {
      * before the state is `running`.
      */
     async start() {
-      if (stopping) return
-      // The controller adopts a healthy checkout by pid before calling this.
-      // A process already attached must not be downgraded to external just
-      // because the port answers.
-      if (status.state === 'running' && (child !== null || status.attached === true)) return
+      if (stopping || child !== null || status.attached) return
       const healthy = await probe().catch(() => false)
+      if (stopping || child !== null || status.attached) return
       if (healthy) {
         if (status.state === 'running') return
         status.state = 'external'
@@ -416,7 +427,7 @@ export function createSupervisor({ config, probe, logger }) {
      * Restart control it like any spawned child.
      */
     attach(pid) {
-      if (child !== null || status.state === 'running') return { ...status }
+      if (stopping || child !== null || status.state === 'running') return { ...status }
       status.pid = pid
       status.attached = true
       status.startedAt = Date.now()
@@ -427,8 +438,7 @@ export function createSupervisor({ config, probe, logger }) {
     },
     /** Stop the owned child, or the adopted pid, and every timer. Idempotent. */
     async stop() {
-      stopping = true
-      clearTimers()
+      cancel()
       if (child === null) {
         if (status.pid !== null) await stopAttached(status.pid)
         else status.state = status.state === 'failed' ? 'failed' : 'stopped'

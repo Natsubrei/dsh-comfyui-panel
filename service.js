@@ -8,8 +8,8 @@
  * so the panel cannot be turned into an arbitrary command runner.
  *
  * Advanced setups (custom command, arguments, timing) still use the plugin's
- * `supervise` config block; that config, when enabled, takes precedence at
- * start-up and is adopted rather than duplicated.
+ * `supervise` config block. When enabled it owns the launch plan for the
+ * lifetime of the plugin. Remote and proxied upstreams are connection-only.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
@@ -301,6 +301,21 @@ export function sanitizeServiceSettings(raw) {
 }
 
 /**
+ * Local controls require a direct endpoint the launcher can bind. A URL with
+ * no port may be a gateway on 80/443 and must never fall back to local 8188.
+ * @param {string | URL} upstream - configured upstream URL.
+ * @returns {URL | null} direct local endpoint, or null for connection-only.
+ */
+function localEndpoint(upstream) {
+  const url = new URL(upstream)
+  return url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    && Number(url.port) > 0 && url.pathname === '/' && !url.username && !url.password && !url.search && !url.hash
+    ? url : null
+}
+
+const CONNECTION_ONLY = 'This ComfyUI upstream is connection-only. Manage the server where it runs.'
+
+/**
  * Turn panel settings into a supervisor config.
  * @param settings - saved `{ cwd, autoStart, inputDir?, outputDir?, cpuMode? }`.
  * @param upstream - the plugin's upstream URL, which supplies the port.
@@ -309,13 +324,15 @@ export function sanitizeServiceSettings(raw) {
  * @throws when the directory is missing or is not a ComfyUI checkout.
  */
 export function planFromSettings(settings, upstream, { exists = existsSync, platform = process.platform } = {}) {
+  const endpoint = localEndpoint(upstream)
+  if (endpoint === null) throw new Error(CONNECTION_ONLY)
   if (settings === null || typeof settings.cwd !== 'string') {
     throw new Error('Choose the ComfyUI directory first (the folder that contains main.py).')
   }
   const given = resolve(settings.cwd)
   const cwd = checkoutDir(given)
   if (cwd === null) throw new Error(`"${given}" does not contain main.py. Pick the ComfyUI folder, or the folder a portable build was unzipped into.`)
-  const port = new URL(upstream).port || '8188'
+  const listen = endpoint.hostname === '[::1]' ? '::1' : '127.0.0.1'
   const command = pythonCommand(cwd, { exists, platform })
   const dirs = []
   if (typeof settings.inputDir === 'string' && settings.inputDir.length > 0) dirs.push('--input-directory', settings.inputDir)
@@ -328,7 +345,7 @@ export function planFromSettings(settings, upstream, { exists = existsSync, plat
     command,
     // The flag the portable launcher passes for its own layout; the panel does
     // not infer it for any other install.
-    args: ['main.py', '--listen', '127.0.0.1', '--port', port, ...dirs, ...cpu, ...(isPortable(command) ? ['--windows-standalone-build'] : [])],
+    args: ['main.py', '--listen', listen, '--port', endpoint.port, ...dirs, ...cpu, ...(isPortable(command) ? ['--windows-standalone-build'] : [])],
     cwd,
     env: {},
     restartDelayMs: 5000,
@@ -348,12 +365,28 @@ export function planFromSettings(settings, upstream, { exists = existsSync, plat
  * hand — so unloading leaves it running and the panel's Stop stays the only
  * way to end it.
  *
- * @param {object | undefined} snapshot - supervisor snapshot, if there is one.
+ * @param {{state: string, attached?: boolean, pid?: number | null} | undefined} snapshot - supervisor snapshot, if there is one.
  * @returns {boolean} true when the process is the plugin's to stop.
  */
 export function stopsOnUnload(snapshot) {
   if (snapshot === undefined || snapshot.attached === true) return false
-  return snapshot.state !== 'external' && snapshot.state !== 'stopped' && snapshot.state !== 'failed'
+  return snapshot.state === 'running' || snapshot.state === 'starting' || (snapshot.state === 'failed' && snapshot.pid != null)
+}
+
+/** Different processes may bind the same port on different addresses.
+ * @param {string} listing - ss process rows or lsof's one PID per line.
+ * @returns {number | null} the only unambiguous listener.
+ */
+export function uniqueListener(listing) {
+  const pids = new Set()
+  for (const line of listing.trim().split('\n')) {
+    const row = line.trim()
+    const matches = /^\d+$/u.test(row) ? [row] : [...row.matchAll(/\bpid=(\d+)/gu)].map(match => match[1])
+    if (!matches.length) return null
+    for (const id of matches) pids.add(Number(id))
+  }
+  const [pid] = pids
+  return pids.size === 1 && Number.isSafeInteger(pid) && pid > 0 ? pid : null
 }
 
 /**
@@ -363,15 +396,13 @@ export function stopsOnUnload(snapshot) {
 function listenerPid(port) {
   try {
     const listing = execFileSync('ss', ['-ltnpH', `sport = :${port}`], { encoding: 'utf8', timeout: 2000 })
-    const match = /pid=(\d+)/.exec(listing)
-    if (match !== null) return Number(match[1])
+    if (listing.trim()) return uniqueListener(listing)
   } catch {
     // No ss on this machine.
   }
   try {
     const listing = execFileSync('lsof', ['-tiTCP:' + port, '-sTCP:LISTEN'], { encoding: 'utf8', timeout: 2000 })
-    const first = listing.trim().split('\n')[0]
-    if (/^\d+$/.test(first)) return Number(first)
+    return uniqueListener(listing)
   } catch {
     // Neither tool could name the listener.
   }
@@ -442,11 +473,16 @@ export function createServiceController({
   serves = servesDirectory,
   makeSupervisor = createSupervisor,
 }) {
+  const endpoint = localEndpoint(upstream)
+  const remote = endpoint === null
+  const configured = config.enabled === true
   /** Panel-owned settings; null until saved or detected. */
-  let settings = config.enabled ? { cwd: config.cwd, autoStart: true } : null
-  /** The advanced config plan, used until the panel saves its own settings. */
-  let configuredPlan = config.enabled ? { ...config, logPath: config.logPath ?? defaultLogPath() } : null
+  let settings = configured && !remote ? { cwd: config.cwd, autoStart: true } : null
+  const configuredPlan = configured ? { ...config, logPath: config.logPath ?? defaultLogPath() } : null
   let supervisor = null
+  let launchSettings = null
+  let closed = false
+  let generation = 0
   let lastError = null
   /** A healthy server this controller cannot prove it may manage. */
   let externalPid = null
@@ -456,51 +492,74 @@ export function createServiceController({
    */
   let externalUnnamed = false
 
+  // A failed boot can still have a live child awaiting Stop or a late probe.
+  /** @param {{state: string, pid?: number | null}} current */
+  const managed = current => current.state !== 'stopped' && current.state !== 'external'
+    && (current.state !== 'failed' || current.pid != null)
+
   /**
    * The supervisor snapshot plus controller-owned fields.
    *
-   * A latched "failed" start must not mask a server that answers now: when
-   * the supervisor is healthy, the controller reports External instead of the
-   * stale failure. This is the single place the clearing rule lives; the
-   * supervisor's own monitor also clears the latch on its next probe, but the
-   * controller does not wait for that interval.
+   * A late healthy probe can recover a timed-out child still owned by this
+   * supervisor. A recovered server without a live child is external.
    * @param {boolean} [healthy] - whether the upstream answered; omitted means
    *   the caller has not probed, and the latch is left as the supervisor left it.
    * @returns {object} the snapshot.
    */
   const snapshot = (healthy) => {
     const base = supervisor?.snapshot() ?? {
-      enabled: true,
-      state: externalPid === null && !externalUnnamed ? 'stopped' : 'external',
+      enabled: !remote,
+      state: healthy === true || externalPid !== null || externalUnnamed ? 'external' : 'stopped',
       pid: externalPid,
       restarts: 0,
       lastExit: null,
       lastError: null,
     }
     const cleared = healthy === true && base.state === 'failed'
+    const state = cleared ? (base.pid == null ? 'external' : 'running') : base.state
+    const owned = supervisor !== null && managed(base)
+    const restartRequired = owned && !configured && launchSettings !== null
+      && ['cwd', 'inputDir', 'outputDir', 'cpuMode'].some(key => launchSettings[key] !== settings?.[key])
     return {
       ...base,
-      ...(cleared ? { state: 'external', lastError: null, restarts: 0 } : {}),
+      ...(cleared ? { lastError: null, restarts: 0 } : {}),
+      state,
+      attached: base.attached === true,
       settings,
-      configured: config.enabled,
-      detected: settings === null ? discoverComfyUi().cwd : null,
-      owned: supervisor !== null && (cleared ? false : base.state !== 'external'),
+      configured,
+      remote,
+      restartRequired,
+      detected: !remote && settings === null ? discoverComfyUi().cwd : null,
+      owned,
       controllerError: lastError,
     }
+  }
+
+  const requireLocal = () => {
+    if (remote) throw new Error(CONNECTION_ONLY)
+    if (closed) throw new Error('ComfyUI service controller has been unloaded.')
+  }
+
+  const requireEditable = () => {
+    requireLocal()
+    if (configured) throw new Error('ComfyUI startup is managed by the profile. Edit its supervise configuration.')
   }
 
   const ensureSupervisor = () => {
     if (supervisor !== null) return supervisor
     const plan = configuredPlan ?? planFromSettings(settings, upstream)
     supervisor = makeSupervisor({ config: plan, probe, logger })
+    launchSettings = settings
     return supervisor
   }
 
   return {
+    remote,
     /** Current settings, for persistence comparisons. */
     get settings() { return settings },
     /** Restore saved settings at start-up. */
     restore(saved) {
+      if (remote || configured || closed) return
       // A stored record with a bad optional directory must not take the whole
       // restore down: drop the field and keep the rest of the settings.
       try {
@@ -510,10 +569,6 @@ export function createServiceController({
         const clean = sanitizeServiceSettings({ ...saved, inputDir: undefined, outputDir: undefined })
         if (clean !== null) settings = clean
       }
-    },
-    /** Persistable record for one save, or null when nothing is configured. */
-    record() {
-      return settings === null ? null : { ...settings, updatedAt: Date.now() }
     },
     /** Health plus supervisor state for the panel and `comfyui_status`. */
     async status() {
@@ -539,16 +594,16 @@ export function createServiceController({
      * @param healthy - a probe result the caller already has, to avoid a second request.
      */
     async adopt(healthy) {
-      if (supervisor !== null) return snapshot(healthy ?? await probe().catch(() => false))
+      const before = generation
       const reachable = healthy ?? await probe().catch(() => false)
-      if (reachable !== true) return snapshot(false)
+      if (remote || closed || before !== generation || supervisor !== null || reachable !== true) return snapshot(reachable)
       let plan
       try {
         plan = configuredPlan ?? planFromSettings(settings, upstream)
       } catch {
         return snapshot(reachable)
       }
-      const port = new URL(upstream).port || '8188'
+      const port = endpoint.port
       const pid = findListener(port)
       if (pid === null || !serves(pid, plan.cwd)) {
         externalPid = pid
@@ -564,47 +619,58 @@ export function createServiceController({
       externalUnnamed = false
       return snapshot(true)
     },
-    /** Save panel settings; does not start anything. */
-    save(raw) {
+    /** Validate and normalize a candidate without changing the active settings. */
+    prepare(raw) {
+      requireEditable()
       const clean = sanitizeServiceSettings(raw)
       if (clean === null) throw new Error('The ComfyUI directory must be an absolute path.')
       const cwd = checkoutDir(clean.cwd)
       if (cwd === null) throw new Error(`"${clean.cwd}" does not contain main.py.`)
-      // Saved as the checkout, so the field shows where the files really are.
-      // inputDir/outputDir/cpuMode are optional; the sanitizer drops blanks.
-      settings = { ...clean, cwd }
-      configuredPlan = null
+      return { ...clean, cwd }
+    },
+    /** Apply the prepared settings after persistence, without reading the disk again. */
+    commitSettings(clean) {
+      requireEditable()
+      settings = { ...clean }
       lastError = null
       externalPid = null
       externalUnnamed = false
       return snapshot()
+    },
+    /** Save panel settings; does not start anything. */
+    save(raw) {
+      return this.commitSettings(this.prepare(raw))
     },
     /**
      * Start (or adopt) ComfyUI. A start while a managed process is already
      * running is a no-op.
      */
     async start() {
+      requireLocal()
       externalPid = null
       externalUnnamed = false
       const snap = supervisor?.snapshot()
-      // A stopped supervisor instance cannot be started again (it latched its
-      // stop); drop it so the next start builds a fresh one.
-      if (snap !== undefined && (snap.state === 'stopped' || snap.state === 'failed')) supervisor = null
-      else if (snap !== undefined && snap.state !== 'external') return snapshot()
-      // Adopt before a supervisor exists. Creating one first makes `adopt`
-      // return immediately, and `supervisor.start` then marks a healthy port
-      // external, so Stop cannot reach a checkout this plugin may own.
-      if (supervisor === null) {
-        const healthy = await probe().catch(() => false)
-        if (healthy === true) return this.adopt(true)
-      }
-      const target = ensureSupervisor()
-      await target.start()
+      if (snap && managed(snap)) return snapshot()
+      supervisor?.cancel?.()
+      supervisor = null
+      const before = ++generation
       lastError = null
-      return snapshot()
+      try {
+        // Stop, shutdown or another start can supersede a slow probe.
+        const healthy = await probe().catch(() => false)
+        if (closed || generation !== before || supervisor !== null) return snapshot()
+        if (healthy === true) return await this.adopt(true)
+        await ensureSupervisor().start()
+        return snapshot()
+      } catch (error) {
+        if (!closed && generation === before) lastError = error instanceof Error ? error.message : String(error)
+        throw error
+      }
     },
     /** Stop a process this controller started. */
     async stop() {
+      requireLocal()
+      generation += 1
       const snap = supervisor?.snapshot()
       if (snap === undefined) {
         if (externalPid !== null || externalUnnamed) throw new Error('ComfyUI was started outside the plugin, so the plugin will not stop it. Stop it where it was launched.')
@@ -613,19 +679,21 @@ export function createServiceController({
       if (snap.state === 'external') {
         throw new Error('ComfyUI was started outside the plugin, so the plugin will not stop it. Stop it where it was launched.')
       }
-      if (snap.state === 'stopped' || snap.state === 'failed') return snapshot()
+      if (!managed(snap)) return snapshot()
       await supervisor.stop()
       return snapshot()
     },
     /** Restart an owned process; adopts an external one again if it is gone. */
     async restart() {
+      requireLocal()
       const snap = supervisor?.snapshot()
       if (snap === undefined && (externalPid !== null || externalUnnamed)) {
         throw new Error('ComfyUI was started outside the plugin; restart it where it was launched.')
       }
       if (snap?.state === 'external') throw new Error('ComfyUI was started outside the plugin; restart it where it was launched.')
-      if (snap !== undefined && snap.state !== 'stopped' && snap.state !== 'failed') await supervisor.stop()
-      supervisor = null
+      const before = ++generation
+      if (snap && managed(snap)) await supervisor.stop()
+      if (closed || generation !== before) return snapshot()
       return this.start()
     },
     /**
@@ -634,9 +702,12 @@ export function createServiceController({
      * a server the user launched, so unloading leaves both alone.
      */
     async shutdown() {
+      if (closed) return
+      closed = true
+      generation += 1
       const snap = supervisor?.snapshot()
-      if (supervisor === null || supervisor === undefined || !stopsOnUnload(snap)) return
-      await supervisor.stop().catch(() => {})
+      supervisor?.cancel?.()
+      if (stopsOnUnload(snap)) await supervisor.stop().catch(() => {})
     },
   }
 }
