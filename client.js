@@ -35,6 +35,11 @@ window.__ModuleLoader__.load({
     const EVENT_URL = '/api/comfyui/events'
     const COMMAND_POLL_URL = '/api/comfyui/commands/poll'
     const COMMAND_RESULT_URL = '/api/comfyui/commands/result'
+    /** How many times to resend a cached command receipt after a failed POST. */
+    const COMMAND_RECEIPT_RETRIES = 2
+    /** Keep panel-side receipts briefly so a reconnect can resend without re-running. */
+    const COMMAND_RECEIPT_TTL_MS = 5 * 60_000
+    const COMMAND_RECEIPT_CACHE_MAX = 128
     const SERVICE_URL = '/api/comfyui/service'
     const DOCK_ID = 'dsh-comfyui-assistant'
     const DOCK_HANDLE_WIDTH = 12
@@ -4880,6 +4885,49 @@ window.__ModuleLoader__.load({
 
       const commandRef = useRef(null)
       commandRef.current = runCommand
+      const connectionIdRef = useRef(
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `panel-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      )
+      const receiptCacheRef = useRef(new Map())
+
+      const rememberReceipt = useCallback((payload) => {
+        const cache = receiptCacheRef.current
+        const now = Date.now()
+        for (const [id, entry] of cache) {
+          if (now - entry.at > COMMAND_RECEIPT_TTL_MS) cache.delete(id)
+        }
+        cache.set(payload.id, { at: now, payload })
+        if (cache.size <= COMMAND_RECEIPT_CACHE_MAX) return
+        const ordered = [...cache.entries()].sort((a, b) => a[1].at - b[1].at)
+        const excess = ordered.length - COMMAND_RECEIPT_CACHE_MAX
+        for (let i = 0; i < excess; i += 1) cache.delete(ordered[i][0])
+      }, [])
+
+      const postCommandResult = useCallback(async (payload) => {
+        const body = {
+          ...payload,
+          connectionId: connectionIdRef.current,
+        }
+        rememberReceipt(body)
+        let lastError = null
+        for (let attempt = 0; attempt <= COMMAND_RECEIPT_RETRIES; attempt += 1) {
+          try {
+            const response = await fetch(COMMAND_RESULT_URL, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+            })
+            if (response.ok) return true
+            lastError = new Error(`command result HTTP ${response.status}`)
+          } catch (error) {
+            lastError = error
+          }
+        }
+        console.warn('dsh-comfyui: failed to post command result', lastError)
+        return false
+      }, [rememberReceipt])
 
       useEffect(() => {
         if (sessionId === undefined || sessionId === null) return undefined
@@ -4891,24 +4939,29 @@ window.__ModuleLoader__.load({
               const response = await fetch(COMMAND_POLL_URL, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ sessionId, timeoutMs: 20000 }),
+                body: JSON.stringify({
+                  sessionId,
+                  timeoutMs: 20000,
+                  connectionId: connectionIdRef.current,
+                }),
                 signal: abort.signal,
               })
               if (!response.ok) throw new Error(`command poll HTTP ${response.status}`)
               const data = await response.json()
               const command = data?.command
               if (command === undefined || command === null) continue
+              const cached = typeof command.id === 'string' ? receiptCacheRef.current.get(command.id) : undefined
+              if (cached !== undefined) {
+                await postCommandResult(cached.payload)
+                continue
+              }
               if (disposed) {
-                await fetch(COMMAND_RESULT_URL, {
-                  method: 'POST',
-                  headers: { 'content-type': 'application/json' },
-                  body: JSON.stringify({
-                    sessionId,
-                    id: command.id,
-                    ok: false,
-                    error: 'The ComfyUI editor is closed. Return to ComfyUI and retry.',
-                  }),
-                }).catch(() => {})
+                await postCommandResult({
+                  sessionId,
+                  id: command.id,
+                  ok: false,
+                  error: 'The ComfyUI editor is closed. Return to ComfyUI and retry.',
+                })
                 break
               }
               let payload
@@ -4926,11 +4979,7 @@ window.__ModuleLoader__.load({
                   ...(error instanceof EditBatchError ? { value: error.receipt } : {}),
                 }
               }
-              await fetch(COMMAND_RESULT_URL, {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify(payload),
-              }).catch(() => {})
+              await postCommandResult(payload)
             } catch {
               if (disposed) break
               await new Promise(resolve => setTimeout(resolve, 3000))
@@ -4942,7 +4991,7 @@ window.__ModuleLoader__.load({
           disposed = true
           abort.abort()
         }
-      }, [readApp, sessionId])
+      }, [postCommandResult, readApp, sessionId])
 
       const postEvent = useCallback((event) => {
         if (sessionId === undefined || sessionId === null) return

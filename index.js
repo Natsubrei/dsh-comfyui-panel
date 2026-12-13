@@ -205,6 +205,15 @@ export function apply(ctx, rawConfig = {}) {
 
   ctx.effect(() => {
     const dispose = ctx.connection.fetch.register({
+      path: '/api/comfyui/commands/status',
+      methods: ['GET'],
+      fetch: request => bridgeCommandStatus(request),
+    })
+    return () => { void dispose() }
+  }, 'dsh-comfyui: command status route')
+
+  ctx.effect(() => {
+    const dispose = ctx.connection.fetch.register({
       path: '/api/comfyui/service',
       methods: ['GET', 'POST'],
       requestBody: 'buffered',
@@ -603,7 +612,12 @@ export function apply(ctx, rawConfig = {}) {
     }
     const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
     if (sessionId.length === 0) return json({ ok: false, error: 'sessionId is required' }, 400)
-    const polled = await commands.poll(sessionId, { timeoutMs: body?.timeoutMs, signal: request.signal })
+    const connectionId = typeof body?.connectionId === 'string' ? body.connectionId : undefined
+    const polled = await commands.poll(sessionId, {
+      timeoutMs: body?.timeoutMs,
+      signal: request.signal,
+      connectionId,
+    })
     return json(polled.body, polled.status)
   }
 
@@ -617,8 +631,26 @@ export function apply(ctx, rawConfig = {}) {
       return json({ ok: false, error: 'invalid JSON body' }, 400)
     }
     const id = typeof body?.id === 'string' ? body.id : ''
-    const accepted = commands.answer(id, { ok: body?.ok, value: body?.value, error: body?.error })
-    return json({ ok: true, accepted })
+    if (id.length === 0) return json({ ok: false, error: 'id is required' }, 400)
+    const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : undefined
+    const connectionId = typeof body?.connectionId === 'string' ? body.connectionId : undefined
+    const accepted = commands.answer(
+      id,
+      { ok: body?.ok, value: body?.value, error: body?.error },
+      { sessionId, connectionId },
+    )
+    return json({ ok: true, accepted: accepted.accepted, late: accepted.late, state: accepted.state })
+  }
+
+  async function bridgeCommandStatus(request) {
+    const url = new URL(request.url, 'http://localhost')
+    const sessionId = url.searchParams.get('sessionId') ?? undefined
+    const id = url.searchParams.get('id') ?? undefined
+    const connectionId = url.searchParams.get('connectionId') ?? undefined
+    if ((sessionId === undefined || sessionId.length === 0) && (id === undefined || id.length === 0)) {
+      return json({ ok: false, error: 'sessionId or id is required' }, 400)
+    }
+    return json(commands.status({ sessionId, id, connectionId }))
   }
 
   /**
@@ -1723,6 +1755,19 @@ export function apply(ctx, rawConfig = {}) {
         const answer = await commands.ask(sessionId, { id, operations, at: Date.now() }, { timeoutMs: 20000, what: 'edit', signal: exec?.signal })
         const value = answer.value ?? null
         const ok = answer.ok === true
+        if (answer.state === 'unknown') {
+          return {
+            text: JSON.stringify({
+              id,
+              sessionId,
+              ok: false,
+              state: 'unknown',
+              retryable: false,
+              error: answer.error ?? 'The edit result is unknown; check the editor before deciding whether to retry.',
+              result: value,
+            }, null, 2),
+          }
+        }
         if (!ok && !Number.isSafeInteger(value?.applied)) {
           throw new Error(`ComfyUI rejected the edit: ${answer.error ?? 'unknown error'}`)
         }
@@ -1769,6 +1814,9 @@ export function apply(ctx, rawConfig = {}) {
         }
         const id = randomUUID()
         const answer = await commands.ask(sessionId, { id, kind: 'screenshot', at: Date.now() }, { timeoutMs: 15000, what: 'screenshot', signal: exec?.signal })
+        if (answer.state === 'unknown') {
+          throw new Error(answer.error ?? 'The screenshot result is unknown; check the editor before deciding whether to retry.')
+        }
         if (answer.ok !== true) throw new Error(`ComfyUI rejected the screenshot: ${answer.error ?? 'unknown error'}`)
         const value = answer.value ?? {}
         const dataUrl = typeof value.dataUrl === 'string' ? value.dataUrl : ''

@@ -17,13 +17,27 @@ import { createCommandChannel, takeCommand } from '../commands.js'
   const channels = createCommandChannel()
   const operations = [{ op: 'remove_node', id: 1 }]
   const awaited = channels.ask('s-cmd', { id: 'cmd-2', operations }, { timeoutMs: 5000, what: 'edit' })
-  const polled = await channels.poll('s-cmd', { timeoutMs: 1000 })
+  const polled = await channels.poll('s-cmd', { timeoutMs: 1000, connectionId: 'panel-a' })
   assert.equal(polled.status, 200)
-  assert.deepEqual(polled.body.command, { id: 'cmd-2', operations })
+  assert.equal(polled.body.command?.id, 'cmd-2')
+  assert.deepEqual(polled.body.command?.operations, operations)
   assert.equal(channels.connected('s-cmd'), true)
-  assert.equal(channels.answer('cmd-2', { ok: true, value: { nodes: 2, links: 1 } }), true)
-  assert.deepEqual(await awaited, { ok: true, value: { nodes: 2, links: 1 }, error: null })
-  assert.equal(channels.answer('cmd-2', { ok: true }), false, 'a command is answered once')
+  assert.deepEqual(
+    channels.answer('cmd-2', { ok: true, value: { nodes: 2, links: 1 } }, { sessionId: 's-cmd', connectionId: 'panel-a' }),
+    { accepted: true, late: false, state: 'completed' },
+  )
+  assert.deepEqual(await awaited, {
+    ok: true,
+    value: { nodes: 2, links: 1 },
+    error: null,
+    state: 'completed',
+    retryable: false,
+  })
+  assert.deepEqual(
+    channels.answer('cmd-2', { ok: true }, { sessionId: 's-cmd' }),
+    { accepted: true, late: true, state: 'completed' },
+    'a second receipt is accepted as late but does not re-open the waiter',
+  )
 
   const expired = channels.ask('s-cmd', { id: 'cmd-3', at: Date.now() }, { timeoutMs: 20, what: 'screenshot' })
   await assert.rejects(expired, /did not answer the screenshot in time/)
@@ -48,7 +62,7 @@ import { createCommandChannel, takeCommand } from '../commands.js'
   const awaited = channels.ask('s-abort', { id: 'cmd-live', operations: [] }, { timeoutMs: 5000, what: 'edit' })
   const polled = await channels.poll('s-abort', { timeoutMs: 1000 })
   assert.equal(polled.body.command?.id, 'cmd-live', 'an already-aborted poll must not take the next command')
-  assert.equal(channels.answer('cmd-live', { ok: true, value: { applied: 1 } }), true)
+  assert.equal(channels.answer('cmd-live', { ok: true, value: { applied: 1 } }).accepted, true)
   await awaited
 }
 
@@ -62,7 +76,7 @@ import { createCommandChannel, takeCommand } from '../commands.js'
   assert.equal(dead.body.command, undefined, 'an aborted poll must not be handed a command that was already queued')
   const live = await channels.poll('s-queued', { timeoutMs: 1000 })
   assert.equal(live.body.command?.id, 'cmd-queued')
-  assert.equal(channels.answer('cmd-queued', { ok: true, value: { applied: 1 } }), true)
+  assert.equal(channels.answer('cmd-queued', { ok: true, value: { applied: 1 } }).accepted, true)
   await awaited
 }
 
@@ -88,20 +102,67 @@ import { createCommandChannel, takeCommand } from '../commands.js'
   const claimed = channels.ask('s', { id: 'claimed' }, { timeoutMs: 5000, what: 'edit', signal: controller.signal })
   assert.equal((await poll).body.command?.id, 'claimed')
   controller.abort()
-  await assert.rejects(claimed, /Check the editor state before retrying/)
-  assert.equal(channels.answer('claimed', { ok: true }), false)
+  const unknown = await claimed
+  assert.equal(unknown.state, 'unknown')
+  assert.equal(unknown.retryable, false)
+  assert.match(unknown.error ?? '', /result is unknown/)
+  assert.deepEqual(
+    channels.answer('claimed', { ok: true, value: { applied: 1 } }, { sessionId: 's' }),
+    { accepted: true, late: true, state: 'completed' },
+    'a late receipt after unknown replaces the cache with the real result',
+  )
+  assert.equal(channels.status({ id: 'claimed' }).commands[0]?.state, 'completed')
 
   const queued = channels.ask('s', { id: 'queued' }, { timeoutMs: 5000, what: 'edit' })
   const inFlight = channels.ask('other', { id: 'in-flight' }, { timeoutMs: 5000, what: 'edit' })
-  await channels.poll('other')
+  await channels.poll('other', { connectionId: 'panel-b' })
   const parked = channels.poll('other')
   channels.close()
   await assert.rejects(queued, /plugin was unloaded/)
-  await assert.rejects(inFlight, /unloaded after the panel took the command/)
+  const closedClaimed = await inFlight
+  assert.equal(closedClaimed.state, 'unknown')
+  assert.equal(closedClaimed.retryable, false)
   assert.deepEqual(await parked, { body: { ok: true, command: null }, status: 200 })
   assert.equal((await channels.poll('s')).status, 503)
   assert.equal(channels.connected('other'), false)
   await assert.rejects(channels.ask('s', { id: 'after-close' }, { timeoutMs: 5000, what: 'edit' }), /plugin was unloaded/)
+}
+
+{
+  const channels = createCommandChannel({ receiptCacheMax: 2, receiptTtlMs: 60_000 })
+  const first = channels.ask('s-late', { id: 'late-1', operations: [] }, { timeoutMs: 30, what: 'edit' })
+  assert.equal((await channels.poll('s-late', { connectionId: 'panel-c' })).body.command?.id, 'late-1')
+  const timedOut = await first
+  assert.equal(timedOut.state, 'unknown')
+  assert.equal(timedOut.retryable, false)
+  assert.deepEqual(
+    channels.answer('late-1', { ok: true, value: { applied: 3 } }, { sessionId: 's-late', connectionId: 'panel-c' }),
+    { accepted: true, late: true, state: 'completed' },
+  )
+  assert.equal(channels.status({ sessionId: 's-late', id: 'late-1' }).commands[0]?.result?.value?.applied, 3)
+
+  assert.deepEqual(
+    channels.answer('late-1', { ok: true }, { sessionId: 's-other', connectionId: 'panel-c' }),
+    { accepted: false, late: true, state: 'completed' },
+    'a receipt from another session is rejected',
+  )
+  assert.deepEqual(
+    channels.answer('late-1', { ok: true }, { sessionId: 's-late', connectionId: 'panel-other' }),
+    { accepted: false, late: true, state: 'completed' },
+    'a receipt from another connection is rejected',
+  )
+}
+
+{
+  const channels = createCommandChannel({ receiptCacheMax: 2 })
+  for (const id of ['a', 'b', 'c']) {
+    const ask = channels.ask('s-cache', { id, operations: [] }, { timeoutMs: 5000, what: 'edit' })
+    await channels.poll('s-cache', { connectionId: 'panel-d' })
+    assert.equal(channels.answer(id, { ok: true, value: { id } }, { sessionId: 's-cache', connectionId: 'panel-d' }).accepted, true)
+    await ask
+  }
+  const listed = channels.status({ sessionId: 's-cache' }).commands.map(command => command.id)
+  assert.deepEqual(listed, ['b', 'c'], 'the receipt cache drops the oldest entries first')
 }
 
 console.log('commands test passed')
