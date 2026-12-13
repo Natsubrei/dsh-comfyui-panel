@@ -33,8 +33,18 @@ const SEED_CONTROLS = new Set(['fixed', 'randomize', 'increment', 'decrement'])
  * Returns a fresh prompt (the stored state is shared) plus the seeds used, so
  * the run result stays reproducible. A `cursor` is updated in place: pass a
  * copy when the run may still be rejected.
+ *
+ * @param {any} workflow
+ * @param {any} prompt
+ * @param {() => number} [random]
+ * @param {Map<string, { from: number, used: number }> | null} [cursor]
+ * @param {{ skipSeedNodes?: Set<string>, originalSeedFrom?: Map<string, number> } | null} [options]
+ *   skipSeedNodes: node ids whose seed was set by a temporary override.
+ *   originalSeedFrom: canvas seed per skipped node before the override.
  */
-export function applySeedControls(workflow, prompt, random = Math.random, cursor = null) {
+export function applySeedControls(workflow, prompt, random = Math.random, cursor = null, options = null) {
+  const skipSeedNodes = options?.skipSeedNodes instanceof Set ? options.skipSeedNodes : null
+  const originalSeedFrom = options?.originalSeedFrom instanceof Map ? options.originalSeedFrom : null
   const nodes = Array.isArray(workflow?.nodes) ? workflow.nodes : []
   const controlOf = new Map()
   for (const node of nodes) {
@@ -42,13 +52,29 @@ export function applySeedControls(workflow, prompt, random = Math.random, cursor
     const control = node.widgets_values.find(value => typeof value === 'string' && SEED_CONTROLS.has(value))
     if (control !== undefined) controlOf.set(String(node.id), control)
   }
-  if (controlOf.size === 0) return { prompt, seeds: {} }
+  if (controlOf.size === 0 && (skipSeedNodes === null || skipSeedNodes.size === 0)) return { prompt, seeds: {} }
 
   const next = {}
   const seeds = {}
   for (const [id, node] of Object.entries(isObject(prompt) ? prompt : {})) {
+    if (!isObject(node) || !isObject(node.inputs)) {
+      next[id] = node
+      continue
+    }
+    // An explicit seed override wins over control-after-generate for this run.
+    if (skipSeedNodes?.has(id)) {
+      const field = ['noise_seed', 'seed'].find(name => Number.isInteger(node.inputs[name]))
+      if (field !== undefined) {
+        const value = node.inputs[field]
+        const from = originalSeedFrom?.has(id) ? originalSeedFrom.get(id) : value
+        cursor?.set(id, { from, used: value })
+        seeds[id] = { field, value, overridden: true }
+      }
+      next[id] = node
+      continue
+    }
     const control = controlOf.get(id)
-    if (control === undefined || control === 'fixed' || !isObject(node) || !isObject(node.inputs)) {
+    if (control === undefined || control === 'fixed') {
       next[id] = node
       continue
     }
@@ -70,6 +96,85 @@ export function applySeedControls(workflow, prompt, random = Math.random, cursor
     seeds[id] = { field, value }
   }
   return { prompt: next, seeds }
+}
+
+/** @param {unknown} value */
+function isScalar(value) {
+  return value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+}
+
+/**
+ * Copy an API prompt so overrides and seed rewrites never mutate session state.
+ * @param {any} prompt
+ */
+export function copyApiPrompt(prompt) {
+  /** @type {Record<string, any>} */
+  const next = {}
+  for (const [id, node] of Object.entries(isObject(prompt) ? prompt : {})) {
+    if (!isObject(node)) {
+      next[id] = node
+      continue
+    }
+    next[id] = {
+      ...node,
+      ...(isObject(node.inputs) ? { inputs: { ...node.inputs } } : {}),
+    }
+  }
+  return next
+}
+
+/**
+ * Apply temporary scalar parameter overrides to a copy of the synced API prompt.
+ *
+ * First version: only existing scalar widget inputs. Rejects missing nodes,
+ * unknown input names, linked/complex values, and non-scalar overrides.
+ * An empty object applies nothing. The caller omits the argument for no override.
+ *
+ * @param {any} prompt - the synced API prompt (not mutated).
+ * @param {Record<string, Record<string, unknown>>} overrides - node id -> input name -> value.
+ * @returns {{ ok: true, prompt: Record<string, any>, applied: Array<{ nodeId: string, field: string, from: unknown, to: unknown }> } | { ok: false, errors: Array<{ nodeId?: string, field?: string, reason: string }> }}
+ */
+export function applyPromptOverrides(prompt, overrides) {
+  if (!isObject(overrides)) {
+    return { ok: false, errors: [{ reason: 'overrides must be an object keyed by node id' }] }
+  }
+  /** @type {Array<{ nodeId?: string, field?: string, reason: string }>} */
+  const errors = []
+  /** @type {Array<{ nodeId: string, field: string, from: unknown, to: unknown }>} */
+  const applied = []
+  const next = copyApiPrompt(prompt)
+
+  for (const [nodeId, fields] of Object.entries(overrides)) {
+    if (!isObject(fields)) {
+      errors.push({ nodeId, reason: 'override for a node must be an object of input names to scalar values' })
+      continue
+    }
+    const node = next[nodeId]
+    if (!isObject(node) || !isObject(node.inputs)) {
+      errors.push({ nodeId, reason: 'node is not in the synced API prompt' })
+      continue
+    }
+    for (const [field, value] of Object.entries(fields)) {
+      if (!Object.prototype.hasOwnProperty.call(node.inputs, field)) {
+        errors.push({ nodeId, field, reason: 'input does not exist on this node' })
+        continue
+      }
+      const current = node.inputs[field]
+      if (!isScalar(current)) {
+        errors.push({ nodeId, field, reason: 'only existing scalar widget inputs can be overridden' })
+        continue
+      }
+      if (!isScalar(value)) {
+        errors.push({ nodeId, field, reason: 'override value must be a string, number, boolean, or null' })
+        continue
+      }
+      applied.push({ nodeId, field, from: current, to: value })
+      node.inputs[field] = value
+    }
+  }
+
+  if (errors.length > 0) return { ok: false, errors }
+  return { ok: true, prompt: next, applied }
 }
 
 
@@ -437,7 +542,7 @@ export function createExecution(deps) {
    * After a lost `/prompt` response, look for a queue entry this session tagged.
    * @returns {Promise<{ text: string } | null>} a normal queued result when recovered, else null.
    */
-  async function recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state) {
+  async function recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes = {}) {
     const queue = await fetchJson('/queue', 2500).catch(() => null)
     const queued = queue?.ok === true ? findSessionPromptsInQueue(queue.data, sessionId, submittedAt) : []
     const history = await fetchJson('/history', 2500).catch(() => null)
@@ -452,6 +557,12 @@ export function createExecution(deps) {
     const claim = await claimRun(sessionId, promptId)
     if (claim === 'conflict') return null
     const remembered = await rememberSubmission(sessionId, promptId, { at: submittedAt, number: null }, ticket)
+    sessionStore.noteExecution(sessionId, promptId, {
+      revision: state.revision,
+      seeds,
+      at: submittedAt,
+      ...(executionNotes.overrides ? { overrides: executionNotes.overrides } : {}),
+    })
     return {
       text: JSON.stringify({
         prompt_id: promptId,
@@ -461,6 +572,7 @@ export function createExecution(deps) {
         sessionId,
         revision: state.revision,
         seeds,
+        ...executionNotes,
         ...(!remembered ? { durable: false } : {}),
         ...(claim === 'undurable' ? { durable: false } : {}),
       }, null, 2),
@@ -470,12 +582,21 @@ export function createExecution(deps) {
   function runTool(sessionId) {
     return {
       name: 'comfyui_run',
-      description: 'Queue the workflow synced in this session, honouring each seed widget\'s control-after-generate (randomize/increment/decrement). Returns the prompt id and the seed values used; increment and decrement continue from the previous run even though the editor keeps showing its own seed. If ComfyUI accepted only part of the workflow, node_errors names the invalid nodes and affected outputs. The Host keeps tracking the run after this call returns, so comfyui_progress still works when the panel is closed. Set wait=true to poll /history until it settles and return the output images as image attachments beside the text. The panel shows those attachments. Do not paste a workspace path as a markdown image; the column cannot open it.',
+      description: 'Queue the workflow synced in this session, honouring each seed widget\'s control-after-generate (randomize/increment/decrement). Returns the prompt id and the seed values used; increment and decrement continue from the previous run even though the editor keeps showing its own seed. Optional overrides apply temporary scalar widget values for this run only without changing the canvas; an explicit seed override wins over control-after-generate. Optional expectedRevision refuses the run with WORKFLOW_CHANGED when the synced revision moved. If ComfyUI accepted only part of the workflow, node_errors names the invalid nodes and affected outputs. The Host keeps tracking the run after this call returns, so comfyui_progress still works when the panel is closed. Set wait=true to poll /history until it settles and return the output images as image attachments beside the text. The panel shows those attachments. Do not paste a workspace path as a markdown image; the column cannot open it. Output PNG metadata still embeds the unchanged canvas workflow; executed overrides are recorded on the run result.',
       parameters: {
         type: 'object',
         properties: {
           wait: { type: 'boolean', description: 'Wait for the run to settle before returning.' },
           timeoutMs: { type: 'integer', minimum: 1000, maximum: 300000, description: 'Wait budget in milliseconds (default 120000).' },
+          expectedRevision: { type: 'integer', description: 'Refuse with WORKFLOW_CHANGED when the synced revision is not this value.' },
+          overrides: {
+            type: 'object',
+            description: 'Temporary scalar widget overrides keyed by node id, then input name. Does not change the canvas. Omit for current behaviour.',
+            additionalProperties: {
+              type: 'object',
+              additionalProperties: { type: ['string', 'number', 'boolean', 'null'] },
+            },
+          },
         },
         additionalProperties: false,
       },
@@ -484,12 +605,67 @@ export function createExecution(deps) {
         const state = sessionStore.get(sessionId)
         if (state === undefined) throw new Error('No ComfyUI workflow has synced in this session. Return to ComfyUI first.')
         if (state.prompt === null) throw new Error('The synced workflow has no API prompt yet. Wait for the ComfyUI panel to finish syncing.')
+        const expectedRevision = Number.isSafeInteger(args?.expectedRevision) ? args.expectedRevision : null
+        if (expectedRevision !== null && expectedRevision !== state.revision) {
+          return {
+            text: JSON.stringify({
+              ok: false,
+              code: 'WORKFLOW_CHANGED',
+              message: 'The synced workflow changed after it was read.',
+              retryable: false,
+              expectedRevision,
+              revision: state.revision,
+            }, null, 2),
+          }
+        }
+        /** @type {Array<{ nodeId: string, field: string, from: unknown, to: unknown }>} */
+        let appliedOverrides = []
+        let workingPrompt = state.prompt
+        if (args?.overrides !== undefined) {
+          const overridden = applyPromptOverrides(state.prompt, args.overrides)
+          if (overridden.ok !== true) {
+            return {
+              text: JSON.stringify({
+                ok: false,
+                code: 'INVALID_OVERRIDES',
+                message: 'Temporary overrides were rejected.',
+                retryable: false,
+                errors: overridden.errors,
+              }, null, 2),
+            }
+          }
+          workingPrompt = overridden.prompt
+          appliedOverrides = overridden.applied
+        }
         // The panel keeps showing the seed it had, so an `increment` would walk
         // from the same number on every run and reproduce the image. The cursor
         // carries where the previous runs left off; compute on a copy so a
-        // prompt ComfyUI rejects does not advance it.
+        // prompt ComfyUI rejects does not advance it. An explicit seed override
+        // skips control-after-generate for that node and still advances the cursor.
         const cursor = sessionStore.seedCursor(sessionId)
-        const { prompt, seeds } = applySeedControls(state.workflow, state.prompt, Math.random, cursor)
+        /** @type {Set<string>} */
+        const skipSeedNodes = new Set()
+        /** @type {Map<string, number>} */
+        const originalSeedFrom = new Map()
+        for (const change of appliedOverrides) {
+          if (change.field !== 'seed' && change.field !== 'noise_seed') continue
+          if (typeof change.from !== 'number' || !Number.isInteger(change.from)) continue
+          skipSeedNodes.add(change.nodeId)
+          originalSeedFrom.set(change.nodeId, change.from)
+        }
+        const { prompt, seeds } = applySeedControls(
+          state.workflow,
+          workingPrompt,
+          Math.random,
+          cursor,
+          skipSeedNodes.size > 0 ? { skipSeedNodes, originalSeedFrom } : null,
+        )
+        const executionNotes = appliedOverrides.length > 0
+          ? {
+              overrides: appliedOverrides,
+              overrideNote: 'Temporary overrides were applied for this run only. The canvas and PNG workflow metadata were not changed.',
+            }
+          : {}
         const submittedAt = Date.now()
         const ticket = sessionStore.beginSubmission()
         const submissionId = randomUUID()
@@ -509,6 +685,9 @@ export function createExecution(deps) {
               extra_data: {
                 dsh_session_id: sessionId,
                 dsh_workflow_revision: state.revision,
+                // Overrides stay out of PNG chunks: SaveImage only writes
+                // extra_pnginfo, which still carries the unchanged canvas.
+                ...(appliedOverrides.length > 0 ? { dsh_overrides: appliedOverrides } : {}),
                 // SaveImage writes each extra_pnginfo key as a PNG text chunk, so
                 // the UI workflow travels with the image and a PNG dragged back
                 // into ComfyUI restores it. The API prompt is not attached.
@@ -519,7 +698,7 @@ export function createExecution(deps) {
         } catch (error) {
           // Transport lost the response: ComfyUI may already have the prompt.
           // Query the queue once; never resubmit from this failure path.
-          const recovered = await recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state)
+          const recovered = await recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes)
           if (recovered !== null) return recovered
           const detail = error instanceof Error ? error.message : String(error)
           return {
@@ -527,6 +706,7 @@ export function createExecution(deps) {
               sessionId,
               revision: state.revision,
               seeds,
+              ...executionNotes,
               error: detail,
               action: 'Call comfyui_progress before queuing again. Do not resubmit this graph until the unknown submission is resolved.',
             }), null, 2),
@@ -551,8 +731,15 @@ export function createExecution(deps) {
         const remembered = await rememberSubmission(sessionId, promptId, { at: submittedAt, number, createdAt }, ticket)
         const submissionNotes = {
           ...(isObject(nodeErrors) && Object.keys(nodeErrors).length > 0 ? { node_errors: nodeErrors } : {}),
+          ...executionNotes,
           ...(!remembered ? { durable: false } : {}),
         }
+        sessionStore.noteExecution(sessionId, promptId, {
+          revision: state.revision,
+          seeds,
+          ...(appliedOverrides.length > 0 ? { overrides: appliedOverrides } : {}),
+          at: submittedAt,
+        })
         // Only a queued prompt moves the seed walk forward.
         if (cursor.size > 0) sessionStore.commitSeedCursor(sessionId, cursor)
         if (claim === 'undurable') {
@@ -711,6 +898,7 @@ export function createExecution(deps) {
           const settled = await fetchJson(`/history/${encodeURIComponent(promptId)}`, 2500).catch(() => undefined)
           if (settled?.ok === true && isObject(settled.data) && isObject(settled.data[promptId])) history = settled.data[promptId]
         }
+        const execution = promptId === null ? null : sessionStore.executionFor(sessionId, promptId)
         return {
           text: JSON.stringify({
             sessionId,
@@ -718,6 +906,7 @@ export function createExecution(deps) {
             hasPanelEvents: latest.latest !== null,
             run,
             hostRun,
+            execution,
             history,
             queue: queue.ok === true
               ? {
@@ -760,7 +949,15 @@ export function createExecution(deps) {
         const promptId = await requireRun(sessionId, wanted)
         if (promptId === null) throw new Error('This ComfyUI prompt does not belong to this session.')
         const run = await readRun(sessionId, promptId, true)
-        const report = { promptId, status: run?.status ?? 'unknown', observation: run?.observation ?? null, outputs: run?.outputs ?? null }
+        const execution = sessionStore.executionFor(sessionId, promptId)
+        const report = {
+          promptId,
+          status: run?.status ?? 'unknown',
+          observation: run?.observation ?? null,
+          outputs: run?.outputs ?? null,
+          ...(execution?.overrides ? { overrides: execution.overrides, overrideNote: 'Temporary overrides were applied for this run only. The canvas and PNG workflow metadata were not changed.' } : {}),
+          ...(execution?.seeds ? { seeds: execution.seeds } : {}),
+        }
         const selected = args?.outputIds
         if (selected !== undefined) {
           if (!Array.isArray(selected) || selected.length < 1 || selected.length > 4 || new Set(selected).size !== selected.length) {

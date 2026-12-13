@@ -169,6 +169,7 @@ window.__ModuleLoader__.load({
       runUnreachable: 'ComfyUI is not answering. Still checking…',
       runMissing: 'This run is not in the queue or history yet. Still checking…',
       runNoImages: 'This run has no saved PNG, JPEG, or WebP images.',
+      runOverrides: 'Temporary overrides: {{fields}}. The canvas and PNG workflow metadata were not changed.',
       runMore: 'More outputs',
       runPrevious: 'Previous page',
       runHistory: 'Runs in this session', runLatest: 'Follow latest', runFollowing: 'Following latest',
@@ -389,6 +390,7 @@ window.__ModuleLoader__.load({
       runUnreachable: '暂时连不上 ComfyUI，正在继续确认…',
       runMissing: '这次运行目前不在队列或历史里，正在继续确认…',
       runNoImages: '这次运行没有保存 PNG、JPEG 或 WebP 图片。',
+      runOverrides: '本次使用了临时覆盖参数：{{fields}}。画布和 PNG 中的工作流元数据未改动。',
       runMore: '更多产物',
       runPrevious: '上一页',
       runHistory: '本会话运行记录', runLatest: '跟随最新运行', runFollowing: '正在跟随最新运行',
@@ -2376,6 +2378,9 @@ window.__ModuleLoader__.load({
           t(Object.hasOwn(status, run.status) ? status[run.status] : 'runUnknown')),
         notice === '' ? null : h('span', { className: 'dsh-comfyui-sheet-hint' }, notice),
         progress === '' ? null : h('span', { className: 'dsh-comfyui-sheet-hint' }, progress),
+        Array.isArray(run.overrides) && run.overrides.length > 0
+          ? h('span', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runOverrides').replace('{{fields}}', () => run.overrides.map(item => `${item.nodeId}.${item.field}`).join(', ')))
+          : null,
         run.error == null ? null : h('div', { className: 'dsh-comfyui-sheet-message' }, run.error),
         items.length > 0 ? h('ul', { className: 'dsh-comfyui-run-images' }, items.map(item => {
           const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: 'output' })}`

@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply, applySeedControls, collectOutputImages, finiteSetting, outputImageMediaType, redactCookieHeader, redactRawHeaderPairs } from '../index.js'
+import { apply, applySeedControls, applyPromptOverrides, collectOutputImages, finiteSetting, outputImageMediaType, redactCookieHeader, redactRawHeaderPairs } from '../index.js'
 import { createSupervisor } from '../supervisor.js'
 import { stopsOnUnload } from '../service.js'
 import { createUserdata } from './userdata.mjs'
@@ -988,6 +988,87 @@ assert.ok(runBody.extra_data.extra_pnginfo.workflow.nodes.length > 0)
 assert.equal(runBody.extra_data.dsh_session_id, 's1')
 assert.equal('prompt' in runBody.extra_data.extra_pnginfo, false, 'the API prompt stays out of the PNG metadata')
 assert.equal(storage.state.run_owners.get(run.prompt_id)?.sessionId, 's1', 'an accepted run is owned by the session that queued it')
+
+// --- PR7: temporary overrides and expectedRevision on comfyui_run ---
+{
+  const sessionId = 's-overrides'
+  const scope = addAgent(host, sessionId)
+  const overrideWorkflow = {
+    nodes: [
+      { id: 12, type: 'KSampler', widgets_values: [1, 'fixed', 20, 7] },
+      { id: 6, type: 'CLIPTextEncode', widgets_values: ['a cat'] },
+    ],
+    links: [],
+  }
+  const overridePrompt = {
+    12: { class_type: 'KSampler', inputs: { seed: 1, steps: 20, cfg: 7 } },
+    6: { class_type: 'CLIPTextEncode', inputs: { text: 'a cat' } },
+  }
+  assert.equal((await host.fetches.get('/api/comfyui/state').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/state',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId,
+        revision: 1,
+        workflow: overrideWorkflow,
+        prompt: overridePrompt,
+        clientId: 'override-client',
+      }),
+    },
+  ))).status, 200)
+  const graph = parse(await scope.tools.get('comfyui_graph_read').execute({ full: true }, execOf(sessionId)))
+  const beforeQueue = queuedBodies.length
+
+  const stale = parse(await scope.tools.get('comfyui_run').execute({
+    expectedRevision: graph.revision - 1,
+  }, execOf(sessionId)))
+  assert.equal(stale.ok, false)
+  assert.equal(stale.code, 'WORKFLOW_CHANGED')
+  assert.equal(stale.retryable, false)
+  assert.equal(queuedBodies.length, beforeQueue, 'a revision mismatch must not POST /prompt')
+
+  const invalid = parse(await scope.tools.get('comfyui_run').execute({
+    overrides: { '999': { steps: 1 } },
+  }, execOf(sessionId)))
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.code, 'INVALID_OVERRIDES')
+  assert.equal(queuedBodies.length, beforeQueue)
+
+  promptIdToReturn = 'p-override'
+  const overridden = parse(await scope.tools.get('comfyui_run').execute({
+    expectedRevision: graph.revision,
+    overrides: {
+      12: { steps: 25, cfg: 5.5 },
+      6: { text: 'A mountain landscape at sunrise' },
+    },
+  }, execOf(sessionId)))
+  assert.equal(overridden.prompt_id, 'p-override')
+  assert.ok(Array.isArray(overridden.overrides) && overridden.overrides.length === 3)
+  assert.match(overridden.overrideNote ?? '', /PNG/)
+  const queued = queuedBodies.at(-1)
+  assert.equal(queued.prompt['12'].inputs.steps, 25)
+  assert.equal(queued.prompt['12'].inputs.cfg, 5.5)
+  assert.equal(queued.prompt['6'].inputs.text, 'A mountain landscape at sunrise')
+  assert.deepEqual(queued.extra_data.dsh_overrides?.map(item => `${item.nodeId}.${item.field}`).sort(), ['12.cfg', '12.steps', '6.text'])
+  assert.ok(Array.isArray(queued.extra_data.extra_pnginfo.workflow.nodes), 'PNG still carries the canvas workflow')
+  assert.equal('dsh_overrides' in (queued.extra_data.extra_pnginfo ?? {}), false, 'overrides stay out of PNG chunks')
+
+  const stateAfter = await (await host.fetches.get('/api/comfyui/state').fetch(new Request(
+    `http://127.0.0.1/api/comfyui/state?sessionId=${sessionId}&promptId=${overridden.prompt_id}`,
+  ))).json()
+  assert.ok(Array.isArray(stateAfter.run?.overrides) && stateAfter.run.overrides.length === 3)
+
+  // Omitting overrides keeps the previous behaviour: canvas values go through.
+  promptIdToReturn = 'p-override-plain'
+  const plain = parse(await scope.tools.get('comfyui_run').execute({}, execOf(sessionId)))
+  assert.equal(plain.prompt_id, 'p-override-plain')
+  assert.equal(plain.overrides, undefined)
+  assert.equal(queuedBodies.at(-1).prompt['12'].inputs.steps, 20)
+  promptIdToReturn = 'p1'
+}
+
 
 // History already says success, but the prompt is still in the running queue, so
 // the interrupt is only a request until a later read confirms it.
