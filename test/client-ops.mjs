@@ -1154,20 +1154,139 @@ const stage = (service, extra = {}) => overlayPlan({
   await assert.rejects(openLibraryCopy(app, workflow, async () => false, 'tab missing'), /Host did not confirm/)
   app.loadGraphData = async () => {}
   await assert.rejects(openLibraryCopy(app, workflow, async () => true, 'tab missing'), /tab missing/)
+}
 
-  const file = { path: 'workflows/album/portrait.json', isModified: false }
-  let indexed = false
-  Object.assign(app.extensionManager.workflow, {
-    syncWorkflows: async () => { indexed = true },
-    getWorkflowByPath: path => indexed && path === file.path ? file : null,
-  })
-  app.loadGraphData = async (graph, clean, restore, target) => {
-    assert.equal(target, openWorkflows.includes(file) ? null : file)
-    openWorkflows.push(target ?? { path: 'second-copy', isModified: false })
+// Opening a checked file reuses that path's tab. A modified tab keeps its
+// draft. An explicit copy and an external import never take the file's tab.
+{
+  const { openCheckedWorkflow, openLibraryCopy, workflowNameFromEditor } = mod.__ops
+  const workflow = { nodes: [{ id: 2 }] }
+  const draft = { path: 'workflows/Unsaved Workflow.json', filename: 'Unsaved Workflow', isTemporary: true, isModified: true }
+  const file = {
+    path: 'workflows/album/portrait.json', filename: 'portrait', isModified: false, isLoaded: true,
   }
-  await openLibraryCopy(app, workflow, async () => true, 'tab missing', 'album/portrait')
-  await openLibraryCopy(app, workflow, async () => true, 'tab missing', 'album/portrait')
-  assert.deepEqual(openWorkflows, [draft, copy, file, { path: 'second-copy', isModified: false }])
+  /** @type {any[]} */
+  const open = [draft]
+  /** @type {any} */
+  let active = draft
+  /** @type {{ data: any, target: any }[]} */
+  const calls = []
+  let indexed = false
+  const manager = {
+    openWorkflows: open,
+    get activeWorkflow() { return active },
+    isActive: tab => tab === active,
+    syncWorkflows: async () => { indexed = true },
+    getWorkflowByPath: path => (indexed && path === file.path ? file : null),
+  }
+  const app = {
+    extensionManager: { workflow: manager },
+    async loadGraphData(data, clean, restore, target) {
+      calls.push({ data, target })
+      if (target !== null && target !== undefined && typeof target === 'object') {
+        active = target
+        if (!open.includes(target)) open.push(target)
+      } else {
+        assert.equal(target, null)
+        let n = 2
+        let path = 'workflows/Unsaved Workflow.json'
+        while (open.some(tab => tab.path === path)) {
+          path = `workflows/Unsaved Workflow (${n}).json`
+          n += 1
+        }
+        const tab = {
+          path, filename: path.split('/').pop().replace(/\.json$/i, ''), isTemporary: true, isModified: false,
+        }
+        open.push(tab)
+        active = tab
+      }
+      app.rootGraphOrUndefined = { _nodes: [], links: new Map(), setDirtyCanvas() {} }
+    },
+  }
+  const sync = async () => true
+  const opened = await openCheckedWorkflow(app, workflow, { name: 'album/portrait', sync, failure: 'tab missing' })
+  assert.equal(indexed, true, 'a missing index is refreshed before the file tab is chosen')
+  assert.equal(calls.at(-1).target, file, 'a closed file owns the loaded graph')
+  assert.equal(file.filename, 'portrait', 'opening does not rewrite the store label')
+  assert.equal(file.path, 'workflows/album/portrait.json')
+  assert.equal(opened.path, file.path)
+  assert.equal(opened.reused, false)
+  assert.equal(opened.preserved, false)
+  assert.equal(workflowNameFromEditor(app), 'album/portrait', 'the session name keeps the subfolder')
+  assert.equal(open[0], draft, 'the draft beside the file stays open')
+
+  calls.length = 0
+  file.isModified = true
+  file.activeState = { nodes: [{ id: 9 }], links: [] }
+  active = draft
+  const kept = await openCheckedWorkflow(app, workflow, { name: 'album/portrait', sync, failure: 'tab missing' })
+  assert.equal(kept.reused, true)
+  assert.equal(kept.preserved, true)
+  assert.deepEqual(calls.at(-1).data, file.activeState, 'a modified tab loads its draft, not the checked file')
+  assert.notDeepEqual(calls.at(-1).data, workflow)
+  assert.equal(open.filter(tab => tab === file).length, 1, 'reusing the path does not open a second tab')
+
+  calls.length = 0
+  active = file
+  const showing = await openCheckedWorkflow(app, workflow, { name: 'album/portrait', sync, failure: 'tab missing' })
+  assert.equal(showing.preserved, true)
+  assert.equal(calls.length, 0, 'the draft already on screen is not reloaded')
+
+  file.isModified = false
+  manager.createNewTemporary = (filename, graph) => {
+    assert.notEqual(graph, workflow)
+    const stem = String(filename).replace(/\.json$/i, '')
+    let path = `workflows/${stem}.json`
+    let n = 2
+    while (open.some(tab => tab.path === path) || path === file.path) {
+      const leaf = stem.split('/').pop()
+      const dir = stem.slice(0, stem.length - leaf.length)
+      path = `workflows/${dir}${leaf} (${n}).json`
+      n += 1
+    }
+    return {
+      path, filename: path.split('/').pop().replace(/\.json$/i, ''), isTemporary: true, isModified: false,
+    }
+  }
+  const copied = await openLibraryCopy(app, workflow, sync, 'tab missing', 'album/portrait')
+  assert.notEqual(calls.at(-1).target, file, 'an explicit copy does not reuse the file tab')
+  assert.equal(copied.reused, false)
+  assert.equal(copied.path, 'workflows/album/portrait (2).json')
+  assert.equal(file.path, 'workflows/album/portrait.json')
+  assert.equal(file.filename, 'portrait')
+  assert.ok(open.includes(draft) && open.includes(file))
+
+  const named = await openCheckedWorkflow(app, workflow, { label: 'from civitai', sync, failure: 'tab missing' })
+  assert.equal(calls.at(-1).target.path, 'workflows/from civitai.json')
+  assert.equal(named.path, 'workflows/from civitai.json')
+  assert.equal(named.name, 'from civitai')
+  assert.equal(named.reused, false)
+
+  const blocked = await openLibraryCopy(app, workflow, sync, 'tab missing', '../escape')
+  assert.equal(calls.at(-1).target, null, 'a label that leaves workflows/ stays unnamed')
+  assert.equal(blocked.path, 'workflows/Unsaved Workflow (2).json')
+
+  delete manager.createNewTemporary
+  const unnamed = await openCheckedWorkflow(app, workflow, { label: 'Imported pack', sync, failure: 'tab missing' })
+  assert.equal(calls.at(-1).target, null, 'without createNewTemporary the import stays an unnamed temporary')
+  assert.equal(unnamed.path, 'workflows/Unsaved Workflow (3).json')
+  assert.equal(file.filename, 'portrait')
+
+  const lookup = manager.getWorkflowByPath
+  manager.getWorkflowByPath = () => null
+  calls.length = 0
+  await assert.rejects(
+    openCheckedWorkflow(app, workflow, { name: 'other', sync, failure: 'tab missing' }),
+    /tab missing/,
+  )
+  assert.equal(calls.length, 0, 'a file the index does not know is not opened under a made-up path')
+  manager.getWorkflowByPath = lookup
+
+  app.loadGraphData = async () => { open.splice(0, open.length) }
+  await assert.rejects(
+    openCheckedWorkflow(app, workflow, { name: 'album/portrait', sync, failure: 'tab missing' }),
+    /tab missing/,
+  )
 }
 
 // The load is not done when the editor shows the graph: the Host has to have
@@ -1339,7 +1458,7 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.deepEqual(readTabs({}), [], 'a frontend without the store reports no tabs rather than failing')
 }
 
-// Replacing the session remounts the editor, including its inactive tabs.
+// New session still asks while a tab is dirty. The iframe stays mounted.
 {
   const { hasUnsavedWorkflow, isComposingKey } = mod.__ops
   const active = { isTemporary: true, isModified: false, path: 'workflows/Unsaved Workflow.json' }
@@ -1359,6 +1478,148 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(isComposingKey({ isComposing: true, keyCode: 13 }), true)
   assert.equal(isComposingKey({ isComposing: false, keyCode: 229 }), true)
   assert.equal(isComposingKey({ isComposing: false, keyCode: 13 }), false)
+}
+
+// A new session opens a 0-node tab beside the current one. The rollback uses
+// the live graph, not a stale tab snapshot. An unreadable mirror is not overwritten.
+{
+  const { blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, createSync } = mod.__ops
+  assert.equal(blankWorkflowGraph(null).nodes.length, 0)
+  assert.equal(blankWorkflowGraph({ comfyAPI: { defaultGraph: { blankGraph: { nodes: [{ id: 1 }], links: [] } } } }).nodes.length, 0)
+  assert.equal(blankWorkflowGraph({ comfyAPI: { defaultGraph: { blankGraph: { nodes: [], links: [], marker: 1 } } } }).marker, 1)
+  assert.equal(sessionCanvasAction(true, { found: true, nodes: 4 }), 'restore')
+  assert.equal(sessionCanvasAction(false, { found: true, nodes: 4 }), 'occupied')
+  assert.equal(sessionCanvasAction(false, { found: true, nodes: 0 }), 'blank')
+  assert.equal(sessionCanvasAction(false, { found: false, nodes: null }), 'blank')
+  assert.equal(sessionCanvasAction(false, null), 'occupied', 'an unreadable mirror is not replaced')
+
+  const blank = blankWorkflowGraph(null)
+  const makeEditor = ({ fail = false } = {}) => {
+    const graph = {
+      _nodes: [{ id: 7 }],
+      links: new Map(),
+      setDirtyCanvas() {},
+      serialize: () => ({ nodes: [{ id: 7, type: 'Live' }], links: [] }),
+    }
+    const previous = {
+      path: 'workflows/portrait.json', filename: 'portrait', isModified: true, isTemporary: false,
+      activeState: { nodes: [{ id: 1, type: 'Stale' }], links: [] },
+    }
+    const open = [previous]
+    let active = previous
+    const calls = []
+    const app = {
+      extensionManager: { workflow: {
+        get activeWorkflow() { return active },
+        openWorkflows: open,
+        isActive: tab => tab === active,
+      } },
+      rootGraph: graph,
+      async loadGraphData(workflow, _clean, _restore, owner) {
+        calls.push({ owner: owner ?? null, id: workflow.nodes?.[0]?.id ?? null, count: workflow.nodes?.length ?? -1 })
+        if (fail && owner == null) {
+          graph._nodes = [{ id: 99 }]
+          return
+        }
+        if (owner == null) {
+          const tab = {
+            path: `workflows/Unsaved ${open.length}.json`, filename: 'Unsaved Workflow',
+            isTemporary: true, isModified: false, activeState: workflow,
+          }
+          open.push(tab)
+          active = tab
+        } else {
+          active = owner
+        }
+        graph._nodes = (workflow.nodes ?? []).map(node => ({ id: node.id }))
+      },
+    }
+    return { app, open, previous, calls, graph, active: () => active }
+  }
+
+  {
+    const editor = makeEditor()
+    const opened = await openBlankTab(editor.app, blank)
+    assert.equal(opened.nodes, 0)
+    assert.equal(liveNodeCount(editor.app), 0)
+    assert.equal(editor.open.includes(editor.previous), true)
+    assert.notEqual(opened.active, editor.previous)
+    assert.equal(editor.previous.activeState.nodes[0].type, 'Stale', 'the previous tab object is not rewritten')
+  }
+  {
+    const editor = makeEditor()
+    const created = []
+    editor.app.extensionManager.workflow.createNewTemporary = (_name, graph) => {
+      const tab = { path: 'workflows/Unsaved Workflow.json', filename: 'Unsaved Workflow', isTemporary: true, isModified: false, activeState: graph }
+      editor.open.push(tab)
+      created.push(tab)
+      return tab
+    }
+    const opened = await openBlankTab(editor.app, blank)
+    assert.equal(editor.calls[0].owner, created[0], 'a new temporary tab receives the blank graph')
+    assert.equal(opened.active, created[0])
+    assert.equal(editor.open.includes(editor.previous), true)
+  }
+  {
+    const editor = makeEditor({ fail: true })
+    await assert.rejects(openBlankTab(editor.app, blank), /not an empty graph/)
+    assert.equal(editor.calls.at(-1).owner, editor.previous)
+    assert.equal(editor.calls.at(-1).id, 7, 'rollback restores the live graph, not activeState')
+    assert.equal(editor.active(), editor.previous)
+  }
+  {
+    const editor = makeEditor()
+    const tabs = new Map()
+    const opened = await adoptSessionCanvas(editor.app, { sessionId: 'ses-b', from: 'ses-a', tabs, blank })
+    assert.equal(opened.action, 'blank')
+    assert.equal(tabs.get('ses-a'), editor.previous)
+    const back = await adoptSessionCanvas(editor.app, { sessionId: 'ses-a', from: 'ses-b', tabs, blank })
+    assert.equal(back.action, 'restore')
+    assert.equal(editor.active(), editor.previous)
+    assert.equal(back.nodes, 1)
+  }
+
+  {
+    let reads = 0
+    const held = createSync({
+      sessionId: 'ses-a',
+      allow: () => false,
+      editor: () => { reads += 1; return null },
+      post: async () => { throw new Error('posted') },
+      now: () => 1,
+    })
+    const skipped = await held.push(true)
+    assert.equal(skipped.posted, false)
+    assert.equal(skipped.held, true)
+    assert.equal(reads, 0, 'a held push does not read the editor')
+    /** @type {(() => void) | undefined} */
+    let release
+    const sync = createSync({
+      sessionId: 'ses-a',
+      editor: () => ({
+        graph: () => ({ serialize: () => ({ nodes: [], links: [] }) }),
+        serialize: () => ({ nodes: [], links: [] }),
+        selection: () => [],
+        name: () => null,
+        tabs: () => [],
+        clientId: () => '0123456789abcdef',
+        project: () => ({}),
+        toPrompt: () => Promise.resolve(null),
+      }),
+      post: () => new Promise(resolve => { release = () => resolve({ accepted: true, revision: 1, name: null }) }),
+      now: () => 2,
+    })
+    const pending = sync.push(true)
+    let done = false
+    const settled = sync.settled().then(() => { done = true })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(done, false)
+    if (release === undefined) throw new Error('the post did not start')
+    release()
+    await pending
+    await settled
+    assert.equal(done, true)
+  }
 }
 
 // Switching a tab loads that tab's own state. Reading the file instead would
@@ -2707,4 +2968,68 @@ const stage = (service, extra = {}) => overlayPlan({
   }
 }
 
+{
+  const { questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, QuestionCard, questionRowFor } = mod.__ops
+  const card = {
+    sessionId: 's', kind: 'question', callId: 'c1',
+    questions: [{ id: 'sampler', question: 'Which sampler?', multiSelect: false, options: [{ label: 'euler (Recommended)' }, { label: 'dpmpp_2m' }] }],
+    answer(batch) { answers.push(batch); return Promise.resolve() },
+    subscribe() { return () => {} },
+    snapshot() { return { state: 'open', closed: false, channel: 'waterfall' } },
+    engage() {},
+  }
+  const answers = []
+  let sawStatus = false
+  const installed = {
+    get pendingInteractions() {
+      return { getSnapshot: () => new Map([['s', card]]), subscribe: () => () => {} }
+    },
+    get sessionStatus() { sawStatus = true; throw new Error('cannot get property "sessionStatus" without inject') },
+  }
+  const feed = questionFeed(installed)
+  assert.equal(sawStatus, false)
+  assert.equal(questionEntry(feed.getSnapshot().get('s')), card)
+  const newer = {
+    get pendingInteractions() { throw new Error('cannot get property "pendingInteractions" without inject') },
+    sessionStatus: { getSnapshot: () => new Map([['s', { pendingInteraction: card }]]), subscribe: () => () => {} },
+  }
+  assert.equal(questionEntry(questionFeed(newer).getSnapshot().get('s')), card)
+  const batch = questionDraftBatch(card.questions, [{ selected: ['euler (Recommended)', 'dpmpp_2m'], custom: 'karras', skipped: false }])
+  assert.deepEqual(batch.answers, [{ id: 'sampler', selected: [], custom: 'karras' }])
+  assert.equal(questionDraftBatch(card.questions, [{ selected: [], custom: '  ', skipped: false }]).ok, false)
+  assert.deepEqual(questionDraftBatch(card.questions, [{ skipped: true }]).answers, [{ id: 'sampler', selected: [] }])
+  const rows = dockRowsFromRecords([
+    { type: 'event', event: { type: 'tool/call', seq: 1, data: {
+      callId: 'c1', name: 'ask_user_question',
+      arguments: JSON.stringify({ questions: [{ id: 'sampler', question: 'Which sampler?', options: [{ label: 'euler' }] }] }),
+    } } },
+    { type: 'event', event: { type: 'tool/result', seq: 2, data: {
+      toolCallId: 'c1', message: { content: [{ type: 'text', text: '{"pending":true,"callId":"c1"}' }] },
+    } } },
+  ])
+  assert.equal(rows[0].questionState, 'continued')
+  const tree = []
+  const walk = node => {
+    if (node == null || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    tree.push(node)
+    ;(node.children ?? []).forEach(walk)
+  }
+  walk(QuestionCard({ questions: card.questions, callId: 'c1', sessionId: 's', asked: card, t: key => en[key] ?? key }))
+  assert.ok(tree.some(node => node.props?.['data-action'] === 'skip'))
+  assert.ok(tree.some(node => node.props?.['data-label'] === 'euler (Recommended)' && node.props['aria-checked'] === true))
+  const form = tree.find(node => node.props?.className === 'dsh-comfyui-question')
+  form.props.onSubmit({ preventDefault() {} })
+  form.props.onSubmit({ preventDefault() {} })
+  await Promise.resolve()
+  assert.equal(answers.length, 1)
+  assert.deepEqual(answers[0].answers[0].selected, ['euler'])
+  const unnamed = { questions: [{ id: 'sampler', question: 'Which sampler?' }] }
+  const matched = questionRowFor([
+    { id: 'old', callId: 'c0', questionState: 'settled', questions: [{ id: 'sampler', question: 'Which sampler?' }] },
+    { id: 'open', callId: 'c2', questionState: 'open', questions: [{ id: 'sampler', question: 'Which sampler?' }] },
+  ], unnamed)
+  assert.equal(matched.id, 'open')
+  assert.equal(questionRowFor([{ id: 'named', callId: 'c9', questions: [{ id: 'other', question: 'No' }] }], { callId: 'c9', questions: [{ id: 'sampler', question: 'Which sampler?' }] }).id, 'named')
+}
 console.log('client ops test passed')

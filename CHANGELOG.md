@@ -13,6 +13,7 @@ the version bump.
 
 ### Added
 
+- **Workflows** offers direct canvas saving and a separate list of earlier DSH workflows with preview, JSON download and non-overwriting copy to ComfyUI.
 - **Workflows** lists ComfyUI files, previews JSON and ZIP dependencies, and saves the canvas as a new file. **Discover** searches Civitai. **Inputs** uploads images and adds `LoadImage` nodes. **Outputs** lists this session’s recent runs and can copy an image to inputs. **Models** browses installed files. Names and missing dependencies can be added to an Assistant draft.
 - The session tool `comfyui_library` searches Civitai, checks workflow dependencies and can save a new ComfyUI file without overwriting an existing one. It also lists inputs and installed models and copies saved output images to inputs.
 
@@ -21,16 +22,21 @@ the version bump.
 - The panel now accepts DSH 0.3.x, including 0.3.0-alpha.1. Each market entry keeps the DSH range declared by its release commit.
 - The top bar uses labeled SVG icons to switch between seven pages. The editor keeps unsaved tabs open. Escape returns to **Canvas**, and **Discover** restores search results and scroll position.
 - **Outputs** replaces **Latest run** with larger previews. Select a run thumbnail in the top bar to open the page.
-- The panel and workflow tools now share ComfyUI’s `workflows/` directory. The load tool drops `source`. Files saved only in DSH are left untouched and are no longer listed or loaded.
+- The panel and workflow tools now share ComfyUI’s `workflows/` directory. The load tool drops `source`. Older DSH records remain read-only.
 - `comfyui_workflow_save` and `comfyui_workflow_import` require `overwrite: true` to replace an existing file.
-- **Workflows** and **Outputs** omit redundant subtitles. The **Outputs** heading now aligns with the empty state and run details.
+- **Workflows** identifies its ComfyUI folder. The **Outputs** heading now aligns with the empty state and run details.
 - **Settings** shows the server address and management mode. Check the directory, discard changes or save and start in one step. Saved startup changes are marked until the next start.
 - **Outputs** puts the run selector above the preview. Switch back to the latest run or open the canvas from an empty history.
-- **New session** asks before dropping drafts, previews or unsaved edits. A session change in another window can be deferred while editing.
+- **New session** opens a blank canvas tab beside the current one and starts a new conversation. It asks before clearing an unsent draft, preview or unsaved edit. A session change in another window can be deferred while editing.
+- The Assistant answers `ask_user_question` in the sidebar, including a choice, custom text and skip, and the turn continues after the answer.
 - **Ask Assistant** keeps the current page open. The Assistant sits beside it on wide screens and folds away on narrow screens when you select a page.
 
 ### Fixed
 
+- Escape handles lost focus on workbench pages and closes the preview or file name form before returning to the canvas.
+- Image uploads preserve the current list and filter. The search field has a clear button.
+- Settings explain when launch changes take effect before saving, with a separate restart action for managed processes.
+- **Open workflow** returns to the canvas and reuses the tab for the same file path. **Open copy** creates a separate named draft.
 - Remote and proxied connections no longer trigger local process management. Ambiguous listeners stay external. Profile commands survive panel restarts.
 - A process that exceeds the startup timeout stays stoppable. Unloading cancels monitoring and leaves adopted processes running.
 - A rejected settings write preserves the previous launch plan. The panel flags memory-only settings and keeps edits during status updates. Startup errors appear both on the canvas and in Settings.

@@ -218,10 +218,25 @@ export function apply(ctx, rawConfig = {}) {
     fetchJson, checkDependencies, downloadOutputImage,
     resolveKey: async () => (await ctx.get('credentials')?.resolve('CIVITAI_API_KEY'))?.value,
     async listLocal() {
-      const { workflows, warning } = await comfyuiWorkflows()
-      return { items: workflows.map(({ name }) => ({ name })), warning }
+      const [{ workflows, warning }, slots] = await Promise.all([
+        comfyuiWorkflows(),
+        store.legacyWorkflows(),
+      ])
+      const legacyWarning = legacyStorageError()
+      const legacy = []
+      for (const record of slots) {
+        const name = validWorkflowName(record?.name)
+        if (name !== null && name === record.name) legacy.push({ name })
+      }
+      return {
+        items: workflows.map(({ name }) => ({ name })),
+        legacy,
+        warning,
+        ...(legacyWarning === null ? {} : { legacyWarning }),
+      }
     },
     localGraph: name => comfyuiWorkflow(loadableWorkflowName(name)),
+    legacyGraph: readLegacyWorkflow,
     save: (name, workflow, signal) => saveNamedWorkflow(name, workflow, false, signal),
     async ownedRun(sessionId, promptId) {
       if (!await requireRun(sessionId, promptId)) return null
@@ -1842,6 +1857,31 @@ export function apply(ctx, rawConfig = {}) {
     const name = validWorkflowName(value)
     if (name === null) throw new Error('name must be 1-80 characters without control characters')
     return name
+  }
+
+  /**
+   * Why historical DSH slots cannot be read, or null when the domain is open.
+   * Call after a store read so an in-flight open is not reported as unavailable.
+   * @returns {string | null}
+   */
+  function legacyStorageError() {
+    if (store.backend === 'storage') return null
+    return `Older DSH workflow slots are unavailable: ${store.reason ?? 'storage is not open'}`
+  }
+
+  /**
+   * Read one historical DSH slot. Validates the stored graph and does not write the table.
+   * A workflow supplied by the caller is ignored; the name selects the stored row.
+   * @param {unknown} value - the slot name.
+   * @returns {Promise<{name: string, workflow: any}>}
+   */
+  async function readLegacyWorkflow(value) {
+    const name = workflowName(value)
+    const record = await store.legacyWorkflow(name)
+    const unavailable = legacyStorageError()
+    if (unavailable !== null) throw new Error(unavailable)
+    if (record == null) throw new Error(`No saved DSH workflow named "${name}".`)
+    return { name, workflow: validateWorkflow(record.workflow) }
   }
 
   /**

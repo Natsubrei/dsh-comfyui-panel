@@ -326,7 +326,10 @@ try {
 
   const libraryResponse = await post('/api/comfyui/library', { action: 'local', sessionId: SESSION_ID })
   assert.equal(libraryResponse.status, 200)
-  assert.deepEqual((await libraryResponse.json()).items, [{ name: 'contract' }])
+  const libraryBody = await libraryResponse.json()
+  assert.deepEqual(libraryBody.items, [{ name: 'contract' }])
+  assert.deepEqual(libraryBody.legacy, [])
+  assert.equal(libraryBody.legacyWarning, undefined)
   const previewResponse = await post('/api/comfyui/library', {
     action: 'preview', sessionId: SESSION_ID, name: 'contract',
   })
@@ -335,6 +338,41 @@ try {
   assert.equal(previewBody.source, undefined)
   assert.deepEqual(previewBody.workflow, WORKFLOW)
   await assert.rejects(callTool('comfyui_library', { action: 'inspect', versionId: -1 }, 'contract-library'), /versionId/)
+
+  // A historical DSH slot is readable by name and is not a ComfyUI file.
+  // The model tool must not gain this action. Nothing here writes the table.
+  const legacyRecord = {
+    name: 'kept',
+    workflow: IMPORT_WORKFLOW,
+    revision: 3,
+    nodes: 1,
+    links: 0,
+    sourceSessionId: 'retired',
+    createdAt: 5,
+    updatedAt: 9,
+  }
+  tables.get('workflows').set('kept', legacyRecord)
+  const legacyList = await post('/api/comfyui/library', { action: 'local', sessionId: SESSION_ID })
+  assert.equal(legacyList.status, 200)
+  const legacyListBody = await legacyList.json()
+  assert.deepEqual(legacyListBody.legacy, [{ name: 'kept' }])
+  assert.equal(legacyListBody.legacyWarning, undefined)
+  assert.ok(legacyListBody.items.some(item => item.name === 'contract'))
+  const legacyRead = await post('/api/comfyui/library', {
+    action: 'legacy', sessionId: SESSION_ID, name: 'kept', workflow: { nodes: [] },
+  })
+  assert.equal(legacyRead.status, 200)
+  assert.deepEqual(await legacyRead.json(), { name: 'kept', workflow: IMPORT_WORKFLOW })
+  const legacyMissing = await post('/api/comfyui/library', { action: 'legacy', sessionId: SESSION_ID, name: 'missing' })
+  assert.equal(legacyMissing.status, 400)
+  assert.match((await legacyMissing.json()).error, /No saved DSH workflow named "missing"/u)
+  const legacyNoSession = await post('/api/comfyui/library', { action: 'legacy', name: 'kept' })
+  assert.equal(legacyNoSession.status, 400)
+  assert.equal(tables.get('workflows').get('kept'), legacyRecord)
+  assert.equal(tables.get('workflows').size, 1)
+  assert.equal(schemas.comfyui_library?.parameters?.properties?.action?.enum?.includes('legacy'), false)
+  await assert.rejects(callTool('comfyui_library', { action: 'legacy', name: 'kept' }, 'contract-library-legacy-tool'))
+  assert.equal(tables.get('workflows').get('kept'), legacyRecord)
 
   // ── Workflow files: export and import write real files in the workspace ──
   const exportPath = join(workflowDir, 'contract.json')
@@ -377,6 +415,13 @@ try {
   assert.equal(sharedWorkflows.current, 'contract')
   assert.equal(sharedWorkflows.count, 3)
   assert.ok(sharedWorkflows.workflows.some(workflow => workflow.name === 'from-panel'))
+  const migrated = await post('/api/comfyui/library', {
+    action: 'save', sessionId: SESSION_ID, name: 'kept-copy', workflow: IMPORT_WORKFLOW,
+  })
+  assert.equal(migrated.status, 200)
+  assert.deepEqual(await migrated.json(), { name: 'kept-copy', replaced: false })
+  assert.equal(tables.get('workflows').get('kept'), legacyRecord)
+  assert.equal(tables.get('workflows').size, 1)
 
   // ── Load: the panel's long-poll takes the command and answers it ─────────
   // Start the poll first so `panelConnected` sees a waiter; the load tool then

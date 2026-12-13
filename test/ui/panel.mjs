@@ -42,20 +42,50 @@ export async function checkLibrary(browser, capture) {
   const singlePreview = await browser.evaluate(`[...document.querySelectorAll('${root} .dsh-comfyui-library-item')]
     .every(card => card.querySelectorAll('button').length === 1 && !/DSH|ComfyUI/.test(card.querySelector('button').innerText))`)
   if (!singlePreview) throw new Error('expected a single preview action per workflow file')
+  await browser.click(`${root} [data-save-canvas]`)
+  await browser.waitFor(`document.activeElement?.id === 'dsh-comfyui-save-name'`, { label: 'direct save name without preflight' })
+  await browser.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await browser.waitFor(`document.querySelector('${root} [data-save-canvas]') != null`, { label: 'Escape cancels naming' })
   await browser.click(`${root} [data-check-canvas]`)
   await browser.waitFor(`document.querySelector('${root} .dsh-comfyui-library-result, ${root} [role=alert]') != null`, { label: 'the workflow dependency preview', timeout: 20_000 })
   const error = await browser.evaluate(`document.querySelector('${root} [role=alert]')?.innerText`)
   if (error) throw new Error(error)
   await browser.waitFor(`document.querySelector('${root} #dsh-comfyui-filename') != null`, { label: 'the new workflow file name' })
   await capture?.()
-  await browser.click(`${root} [data-back]`)
+  await browser.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
   await browser.waitFor(`document.querySelector('${root} [data-check-canvas]:not(:disabled)') != null`, { label: 'the workflow list after preview' })
+  await browser.evaluate(`document.activeElement.blur()`)
+  await browser.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await browser.waitFor(`document.querySelector('${navButton('canvas')}[aria-current]') != null`, { label: 'Escape with focus on body' })
   await browser.click(navButton('models'))
   await browser.waitFor(`document.querySelector('${root} select option') != null`, { label: 'the ComfyUI model categories' })
   const folders = await browser.evaluate(`Array.from(document.querySelectorAll('${root} select option'), item => item.value)`)
   if (folders.some(name => ['custom_nodes', 'datasets', 'configs'].includes(name))) throw new Error('Unexpected non-model category')
   await browser.click(navButton('inputs'))
   await browser.waitFor(`document.querySelector('${root} input[type="file"]') != null`, { label: 'the input picker' })
+  await browser.waitFor(`document.querySelector('${root} button[type=submit]:enabled') != null`, { label: 'input search ready' })
+  // Exercise the real file input without uploading anything to the user's server.
+  const upload = await browser.evaluate(`(async () => {
+    const page = document.querySelector('${root}')
+    const search = page.querySelector('input[type=search]')
+    const names = () => [...page.querySelectorAll('article strong')].map(element => element.textContent)
+    const before = names()
+    const original = window.fetch
+    const file = page.querySelector('input[type=file]')
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([], 'panel-upload.png', { type: 'image/png' }))
+    try {
+      window.fetch = (url, init) => String(url).startsWith('/api/comfyui/library?')
+        ? Promise.resolve(Response.json({ input: 'panel-upload.png' })) : original(url, init)
+      file.files = transfer.files
+      file.dispatchEvent(new Event('change', { bubbles: true }))
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const after = names()
+      return !search.value && after[0] === 'panel-upload.png' && before.every(name => after.includes(name))
+    } finally { window.fetch = original }
+  })()`, { awaitPromise: true })
+  if (!upload) throw new Error('Upload replaced the input list or filled the filter')
   await browser.click(navButton('canvas'))
   if (before !== await count()) throw new Error('Library preview changed the graph')
 }
@@ -744,9 +774,11 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
         const page = document.querySelector('.dsh-comfyui-page')
         const title = page.querySelector('.dsh-comfyui-page-head h2')
         const left = page.getBoundingClientRect().left + page.clientLeft + parseFloat(getComputedStyle(page).paddingLeft)
-        return !page.querySelector('.dsh-comfyui-page-head p') && Math.abs(title.getBoundingClientRect().left - left) < 1
+        const subtitle = page.querySelector('.dsh-comfyui-page-head p')
+        const context = page.classList.contains('dsh-comfyui-library') ? subtitle?.textContent.includes('workflows/') : !subtitle
+        return context && Math.abs(title.getBoundingClientRect().left - left) < 1
       })()`)
-      record(`${tool} heading starts at the page padding without a subtitle`, aligned === true)
+      record(`${tool} heading aligns with page content and only the library names its source folder`, aligned === true)
     }
   }
   record('each page covers the hidden stage and leaves the iframe mounted', failedPage === '', failedPage)
@@ -1397,7 +1429,14 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
       { label: 'the restored two-pane workbench' })
   }
 
-  // Last, because it points the page at a new session and remounts the editor.
+  // Last, because the active desk changes. Keep references to the actual tabs
+  // so a freshly booted editor with the same file names cannot pass this check.
+  await browser.evaluate(`(() => {
+    const frame = document.querySelector('${DOM.frame}')
+    const manager = frame.contentWindow.comfyAPI.app.app.extensionManager.workflow
+    const tabs = manager.openWorkflows
+    frame.__deskTabs = [...(tabs.value ?? tabs)]
+  })()`)
   await browser.evaluate(`(() => {
     const field = document.querySelector('.dsh-comfyui-dock-input')
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'unsent draft')
@@ -1442,6 +1481,17 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     { label: 'a clean composer in the new session' }).catch(() => false)
   record('New session starts another session with an empty draft', replaced.length > 0 && composerBack === true,
     replaced.length > 0 ? replaced : 'the page kept the same session')
+  const blank = await browser.waitFor(`(() => {
+    const frame = document.querySelector('${DOM.frame}')
+    const app = frame?.contentWindow?.comfyAPI?.app?.app
+    const manager = app?.extensionManager?.workflow
+    if (!manager || !frame.__deskTabs?.length) return false
+    const list = manager.openWorkflows.value ?? manager.openWorkflows
+    return list.length === frame.__deskTabs.length + 1 && frame.__deskTabs.every(tab => list.includes(tab) && !manager.isActive(tab))
+      && (app.rootGraph ?? app.graph)._nodes.length === 0 && document.querySelector('${DOM.stats}')?.dataset.nodes === '0'
+  })()`, { label: 'a new empty tab with previous tabs intact', timeout: 6000 }).catch(() => false)
+  record('New session opens a blank canvas in the same editor and preserves every previous tab', blank === true)
+  await browser.evaluate(`delete document.querySelector('${DOM.frame}').__deskTabs`)
 
   // Only what the panel's own open/close cycle logs counts: the host and its
   // other plugins may have been complaining before this check ever started,

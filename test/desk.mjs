@@ -227,4 +227,64 @@ import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows,
   assert.deepEqual(transcriptTurn(records.slice(0, 1)), { seq: 1, running: true })
   assert.equal(transcriptTurn([]), null)
 }
+
+{
+  const asked = JSON.stringify({
+    questions: [{
+      id: 'sampler',
+      header: 'Sampler',
+      question: 'Which sampler?',
+      multi_select: false,
+      options: [
+        { label: 'euler (Recommended)', description: 'Stable' },
+        { label: 'dpmpp_2m', description: 'Sharper' },
+      ],
+    }],
+  })
+  const open = transcriptRows([
+    { type: 'event', event: { type: 'tool/call', seq: 1, data: { callId: 'q1', name: 'ask_user_question', arguments: asked } } },
+  ])
+  assert.equal(open[0].questionState, 'open')
+  assert.equal(open[0].callId, 'q1')
+  assert.equal(open[0].args, undefined)
+  assert.equal(open[0].questions[0].options[0].label, 'euler (Recommended)')
+  const pending = transcriptRows([
+    { type: 'event', event: { type: 'tool/call', seq: 1, data: { callId: 'q1', name: 'ask_user_question', arguments: asked } } },
+    { type: 'event', event: { type: 'tool/result', seq: 2, data: {
+      toolCallId: 'q1',
+      message: { content: [{ type: 'text', text: JSON.stringify({ pending: true, callId: 'q1' }) }] },
+    } } },
+  ])
+  assert.equal(pending[0].questionState, 'continued')
+  assert.equal(pending[0].result, undefined)
+  const settled = transcriptRows([
+    { type: 'event', event: { type: 'tool/call', seq: 1, data: { callId: 'q1', name: 'ask_user_question', arguments: asked } } },
+    { type: 'event', event: { type: 'tool/result', seq: 2, data: {
+      message: { toolCallId: 'q1', content: [{ type: 'text', text: JSON.stringify({ answers: [{ id: 'sampler', selected: [] }] }) }] },
+    } } },
+  ])
+  assert.equal(settled[0].questionState, 'settled')
+  assert.deepEqual(settled[0].answers, [{ id: 'sampler', selected: [] }])
+  const late = transcriptRows([
+    { type: 'event', event: { type: 'tool/call', seq: 1, data: { callId: 'q1', name: 'ask_user_question', arguments: asked } } },
+    { type: 'event', event: { type: 'tool/result', seq: 2, data: {
+      toolCallId: 'q1',
+      message: { content: [{ type: 'text', text: JSON.stringify({ pending: true, callId: 'q1' }) }] },
+    } } },
+    { type: 'event', event: { type: 'user/message', seq: 3, data: {
+      source: { kind: 'user-question-reply', callId: 'q1', outcome: 'answered' },
+      content: [{ type: 'text', text: JSON.stringify({ kind: 'answer_to_pending_question', answers: [{ id: 'sampler', selected: ['euler'], custom: 'and karras' }] }) }],
+    } } },
+  ])
+  assert.equal(late.length, 1)
+  assert.equal(late[0].questionState, 'settled')
+  assert.deepEqual(late[0].answers, [{ id: 'sampler', selected: ['euler'], custom: 'and karras' }])
+  const approval = transcriptRows([
+    { type: 'event', event: { type: 'tool/call', seq: 4, data: {
+      callId: 'a1', name: 'ask_user_question',
+      arguments: JSON.stringify({ questions: [{ id: 'p', question: 'Allow?', intent: { kind: 'approval' }, options: [{ label: 'Allow' }] }] }),
+    } } },
+  ])
+  assert.equal(approval[0].questions, undefined)
+}
 console.log('desk test passed')

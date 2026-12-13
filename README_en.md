@@ -40,7 +40,7 @@ On a wide window the Assistant stays beside the current page. On a narrow window
 
 ![ComfyUI workflow canvas, top bar with seven entries, and right conversation sidebar](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
 
-Drag the divider on the left edge of the Assistant sidebar to resize it, or focus the divider with Tab and use the left and right arrow keys. **New session** switches both the canvas and the conversation. The previous session keeps its history. The panel asks for confirmation when it detects a draft, preview or unsaved edit. During IME composition, Enter stays with the input method. On narrow screens Escape closes the menu first, then the Assistant. Click the model or permission above the input to switch it. Enabling `danger-full-access` requires confirmation.
+Drag the divider on the left edge of the Assistant sidebar to resize it, or focus the divider with Tab and use the left and right arrow keys. **New session** opens a blank canvas tab and a new conversation. The current tab stays open, and the previous session keeps its history. The panel asks for confirmation when it detects a draft, preview or unsaved edit. During IME composition, Enter stays with the input method. On narrow screens Escape closes the menu first, then the Assistant. Click the model or permission above the input to switch it. Enabling `danger-full-access` requires confirmation.
 
 Type `/` to open the command menu. Use the arrow keys to select and Escape to close it. Commands that take arguments fill the input for you to finish. Other commands run immediately.
 
@@ -48,20 +48,22 @@ Type `/` to open the command menu. Use the arrow keys to select and Escape to cl
 
 ## Workflows and Discover
 
-**Workflows** lists files under `workflows/` in the connected ComfyUI user directory. Choose **Preview** to check a file or **Check current canvas** to inspect the graph you are editing. Enter a file name and choose **Save as new file** to keep a copy. Subfolders such as `stickers/hello` are supported. If the file already exists, the panel asks for another name and preserves the original.
+**Workflows** lists files under `workflows/` in the connected ComfyUI user directory. Choose **Save current canvas**, enter a file name and choose **Save as new file**. Subfolders such as `stickers/hello` are supported. If the file already exists, the panel asks for another name and preserves the original. Choose **Preview** to check a file or **Check current canvas** to inspect your edits. Escape closes the preview or naming form first. Press it again to return to the canvas.
+
+If DSH has older saved workflows, expand **Earlier DSH workflows** to preview one, download its JSON or **Copy to ComfyUI**. The original stays in DSH. Other sessions connected to the same ComfyUI can use the new file.
 
 ![Workflows page showing dependency checks and the option to save a copy of the current canvas](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
 
 **Discover** searches Civitai. Search for a term such as `upscale`, and sort by downloads, rating, or date. If sorting fails, choose **Retry** to reload the first page. Cards show the author, base model, downloads, and likes. Switch to **Models** to check dependencies and return to the same results and scroll position. **Import JSON / ZIP** also accepts local files.
 
 1. Choose **Preview** and select a workflow if the ZIP contains several. Review missing nodes, missing models, installed alternatives, and unverified checks. The check covers node types and supported model loaders. Other constraints such as GPU memory can still prevent a run. **Ask Assistant** appends the issue to an editable draft and stays on the current page. Review the draft, then send it yourself.
-2. **Save as new file** makes the workflow available to other sessions connected to the same server. **Open in new tab** keeps the current draft, syncs the new canvas, and returns to **Canvas**. If the local file has changed, review the updated preview and choose **Open in new tab** again. If the file is already open, the new tab holds a temporary copy. Review third-party workflows before running them. Neither page installs nodes, downloads models, or runs workflows.
+2. **Open workflow** returns to **Canvas**. If that file path is already open, the panel switches to its tab and keeps unsaved edits. Choose **Open copy** for a separate draft. If the file changed after preview, review the updated check before opening it again. **Save as new file** makes the workflow available to other sessions connected to the same server. Review third-party workflows before running them. Neither page installs nodes, downloads models, or runs workflows.
 
 Civitai searches request public workflows with the adult content filter enabled. Some authors require login for downloads. Set the `CIVITAI_API_KEY` environment variable before starting DSH, or use **Source** and import the file locally. The primary file must be ComfyUI UI JSON or ZIP. The download and the total extracted JSON are each limited to 12 MB. For larger archives, extract locally and import one JSON file. API prompts lack the canvas data.
 
 ## Inputs, Outputs, and Models
 
-- **Inputs** lists top-level PNG, JPEG, and WebP files available to `LoadImage`. Upload an image up to 20 MB to see it immediately. ComfyUI deduplicates or renames conflicting files. **Add LoadImage** adds a node to the current canvas and returns to **Canvas**.
+- **Inputs** lists top-level PNG, JPEG, and WebP files available to `LoadImage`. Uploads up to 20 MB keep the current filter and appear first when they match. Choose **Show upload** or × in the search field to clear the filter. ComfyUI deduplicates or renames conflicting files. **Add LoadImage** adds a node to the current canvas and returns to **Canvas**.
 - **Outputs** lists this session’s ten most recent runs by time and short ID at the top. Choose **Follow latest** to resume automatic updates. Each page shows up to eight saved images or videos. Switching runs resets the page. You can download the originals, preview images, or copy a saved PNG, JPEG, or WebP image to inputs. Failed runs show the node and reason. These runs remain available after DSH restarts.
 - **Models** filters installed files by ComfyUI category and filename. If a category fails to load, choose **Retry** to reload your selection. Copy a relative path, or use **Ask Assistant** to add the model name and category to the draft. Ask Assistant stays on the current page.
 
@@ -100,7 +102,7 @@ While the panel is open, the Host also tracks runs started from the ComfyUI edit
 
 - **Connection** shows the server address and who manages the process. Only direct local HTTP connections support process controls. Remote servers, HTTPS and proxies with a path prefix show **Connection only**. Manage them on the server host. If ComfyUI Desktop uses a different port, set the address below.
 - **Startup settings** take the directory containing `main.py` on the DSH host. For Windows portable, enter the outer folder you extracted. **Check directory** checks the entry file and shows the Python command without executing it. You can enable **Start with DSH**. A warning appears if settings are only in memory.
-- Under **Input, output and CPU options**, use absolute paths or leave the fields empty for the ComfyUI defaults. Saved changes to directories or CPU mode apply on the next start. **Restart** interrupts jobs for everyone using the server and reloads the canvas. Save your work first.
+- Under **Input, output and CPU options**, use absolute paths or leave the fields empty for the ComfyUI defaults. When stopped with pending settings, choose **Save and start**. Changes to directories or CPU mode take effect the next time the panel starts ComfyUI. For a running panel-managed server, save the settings and choose **Restart to apply**. Restarting interrupts jobs for everyone using the server and reloads the canvas. Save your work first.
 - **Startup errors** appear on the canvas and in Settings, with a log path when available. If startup times out while the process is alive, wait or stop it before trying again. The panel keeps the editor open during a brief connection loss.
 - **When the GPU stays unused.** `Torch not compiled with CUDA enabled` means this PyTorch has neither CUDA nor ROCm, so it does not say whether the card is NVIDIA or AMD. **Run on CPU** adds `--cpu`: ComfyUI can start, slowly, with the GPU idle. Install the CUDA build for NVIDIA or the ROCm build for AMD, then leave it off. A ROCm build needs no extra flag.
 - **Adopt a running process.** On Linux, the panel checks the process’s working directory using `/proc` or `lsof`. If it cannot verify the process, the top bar shows **External**. Stop an external process where it was launched. A server already running on Windows also stays external.
@@ -123,7 +125,7 @@ Panel settings are saved in `dsh_comfyui`. For a custom launch command, health c
 ## Compatibility and trust
 
 - The panel was last verified with `comfyui-frontend-package` 1.61.13. `comfyui_status` reports a different or unreported version. See the [ComfyUI integration notes](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/dev/comfyui-bridge.md) for the checks to run after an update.
-- A workflow name is the relative path under `workflows/` without `.json`. Workflows saved only in older DSH slots stay in storage. The panel no longer lists them and does not migrate or delete them.
+- A workflow name is the relative path under `workflows/` without `.json`. Copy earlier DSH workflows to ComfyUI before asking the Assistant to load them by file name.
 - The ComfyUI frontend and custom node interfaces run in a same-origin DSH iframe. Use trusted node packs and a trusted `upstream`. See the [security policy](SECURITY.md) for proxy credentials and access boundaries.
 
 For development and testing, see the [contribution guide](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/CONTRIBUTING.md).

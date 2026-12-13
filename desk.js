@@ -9,7 +9,9 @@ const MAX_MESSAGE = 4000
 export const MAX_TRANSCRIPT = 40
 
 /**
- * @typedef {{ id: string, role: string, text: string, at?: number, tokens?: number, name?: string, args?: string, result?: string, images?: object[], status?: string, durationMs?: number, rpcId?: string }} DeskRow
+ * @typedef {{ id: string, question: string, header?: string, detail?: string, multi: boolean, options: { label: string, description?: string }[] }} DeskQuestion
+ * @typedef {{ id: string, selected: string[], custom?: string }} DeskAnswer
+ * @typedef {{ id: string, role: string, text: string, at?: number, tokens?: number, name?: string, args?: string, result?: string, images?: object[], status?: string, durationMs?: number, rpcId?: string, callId?: string, questions?: DeskQuestion[], answers?: DeskAnswer[], questionState?: 'open' | 'continued' | 'settled' | 'error' }} DeskRow
  */
 
 /** How much of one tool argument or result the column keeps. */
@@ -85,6 +87,161 @@ function contentImages(content) {
 }
 
 /**
+ * @param {unknown} value - a candidate record.
+ * @returns {value is Record<string, unknown>} whether it is a plain object.
+ */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * @param {unknown} value - JSON text or an already parsed value.
+ * @returns {unknown} the parsed value, or null when the text is not JSON.
+ */
+function parseJson(value) {
+  if (typeof value !== 'string') return value
+  try {
+    return JSON.parse(value)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Questions an `ask_user_question` call asked, in the shape the dock renders.
+ * An approval intent stays out: that card belongs to the permission UI.
+ * @param {unknown} raw - tool arguments, a `{ questions }` object, or the question array.
+ * @returns {DeskQuestion[] | null} the batch, or null when it cannot be shown.
+ */
+export function parseDeskQuestions(raw) {
+  const parsed = parseJson(raw)
+  const list = Array.isArray(parsed) ? parsed : (isRecord(parsed) && Array.isArray(parsed.questions) ? parsed.questions : null)
+  if (list === null || list.length === 0) return null
+  /** @type {DeskQuestion[]} */
+  const questions = []
+  const ids = new Set()
+  for (const item of list) {
+    if (!isRecord(item) || typeof item.id !== 'string' || item.id === '' || typeof item.question !== 'string' || item.question === '') return null
+    if (ids.has(item.id) || (isRecord(item.intent) && item.intent.kind === 'approval')) return null
+    ids.add(item.id)
+    /** @type {{ label: string, description?: string }[]} */
+    const options = []
+    if (item.options !== undefined) {
+      if (!Array.isArray(item.options)) return null
+      for (const option of item.options) {
+        if (!isRecord(option) || typeof option.label !== 'string' || option.label === '') return null
+        /** @type {{ label: string, description?: string }} */
+        const entry = { label: option.label }
+        if (typeof option.description === 'string' && option.description !== '') entry.description = option.description
+        options.push(entry)
+      }
+    }
+    /** @type {DeskQuestion} */
+    const question = {
+      id: item.id,
+      question: item.question,
+      multi: item.multi_select === true || item.multiSelect === true,
+      options,
+    }
+    if (typeof item.header === 'string' && item.header !== '') question.header = item.header
+    if (typeof item.detail === 'string' && item.detail !== '') question.detail = item.detail
+    questions.push(question)
+  }
+  return questions
+}
+
+/**
+ * @param {readonly DeskQuestion[]} questions - the call's questions.
+ * @param {unknown} parsed - a tool result or late-reply object.
+ * @returns {DeskAnswer[] | null} the batch, or null when it does not name each question once.
+ */
+function answersMatching(questions, parsed) {
+  if (!isRecord(parsed) || !Array.isArray(parsed.answers) || parsed.answers.length !== questions.length) return null
+  const ids = new Set(questions.map(question => question.id))
+  const used = new Set()
+  /** @type {DeskAnswer[]} */
+  const answers = []
+  for (const item of parsed.answers) {
+    if (!isRecord(item) || typeof item.id !== 'string' || !ids.has(item.id) || used.has(item.id)) return null
+    if (!Array.isArray(item.selected) || !item.selected.every(value => typeof value === 'string')) return null
+    if (item.custom !== undefined && typeof item.custom !== 'string') return null
+    used.add(item.id)
+    /** @type {DeskAnswer} */
+    const answer = { id: item.id, selected: item.selected }
+    if (typeof item.custom === 'string' && item.custom !== '') answer.custom = item.custom
+    answers.push(answer)
+  }
+  return used.size === ids.size ? answers : null
+}
+
+/**
+ * @param {DeskRow[]} rows - rows already folded.
+ * @param {string} callId - the question call.
+ * @returns {DeskRow | undefined} the question row still in the window.
+ */
+function findQuestionRow(rows, callId) {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    if (rows[index].callId === callId && Array.isArray(rows[index].questions)) return rows[index]
+  }
+  return undefined
+}
+
+/**
+ * @param {DeskRow} row - the question card.
+ * @param {DeskAnswer[]} answers - the recorded batch; empty when the reply carried none.
+ */
+function settleQuestionRow(row, answers) {
+  row.questionState = 'settled'
+  row.answers = answers
+  if (row.status !== 'error') row.status = 'done'
+  delete row.result
+}
+
+/**
+ * Paint a tool result onto an `ask_user_question` row.
+ * @param {DeskRow} row - the call's row.
+ * @param {any} data - the `tool/result` data.
+ */
+function paintQuestionResult(row, data) {
+  const message = data.message
+  const code = data.error?.code ?? message?.error?.code
+  if (code === 'TOOL_OUTCOME_UNKNOWN') {
+    row.questionState = 'continued'
+    if (row.status !== 'error') row.status = 'done'
+    delete row.result
+    return
+  }
+  const text = contentText(message?.content)
+  const parsed = text === '' ? null : parseJson(text)
+  if (isRecord(parsed) && parsed.pending === true) {
+    row.questionState = 'continued'
+    if (row.status !== 'error') row.status = 'done'
+    delete row.result
+    return
+  }
+  const errored = data.isError === true || message?.isError === true
+  if (!errored && Array.isArray(row.questions)) {
+    const answers = answersMatching(row.questions, parsed)
+    if (answers !== null) {
+      settleQuestionRow(row, answers)
+      return
+    }
+  }
+  if (errored) row.questionState = 'error'
+}
+
+/**
+ * A late reply settles the call and is not a second user bubble.
+ * @param {DeskRow} row - the question card.
+ * @param {any} message - the `user-question-reply` message.
+ */
+function paintQuestionReply(row, message) {
+  const text = contentText(message?.content)
+  const answers = Array.isArray(row.questions) ? answersMatching(row.questions, text === '' ? null : parseJson(text)) : null
+  settleQuestionRow(row, answers ?? [])
+}
+
+/**
  * Reduce session wire records to the rows the dock renders.
  *
  * A tool call becomes one row that its result fills in, so the column shows a
@@ -114,6 +271,12 @@ export function transcriptRows(records) {
       // `{ message, stream, usage }`. Both fields are optional in the wire type.
       const message = data.message === undefined ? data : data.message
       if (message === null || typeof message !== 'object') continue
+      if (event.type === 'user/message' && message.source?.kind === 'user-question-reply') {
+        const callId = message.source.callId
+        const row = typeof callId === 'string' ? findQuestionRow(rows, callId) : undefined
+        if (row !== undefined) paintQuestionReply(row, message)
+        continue
+      }
       if (event.type === 'user/message' && message.source?.kind !== 'user') continue
       const text = contentText(message.content)
       if (text.length === 0) continue
@@ -143,15 +306,26 @@ export function transcriptRows(records) {
       if (at !== null) row.at = at
       const args = toolArguments(data.arguments)
       if (args !== null) row.args = args
+      if (name === 'ask_user_question') {
+        const questions = parseDeskQuestions(data.arguments)
+        if (questions !== null) {
+          row.questions = questions
+          row.questionState = 'open'
+          if (typeof data.callId === 'string' && data.callId.length > 0) row.callId = data.callId
+          delete row.args
+        }
+      }
       rows.push(row)
       if (typeof data.callId === 'string' && data.callId.length > 0) calls.set(data.callId, row)
       continue
     }
     if (event.type === 'tool/result') {
       const message = data.message
-      const callId = typeof data.toolCallId === 'string'
+      const callId = typeof data.toolCallId === 'string' && data.toolCallId.length > 0
         ? data.toolCallId
-        : (typeof message?.source?.callId === 'string' ? message.source.callId : null)
+        : typeof message?.toolCallId === 'string' && message.toolCallId.length > 0
+          ? message.toolCallId
+          : (typeof message?.source?.callId === 'string' ? message.source.callId : null)
       if (callId === null) continue
       const row = calls.get(callId)
       // A result whose call fell outside the window has nowhere to paint.
@@ -162,6 +336,7 @@ export function transcriptRows(records) {
       const images = contentImages(message?.content)
       if (images.length > 0) row.images = images
       if (at !== null && typeof row.at === 'number' && at >= row.at) row.durationMs = at - row.at
+      if (Array.isArray(row.questions)) paintQuestionResult(row, data)
       calls.delete(callId)
       continue
     }

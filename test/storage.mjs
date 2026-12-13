@@ -159,7 +159,8 @@ assert.deepEqual(parseServiceSettings({ ...baseSettings, cpuMode: true }), { ...
 assert.throws(() => parseServiceSettings({ ...baseSettings, cpuMode: 'yes' }), /cpuMode/)
 
 // Domain v1 still declares the retired named-workflow table. Open must accept
-// a historical row; the store itself never reads or writes that table.
+// a historical row. Opening and writing the live tables does not read it.
+// Only legacyWorkflows and legacyWorkflow read it, and they never write.
 assert.equal(WORKFLOW_DOMAIN.version, 1)
 assert.equal(WORKFLOW_DOMAIN.compatibleVersions, undefined)
 const historicalWorkflow = namedWorkflow('kept')
@@ -176,6 +177,32 @@ assert.equal(WORKFLOW_DOMAIN.tables.workflows.valueSchema.parse(historicalWorkfl
   await store.saveDeskSession('s')
   assert.equal(facility.observed.includes('workflows'), false)
   assert.equal(facility.tables.workflows.get('kept'), historicalWorkflow)
+  await store.close()
+}
+
+{
+  // Explicit reads see historical rows and leave them untouched. Before the
+  // domain opens there is nothing to list: slots are not buffered in memory.
+  const older = namedWorkflow('older', 1)
+  const newer = namedWorkflow('newer', 5)
+  const tied = namedWorkflow('aaa', 5)
+  const workflows = new Map([
+    ['older', older],
+    ['newer', newer],
+    ['aaa', tied],
+  ])
+  const late = lateContext()
+  const store = createWorkflowStore(late.ctx, warningsOf().logger, () => {})
+  assert.deepEqual(await store.legacyWorkflows(), [])
+  assert.equal(await store.legacyWorkflow('newer'), null)
+  const facility = createFacility({ workflows })
+  late.mount(facility)
+  await until(() => store.backend === 'storage')
+  assert.deepEqual((await store.legacyWorkflows()).map(record => record.name), ['aaa', 'newer', 'older'])
+  assert.equal(await store.legacyWorkflow('newer'), newer)
+  assert.equal(await store.legacyWorkflow('missing'), null)
+  assert.equal(facility.puts.some(([table]) => table === 'workflows'), false)
+  assert.equal(facility.tables.workflows.get('newer'), newer)
   await store.close()
 }
 

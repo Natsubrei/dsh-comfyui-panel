@@ -6,8 +6,9 @@
  * Named workflows now live only in ComfyUI's own files. The `workflows` table
  * stays in this domain v1 spec so an existing unit still opens: the JSON
  * backend republishes only declared tables, and dropping the table would omit
- * historical rows on the next write. This module does not read, write,
- * migrate, or delete those rows.
+ * historical rows on the next write. Open does not scan that table.
+ * `legacyWorkflows` and `legacyWorkflow` are the only readers. Nothing in this
+ * module writes, migrates, or deletes those rows.
  *
  * A profile-installed bundle has no package dependencies, so the domain spec
  * is a plain object rather than a `defineDomain()` result. The storage layer
@@ -612,6 +613,34 @@ export function createWorkflowStore(ctx, logger, onRestore) {
       }
       await domain.table(SETTINGS_TABLE).put(SETTINGS_KEY, record)
       pendingSettings = null
+    },
+    /**
+     * Historical named workflows, newest first.
+     * Reads the table and does not write, delete, or migrate it.
+     * An unopened domain is empty rather than a memory copy: these rows were never buffered.
+     * @returns {Promise<object[]>} the stored records.
+     */
+    async legacyWorkflows() {
+      await gate()
+      if (domain === null) return []
+      const found = []
+      for (const [, record] of domain.table(WORKFLOWS_TABLE).entries()) {
+        if (record !== null && typeof record === 'object') found.push(record)
+      }
+      found.sort((left, right) => (Number(right.updatedAt) || 0) - (Number(left.updatedAt) || 0)
+        || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
+      return found
+    },
+    /**
+     * One historical named workflow, addressed by the slot name that was its key.
+     * Reads the table and does not write it.
+     * @param {string} name - the stored slot name.
+     * @returns {Promise<object | null>} the stored record, or null when the domain is closed or the slot is absent.
+     */
+    async legacyWorkflow(name) {
+      await gate()
+      if (domain === null) return null
+      return domain.table(WORKFLOWS_TABLE).get(name) ?? null
     },
     /**
      * Remember the first owning session, including while its write is pending.
