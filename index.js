@@ -118,6 +118,7 @@ export function apply(ctx, rawConfig = {}) {
     fetchJson, fetchBytes, clientId, ctx,
     json, delay, clamp,
     sessionDirectory,
+    objectInfoCache,
   })
   wakeRun = execution.wakeRun
   const {

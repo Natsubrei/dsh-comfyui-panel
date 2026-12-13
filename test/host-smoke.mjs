@@ -345,9 +345,20 @@ const upstream = http.createServer((req, res) => {
     res.end(JSON.stringify({
       KSampler: {
         category: 'sampling',
-        input: { required: { model: ['MODEL', {}], seed: ['INT', {}], steps: ['INT', {}] } },
+        input: {
+          required: {
+            model: ['MODEL', {}],
+            seed: ['INT', { min: 0, max: 0xffffffff }],
+            steps: ['INT', { min: 1, max: 10000 }],
+            cfg: ['FLOAT', { min: 0, max: 100 }],
+            sampler_name: [['euler', 'heun', 'dpmpp_2m'], {}],
+          },
+        },
         output: ['LATENT'],
         output_name: ['LATENT'],
+      },
+      CLIPTextEncode: {
+        input: { required: { text: ['STRING', { multiline: true }], clip: ['CLIP', {}] } },
       },
     }))
     return
@@ -1044,6 +1055,17 @@ assert.equal(storage.state.run_owners.get(run.prompt_id)?.sessionId, 's1', 'an a
   assert.equal(invalid.ok, false)
   assert.equal(invalid.code, 'INVALID_OVERRIDES')
   assert.equal(queuedBodies.length, beforeQueue)
+
+  const badSchema = parse(await scope.tools.get('comfyui_run').execute({
+    overrides: { 12: { steps: 'abc', cfg: -100, seed: 1.5, sampler_name: 'not_a_sampler' } },
+  }, execOf(sessionId)))
+  assert.equal(badSchema.ok, false)
+  assert.equal(badSchema.code, 'INVALID_OVERRIDES')
+  assert.ok(badSchema.errors.some(item => item.field === 'steps'))
+  assert.ok(badSchema.errors.some(item => item.field === 'cfg'))
+  assert.ok(badSchema.errors.some(item => item.field === 'seed'))
+  assert.ok(badSchema.errors.some(item => item.field === 'sampler_name'))
+  assert.equal(queuedBodies.length, beforeQueue, 'schema-invalid overrides must not POST /prompt')
 
   promptIdToReturn = 'p-override'
   const overridden = parse(await scope.tools.get('comfyui_run').execute({

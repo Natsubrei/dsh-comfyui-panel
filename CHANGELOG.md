@@ -39,6 +39,7 @@ the version bump.
 
 ### Fixed
 
+- `comfyui_run` temporary `overrides` use `/object_info` when available to check INT/FLOAT ranges and COMBO choices (for example steps, cfg, seed, sampler_name, checkpoint). Missing or incomplete node definitions still allow the previous scalar-only checks so a cache miss does not reject every override. Illegal values keep returning `INVALID_OVERRIDES` with per-field reasons.
 - Unresolved `/prompt` intents stay in a bounded in-memory map (TTL 15 minutes, cap 32) so `comfyui_progress` can look them up by `submissionId`. Only lost responses that stay unknown are stored, so successful queue requests do not consume the cap. A recovered submissionId keeps its promptId for the same TTL and returns `recovered` again without re-claiming; agent dispose does not clear these intents because clear/compaction reuse the session id. The `submission_unknown` action text tells the model to pass `submissionId`.
 - Lost `/prompt` recovery matches `extra_data.dsh_submission_id` exactly. The Host stamps that id on every queue request; a missing field stays `submission_unknown` instead of claiming a same-session prompt by create time.
 
