@@ -16,6 +16,7 @@ const LAYERS = [
     'test/desk.mjs',
     'test/service-plan.mjs',
     'test/projection.mjs',
+    'test/submission-unknown.mjs',
   ]],
   ['module', [
     'test/commands.mjs',

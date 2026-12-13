@@ -1339,7 +1339,19 @@
   }
 
   // client/bridge/sync.js
-  function createSync({ sessionId, editor, post, now, onPost, bridgeError, allow }) {
+  function createSync({
+    sessionId,
+    editor,
+    post,
+    now,
+    onPost,
+    bridgeError,
+    allow,
+    debounceMs = 400,
+    snapshotRetries = 3,
+    setTimer = (fn, ms) => setTimeout(fn, ms),
+    clearTimer = (handle) => clearTimeout(handle)
+  }) {
     let revision = 0;
     let pushSeq = 0;
     let lastJson = "";
@@ -1354,6 +1366,8 @@
     let lastAt = 0;
     let generation = 0;
     let latest = Promise.resolve({ posted: false });
+    let debounceHandle = null;
+    let debounceWait = null;
     function snapshot() {
       return { revision, name: displayName, nodes: lastNodes, links: lastLinks, tabs: lastTabs, at: lastAt };
     }
@@ -1366,10 +1380,116 @@
     function adopt(name) {
       lastEditorName = name;
     }
+    function normalizeWorkflow(workflow) {
+      if (workflow?.extra !== null && typeof workflow?.extra === "object" && !Array.isArray(workflow.extra)) {
+        delete workflow.extra.ds;
+        if (Object.keys(workflow.extra).length === 0) delete workflow.extra;
+      }
+      return workflow;
+    }
+    async function captureConsistent(view) {
+      const attempts = Math.max(1, snapshotRetries);
+      let last = null;
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        const tabBefore = typeof view.activeTabId === "function" ? view.activeTabId() : null;
+        const workflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
+        const sigBefore = JSON.stringify(workflow);
+        const selection = view.selection();
+        const editorName = view.name();
+        const tabs = view.tabs();
+        const tabsJson = JSON.stringify(tabs);
+        const clientId = view.clientId();
+        let semantic = null;
+        try {
+          semantic = view.project();
+        } catch {
+        }
+        let prompt = null;
+        try {
+          const converted = await view.toPrompt();
+          prompt = converted?.output ?? null;
+        } catch {
+        }
+        const tabAfter = typeof view.activeTabId === "function" ? view.activeTabId() : null;
+        const afterWorkflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
+        const sigAfter = JSON.stringify(afterWorkflow);
+        const json = `${sigBefore}|${selection.join(",")}`;
+        last = { workflow, prompt, selection, editorName, tabs, clientId, semantic, json, tabsJson, attempts: attempt + 1 };
+        if (tabBefore === tabAfter && sigBefore === sigAfter) return last;
+      }
+      return last;
+    }
+    function clearDebounce() {
+      if (debounceHandle !== null) {
+        clearTimer(debounceHandle);
+        debounceHandle = null;
+      }
+    }
+    function hasPendingChange() {
+      const view = editor();
+      if (view === null || view === void 0) return false;
+      const graph = view.graph();
+      if (graph === null || graph === void 0 || typeof graph.serialize !== "function") return false;
+      const clientId = view.clientId();
+      if (clientId !== lastClientId) return true;
+      const workflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
+      const selection = view.selection();
+      const json = `${JSON.stringify(workflow)}|${selection.join(",")}`;
+      const editorName = view.name();
+      const tabsJson = JSON.stringify(view.tabs());
+      const firstSync = lastEditorName === void 0;
+      const renamed = firstSync ? editorName !== null : lastEditorName !== editorName;
+      return json !== lastJson || renamed || tabsJson !== lastTabsJson;
+    }
     async function push(force = false) {
       if (sessionId === void 0 || sessionId === null) return { posted: false, ...snapshot() };
       if (allow?.() === false) return { posted: false, held: true, ...snapshot() };
-      return pushOnce(force);
+      if (force || debounceMs <= 0) {
+        clearDebounce();
+        if (debounceWait !== null) {
+          const waiter = debounceWait;
+          debounceWait = null;
+          const run = pushOnce(force);
+          run.then(waiter.resolve, waiter.reject);
+          return run;
+        }
+        return pushOnce(force);
+      }
+      if (!hasPendingChange()) return { posted: false, ...snapshot() };
+      return scheduleDebounced();
+    }
+    function scheduleDebounced() {
+      if (debounceWait !== null) {
+        clearDebounce();
+        debounceHandle = setTimer(() => {
+          void fireDebounce();
+        }, debounceMs);
+        return debounceWait.promise;
+      }
+      let resolve = () => {
+      };
+      let reject = () => {
+      };
+      const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      debounceWait = { promise, resolve, reject };
+      debounceHandle = setTimer(() => {
+        void fireDebounce();
+      }, debounceMs);
+      return promise;
+    }
+    async function fireDebounce() {
+      debounceHandle = null;
+      const waiter = debounceWait;
+      debounceWait = null;
+      if (waiter === null) return;
+      try {
+        waiter.resolve(await pushOnce(false));
+      } catch (error) {
+        waiter.reject(error);
+      }
     }
     async function pushOnce(force) {
       const view = editor();
@@ -1383,19 +1503,15 @@
         lastClientId = clientId;
         force = true;
       }
-      const workflow = JSON.parse(JSON.stringify(view.serialize()));
-      if (workflow.extra !== null && typeof workflow.extra === "object") {
-        delete workflow.extra.ds;
-        if (Object.keys(workflow.extra).length === 0) delete workflow.extra;
-      }
-      const selection = view.selection();
-      const json = `${JSON.stringify(workflow)}|${selection.join(",")}`;
-      const editorName = view.name();
-      const tabs = view.tabs();
-      const tabsJson = JSON.stringify(tabs);
+      const workflowPeek = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
+      const selectionPeek = view.selection();
+      const jsonPeek = `${JSON.stringify(workflowPeek)}|${selectionPeek.join(",")}`;
+      const editorNamePeek = view.name();
+      const tabsPeek = view.tabs();
+      const tabsJsonPeek = JSON.stringify(tabsPeek);
       const firstSync = lastEditorName === void 0;
-      const renamed = firstSync ? editorName !== null : lastEditorName !== editorName;
-      if (!force && json === lastJson && !renamed && tabsJson === lastTabsJson) {
+      const renamedPeek = firstSync ? editorNamePeek !== null : lastEditorName !== editorNamePeek;
+      if (!force && jsonPeek === lastJson && !renamedPeek && tabsJsonPeek === lastTabsJson) {
         return { posted: false, ...snapshot() };
       }
       const started = ++generation;
@@ -1414,16 +1530,12 @@
       void send().then(finish, fail);
       return run;
       async function send() {
-        let semantic = null;
-        try {
-          semantic = view.project();
-        } catch {
-        }
-        let prompt = null;
-        try {
-          const converted = await view.toPrompt();
-          prompt = converted?.output ?? null;
-        } catch {
+        const captured = await captureConsistent(view);
+        let { workflow, prompt, selection, editorName, tabs, clientId: capturedClientId, semantic, json, tabsJson } = captured;
+        if (capturedClientId !== lastClientId) lastClientId = capturedClientId;
+        const renamed = lastEditorName === void 0 ? editorName !== null : lastEditorName !== editorName;
+        if (!force && json === lastJson && !renamed && tabsJson === lastTabsJson) {
+          return { posted: false, ...snapshot() };
         }
         if (started !== generation) return latestView();
         lastJson = json;
@@ -1439,16 +1551,10 @@
             prompt,
             semantic,
             revision,
-            clientId,
-            // The file the editor has open, on every push: the Host drops a name
-            // that no longer describes the canvas, and a quiet re-sync would
-            // otherwise leave the old one attached.
+            clientId: capturedClientId,
             file: editorName,
             pushedAt,
             tabs,
-            // A canvas without a file reports only that. `file: null` is what
-            // tells the Host to drop a name that came from a file, while a name a
-            // workflow tool gave the canvas survives a temporary tab.
             ...renamed && editorName !== null ? { name: editorName } : {}
           });
           const savedRevision = Number.isSafeInteger(saved?.revision) ? saved.revision : null;
@@ -1474,7 +1580,8 @@
             links,
             tabs: lastTabs,
             at: lastAt,
-            adoptName: hostRenamed && hostName !== null && hostName !== editorName ? hostName : null
+            adoptName: hostRenamed && hostName !== null && hostName !== editorName ? hostName : null,
+            snapshotAttempts: captured.attempts
           };
         } catch (error) {
           if (started !== generation) return latestView();
