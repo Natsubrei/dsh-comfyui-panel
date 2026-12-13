@@ -1,0 +1,5 @@
+#!/bin/sh
+# Reject a commit message that does not follow Conventional Commits 1.0.0.
+# Merge commits, git revert subjects, and fixup!/squash!/amend! subjects pass.
+# Enable the hooks of this repository with: git config core.hooksPath .githooks
+exec node "$(git rev-parse --show-toplevel)/scripts/commit-message.mjs" --file "$1"
