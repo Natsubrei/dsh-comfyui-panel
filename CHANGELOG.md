@@ -11,6 +11,8 @@ the version bump.
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-14
+
 ### Changed
 - The install guide now defers the Node.js requirement to the `engines.node` range declared by the installed DSH instead of naming a fixed version, because that range changes between DSH releases.
 
@@ -892,7 +894,8 @@ the version bump.
 - First working panel: `/comfyui` HTTP + WebSocket proxy, same-origin iframe,
   workflow and event bridges, run tools, and hashed asset caching.
 
-[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.14.0...v0.15.0
