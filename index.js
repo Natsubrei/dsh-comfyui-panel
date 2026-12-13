@@ -3215,6 +3215,9 @@ function redactUpstreamHeaders(headers, options = {}) {
     delete out.authorization
     delete out.Authorization
   }
+  // Hop-by-hop: a proxy credential is for the proxy, not for ComfyUI.
+  delete out['proxy-authorization']
+  delete out['Proxy-Authorization']
   return out
 }
 
@@ -3235,6 +3238,7 @@ export function redactRawHeaderPairs(rawHeaders, options = {}) {
     const lower = name.toLowerCase()
     if (lower === 'host' || lower === 'origin' || lower === 'referer') continue
     if (lower === 'authorization' && options.forwardAuthorization !== true) continue
+    if (lower === 'proxy-authorization') continue
     if (lower === 'cookie') {
       const next = redactCookieHeader(value)
       if (next.length === 0) continue

@@ -490,6 +490,11 @@ assert.deepEqual(
   ['Authorization', 'Bearer keep', 'X-Trace', '1'],
   'forwardAuthorization keeps Authorization',
 )
+assert.deepEqual(
+  redactRawHeaderPairs(['Proxy-Authorization', 'Basic proxy-secret', 'X-Trace', '1'], { forwardAuthorization: true }),
+  ['X-Trace', '1'],
+  'Proxy-Authorization is never forwarded',
+)
 
 upstreamAuthorizations.length = 0
 const authStripped = await fetch(`http://127.0.0.1:${PROXY_PORT}/comfyui/`, {

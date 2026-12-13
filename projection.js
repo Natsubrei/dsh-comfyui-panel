@@ -418,7 +418,9 @@ export function queryProjection(semantic, workflow = null, query = {}) {
       if (Array.isArray(node.widgetsValues)) {
         out.widgetsValues = projectValue(node.widgetsValues, 0, valueOptions)
       }
-      if (named !== null && (Object.keys(named).length > 0 || !Array.isArray(node.widgetsValues))) {
+      // Keep an empty widgets map when the projection had one, so a default
+      // read without filters stays the same shape as before precise query.
+      if (named !== null) {
         out.widgets = projectValue(named, 0, valueOptions)
       }
       if (fullWidgets) {
@@ -445,13 +447,16 @@ export function queryProjection(semantic, workflow = null, query = {}) {
 
 /** @param {unknown} value */
 function parseIdSet(value) {
-  if (!Array.isArray(value) || value.length === 0) return null
+  if (value === undefined || value === null) return null
+  // A provided nodeIds list is a filter even when every entry is unusable.
+  // Treating that as "no filter" would return the whole graph.
+  if (!Array.isArray(value)) return new Set()
   const ids = new Set()
   for (const entry of value) {
     const id = coerceId(entry)
     if (id !== null) ids.add(id)
   }
-  return ids.size > 0 ? ids : null
+  return ids
 }
 
 /** @param {unknown} value */

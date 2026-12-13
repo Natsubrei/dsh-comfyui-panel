@@ -144,7 +144,24 @@ const workflow = {
     selection: [],
   }, null, {})
   assert.deepEqual(legacy.nodes[0].widgetsValues, [1, 'fixed'])
-  assert.equal('widgets' in legacy.nodes[0], false)
+  assert.deepEqual(legacy.nodes[0].widgets, {}, 'a default read keeps the empty widgets map from the workflow projection')
 }
+
+{
+  const semantic = {
+    nodes: [
+      { id: 1, type: 'EmptyImage', widgets: { width: 512 }, inputs: {} },
+      { id: 2, type: 'SaveImage', widgets: {}, inputs: {} },
+    ],
+    linkCount: 0,
+    selection: [],
+  }
+  const invalid = queryProjection(semantic, null, { nodeIds: ['nope'] })
+  assert.equal(invalid.matched, 0, 'an unusable nodeIds filter must not fall back to the whole graph')
+  assert.deepEqual(invalid.nodes, [])
+  const missing = queryProjection(semantic, null, { nodeIds: [99] })
+  assert.equal(missing.matched, 0)
+}
+
 
 console.log('projection query test passed')
