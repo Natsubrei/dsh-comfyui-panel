@@ -3,6 +3,7 @@
  */
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { listRunOutputs } from './outputs.js'
 import { RunOwnerNotDurable } from './storage.js'
 import { submissionOrder } from './session-store.js'
@@ -69,6 +70,91 @@ export function applySeedControls(workflow, prompt, random = Math.random, cursor
     seeds[id] = { field, value }
   }
   return { prompt: next, seeds }
+}
+
+
+/**
+ * Scan a ComfyUI `/queue` body for a prompt tagged with this session.
+ * Used when the `/prompt` response is lost and we must not resubmit blindly.
+ * @param {any} data - queue JSON.
+ * @param {string} sessionId
+ * @returns {string[]} matching prompt ids (running then pending order).
+ */
+export function findSessionPromptsInQueue(data, sessionId, submittedAt) {
+  if (!isObject(data) || !Array.isArray(data.queue_running) || !Array.isArray(data.queue_pending)) return []
+  if (typeof sessionId !== 'string' || sessionId.length === 0) return []
+  return [
+    ...sessionPromptsFromItems(data.queue_running, sessionId, submittedAt),
+    ...sessionPromptsFromItems(data.queue_pending, sessionId, submittedAt),
+  ]
+}
+
+/**
+ * Session-tagged prompts in a ComfyUI `/history` body. A lost `/prompt`
+ * response can finish before the queue is read, so history is checked too.
+ * @param {any} data - history JSON, keyed by prompt id.
+ * @param {string} sessionId
+ * @param {number} [submittedAt] - host time of this submission. Older entries are ignored.
+ * @returns {string[]}
+ */
+export function findSessionPromptsInHistory(data, sessionId, submittedAt) {
+  if (!isObject(data) || typeof sessionId !== 'string' || sessionId.length === 0) return []
+  /** @type {any[]} */
+  const items = []
+  for (const [promptId, entry] of Object.entries(data)) {
+    if (!isObject(entry) || !Array.isArray(entry.prompt)) continue
+    const item = entry.prompt.slice()
+    if (typeof item[1] !== 'string' || item[1].length === 0) item[1] = promptId
+    items.push(item)
+  }
+  return sessionPromptsFromItems(items, sessionId, submittedAt)
+}
+
+/**
+ * @param {any[]} list
+ * @param {string} sessionId
+ * @param {number} [submittedAt]
+ * @returns {string[]}
+ */
+function sessionPromptsFromItems(list, sessionId, submittedAt) {
+  /** @type {string[]} */
+  const ids = []
+  for (const item of list) {
+    if (!Array.isArray(item) || item.length < 4) continue
+    const promptId = item[1]
+    const extra = item[3]
+    if (typeof promptId !== 'string' || promptId.length === 0) continue
+    if (!isObject(extra)) continue
+    if (extra.dsh_session_id !== sessionId) continue
+    if (typeof submittedAt === 'number' && Number.isFinite(submittedAt)) {
+      const created = extra.create_time
+      // A missing stamp cannot prove this prompt is the lost submission.
+      if (typeof created !== 'number' || !Number.isFinite(created)) continue
+      // Allow a small clock skew between the Host and ComfyUI.
+      if (created < submittedAt - 2000) continue
+    }
+    ids.push(promptId)
+  }
+  return ids
+}
+
+/**
+ * Result body when `/prompt` may have been accepted but the response was lost.
+ * @param {string} submissionId
+ * @param {Record<string, unknown>} [extra]
+ */
+/**
+ * @param {string} submissionId
+ * @param {Record<string, unknown>} [extra]
+ * @returns {{ status: 'submission_unknown', submissionId: string, retryable: false } & Record<string, unknown>}
+ */
+export function submissionUnknownBody(submissionId, extra = {}) {
+  return {
+    status: 'submission_unknown',
+    submissionId,
+    retryable: false,
+    ...extra,
+  }
 }
 
 const PANEL_PREFIX = '/comfyui'
@@ -170,6 +256,10 @@ export function createExecution(deps) {
     json, delay, clamp,
     sessionDirectory,
   } = deps
+
+  /** In-memory intents for `/prompt` calls whose response may have been lost. Not persisted. */
+  /** @type {Map<string, { sessionId: string, at: number, revision: number }>} */
+  const pendingSubmissions = new Map()
 
   async function rememberSubmission(sessionId, promptId, order, ticket) {
     const stamped = sessionStore.noteSubmission(sessionId, promptId, order, ticket)
@@ -343,6 +433,40 @@ export function createExecution(deps) {
     return { text: JSON.stringify(body, null, 2) }
   }
 
+  /**
+   * After a lost `/prompt` response, look for a queue entry this session tagged.
+   * @returns {Promise<{ text: string } | null>} a normal queued result when recovered, else null.
+   */
+  async function recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state) {
+    const queue = await fetchJson('/queue', 2500).catch(() => null)
+    const queued = queue?.ok === true ? findSessionPromptsInQueue(queue.data, sessionId, submittedAt) : []
+    const history = await fetchJson('/history', 2500).catch(() => null)
+    const finished = history?.ok === true ? findSessionPromptsInHistory(history.data, sessionId, submittedAt) : []
+    const matches = [...new Set([...queued, ...finished])]
+    // Never claim a prompt this session already tracks. That would attach the
+    // lost submission to an earlier run that is still visible.
+    const fresh = matches.filter(id => sessionStore.runFor(sessionId, id) === null)
+    const promptId = fresh.length === 1 ? fresh[0] : null
+    if (promptId === null) return null
+    pendingSubmissions.delete(submissionId)
+    const claim = await claimRun(sessionId, promptId)
+    if (claim === 'conflict') return null
+    const remembered = await rememberSubmission(sessionId, promptId, { at: submittedAt, number: null }, ticket)
+    return {
+      text: JSON.stringify({
+        prompt_id: promptId,
+        queued: true,
+        recovered: true,
+        submissionId,
+        sessionId,
+        revision: state.revision,
+        seeds,
+        ...(!remembered ? { durable: false } : {}),
+        ...(claim === 'undurable' ? { durable: false } : {}),
+      }, null, 2),
+    }
+  }
+
   function runTool(sessionId) {
     return {
       name: 'comfyui_run',
@@ -368,25 +492,47 @@ export function createExecution(deps) {
         const { prompt, seeds } = applySeedControls(state.workflow, state.prompt, Math.random, cursor)
         const submittedAt = Date.now()
         const ticket = sessionStore.beginSubmission()
-        const response = await fetchJson('/prompt', 15000, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            prompt,
-            // Queue as the panel's socket when it reported one: ComfyUI sends
-            // execution events only to that client, and without it the run
-            // never appears in the queue, preview, or history of the UI.
-            client_id: state.clientId ?? clientId,
-            extra_data: {
-              dsh_session_id: sessionId,
-              dsh_workflow_revision: state.revision,
-              // SaveImage writes each extra_pnginfo key as a PNG text chunk, so
-              // the UI workflow travels with the image and a PNG dragged back
-              // into ComfyUI restores it. The API prompt is not attached.
-              extra_pnginfo: { workflow: state.workflow },
-            },
-          }),
-        })
+        const submissionId = randomUUID()
+        pendingSubmissions.set(submissionId, { sessionId, at: submittedAt, revision: state.revision })
+        /** @type {{ ok: boolean, status: number, data: any, error?: string } | null} */
+        let response = null
+        try {
+          response = await fetchJson('/prompt', 15000, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              prompt,
+              // Queue as the panel's socket when it reported one: ComfyUI sends
+              // execution events only to that client, and without it the run
+              // never appears in the queue, preview, or history of the UI.
+              client_id: state.clientId ?? clientId,
+              extra_data: {
+                dsh_session_id: sessionId,
+                dsh_workflow_revision: state.revision,
+                // SaveImage writes each extra_pnginfo key as a PNG text chunk, so
+                // the UI workflow travels with the image and a PNG dragged back
+                // into ComfyUI restores it. The API prompt is not attached.
+                extra_pnginfo: { workflow: state.workflow },
+              },
+            }),
+          })
+        } catch (error) {
+          // Transport lost the response: ComfyUI may already have the prompt.
+          // Query the queue once; never resubmit from this failure path.
+          const recovered = await recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state)
+          if (recovered !== null) return recovered
+          const detail = error instanceof Error ? error.message : String(error)
+          return {
+            text: JSON.stringify(submissionUnknownBody(submissionId, {
+              sessionId,
+              revision: state.revision,
+              seeds,
+              error: detail,
+              action: 'Call comfyui_progress before queuing again. Do not resubmit this graph until the unknown submission is resolved.',
+            }), null, 2),
+          }
+        }
+        pendingSubmissions.delete(submissionId)
         if (response.ok !== true) {
           throw new Error(`ComfyUI rejected the prompt (HTTP ${response.status}): ${JSON.stringify(response.data)}`)
         }

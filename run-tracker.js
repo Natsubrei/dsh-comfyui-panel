@@ -13,6 +13,9 @@ export const TERMINAL_RUN_STATUSES = new Set([...SETTLED_RUN_STATUSES, 'lost'])
 /** One queue or history read. */
 const PROBE_TIMEOUT_MS = 2500
 
+/** Soft reuse window for concurrent `/queue` probes. Cancel verification bypasses it. */
+const QUEUE_CACHE_MS = 400
+
 /**
  * @typedef {object} RunRecord
  * @property {string} promptId
@@ -43,6 +46,7 @@ const PROBE_TIMEOUT_MS = 2500
  * @property {(path: string, timeoutMs: number) => Promise<{ ok: boolean, status: number, data: any, error?: string }>} fetchJson - one read of the ComfyUI upstream.
  * @property {number} [intervalMs] - delay between polls (default 2000).
  * @property {number} [maxMs] - how long probes can go without confirming a prompt (default 30 minutes).
+ * @property {number} [queueCacheMs] - soft reuse window for shared `/queue` reads (default 400). Cancel verification bypasses it.
  * @property {() => number} [now] - clock, injectable for tests.
  * @property {(fn: () => void, ms: number) => any} [setTimer] - timer, injectable for tests.
  * @property {(handle: any) => void} [clearTimer] - timer cancellation, injectable for tests.
@@ -69,6 +73,7 @@ export function createRunTracker(options) {
     fetchJson,
     intervalMs = 2000,
     maxMs = 30 * 60 * 1000,
+    queueCacheMs = QUEUE_CACHE_MS,
     now = () => Date.now(),
     setTimer = (fn, ms) => setTimeout(fn, ms),
     clearTimer = handle => clearTimeout(handle),
@@ -79,6 +84,11 @@ export function createRunTracker(options) {
   /** @type {Map<string, RunEntry>} */
   const entries = new Map()
   let stopped = false
+  /** @type {Promise<{ ok: boolean, status: number, data: any, error?: string }> | null} */
+  let queueInflight = null
+  let queueSeq = 0
+  /** @type {{ at: number, result: { ok: boolean, status: number, data: any, error?: string } } | null} */
+  let queueCached = null
 
   /**
    * @param {string} sessionId - the session that queued the prompt.
@@ -206,7 +216,8 @@ export function createRunTracker(options) {
     if (stopped || (manual ? SETTLED_RUN_STATUSES : TERMINAL_RUN_STATUSES).has(record.status)) return
     const at = now()
     record.updatedAt = at
-    const queue = await read('/queue')
+    // Explicit refresh and cancel verification must see the live queue, not a soft cache.
+    const queue = await readQueue({ fresh: manual || typeof confirmDeletion === 'function' })
     if (stopped) return
     if (queue.ok !== true || !isQueue(queue.data)) {
       unconfirmed(entry, queue.error ?? (queue.ok ? 'Invalid ComfyUI queue' : `HTTP ${queue.status}`))
@@ -301,6 +312,30 @@ export function createRunTracker(options) {
     } catch {
       // A listener must not stop the poll loop.
     }
+  }
+
+  /**
+   * Shared `/queue` read: one in-flight promise plus a short cache so concurrent
+   * watches do not stampede ComfyUI. Pass `fresh: true` to bypass both (cancel).
+   * @param {{ fresh?: boolean }} [options]
+   * @returns {Promise<{ ok: boolean, status: number, data: any, error?: string }>}
+   */
+  async function readQueue(options = {}) {
+    const fresh = options.fresh === true
+    const at = now()
+    if (!fresh && queueCached !== null && at - queueCached.at < queueCacheMs) {
+      return queueCached.result
+    }
+    if (!fresh && queueInflight !== null) return queueInflight
+    const seq = ++queueSeq
+    const pending = read('/queue').then(result => {
+      // A slower earlier read must not replace a newer fresh read.
+      if (seq === queueSeq) queueCached = { at: now(), result }
+      if (queueInflight === pending) queueInflight = null
+      return result
+    })
+    if (!fresh) queueInflight = pending
+    return pending
   }
 
   /**

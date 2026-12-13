@@ -86,6 +86,7 @@ function scripted(steps) {
     },
   ])
   const tracker = createRunTracker({
+    queueCacheMs: 0,
     fetchJson: script.fetchJson,
     now: clock.now,
     setTimer: clock.setTimer,
@@ -148,6 +149,7 @@ function scripted(steps) {
     { ok: true, status: 200, data: { queue_running: [[2, 'p2', {}, {}, []]], queue_pending: [] } },
   ])
   const tracker = createRunTracker({
+    queueCacheMs: 0,
     fetchJson: script.fetchJson,
     now: clock.now,
     setTimer: clock.setTimer,
@@ -175,6 +177,7 @@ function scripted(steps) {
     { ok: true, status: 200, data: { queue_running: [], queue_pending: [[1, 'p-live', {}, {}, []]] } },
   ])
   const tracker = createRunTracker({
+    queueCacheMs: 0,
     fetchJson: script.fetchJson,
     now: clock.now,
     setTimer: clock.setTimer,
@@ -209,6 +212,7 @@ function scripted(steps) {
     },
   ])
   const tracker = createRunTracker({
+    queueCacheMs: 0,
     fetchJson: script.fetchJson,
     now: clock.now,
     setTimer: clock.setTimer,
@@ -248,6 +252,7 @@ function scripted(steps) {
     emptyQueue, { ok: true, status: 200, data: { p5: { status: { status_str: 'success' }, outputs: {} } } },
   ])
   const tracker = createRunTracker({
+    queueCacheMs: 0,
     fetchJson: script.fetchJson,
     intervalMs: 100,
     maxMs: 5000,
@@ -304,6 +309,7 @@ function scripted(steps) {
   const clock = createClock()
   const script = scripted([])
   const tracker = createRunTracker({
+    queueCacheMs: 0,
     fetchJson: script.fetchJson,
     now: clock.now,
     setTimer: clock.setTimer,
@@ -337,6 +343,7 @@ function scripted(steps) {
     },
   ])
   const tracker = createRunTracker({
+    queueCacheMs: 0,
     fetchJson: script.fetchJson,
     now: clock.now,
     setTimer: clock.setTimer,
@@ -400,6 +407,7 @@ function scripted(steps) {
     { ok: true, status: 200, data: {} },
   ])
   const tracker = createRunTracker({
+    queueCacheMs: 0,
     fetchJson: script.fetchJson,
     now: clock.now,
     setTimer: clock.setTimer,
@@ -439,6 +447,7 @@ function scripted(steps) {
     { ok: true, status: 200, data: { queue_running: [[1, 'p-stay', {}, {}, []]], queue_pending: [] } },
   ])
   const tracker = createRunTracker({
+    queueCacheMs: 0,
     fetchJson: script.fetchJson,
     now: clock.now,
     setTimer: clock.setTimer,
@@ -453,5 +462,77 @@ function scripted(steps) {
   assert.equal(script.remaining(), 1, 'a settled cancellation is not polled again')
   tracker.stop()
 }
+
+
+// Shared /queue cache: overlapping non-manual probes share one in-flight read;
+// a later timer inside the soft window reuses it; manual refresh bypasses.
+{
+  const clock = createClock()
+  let queueReads = 0
+  /** @type {((value?: void) => void) | null} */
+  let releaseQueue = null
+  const queueBody = {
+    ok: true,
+    status: 200,
+    data: {
+      queue_running: [],
+      queue_pending: [
+        [1, 'p1', {}, { dsh_session_id: 's1' }, []],
+        [2, 'p2', {}, { dsh_session_id: 's2' }, []],
+      ],
+    },
+  }
+  const tracker = createRunTracker({
+    fetchJson: async path => {
+      if (path === '/queue') {
+        queueReads += 1
+        await new Promise(resolve => { releaseQueue = resolve })
+        return queueBody
+      }
+      return { ok: true, status: 200, data: {} }
+    },
+    queueCacheMs: 400,
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+  })
+  tracker.watch('s1', 'p1')
+  tracker.watch('s2', 'p2')
+  assert.equal(clock.pending(), 2)
+  // Start both timer callbacks without awaiting so their /queue reads overlap.
+  const t1 = clock.timers.shift()
+  const t2 = clock.timers.shift()
+  t1.fn()
+  t2.fn()
+  await flush()
+  assert.equal(queueReads, 1, 'overlapping timer probes share one in-flight /queue')
+  releaseQueue()
+  await flush()
+  await flush()
+  clock.advance(100)
+  // Schedule another automatic poll for p1 by restoring a timer via refresh? 
+  // Instead watch already finished first probe and scheduled next - check pending.
+  // After probe completes, schedule() sets a new timer.
+  assert.ok(clock.pending() >= 1, 'polls reschedule after the shared read')
+  const beforeCached = queueReads
+  const cached = clock.fire()
+  await flush()
+  assert.equal(queueReads, beforeCached, 'soft cache serves a timer probe inside the window')
+  await cached
+  clock.advance(500)
+  const expired = clock.fire()
+  await flush()
+  assert.equal(queueReads, beforeCached + 1, 'cache expires after queueCacheMs for timer probes')
+  releaseQueue()
+  await expired
+  const beforeManual = queueReads
+  const manual = tracker.refresh('p1')
+  await flush()
+  assert.equal(queueReads, beforeManual + 1, 'manual refresh bypasses the soft cache')
+  releaseQueue()
+  await manual
+  tracker.stop()
+}
+
 
 console.log('run tracker test passed')

@@ -7,6 +7,15 @@
  * adoption and React state updates. Everything but the transport and the
  * rendering lives here, so the same decisions run against a fake editor
  * and a fake `post` in test/client-ops.mjs.
+ *
+ * Snapshot consistency: before and after capturing the UI workflow and the
+ * API prompt, the active tab and normalized workflow are compared. A change
+ * mid-capture retries a limited number of times so the posted UI graph and
+ * prompt are less likely to come from different editor states.
+ *
+ * Mixed sync: forced pushes (AI edit, tab switch, live read, 30s full sync)
+ * run immediately. Ordinary change detection from the 1.2s poll is debounced
+ * so continuous parameter edits coalesce into one post.
  * @param {object} options - the loop's collaborators.
  * @param {string | null | undefined} options.sessionId - the session every push reports under; a missing id posts nothing.
  * @param {() => any | null} options.editor - returns the adapter for the editor to sync now, or null before the panel has booted it.
@@ -15,6 +24,10 @@
  * @param {() => void} [options.onPost] - called once a push decides to post, so the caller can show its pending state. A superseded push does not call it.
  * @param {() => string} [options.bridgeError] - the message for a push whose editor exposes no graph.
  * @param {() => boolean} [options.allow] - when false, a push posts nothing and does not read the editor. The canvas is moving between sessions.
+ * @param {number} [options.debounceMs] - delay before posting a non-forced change (default 400). Use 0 in unit tests that expect an immediate post.
+ * @param {number} [options.snapshotRetries] - max capture attempts when the tab or graph moves mid-capture (default 3).
+ * @param {(fn: () => void, ms: number) => any} [options.setTimer] - injectable timer for debounce tests.
+ * @param {(handle: any) => void} [options.clearTimer] - injectable timer cancellation.
  * @returns {{push: (force?: boolean) => Promise<any>, snapshot: () => any, reset: () => void, adopt: (name: string) => void, settled: () => Promise<any>}}
  *   `push` reports the decision; `snapshot` reads what the last successful
  *   push left; `reset` forgets the signature and names, as an iframe reload
@@ -22,7 +35,13 @@
  *   the next push does not report it as a user rename; `settled` waits for
  *   the newest push that decided to post.
  */
-export function createSync({ sessionId, editor, post, now, onPost, bridgeError, allow }) {
+export function createSync({
+  sessionId, editor, post, now, onPost, bridgeError, allow,
+  debounceMs = 400,
+  snapshotRetries = 3,
+  setTimer = (fn, ms) => setTimeout(fn, ms),
+  clearTimer = handle => clearTimeout(handle),
+}) {
   let revision = 0
   let pushSeq = 0
   let lastJson = ''
@@ -51,6 +70,10 @@ export function createSync({ sessionId, editor, post, now, onPost, bridgeError, 
    * @type {Promise<any>}
    */
   let latest = Promise.resolve({ posted: false })
+  /** @type {any} */
+  let debounceHandle = null
+  /** @type {{ promise: Promise<any>, resolve: (value: any) => void, reject: (error: unknown) => void } | null} */
+  let debounceWait = null
 
   /**
    * What the last successful sync left behind, for a caller that has no
@@ -84,15 +107,157 @@ export function createSync({ sessionId, editor, post, now, onPost, bridgeError, 
     lastEditorName = name
   }
 
+  /** Strip the camera stamp so zoom/pan is not an edit. */
+  function normalizeWorkflow(workflow) {
+    if (workflow?.extra !== null && typeof workflow?.extra === 'object' && !Array.isArray(workflow.extra)) {
+      delete workflow.extra.ds
+      if (Object.keys(workflow.extra).length === 0) delete workflow.extra
+    }
+    return workflow
+  }
+
+  /**
+   * Capture UI workflow + API prompt with a before/after consistency check.
+   * @param {any} view
+   * @returns {Promise<{ workflow: any, prompt: any, selection: number[], editorName: string | null, tabs: any[], clientId: any, semantic: any, json: string, tabsJson: string, attempts: number }>}
+   */
+  async function captureConsistent(view) {
+    const attempts = Math.max(1, snapshotRetries)
+    /** @type {any} */
+    let last = null
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const tabBefore = typeof view.activeTabId === 'function' ? view.activeTabId() : null
+      const workflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
+      const sigBefore = JSON.stringify(workflow)
+      const selection = view.selection()
+      const editorName = view.name()
+      const tabs = view.tabs()
+      const tabsJson = JSON.stringify(tabs)
+      const clientId = view.clientId()
+      let semantic = null
+      try {
+        semantic = view.project()
+      } catch {
+        // A projection failure must not block the raw workflow sync.
+      }
+      let prompt = null
+      try {
+        const converted = await view.toPrompt()
+        prompt = converted?.output ?? null
+      } catch {
+        // A graph that cannot be converted yet still syncs.
+      }
+      const tabAfter = typeof view.activeTabId === 'function' ? view.activeTabId() : null
+      const afterWorkflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
+      const sigAfter = JSON.stringify(afterWorkflow)
+      const json = `${sigBefore}|${selection.join(',')}`
+      last = { workflow, prompt, selection, editorName, tabs, clientId, semantic, json, tabsJson, attempts: attempt + 1 }
+      if (tabBefore === tabAfter && sigBefore === sigAfter) return last
+    }
+    return last
+  }
+
+  function clearDebounce() {
+    if (debounceHandle !== null) {
+      clearTimer(debounceHandle)
+      debounceHandle = null
+    }
+  }
+
   /**
    * Post one editor snapshot to the Host unless it is unchanged.
    * @param {boolean} [force] - post even when the graph and the name are unchanged.
    * @returns {Promise<any>} `{posted, revision, name, nodes, links, at, adoptName}`.
    */
+  /**
+   * Whether the editor differs from the last posted signature without posting.
+   * @returns {boolean}
+   */
+  function hasPendingChange() {
+    const view = editor()
+    if (view === null || view === undefined) return false
+    const graph = view.graph()
+    if (graph === null || graph === undefined || typeof graph.serialize !== 'function') return false
+    const clientId = view.clientId()
+    if (clientId !== lastClientId) return true
+    const workflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
+    const selection = view.selection()
+    const json = `${JSON.stringify(workflow)}|${selection.join(',')}`
+    const editorName = view.name()
+    const tabsJson = JSON.stringify(view.tabs())
+    const firstSync = lastEditorName === undefined
+    const renamed = firstSync ? editorName !== null : lastEditorName !== editorName
+    return json !== lastJson || renamed || tabsJson !== lastTabsJson
+  }
+
+  function dropDebounce(result) {
+    clearDebounce()
+    if (debounceWait === null) return
+    const waiter = debounceWait
+    debounceWait = null
+    waiter.resolve(result)
+  }
+
   async function push(force = false) {
     if (sessionId === undefined || sessionId === null) return { posted: false, ...snapshot() }
-    if (allow?.() === false) return { posted: false, held: true, ...snapshot() }
-    return pushOnce(force)
+    if (allow?.() === false) {
+      const held = { posted: false, held: true, ...snapshot() }
+      dropDebounce(held)
+      return held
+    }
+    if (force || debounceMs <= 0) {
+      clearDebounce()
+      if (debounceWait !== null) {
+        const waiter = debounceWait
+        debounceWait = null
+        const run = pushOnce(force)
+        run.then(waiter.resolve, waiter.reject)
+        return run
+      }
+      return pushOnce(force)
+    }
+    // Quiet ticks must not wait out the debounce window.
+    if (!hasPendingChange()) return { posted: false, ...snapshot() }
+    return scheduleDebounced()
+  }
+
+  /**
+   * Coalesce continuous non-forced changes into one post.
+   * @returns {Promise<any>}
+   */
+  function scheduleDebounced() {
+    if (debounceWait !== null) {
+      clearDebounce()
+      debounceHandle = setTimer(() => { void fireDebounce() }, debounceMs)
+      return debounceWait.promise
+    }
+    /** @type {(value: any) => void} */
+    let resolve = () => {}
+    /** @type {(error: unknown) => void} */
+    let reject = () => {}
+    const promise = new Promise((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    debounceWait = { promise, resolve, reject }
+    debounceHandle = setTimer(() => { void fireDebounce() }, debounceMs)
+    return promise
+  }
+
+  async function fireDebounce() {
+    debounceHandle = null
+    const waiter = debounceWait
+    debounceWait = null
+    if (waiter === null) return
+    if (allow?.() === false) {
+      waiter.resolve({ posted: false, held: true, ...snapshot() })
+      return
+    }
+    try {
+      waiter.resolve(await pushOnce(false))
+    } catch (error) {
+      waiter.reject(error)
+    }
   }
 
   /**
@@ -107,44 +272,24 @@ export function createSync({ sessionId, editor, post, now, onPost, bridgeError, 
     if (graph === null || graph === undefined || typeof graph.serialize !== 'function') {
       throw new Error(bridgeError?.() ?? 'The editor is not ready')
     }
-    // ComfyUI addresses execution events to the client that queued the
-    // prompt, so the Host has to queue as this iframe or the run never
-    // appears in the panel's own queue, previews, or history. Both sources
-    // matter: the editor's socket id, and the window that assigned it.
+    // Fast path for unchanged non-forced pushes uses a sync serialize only.
+    // Consistency retries and toPrompt run after `latest` is claimed.
     const clientId = view.clientId()
     if (clientId !== lastClientId) {
       lastClientId = clientId
       force = true
     }
-    const workflow = JSON.parse(JSON.stringify(view.serialize()))
-    // The frontend stamps `extra.ds` (zoom and pan) on every serialization,
-    // so scrolling, zooming, or resizing the panel would otherwise look
-    // like an edit and grow the revision the model reads.
-    if (workflow.extra !== null && typeof workflow.extra === 'object') {
-      delete workflow.extra.ds
-      if (Object.keys(workflow.extra).length === 0) delete workflow.extra
-    }
-    const selection = view.selection()
-    const json = `${JSON.stringify(workflow)}|${selection.join(',')}`
-    // The name lives outside the graph JSON, so a rename alone would never
-    // reach the Host. It travels only when it changed, and the first sync
-    // reports a file the editor already had: a quiet re-sync must not clear
-    // a name that a workflow tool gave this session.
-    const editorName = view.name()
-    // The open tabs are page state beside the graph: switching a tab changes
-    // none of the graph JSON, so without their own comparison the Host would
-    // keep a tab list from before the switch.
-    const tabs = view.tabs()
-    const tabsJson = JSON.stringify(tabs)
+    const workflowPeek = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
+    const selectionPeek = view.selection()
+    const jsonPeek = `${JSON.stringify(workflowPeek)}|${selectionPeek.join(',')}`
+    const editorNamePeek = view.name()
+    const tabsPeek = view.tabs()
+    const tabsJsonPeek = JSON.stringify(tabsPeek)
     const firstSync = lastEditorName === undefined
-    const renamed = firstSync ? editorName !== null : lastEditorName !== editorName
-    if (!force && json === lastJson && !renamed && tabsJson === lastTabsJson) {
+    const renamedPeek = firstSync ? editorNamePeek !== null : lastEditorName !== editorNamePeek
+    if (!force && jsonPeek === lastJson && !renamedPeek && tabsJsonPeek === lastTabsJson) {
       return { posted: false, ...snapshot() }
     }
-    // Taken before the prompt conversion and the POST, so a slower push
-    // carries an earlier stamp even when its response arrives last. Not
-    // named `syncedAt`: that string is the bar's "synced at" label. A quiet
-    // tick never reaches here, so it cannot supersede a push that is posting.
     const started = ++generation
     const pushedAt = now() * 1000 + (pushSeq % 1000)
     pushSeq += 1
@@ -156,38 +301,23 @@ export function createSync({ sessionId, editor, post, now, onPost, bridgeError, 
       finish = resolve
       fail = reject
     })
-    // Assigned before `send` can await, so a push that loses the race waits
-    // for this promise and never for itself.
+    // Claim `latest` before any await so `settled()` waits on this push.
     latest = run
-    // A newer push owns the bar, while an edit receipt needs the revision
-    // acknowledged for its own snapshot.
     /** @param {number | null} [hostRevision] */
     const latestView = async (hostRevision = null) => ({ ...await latest, hostRevision })
     void send().then(finish, fail)
     return run
 
-    /**
-     * Post this snapshot, or wait for the newer one that took the generation.
-     * @returns {Promise<any>} the current bar state and this snapshot's acknowledged revision.
-     */
     async function send() {
-      let semantic = null
-      try {
-        semantic = view.project()
-      } catch {
-        // A projection failure must not block the raw workflow sync.
+      const captured = await captureConsistent(view)
+      let { workflow, prompt, selection, editorName, tabs, clientId: capturedClientId, semantic, json, tabsJson } = captured
+      if (capturedClientId !== lastClientId) lastClientId = capturedClientId
+      const renamed = lastEditorName === undefined ? editorName !== null : lastEditorName !== editorName
+      // Re-check after capture: a debounced wait may have seen a change that
+      // was undone before the post, or a forced push may still be unchanged.
+      if (!force && json === lastJson && !renamed && tabsJson === lastTabsJson) {
+        return { posted: false, ...snapshot() }
       }
-      let prompt = null
-      try {
-        const converted = await view.toPrompt()
-        prompt = converted?.output ?? null
-      } catch {
-        // A graph that cannot be converted yet (missing links, empty graph)
-        // still syncs; the run tool will report the missing prompt.
-      }
-      // A newer push started while this one was converting the graph. Posting
-      // this snapshot would store an older workflow under a higher revision.
-      // Let the newer push render its result. This snapshot has no receipt.
       if (started !== generation) return latestView()
       lastJson = json
       lastTabsJson = tabsJson
@@ -202,35 +332,21 @@ export function createSync({ sessionId, editor, post, now, onPost, bridgeError, 
           prompt,
           semantic,
           revision,
-          clientId,
-          // The file the editor has open, on every push: the Host drops a name
-          // that no longer describes the canvas, and a quiet re-sync would
-          // otherwise leave the old one attached.
+          clientId: capturedClientId,
           file: editorName,
           pushedAt,
           tabs,
-          // A canvas without a file reports only that. `file: null` is what
-          // tells the Host to drop a name that came from a file, while a name a
-          // workflow tool gave the canvas survives a temporary tab.
           ...(renamed && editorName !== null ? { name: editorName } : {}),
         })
         const savedRevision = Number.isSafeInteger(saved?.revision) ? saved.revision : null
         const hostRevision = saved?.accepted === true ? savedRevision : null
-        // A response can arrive after a newer snapshot takes over the bar.
-        // Keep the acknowledgement for this push even in that case.
         if (started !== generation) return latestView(hostRevision)
         if (saved?.accepted === false) throw new Error('The Host already received a newer workflow snapshot')
-        // The Host keeps the revision monotonic across page reloads, so adopt
-        // its number even when an older Host lacks snapshot acknowledgement.
         revision = Math.max(revision, savedRevision ?? revision)
         lastEditorName = editorName
         const hostName = typeof saved?.name === 'string' && saved.name.length > 0 ? saved.name : null
-        // Only a name the Host *changed* is pushed into the editor: a steady
-        // name must not fight a file the user opened in the meantime.
         const hostRenamed = lastHostName !== hostName
         lastHostName = hostName
-        // An unparseable body says nothing about the name; a body without one
-        // means the Host cleared it.
         if (saved !== null && saved !== undefined) displayName = hostName
         lastNodes = nodes
         lastLinks = links
@@ -246,12 +362,10 @@ export function createSync({ sessionId, editor, post, now, onPost, bridgeError, 
           tabs: lastTabs,
           at: lastAt,
           adoptName: hostRenamed && hostName !== null && hostName !== editorName ? hostName : null,
+          snapshotAttempts: captured.attempts,
         }
       } catch (error) {
-        // A newer push owns the bar. This POST has no acknowledgement.
         if (started !== generation) return latestView()
-        // The signature no longer matches what the Host holds, so the next
-        // tick has to retry this graph instead of skipping it as unchanged.
         lastJson = ''
         throw error
       }
@@ -260,6 +374,7 @@ export function createSync({ sessionId, editor, post, now, onPost, bridgeError, 
 
   /** @returns {Promise<any>} the newest push that decided to post. */
   function settled() {
+    if (debounceWait !== null) return debounceWait.promise.then(() => latest)
     return latest
   }
 
