@@ -22,6 +22,9 @@
   "include": [
     "types/**/*.d.ts",
     "index.js",
+    "workflow-tools.js",
+    "execution.js",
+    "proxy.js",
     "dependencies.js",
     "civitai.js",
     "workflow-file.js",

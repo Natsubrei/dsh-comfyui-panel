@@ -14,7 +14,7 @@ The ComfyUI UI workflow is canonical. Keep plugin state in the Host’s `dsh_com
 
 | When changing | Start here |
 | --- | --- |
-| Host routes, agent tools, runtime-context digest | [index.js](index.js) wires the proxy, bridges, and tools. Every fetched route sets `requestBody: 'buffered'`, GET included, or DSH answers an empty 400. |
+| Host routes, agent tools, runtime-context digest | [index.js](index.js) wires dependencies, routes, tools, and lifecycle. Proxy: [proxy.js](proxy.js). Workflow tools: [workflow-tools.js](workflow-tools.js). Runs: [execution.js](execution.js). Every fetched route sets `requestBody: 'buffered'`, GET included, or DSH answers an empty 400. |
 | Session mirrors, revisions, seed cursors, run records | [session-store.js](session-store.js) owns session facts and cleanup through `release()`. |
 | Tool-to-editor commands | [commands.js](commands.js) owns the per-session queue, long polls, answers, and expiry. |
 | Canvas, toolbar, commands, conversation column | Sources under [client/](client/); [scripts/build-client.mjs](scripts/build-client.mjs) bundles them into the self-contained [client.js](client.js) DSH serves. Editor access goes through EditorAdapter in [client/editor/](client/editor/). |
