@@ -76,7 +76,7 @@ Reading or saving the current graph requires a synced or restored draft. Running
 | Tool | What it does | Panel must be open |
 | --- | --- | --- |
 | `comfyui_status` | Checks the upstream, editor connection, workflow, storage, process, and latest run. `diagnostics` gives per-layer details and recovery steps. | No |
-| `comfyui_graph_read` | Reads nodes, widgets, and links. Use `layout=true` for positions and overlaps or `full=true` for the raw workflow and API prompt. | No |
+| `comfyui_graph_read` | Reads nodes, widgets, and links. Use `layout=true` for positions and overlaps or `full=true` for the raw workflow and API prompt. Optional filters: `nodeIds` / `nodeTypes` / `search`, upstream/downstream depth, `includeWidgets` / `includeConnections` / `fullWidgets` / `limit`. Always returns `revision`. | No |
 | `comfyui_node_info` | Looks up node types and input definitions. | No |
 | `comfyui_edit` | Edits nodes, links, and widgets in order, stopping at the first failure. The receipt reports the completed count, failure location and reason, and the accepted `revision` or `syncError`. | Yes |
 | `comfyui_screenshot` | Saves the canvas as a PNG and returns a path you can open with `read_image`. | Yes |

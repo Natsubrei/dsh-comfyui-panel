@@ -23,7 +23,7 @@ import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { digestLine, layoutReport, projectFromWorkflow } from './projection.js'
+import { digestLine, layoutReport, projectFromWorkflow, queryProjection } from './projection.js'
 import { createWorkflowStore, RunOwnerNotDurable } from './storage.js'
 import { createServiceController, frontendReport, planFromSettings } from './service.js'
 import { needsCpuMode } from './supervisor.js'
@@ -329,7 +329,7 @@ export function apply(ctx, rawConfig = {}) {
     }
     const target = targetUrl(req.url)
     const transport = target.protocol === 'https:' ? https : http
-    const headers = redactUpstreamHeaders(req.headers)
+    const headers = redactUpstreamHeaders(req.headers, { forwardAuthorization: config.forwardAuthorization })
     headers.host = target.host
     delete headers['proxy-connection']
     delete headers.connection
@@ -392,7 +392,7 @@ export function apply(ctx, rawConfig = {}) {
 
     upstreamSocket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
       const lines = [`GET ${target.pathname}${target.search} HTTP/1.1`]
-      const pairs = redactRawHeaderPairs(req.rawHeaders)
+      const pairs = redactRawHeaderPairs(req.rawHeaders, { forwardAuthorization: config.forwardAuthorization })
       for (let index = 0; index < pairs.length; index += 2) {
         lines.push(`${pairs[index]}: ${pairs[index + 1]}`)
       }
@@ -441,7 +441,7 @@ export function apply(ctx, rawConfig = {}) {
     let body
     try {
       const text = await request.text()
-      if (text.length > 12_000_000) return json({ ok: false, error: 'workflow payload is too large' }, 413)
+      if (text.length > MAX_STATE_BODY_CHARS) return json({ ok: false, error: 'workflow payload is too large' }, 413)
       body = JSON.parse(text)
     } catch {
       return json({ ok: false, error: 'invalid JSON body' }, 400)
@@ -634,7 +634,7 @@ export function apply(ctx, rawConfig = {}) {
     let body
     try {
       const text = await request.text()
-      if (text.length > 1_000_000) return json({ ok: false, error: 'command result is too large' }, 413)
+      if (text.length > MAX_COMMAND_RESULT_CHARS) return json({ ok: false, error: 'command result is too large' }, 413)
       body = JSON.parse(text)
     } catch {
       return json({ ok: false, error: 'invalid JSON body' }, 400)
@@ -1371,12 +1371,56 @@ export function apply(ctx, rawConfig = {}) {
   function graphReadTool(sessionId) {
     return {
       name: 'comfyui_graph_read',
-      description: 'Read the ComfyUI workflow synced in this session: each node\'s id, class type, widget values, and inputs. An input maps to "<sourceNodeId>:<outputSlot>". Pass layout=true for node ids and canvas boxes only, or full=true for the raw UI workflow and API prompt.',
+      description: 'Read the ComfyUI workflow synced in this session: each node\'s id, class type, widget values, and inputs. An input maps to "<sourceNodeId>:<outputSlot>". Pass layout=true for node ids and canvas boxes only, or full=true for the raw UI workflow and API prompt. Optional filters narrow the projection: nodeIds, nodeTypes, search, upstreamDepth/downstreamDepth (BFS along links), includeWidgets, includeConnections, fullWidgets, and limit. Always returns revision for a later expectedRevision on comfyui_edit.',
       parameters: {
         type: 'object',
         properties: {
           full: { type: 'boolean', description: 'Return the raw UI workflow and API prompt instead of the projection.' },
           layout: { type: 'boolean', description: 'Return only node ids, types, and canvas pos/size — the cheap read before placing a node.' },
+          nodeIds: {
+            type: 'array',
+            items: { type: 'integer' },
+            description: 'Only these node ids (then expand with upstreamDepth/downstreamDepth when set).',
+          },
+          nodeTypes: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Only nodes whose class type is in this list.',
+          },
+          search: {
+            type: 'string',
+            description: 'Case-insensitive substring match on node type, title, widget names, and widget values.',
+          },
+          upstreamDepth: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 32,
+            description: 'Include ancestors within this many link hops of the matched nodes.',
+          },
+          downstreamDepth: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 32,
+            description: 'Include descendants within this many link hops of the matched nodes.',
+          },
+          includeWidgets: {
+            type: 'boolean',
+            description: 'Include widget values on each node (default true). Set false for id/type/inputs only.',
+          },
+          includeConnections: {
+            type: 'boolean',
+            description: 'Include the inputs map on each node (default true).',
+          },
+          fullWidgets: {
+            type: 'boolean',
+            description: 'Return untruncated widget strings and raw widgetsValues from the UI workflow when available.',
+          },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 600,
+            description: 'Cap how many nodes are returned after filtering (default: all matched, up to 600).',
+          },
         },
         additionalProperties: false,
       },
@@ -1422,6 +1466,17 @@ export function apply(ctx, rawConfig = {}) {
           }
         }
         const semantic = state.semantic ?? projectFromWorkflow(state.workflow)
+        const queried = queryProjection(semantic, state.workflow, {
+          nodeIds: args?.nodeIds,
+          nodeTypes: args?.nodeTypes,
+          search: args?.search,
+          upstreamDepth: args?.upstreamDepth,
+          downstreamDepth: args?.downstreamDepth,
+          includeWidgets: args?.includeWidgets,
+          includeConnections: args?.includeConnections,
+          fullWidgets: args?.fullWidgets,
+          limit: args?.limit,
+        })
         return {
           text: JSON.stringify({
             sessionId,
@@ -1432,9 +1487,11 @@ export function apply(ctx, rawConfig = {}) {
             ...(state.semantic === null
               ? { note: 'Widget names are unavailable without the panel; widgetsValues is positional.' }
               : {}),
-            nodes: semantic.nodes,
-            linkCount: semantic.linkCount ?? state.links,
-            selection: semantic.selection ?? [],
+            nodes: queried.nodes,
+            matched: queried.matched,
+            truncated: queried.truncated,
+            linkCount: queried.linkCount ?? state.links,
+            selection: queried.selection ?? [],
             apiPrompt: {
               available: state.prompt !== null,
               nodes: isObject(state.prompt) ? Object.keys(state.prompt).length : 0,
@@ -3102,6 +3159,20 @@ export function outputImageMediaType(filename, contentType) {
   return OUTPUT_IMAGE_EXTENSIONS.get(extname(filename).toLowerCase())
 }
 
+/** Workflow sync POST body cap (characters of JSON text). */
+const MAX_STATE_BODY_CHARS = 12_000_000
+/** Command-result POST body cap (screenshot PNG data URLs). */
+const MAX_COMMAND_RESULT_CHARS = 1_000_000
+/** Library / input image upload cap. Named here so SECURITY.md can list every limit. */
+const MAX_UPLOAD_IMAGE_BYTES = 20 * 1024 * 1024
+
+/** Body-size caps named for SECURITY.md and tests. */
+export const BODY_SIZE_LIMITS = {
+  stateChars: MAX_STATE_BODY_CHARS,
+  commandResultChars: MAX_COMMAND_RESULT_CHARS,
+  uploadImageBytes: MAX_UPLOAD_IMAGE_BYTES,
+}
+
 /** Cookie names the DSH web UI uses for admission. They must not reach ComfyUI. */
 const DSH_AUTH_COOKIE = /^dsh-auth(?:-|$)/iu
 
@@ -3121,10 +3192,13 @@ export function redactCookieHeader(value) {
 
 /**
  * Copy request headers for the upstream, without DSH admission cookies.
+ * Authorization is dropped unless `forwardAuthorization` is set, so a DSH
+ * bearer is not sent to ComfyUI by default. ComfyUI session cookies still cross.
  * @param {import('node:http').IncomingHttpHeaders} headers - the browser's headers.
+ * @param {{ forwardAuthorization?: boolean }} [options]
  * @returns {import('node:http').OutgoingHttpHeaders} headers safe to forward.
  */
-function redactUpstreamHeaders(headers) {
+function redactUpstreamHeaders(headers, options = {}) {
   /** @type {import('node:http').OutgoingHttpHeaders} */
   const out = { ...headers }
   const cookie = out.cookie
@@ -3137,16 +3211,22 @@ function redactUpstreamHeaders(headers) {
     if (next.length === 0) delete out.cookie
     else out.cookie = next
   }
+  if (options.forwardAuthorization !== true) {
+    delete out.authorization
+    delete out.Authorization
+  }
   return out
 }
 
 /**
  * Copy a WebSocket handshake's raw headers, without DSH admission cookies.
  * Host, Origin, and Referer are dropped here; the caller sets Host itself.
+ * Authorization is dropped unless `forwardAuthorization` is set.
  * @param {string[]} rawHeaders - Node's `rawHeaders` pairs.
+ * @param {{ forwardAuthorization?: boolean }} [options]
  * @returns {string[]} pairs safe to forward.
  */
-export function redactRawHeaderPairs(rawHeaders) {
+export function redactRawHeaderPairs(rawHeaders, options = {}) {
   /** @type {string[]} */
   const pairs = []
   for (let index = 0; index < rawHeaders.length; index += 2) {
@@ -3154,6 +3234,7 @@ export function redactRawHeaderPairs(rawHeaders) {
     const value = rawHeaders[index + 1]
     const lower = name.toLowerCase()
     if (lower === 'host' || lower === 'origin' || lower === 'referer') continue
+    if (lower === 'authorization' && options.forwardAuthorization !== true) continue
     if (lower === 'cookie') {
       const next = redactCookieHeader(value)
       if (next.length === 0) continue
@@ -3176,7 +3257,14 @@ function normalizeConfig(raw) {
   if (prefix !== PANEL_PREFIX) {
     throw new Error(`dsh-comfyui: prefix is fixed at ${PANEL_PREFIX} (the panel and the ComfyUI frontend both derive their API base from it); got ${prefix}`)
   }
-  return { upstream, prefix, supervise: normalizeSupervise(raw?.supervise) }
+  return {
+    upstream,
+    prefix,
+    // Off by default so a DSH Authorization token is not sent to ComfyUI.
+    // Enable only for an authenticated remote ComfyUI that needs the header.
+    forwardAuthorization: raw?.forwardAuthorization === true,
+    supervise: normalizeSupervise(raw?.supervise),
+  }
 }
 
 /**

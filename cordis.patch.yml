@@ -7,6 +7,10 @@
         upstream: http://127.0.0.1:8188
         # Fixed. Another value fails plugin load; the panel opens /comfyui/.
         prefix: /comfyui
+        # Forward the browser Authorization header to ComfyUI. Off by default
+        # so a DSH token is not sent upstream. Enable only for an authenticated
+        # remote ComfyUI that needs it.
+        # forwardAuthorization: true
         # Optional advanced process supervision. The panel can start, stop, and
         # restart ComfyUI without this block; enabling it here takes precedence
         # and starts ComfyUI together with the Host.
