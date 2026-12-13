@@ -36,6 +36,10 @@ the version bump.
 - The panel resends receipts the Host has not accepted after each successful command poll, without running the command again.
 - `GET /api/comfyui/commands/status` sets `requestBody: "buffered"`, so DSH can dispatch the GET instead of answering an empty 400.
 
+### Fixed
+
+- Lost `/prompt` recovery matches `extra_data.dsh_submission_id` exactly. The Host stamps that id on every queue request; a missing field stays `submission_unknown` instead of claiming a same-session prompt by create time.
+
 ## [0.16.0] - 2026-12-13
 
 ### Added
