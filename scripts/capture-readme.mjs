@@ -300,20 +300,26 @@ async function runWorkflow(browser) {
 
 /**
  * Point the settings example field at the generic directory the README shows,
- * instead of whatever this machine uses.
+ * instead of whatever this machine uses, then clear the edit again so the
+ * picture shows the saved settings rather than an "unsaved changes" warning.
  * @param {Browser} browser - the page.
  */
 async function fillExampleDirectory(browser) {
   await browser.waitFor(`document.querySelector('.dsh-comfyui-server-mode') !== null`, { label: 'the server configuration source' })
   if (!await browser.evaluate(`!!document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-input')`)) return
-  await browser.evaluate(`(() => {
+  const setDirectory = value => browser.evaluate(`(() => {
     const field = document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-input')
     if (field === null) return
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(EXAMPLE_DIRECTORY)})
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)})
     field.dispatchEvent(new Event('input', { bubbles: true }))
     document.activeElement?.blur()
   })()`)
+  await setDirectory(EXAMPLE_DIRECTORY)
   await browser.waitFor(`document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-input')?.value === ${JSON.stringify(EXAMPLE_DIRECTORY)}`, { label: 'the example directory', timeout: 5000 })
+  // The example only stood in for the machine's real path. Restoring the saved
+  // value clears the edit, so the settings page shows no unsaved-changes marker.
+  await setDirectory('')
+  await browser.waitFor(`!document.querySelector('.dsh-comfyui-settings-sheet .dsh-comfyui-unsaved')`, { label: 'the settings page to show saved values', timeout: 5000 })
 }
 
 /** Cut the release pictures. */
