@@ -1,7 +1,11 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "allowJs": true,
@@ -10,7 +14,9 @@
     "strict": false,
     "noImplicitAny": false,
     "skipLibCheck": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "forceConsistentCasingInFileNames": true
   },
   "include": [
@@ -24,13 +30,19 @@
     "commands.js",
     "session-store.js",
     "run-tracker.js",
-    "client.js",
     "projection.js",
     "storage.js",
     "service.js",
     "supervisor.js",
     "desk.js",
     "test/**/*.mjs",
-    "scripts/**/*.mjs"
+    "scripts/**/*.mjs",
+    "client/**/*.js",
+    "scripts/build-client.mjs",
+    "client.js"
+  ],
+  "exclude": [
+    "client.js",
+    "client/.bundle-id"
   ]
 }

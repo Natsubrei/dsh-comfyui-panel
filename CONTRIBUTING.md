@@ -16,6 +16,10 @@ CI runs these checks on Linux and Windows with Node 22 and 24. `npm test` includ
 - Add one bullet per user-visible change under the appropriate [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) category in [Unreleased](CHANGELOG.md#unreleased). Omit empty categories.
 - For a new editor dependency, record how to verify it after an upgrade in the [ComfyUI integration notes](dev/comfyui-bridge.md). In the PR, say which frontend version you tested.
 
+## Browser client sources
+
+The panel UI is authored under `client/` (`client/main.js` plus `client/editor/` and `client/bridge/`). Run `npm run build:client` after changing those files; the committed `client.js` is the self-contained file DSH serves. `npm test` checks that `client.js` matches a fresh bundle.
+
 ## Write commit messages
 
 New commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):

@@ -24,6 +24,7 @@ const LAYERS = [
     'test/run-tracker.mjs',
     'test/service-controller.mjs',
     'test/client-ops.mjs',
+    'test/client-bundle.mjs',
     'test/dependencies.mjs',
     'test/civitai.mjs',
     'test/outputs.mjs',
