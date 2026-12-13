@@ -88,7 +88,7 @@ export async function searchCivitai({ query = '', cursor = '', sort = SORTS[0] }
       name: String(model.name).slice(0, 160), author: String(model.creator?.username ?? '').slice(0, 80),
       base: String(version.baseModel ?? '').slice(0, 80), versionId: version.id,
       url: `${ORIGIN}/models/${model.id}?modelVersionId=${version.id}`,
-      downloads: Number(model.stats?.downloadCount) || 0, likes: Number(model.stats?.thumbsUpCount) || 0,
+      downloads: Number(model.stats?.downloadCount) || 0,
       format: file?.name.split('.').pop().toUpperCase() ?? null,
       sizeKB: Number(file?.sizeKB) || 0,
     })

@@ -11,6 +11,12 @@ the version bump.
 
 ## [Unreleased]
 
+### Changed
+- The install guide now defers the Node.js requirement to the `engines.node` range declared by the installed DSH instead of naming a fixed version, because that range changes between DSH releases.
+
+### Removed
+- The unused Civitai like count. The Discover cards stopped showing it in 0.17.0, but the search result still carried the field and both guides kept its translation key.
+
 ## [0.17.0] - 2026-12-13
 
 ### Added
