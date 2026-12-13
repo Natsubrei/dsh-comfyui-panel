@@ -8,3 +8,4 @@ node_modules
 
 # Local research notes; kept out of the published tree.
 .notes/
+client/.bundle-id
