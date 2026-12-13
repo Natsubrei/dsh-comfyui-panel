@@ -1032,6 +1032,41 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(widget.value, 8)
 }
 
+// A panel edit has no mouse or key event for ComfyUI's change tracker, so the
+// edit records itself: the tab then reports the draft a later open must keep.
+{
+  const { applyEdits } = mod.__ops
+  const { graph, nodes } = makeGraph()
+  const widget = { name: 'color', value: 0 }
+  nodes.set(4, makeNode(graph, 4, [], [widget]))
+  const tab = { path: 'workflows/v5-test-wf.json', isModified: false, activeState: { color: 0 } }
+  let captures = 0
+  tab.changeTracker = {
+    captureCanvasState() {
+      captures += 1
+      tab.activeState = { color: widget.value }
+      tab.isModified = true
+    },
+  }
+  const app = { rootGraph: graph, extensionManager: { workflow: { activeWorkflow: tab } } }
+  await applyEdits(app, [{ op: 'set_widget', id: 4, name: 'color', value: 255 }], { liteGraph: {}, sync: async () => 1 })
+  assert.equal(captures, 1, 'the edit is recorded in the active tab history')
+  assert.equal(tab.isModified, true)
+  assert.deepEqual(tab.activeState, { color: 255 })
+
+  await assert.rejects(applyEdits(app, [{ op: 'set_widget', id: 99, name: 'color', value: 1 }], { liteGraph: {}, sync: async () => 2 }))
+  assert.equal(captures, 1, 'a batch that changed nothing records nothing')
+
+  let checked = 0
+  tab.changeTracker = { checkState() { checked += 1 } }
+  await applyEdits(app, [{ op: 'set_widget', id: 4, name: 'color', value: 128 }], { liteGraph: {}, sync: async () => 3 })
+  assert.equal(checked, 1, 'an older frontend records the edit through checkState')
+
+  tab.changeTracker = { captureCanvasState() { throw new Error('tracker busy') } }
+  const kept = await applyEdits(app, [{ op: 'set_widget', id: 4, name: 'color', value: 64 }], { liteGraph: {}, sync: async () => 4 })
+  assert.equal(kept.revision, 4, 'a refused capture does not fail the edit')
+}
+
 // A partial batch mirrors completed edits and changes from a failing callback.
 {
   const { applyEdits } = mod.__ops
@@ -1287,6 +1322,82 @@ const stage = (service, extra = {}) => overlayPlan({
     openCheckedWorkflow(app, workflow, { name: 'album/portrait', sync, failure: 'tab missing' }),
     /tab missing/,
   )
+}
+
+// The open file's tab is reused without replacing an edit that only the panel
+// made: comfyui_workflow_load put the file in its own tab, comfyui_edit changed
+// it, and Open workflow from the preflight must keep that draft.
+{
+  const { applyEdits, openCheckedWorkflow } = mod.__ops
+  const { graph, nodes } = makeGraph()
+  const widget = { name: 'color', value: 0 }
+  nodes.set(4, makeNode(graph, 4, [], [widget]))
+  const disk = { nodes: [{ id: 4, widgets_values: [0] }], links: [] }
+  const tab = {
+    path: 'workflows/v5-test-wf.json', filename: 'v5-test-wf', isModified: false, isLoaded: true,
+    initialState: disk, activeState: disk,
+  }
+  tab.changeTracker = {
+    captureCanvasState() {
+      const live = { nodes: [{ id: 4, widgets_values: [widget.value] }], links: [] }
+      if (JSON.stringify(live) === JSON.stringify(tab.activeState)) return
+      tab.activeState = live
+      tab.isModified = JSON.stringify(live) !== JSON.stringify(tab.initialState)
+    },
+  }
+  const other = { path: 'workflows/other.json', filename: 'other', isModified: false, isLoaded: true, activeState: { nodes: [], links: [] } }
+  /** @type {any} */
+  let active = tab
+  /** @type {{ data: any, target: any }[]} */
+  const calls = []
+  const manager = {
+    openWorkflows: [other, tab],
+    get activeWorkflow() { return active },
+    isActive: entry => entry === active,
+    getWorkflowByPath: path => [other, tab].find(entry => entry.path === path) ?? null,
+  }
+  const app = {
+    rootGraph: graph,
+    extensionManager: { workflow: manager },
+    async loadGraphData(data, clean, restore, target) {
+      calls.push({ data, target })
+      active = target
+      widget.value = data.nodes[0]?.widgets_values?.[0] ?? widget.value
+    },
+  }
+  const sync = async () => true
+
+  await applyEdits(app, [{ op: 'set_widget', id: 4, name: 'color', value: 255 }], { liteGraph: {}, sync: async () => 1 })
+  const showing = await openCheckedWorkflow(app, disk, { name: 'v5-test-wf', sync, failure: 'tab missing' })
+  assert.equal(showing.reused, true)
+  assert.equal(showing.preserved, true, 'the panel edit counts as unsaved work')
+  assert.equal(calls.length, 0, 'the edited tab on screen is not reloaded from the file')
+  assert.equal(widget.value, 255, 'the unsaved edit stays on the canvas')
+
+  active = other
+  const back = await openCheckedWorkflow(app, disk, { name: 'v5-test-wf', sync, failure: 'tab missing' })
+  assert.equal(back.preserved, true)
+  assert.equal(calls.at(-1).target, tab, 'the file tab is reused, not a new one')
+  assert.equal(calls.at(-1).data.nodes[0].widgets_values[0], 255, 'switching back shows the draft, not the file')
+  assert.equal(manager.openWorkflows.length, 2)
+
+  // An edit the tracker has not captured yet is recorded before the decision.
+  calls.length = 0
+  tab.isModified = false
+  tab.initialState = tab.activeState = { nodes: [{ id: 4, widgets_values: [255] }], links: [] }
+  widget.value = 7
+  const pending = await openCheckedWorkflow(app, disk, { name: 'v5-test-wf', sync, failure: 'tab missing' })
+  assert.equal(pending.preserved, true)
+  assert.equal(calls.length, 0)
+  assert.equal(widget.value, 7)
+
+  // A tab with nothing to keep still shows the checked file.
+  tab.isModified = false
+  tab.initialState = tab.activeState = { nodes: [{ id: 4, widgets_values: [7] }], links: [] }
+  const fresh = await openCheckedWorkflow(app, disk, { name: 'v5-test-wf', sync, failure: 'tab missing' })
+  assert.equal(fresh.preserved, false)
+  assert.equal(calls.at(-1).target, tab)
+  assert.equal(widget.value, 0)
 }
 
 // The load is not done when the editor shows the graph: the Host has to have
