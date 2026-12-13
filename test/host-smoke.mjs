@@ -1766,6 +1766,84 @@ assert.equal(edited.links, 1)
   })
 }
 
+// --- PR2: expectedRevision and edit target stamping ---
+{
+  const before = parse(await s1.tools.get('comfyui_graph_read').execute({}, exec))
+  // Start the poll first so the Host records edit rights before the tool stamps the command.
+  const pollPromise = host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/commands/poll',
+    { method: 'POST', body: JSON.stringify({ sessionId: 's1', timeoutMs: 3000, connectionId: 'panel-pr2' }) },
+  ))
+  await delay(30)
+  assert.equal(parse(await s1.tools.get('comfyui_status').execute({}, exec)).panelConnected, true)
+  const edit = s1.tools.get('comfyui_edit').execute({ operations: [{ op: 'set_widget', id: 7, name: 'steps', value: 6 }] }, exec)
+  const polled = await (await pollPromise).json()
+  assert.equal(typeof polled.command.targetGraphSignature, 'string')
+  assert.ok('targetTabId' in polled.command)
+  assert.equal(polled.command.targetConnectionId, 'panel-pr2')
+  assert.equal(polled.command.atomic, false)
+  await host.fetches.get('/api/comfyui/commands/result').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/commands/result',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 's1',
+        connectionId: 'panel-pr2',
+        id: polled.command.id,
+        ok: true,
+        value: { applied: 1, nodes: 2, links: 1, revision: before.revision, state: 'completed' },
+      }),
+    },
+  ))
+  const edited = parse(await edit)
+  assert.equal(edited.ok, true)
+  assert.equal(edited.state, 'completed')
+
+  const stale = parse(await s1.tools.get('comfyui_edit').execute({
+    expectedRevision: before.revision - 1,
+    operations: [{ op: 'set_widget', id: 7, name: 'steps', value: 9 }],
+  }, exec))
+  assert.equal(stale.ok, false)
+  assert.equal(stale.code, 'WORKFLOW_CHANGED')
+  assert.equal(stale.retryable, false)
+  assert.equal(stale.expectedRevision, before.revision - 1)
+  assert.equal(stale.revision, before.revision)
+
+  const claimPoll = host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/commands/poll',
+    { method: 'POST', body: JSON.stringify({ sessionId: 's1', timeoutMs: 3000, connectionId: 'panel-pr2' }) },
+  ))
+  await delay(30)
+  const fresh = s1.tools.get('comfyui_edit').execute({
+    expectedRevision: before.revision,
+    atomic: true,
+    operations: [{ op: 'set_widget', id: 7, name: 'steps', value: 9 }],
+  }, exec)
+  const claimed = await (await claimPoll).json()
+  assert.equal(claimed.command.atomic, true)
+  await host.fetches.get('/api/comfyui/commands/result').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/commands/result',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        sessionId: 's1',
+        connectionId: 'panel-pr2',
+        id: claimed.command.id,
+        ok: false,
+        error: 'The active graph changed after it was read.',
+        value: { ok: false, code: 'WORKFLOW_CHANGED', message: 'The active graph changed after it was read.', retryable: false },
+      }),
+    },
+  ))
+  assert.deepEqual(parse(await fresh), {
+    ok: false,
+    code: 'WORKFLOW_CHANGED',
+    message: 'The active graph changed after it was read.',
+    retryable: false,
+  })
+}
+
 // The status route is GET-only. DSH rejects a GET whose route does not ask
 // for a buffered body, so the registration must match the other GET routes.
 {
@@ -1803,7 +1881,7 @@ assert.equal(edited.links, 1)
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
   const pollShot = host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/poll',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', timeoutMs: 3000 }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 3000 }) },
   ))
   await delay(30)
   const shotPromise = s1.tools.get('comfyui_screenshot').execute({}, exec)
@@ -1834,7 +1912,7 @@ assert.equal(edited.links, 1)
 {
   const pollBad = host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/poll',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', timeoutMs: 3000 }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 3000 }) },
   ))
   await delay(30)
   const badPromise = s1.tools.get('comfyui_screenshot').execute({}, exec)
@@ -1860,7 +1938,7 @@ assert.equal(edited.links, 1)
   }
   const startPoll = () => host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/poll',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', timeoutMs: 1000 }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 1000 }) },
   ))
   const answerLoad = (command, nodes, links) => host.fetches.get('/api/comfyui/commands/result').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/result',
@@ -2255,7 +2333,7 @@ assert.equal(edited.links, 1)
 {
   const quiet = await host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/poll',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', timeoutMs: 1000 }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 1000 }) },
   ))
   assert.equal((await quiet.json()).command, null)
   // `panelConnected` still holds for its 15 s window, so this edit is queued
@@ -2274,7 +2352,7 @@ assert.equal(edited.links, 1)
   )
   const revived = await host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
     'http://127.0.0.1/api/comfyui/commands/poll',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', timeoutMs: 1000 }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 1000 }) },
   ))
   assert.equal((await revived.json()).command, null, 'the abandoned edit must not reach the next agent')
 }
@@ -3293,6 +3371,7 @@ assert.equal(diagnosticRow(offline, 'supervisor').ok, false, 'nothing is serving
 
 host.dispose()
 host2.dispose()
+
 
 console.log('host smoke test passed')
 

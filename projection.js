@@ -221,6 +221,20 @@ export function stripViewState(workflow) {
 }
 
 /**
+ * Stable signature of the normalized UI workflow only.
+ *
+ * Edit protection compares this string. Selection and the API prompt stay out:
+ * selecting a node is not a graph edit, and the prompt is a derived view of the
+ * same canvas the UI workflow already describes.
+ * @param {unknown} workflow - a UI workflow object, possibly carrying view state.
+ * @returns {string} JSON of the view-stripped workflow, or `"null"` when absent.
+ */
+export function graphSignatureOf(workflow) {
+  if (workflow === null || typeof workflow !== 'object' || Array.isArray(workflow)) return 'null'
+  return JSON.stringify(stripViewState(workflow))
+}
+
+/**
  * Pairs of nodes whose canvas boxes overlap, plus pairs closer than `gap`.
  *
  * A workflow that reads correctly has no overlapping boxes: the model cannot

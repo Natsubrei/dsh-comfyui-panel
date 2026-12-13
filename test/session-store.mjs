@@ -252,4 +252,31 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   store.close()
 }
 
+
+{
+  const written = []
+  const channels = createCommandChannel()
+  const store = createSessionStore({
+    logger: { warn() {} },
+    releaseCommands: sessionId => channels.release(sessionId),
+    persist: (sessionId, state) => { written.push({ sessionId, revision: state.revision }) },
+  })
+  const workflow = { nodes: [{ id: 1, type: 'KSampler' }], links: [] }
+  const synced = store.sync('s-edit', {
+    revision: 1,
+    workflow: { ...workflow, extra: { ds: { scale: 1 } } },
+    prompt: { 1: { class_type: 'KSampler', inputs: {} } },
+    semantic: { nodes: [{ id: 1 }], linkCount: 0, selection: [1] },
+    tabs: [{ name: 'portrait', path: 'workflows/portrait.json', temporary: false, modified: false, active: true }],
+  })
+  assert.equal(synced.ok, true)
+  const state = store.get('s-edit')
+  assert.equal(state.activeTabId, 'workflows/portrait.json')
+  assert.equal(state.graphSignature, JSON.stringify(workflow), 'graphSignature ignores view state, prompt and selection')
+  assert.equal(state.connectionId, null)
+  store.setConnectionId('s-edit', 'panel-a')
+  assert.equal(store.get('s-edit').connectionId, 'panel-a')
+  store.setConnectionId('s-edit', null)
+  assert.equal(store.get('s-edit').connectionId, null)
+}
 console.log('session store test passed')

@@ -7,7 +7,7 @@
  * together means `release` is the one place a session's memory ends, instead of
  * three sides of `apply()` each deleting their own map entry.
  */
-import { sanitizeSemantic, stripViewState } from './projection.js'
+import { sanitizeSemantic, stripViewState, graphSignatureOf } from './projection.js'
 import { SETTLED_RUN_STATUSES } from './run-tracker.js'
 
 const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
@@ -24,6 +24,9 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  * @property {TabRecord[]} tabs - the workflows the panel's editor has open, in tab order.
  * @property {number} revision - the descriptive revision the model reads.
  * @property {number | null} [pushedAt] - stamp of the snapshot this record came from. Memory only.
+ * @property {string | null} [connectionId] - the panel connection that currently holds edit rights. Memory only.
+ * @property {string | null} [activeTabId] - path of the editor tab marked active. Memory only.
+ * @property {string} graphSignature - JSON of the normalized UI workflow alone (no prompt, no selection).
  * @property {number} nodes - node count of `workflow`.
  * @property {number} links - link count of `workflow`.
  * @property {string[]} types - up to 64 node class names.
@@ -103,6 +106,7 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  * @property {(sessionId: string) => SessionState | undefined} get
  * @property {(record: PersistedSession) => void} restore
  * @property {(sessionId: string, body: StateSyncBody) => { ok: true, accepted: boolean, state: SessionState } | { ok: false, error: string }} sync
+ * @property {(sessionId: string, connectionId: string | null) => void} setConnectionId
  * @property {(sessionId: string, name: string) => void} rename
  * @property {(sessionId: string, clientId: unknown) => boolean} isPanelClient
  * @property {() => SubmissionTicket} beginSubmission
@@ -247,12 +251,14 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     // so `revision` means "a change was synced" and idle re-syncs stay cheap.
     const signature = JSON.stringify([workflow, prompt, semantic])
     const changed = previous === undefined || previous.signature !== signature
+    const tabs = body?.tabs === undefined ? (previous?.tabs ?? []) : sanitizeTabs(body.tabs)
     /** @type {SessionState} */
     const state = {
       workflow,
       prompt,
       semantic,
       signature,
+      graphSignature: graphSignatureOf(workflow),
       // The name is metadata, not graph content: it never bumps the revision,
       // because renaming a workflow does not change what the model reads.
       name,
@@ -265,7 +271,10 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
       // Open tabs follow the page the same way. A sync without the field — an
       // older panel, or a body built before the list existed — keeps the last
       // list instead of blanking it.
-      tabs: body?.tabs === undefined ? (previous?.tabs ?? []) : sanitizeTabs(body.tabs),
+      tabs,
+      activeTabId: activeTabIdOf(tabs),
+      // Edit rights follow the panel that is polling; sync does not invent them.
+      connectionId: previous?.connectionId ?? null,
       pushedAt: pushedAt ?? previous?.pushedAt ?? null,
       // The panel's counter restarts with the page while the Host may hold a
       // higher persisted revision; keep the descriptive revision monotonic.
@@ -297,6 +306,22 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     schedulePersist(sessionId)
   }
 
+  /**
+   * Remember which panel connection currently holds edit rights for a session.
+   *
+   * Polling is the source of truth: the newest live connection replaces the
+   * previous one. A null clears the claim when the channel forgets the session.
+   * @param {string} sessionId - the session whose panel is polling.
+   * @param {string | null} connectionId - the connection id, or null to clear.
+   */
+  function setConnectionId(sessionId, connectionId) {
+    const state = sessions.get(sessionId)
+    if (state === undefined) return
+    state.connectionId = typeof connectionId === 'string' && connectionId.length > 0
+      ? connectionId
+      : null
+  }
+
   /** Debounced persistence: the panel syncs about once per second while editing. */
   function schedulePersist(sessionId) {
     if (persistTimers.has(sessionId)) return
@@ -323,6 +348,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
       prompt,
       semantic,
       signature: JSON.stringify([workflow, prompt, semantic]),
+      graphSignature: graphSignatureOf(workflow),
       name: typeof record.name === 'string' ? record.name : null,
       // Records written before this field existed carry no source, and an
       // unknown source must never be cleared automatically.
@@ -330,6 +356,8 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
       // Not persisted: tabs belong to the page that reported them, and the
       // next sync replaces this list.
       tabs: [],
+      activeTabId: null,
+      connectionId: null,
       revision: record.revision,
       pushedAt: null,
       nodes: Array.isArray(workflow.nodes) ? workflow.nodes.length : 0,
@@ -566,6 +594,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     get,
     restore,
     sync,
+    setConnectionId,
     rename,
     isPanelClient,
     beginSubmission,
@@ -653,6 +682,17 @@ function sanitizeClientId(value) {
  * @param {unknown} value - the `tabs` field a panel sent.
  * @returns {TabRecord[]} the usable tabs, in the order they arrived.
  */
+/**
+ * Path of the tab marked active, when the list has one.
+ * @param {TabRecord[]} tabs
+ * @returns {string | null}
+ */
+export function activeTabIdOf(tabs) {
+  if (!Array.isArray(tabs)) return null
+  const active = tabs.find(tab => tab.active === true)
+  return typeof active?.path === 'string' && active.path.length > 0 ? active.path : null
+}
+
 export function sanitizeTabs(value) {
   if (!Array.isArray(value)) return []
   const tabs = []

@@ -617,12 +617,17 @@ export function apply(ctx, rawConfig = {}) {
     const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
     if (sessionId.length === 0) return json({ ok: false, error: 'sessionId is required' }, 400)
     const connectionId = typeof body?.connectionId === 'string' ? body.connectionId : undefined
-    const polled = await commands.poll(sessionId, {
+    const polled = commands.poll(sessionId, {
       timeoutMs: body?.timeoutMs,
       signal: request.signal,
       connectionId,
     })
-    return json(polled.body, polled.status)
+    // Record the connection that holds edit rights, not whichever window polled
+    // last. poll() decides that before it waits.
+    const editing = commands.editingConnection(sessionId)
+    if (editing !== null) sessionStore.setConnectionId(sessionId, editing)
+    const answer = await polled
+    return json(answer.body, answer.status)
   }
 
   async function bridgeCommandResult(request) {
@@ -1699,10 +1704,18 @@ export function apply(ctx, rawConfig = {}) {
   function editTool(sessionId) {
     return {
       name: 'comfyui_edit',
-      description: 'Edit this session\'s synced workflow with its ComfyUI panel open. Call comfyui_graph_read for node ids, widget names, and optional layout, and comfyui_node_info for class types and input names. Edits run in order and stop at the first failure. The panel syncs the resulting graph, including any changes from the failed edit. The result reports the count of completed edits, the zero-based index of any failure, the node and link counts, and the Host revision or sync error.',
+      description: 'Edit this session\'s synced workflow with its ComfyUI panel open. Call comfyui_graph_read first and pass the revision you read as expectedRevision so a concurrent change is rejected instead of applied on top of a stale plan. Call comfyui_node_info for class types and input names. Edits run in order and stop at the first failure. With atomic true, a failed batch restores the pre-edit canvas; the default keeps partial applies. The panel syncs the resulting graph. A WORKFLOW_CHANGED result means the active graph moved after the read — re-read before planning another edit.',
       parameters: {
         type: 'object',
         properties: {
+          expectedRevision: {
+            type: 'integer',
+            description: 'The revision returned by the last comfyui_graph_read (or status) for this session. When set, the Host rejects the edit if the mirrored graph has moved since that read. Omit only for callers that cannot supply it.',
+          },
+          atomic: {
+            type: 'boolean',
+            description: 'When true, restore the pre-batch canvas if any operation fails. Defaults to false, which keeps the previous partial-apply behaviour.',
+          },
           operations: {
             type: 'array',
             minItems: 1,
@@ -1749,16 +1762,49 @@ export function apply(ctx, rawConfig = {}) {
       async execute(args, exec) {
         const operations = Array.isArray(args?.operations) ? args.operations : []
         if (operations.length === 0) throw new Error('operations must contain at least one edit')
-        if (sessionStore.get(sessionId) === undefined) {
+        const state = sessionStore.get(sessionId)
+        if (state === undefined) {
           throw new Error('No ComfyUI workflow has synced in this session. Return to ComfyUI and wait for Connected.')
         }
         if (!commands.connected(sessionId)) {
           throw new Error('The ComfyUI editor is closed. Return to ComfyUI and retry.')
         }
+        const expectedRevision = Number.isSafeInteger(args?.expectedRevision) ? args.expectedRevision : null
+        if (expectedRevision !== null && expectedRevision !== state.revision) {
+          return {
+            text: JSON.stringify({
+              ok: false,
+              code: 'WORKFLOW_CHANGED',
+              message: 'The active graph changed after it was read.',
+              retryable: false,
+              expectedRevision,
+              revision: state.revision,
+            }, null, 2),
+          }
+        }
+        const atomic = args?.atomic === true
         const id = randomUUID()
-        const answer = await commands.ask(sessionId, { id, operations, at: Date.now() }, { timeoutMs: 20000, what: 'edit', signal: exec?.signal })
+        const answer = await commands.ask(sessionId, {
+          id,
+          operations,
+          atomic,
+          targetConnectionId: state.connectionId ?? commands.editingConnection(sessionId),
+          targetTabId: state.activeTabId ?? null,
+          targetGraphSignature: state.graphSignature,
+          at: Date.now(),
+        }, { timeoutMs: 20000, what: 'edit', signal: exec?.signal })
         const value = answer.value ?? null
         const ok = answer.ok === true
+        if (value?.code === 'WORKFLOW_CHANGED' || (ok !== true && typeof answer.error === 'string' && answer.error.includes('changed after it was read'))) {
+          return {
+            text: JSON.stringify({
+              ok: false,
+              code: 'WORKFLOW_CHANGED',
+              message: typeof value?.message === 'string' ? value.message : 'The active graph changed after it was read.',
+              retryable: false,
+            }, null, 2),
+          }
+        }
         if (answer.state === 'unknown') {
           return {
             text: JSON.stringify({
@@ -1786,6 +1832,7 @@ export function apply(ctx, rawConfig = {}) {
             links: value?.links ?? null,
             revision: value?.revision ?? null,
             syncError: value?.syncError ?? null,
+            state: value?.state,
             error: ok ? undefined : answer.error,
             result: value,
           }, null, 2),
@@ -1794,14 +1841,6 @@ export function apply(ctx, rawConfig = {}) {
     }
   }
 
-  /**
-   * Ask the panel for a picture of its canvas and keep the bytes.
-   *
-   * Coordinates describe a layout; only the pixels show one. The panel holds the
-   * editor canvas, so it serializes that canvas and the Host writes the result
-   * next to the other temporary files; the model then opens it with
-   * `read_image`. Requires the panel to be open, like every other editor tool.
-   */
   function screenshotTool(sessionId) {
     return {
       name: 'comfyui_screenshot',
