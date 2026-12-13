@@ -397,12 +397,13 @@ export function apply(ctx, rawConfig = {}) {
       // Following the latest run can switch prompt IDs between two polls.
       const pageFor = url.searchParams.get('pageFor')
       const offset = pageFor !== null && pageFor !== promptId ? 0 : clampOffset(url.searchParams.get('offset'))
+      const executionMeta = run === null || promptId === null ? null : await execution.readExecutionMeta(sessionId, promptId)
       return json({
         ok: true,
         ...(state === undefined ? { found: false, sessionId } : { found: true, ...summary(state) }),
         runs: recent.map(({ promptId, order }) => ({ promptId, submittedAt: order.createdAt ?? order.at })),
         run: run === null ? null : (() => {
-          const execution = promptId === null ? null : sessionStore.executionFor(sessionId, promptId)
+          const execution = executionMeta
           return {
             promptId: run.promptId,
             status: run.status,

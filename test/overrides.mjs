@@ -2,7 +2,7 @@
  * Temporary scalar overrides for comfyui_run, and how they meet seed control.
  */
 import assert from 'node:assert/strict'
-import { applyPromptOverrides, applySeedControls, copyApiPrompt } from '../execution.js'
+import { applyPromptOverrides, applySeedControls, copyApiPrompt, executionFromHistory, executionFromQueue } from '../execution.js'
 
 {
   const prompt = {
@@ -53,7 +53,7 @@ import { applyPromptOverrides, applySeedControls, copyApiPrompt } from '../execu
 }
 
 {
-  // Explicit seed override wins over randomize/increment and still walks the cursor.
+  // Explicit seed override wins over randomize/increment and leaves the cursor alone.
   const workflow = {
     nodes: [
       { id: 7, type: 'KSampler', widgets_values: [42, 'randomize', 8] },
@@ -77,12 +77,12 @@ import { applyPromptOverrides, applySeedControls, copyApiPrompt } from '../execu
   assert.equal(first.prompt[8].inputs.noise_seed, 100, 'override beats increment')
   assert.equal(first.seeds[7].overridden, true)
   assert.equal(first.seeds[8].value, 100)
-  assert.deepEqual(cursor.get('7'), { from: 42, used: 999 })
-  assert.deepEqual(cursor.get('8'), { from: 5, used: 100 })
+  assert.equal(cursor.has('7'), false, 'a temporary seed override does not write the cursor')
+  assert.equal(cursor.has('8'), false, 'a temporary seed override does not write the cursor')
 
-  // A later run without overrides continues from the overridden values.
+  // A later run without overrides continues from the canvas seed, not the override.
   const second = applySeedControls(workflow, stored, () => 0.5, cursor)
-  assert.equal(second.seeds[8].value, 101)
+  assert.equal(second.seeds[8].value, 6)
 }
 
 {
@@ -92,4 +92,20 @@ import { applyPromptOverrides, applySeedControls, copyApiPrompt } from '../execu
   assert.equal(prompt[1].inputs.n, 1)
 }
 
+{
+  const overrides = [{ nodeId: '12', field: 'steps', from: 20, to: 25 }]
+  const history = {
+    'p-1': { prompt: [0, 'p-1', {}, { dsh_session_id: 's1', dsh_overrides: overrides, dsh_seeds: { 12: { field: 'seed', value: 9 } } }] },
+  }
+  assert.deepEqual(executionFromHistory(history, 'p-1')?.overrides, overrides)
+  assert.equal(executionFromHistory(history, 'missing'), null)
+  const queue = {
+    queue_running: [],
+    queue_pending: [[1, 'p-2', {}, { dsh_overrides: overrides }]],
+  }
+  assert.deepEqual(executionFromQueue(queue, 'p-2')?.overrides, overrides)
+  assert.equal(executionFromQueue(queue, 'p-1'), null)
+}
+
 console.log('overrides test passed')
+

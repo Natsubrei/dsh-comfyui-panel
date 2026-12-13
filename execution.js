@@ -62,13 +62,11 @@ export function applySeedControls(workflow, prompt, random = Math.random, cursor
       continue
     }
     // An explicit seed override wins over control-after-generate for this run.
+    // It is temporary, so it must not move the seed cursor that later runs use.
     if (skipSeedNodes?.has(id)) {
       const field = ['noise_seed', 'seed'].find(name => Number.isInteger(node.inputs[name]))
       if (field !== undefined) {
-        const value = node.inputs[field]
-        const from = originalSeedFrom?.has(id) ? originalSeedFrom.get(id) : value
-        cursor?.set(id, { from, used: value })
-        seeds[id] = { field, value, overridden: true }
+        seeds[id] = { field, value: node.inputs[field], overridden: true }
       }
       next[id] = node
       continue
@@ -260,6 +258,47 @@ export function submissionUnknownBody(submissionId, extra = {}) {
     retryable: false,
     ...extra,
   }
+}
+
+/**
+ * Read the overrides and seeds ComfyUI kept with a queued or finished prompt.
+ * extra_data survives in /queue and /history, unlike the in-memory execution note.
+ * @param {any} extra
+ * @returns {{ overrides?: any[], seeds?: any } | null}
+ */
+export function executionFromExtra(extra) {
+  if (!isObject(extra)) return null
+  /** @type {{ overrides?: any[], seeds?: any }} */
+  const meta = {}
+  if (Array.isArray(extra.dsh_overrides) && extra.dsh_overrides.length > 0) meta.overrides = extra.dsh_overrides
+  if (isObject(extra.dsh_seeds) && Object.keys(extra.dsh_seeds).length > 0) meta.seeds = extra.dsh_seeds
+  return meta.overrides || meta.seeds ? meta : null
+}
+
+/**
+ * @param {any} queue
+ * @param {string} promptId
+ */
+export function executionFromQueue(queue, promptId) {
+  if (!isObject(queue) || typeof promptId !== 'string') return null
+  for (const list of [queue.queue_running, queue.queue_pending]) {
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      if (Array.isArray(item) && item[1] === promptId) return executionFromExtra(item[3])
+    }
+  }
+  return null
+}
+
+/**
+ * @param {any} history
+ * @param {string} promptId
+ */
+export function executionFromHistory(history, promptId) {
+  if (!isObject(history) || typeof promptId !== 'string') return null
+  const entry = history[promptId]
+  if (!isObject(entry) || !Array.isArray(entry.prompt)) return null
+  return executionFromExtra(entry.prompt[3])
 }
 
 const PANEL_PREFIX = '/comfyui'
@@ -542,6 +581,23 @@ export function createExecution(deps) {
    * After a lost `/prompt` response, look for a queue entry this session tagged.
    * @returns {Promise<{ text: string } | null>} a normal queued result when recovered, else null.
    */
+  /**
+   * Prefer the in-memory note, then the copy ComfyUI kept on the prompt.
+   * @param {string} sessionId
+   * @param {string | null} promptId
+   */
+  async function readExecutionMeta(sessionId, promptId) {
+    if (promptId === null) return null
+    const remembered = sessionStore.executionFor(sessionId, promptId)
+    if (remembered?.overrides || remembered?.seeds) return remembered
+    const history = await fetchJson(`/history/${encodeURIComponent(promptId)}`, 2500).catch(() => null)
+    const fromHistory = history?.ok === true ? executionFromHistory(history.data, promptId) : null
+    if (fromHistory !== null) return fromHistory
+    const queue = await fetchJson('/queue', 2500).catch(() => null)
+    const fromQueue = queue?.ok === true ? executionFromQueue(queue.data, promptId) : null
+    return fromQueue ?? remembered
+  }
+
   async function recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes = {}) {
     const queue = await fetchJson('/queue', 2500).catch(() => null)
     const queued = queue?.ok === true ? findSessionPromptsInQueue(queue.data, sessionId, submittedAt) : []
@@ -688,6 +744,7 @@ export function createExecution(deps) {
                 // Overrides stay out of PNG chunks: SaveImage only writes
                 // extra_pnginfo, which still carries the unchanged canvas.
                 ...(appliedOverrides.length > 0 ? { dsh_overrides: appliedOverrides } : {}),
+                ...(Object.keys(seeds).length > 0 ? { dsh_seeds: seeds } : {}),
                 // SaveImage writes each extra_pnginfo key as a PNG text chunk, so
                 // the UI workflow travels with the image and a PNG dragged back
                 // into ComfyUI restores it. The API prompt is not attached.
@@ -898,7 +955,7 @@ export function createExecution(deps) {
           const settled = await fetchJson(`/history/${encodeURIComponent(promptId)}`, 2500).catch(() => undefined)
           if (settled?.ok === true && isObject(settled.data) && isObject(settled.data[promptId])) history = settled.data[promptId]
         }
-        const execution = promptId === null ? null : sessionStore.executionFor(sessionId, promptId)
+        const execution = await readExecutionMeta(sessionId, promptId)
         return {
           text: JSON.stringify({
             sessionId,
@@ -949,7 +1006,7 @@ export function createExecution(deps) {
         const promptId = await requireRun(sessionId, wanted)
         if (promptId === null) throw new Error('This ComfyUI prompt does not belong to this session.')
         const run = await readRun(sessionId, promptId, true)
-        const execution = sessionStore.executionFor(sessionId, promptId)
+        const execution = await readExecutionMeta(sessionId, promptId)
         const report = {
           promptId,
           status: run?.status ?? 'unknown',
@@ -1186,7 +1243,7 @@ export function createExecution(deps) {
   }
 
   return {
-    rememberSubmission, claimRun, claimOwner, persistCancellation, cancelledRecord,
+    rememberSubmission, claimRun, claimOwner, persistCancellation, cancelledRecord, readExecutionMeta,
     wakeRun, pauseForRun, requireRun, recentRuns, readRun, refreshRun,
     runTool, cancelTool, progressTool, outputsTool,
     runHasEnded, cancelReply,
