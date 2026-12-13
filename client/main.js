@@ -19,7 +19,7 @@ import {
   executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, applyEdits,
   isBlob, readPreview, progressSummary, outputFiles, emptyRun, applyRunEvent, runLabel, cancelLabel,
   offerRelayEvent, mapApiEvent, relayEditorEvents,
-  createEditorAdapter, editorAdapter,
+  createEditorAdapter, refreshWorkflowFiles,
 } from './editor/index.js'
 import {
   createSync,
@@ -2201,12 +2201,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** Refresh files saved through userdata without reloading the editor or its tabs.
-     * @param {any} app */
-    async function refreshWorkflowFiles(app) {
-      await app?.extensionManager?.workflow?.syncWorkflows?.()
-    }
-
     /**
      * A non-empty workflow name relative to `workflows/`, or null.
      * @param {string | null | undefined} name
@@ -3033,20 +3027,18 @@ window.__ModuleLoader__.load({
       const editorHooks = useCallback(() => ({
         liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
         sync: async () => (await pushNow(true)).hostRevision ?? null,
-        onApplied: (summary, touched) => {
-          setNotice({ text: `${t('modelEdited')}: ${summary}`, at: Date.now() })
-          const current = readApp()
-          if (current) flashNodes(current, touched)
-        },
-      }), [pushNow, t, readApp])
+      }), [pushNow])
 
       const applyOperations = useCallback(async (app, operations, options = {}) => {
-        const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
-          ...editorHooks(),
-          onApplied: options.onApplied ?? editorHooks().onApplied,
+        const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, editorHooks())
+        return adapter.applyEdits(operations, {
+          atomic: options.atomic === true,
+          onApplied: options.onApplied ?? ((summary, touched) => {
+            setNotice({ text: `${t('modelEdited')}: ${summary}`, at: Date.now() })
+            flashNodes(app, touched)
+          }),
         })
-        return adapter.applyEdits(operations, { atomic: options.atomic === true })
-      }, [editorHooks])
+      }, [editorHooks, t])
 
       const applyWorkflow = useCallback((app, workflow, name) => {
         const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {

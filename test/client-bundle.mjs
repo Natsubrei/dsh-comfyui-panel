@@ -16,8 +16,13 @@ if (!existsSync(esbuildPkg)) {
   process.exit(0)
 }
 
-const before = readFileSync(join(ROOT, 'client.js'))
-const beforeHash = createHash('sha256').update(before).digest('hex')
+/** Compare bundle text with LF, even when the checkout used CRLF. */
+function bundleDigest(buffer) {
+  const text = buffer.toString('utf8').replace(/\r\n/g, '\n')
+  return createHash('sha256').update(text).digest('hex')
+}
+
+const beforeHash = bundleDigest(readFileSync(join(ROOT, 'client.js')))
 const run = spawnSync(process.execPath, [join(ROOT, 'scripts', 'build-client.mjs')], {
   cwd: ROOT,
   encoding: 'utf8',
@@ -27,7 +32,6 @@ if (run.status !== 0) {
   console.error(run.stderr)
   process.exit(run.status ?? 1)
 }
-const after = readFileSync(join(ROOT, 'client.js'))
-const afterHash = createHash('sha256').update(after).digest('hex')
+const afterHash = bundleDigest(readFileSync(join(ROOT, 'client.js')))
 assert.equal(afterHash, beforeHash, 'client.js is stale; run node scripts/build-client.mjs and commit it')
 console.log('client-bundle: client.js matches client/ sources')

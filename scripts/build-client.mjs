@@ -33,6 +33,9 @@ if (result.errors.length > 0) {
 }
 
 let bundled = readFileSync(outfile, 'utf8')
+// Git may check text files out with CRLF on Windows. The served bundle is
+// always LF, so a rebuild stays comparable with the committed client.js.
+bundled = bundled.replace(/\r\n/g, '\n')
 // JSDoc desk types are authored as ../desk.js from client/main.js; the served
 // file lives at the package root, so rewrite the path packaging validates.
 bundled = bundled.replaceAll("import('../desk.js')", "import('./desk.js')")

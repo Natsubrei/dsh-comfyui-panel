@@ -3944,9 +3944,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", addImage, onDraft })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading, previewRef })
         );
       }
-      async function refreshWorkflowFiles2(app) {
-        await app?.extensionManager?.workflow?.syncWorkflows?.();
-      }
       function workflowKey(name) {
         if (typeof name !== "string") return null;
         const key = name.trim();
@@ -3975,7 +3972,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const manager = app?.extensionManager?.workflow;
         if (!manager?.openWorkflows || typeof manager.isActive !== "function") throw new Error(failure);
         const fileName = copy ? null : workflowKey(name);
-        if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles2(app);
+        if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles(app);
         captureEditorState(app);
         const before = readTabs(app);
         const wanted = fileName === null ? null : `workflows/${fileName}.json`;
@@ -4616,20 +4613,18 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, [sessionId]);
         const editorHooks = useCallback(() => ({
           liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
-          sync: async () => (await pushNow(true)).hostRevision ?? null,
-          onApplied: (summary, touched) => {
-            setNotice({ text: `${t("modelEdited")}: ${summary}`, at: Date.now() });
-            const current = readApp();
-            if (current) flashNodes(current, touched);
-          }
-        }), [pushNow, t, readApp]);
+          sync: async () => (await pushNow(true)).hostRevision ?? null
+        }), [pushNow]);
         const applyOperations = useCallback(async (app, operations, options = {}) => {
-          const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
-            ...editorHooks(),
-            onApplied: options.onApplied ?? editorHooks().onApplied
+          const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, editorHooks());
+          return adapter.applyEdits(operations, {
+            atomic: options.atomic === true,
+            onApplied: options.onApplied ?? ((summary, touched) => {
+              setNotice({ text: `${t("modelEdited")}: ${summary}`, at: Date.now() });
+              flashNodes(app, touched);
+            })
           });
-          return adapter.applyEdits(operations, { atomic: options.atomic === true });
-        }, [editorHooks]);
+        }, [editorHooks, t]);
         const applyWorkflow = useCallback((app, workflow, name) => {
           const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
             sync: async () => syncNow(true)
@@ -5258,7 +5253,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 return graph.serialize();
               },
               onSaved: () => {
-                void refreshWorkflowFiles2(readApp()).catch(() => {
+                void refreshWorkflowFiles(readApp()).catch(() => {
                 });
               },
               onOpen: async (workflow, name, options) => {
