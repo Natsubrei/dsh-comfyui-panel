@@ -37,6 +37,7 @@ the version bump.
 - Image uploads preserve the current list and filter. The search field has a clear button.
 - Settings explain when launch changes take effect before saving, with a separate restart action for managed processes.
 - **Open workflow** returns to the canvas and reuses the tab for the same file path. **Open copy** creates a separate named draft.
+- Assistant edits now mark the tab as modified, so **Open workflow** keeps them instead of reloading the file.
 - Remote and proxied connections no longer trigger local process management. Ambiguous listeners stay external. Profile commands survive panel restarts.
 - A process that exceeds the startup timeout stays stoppable. Unloading cancels monitoring and leaves adopted processes running.
 - A rejected settings write preserves the previous launch plan. The panel flags memory-only settings and keeps edits during status updates. Startup errors appear both on the canvas and in Settings.

@@ -2255,6 +2255,8 @@ window.__ModuleLoader__.load({
       if (!manager?.openWorkflows || typeof manager.isActive !== 'function') throw new Error(failure)
       const fileName = copy ? null : workflowKey(name)
       if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles(app)
+      // An edit the change tracker has not seen yet still counts as a draft.
+      captureEditorState(app)
       const before = readTabs(app)
       const wanted = fileName === null ? null : `workflows/${fileName}.json`
       const open = wanted === null ? null : openTabEntries(app).find(tab => tab.path === wanted) ?? null
@@ -3488,6 +3490,7 @@ window.__ModuleLoader__.load({
       const links = graph.links?.size ?? Object.keys(graph.links ?? {}).length
       try {
         graph.setDirtyCanvas?.(true, true)
+        if (applied.length > 0) captureEditorState(app)
         if (parts.length > 0) onApplied?.(parts.join(' · '), touched)
       } catch {
         // A redraw or toast failure must not prevent the graph from syncing.
@@ -3504,6 +3507,26 @@ window.__ModuleLoader__.load({
       }
       if (failed !== null || receipt.syncError !== null) throw new EditBatchError(receipt)
       return receipt
+    }
+
+    /**
+     * Record a graph change the panel made in the active tab's history.
+     *
+     * ComfyUI captures the canvas after the user's own mouse and keyboard
+     * input. A panel edit has neither, so the tab kept `isModified` false and
+     * an older `activeState`: opening the same file again replaced the edit,
+     * and loading that tab again brought back the graph from before it.
+     * @param {any} app - the editor's `comfyAPI.app.app`.
+     * @returns {void}
+     */
+    function captureEditorState(app) {
+      const tracker = app?.extensionManager?.workflow?.activeWorkflow?.changeTracker
+      try {
+        if (typeof tracker?.captureCanvasState === 'function') tracker.captureCanvasState()
+        else if (typeof tracker?.checkState === 'function') tracker.checkState()
+      } catch {
+        // History is the editor's; a refused capture must not fail the edit.
+      }
     }
 
     /**
