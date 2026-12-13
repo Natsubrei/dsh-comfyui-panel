@@ -5,18 +5,38 @@
  * one command for a session; the panel's long-poll takes it, applies it inside
  * the iframe, and posts the result back, because the editor can only be
  * mutated in the browser. Everything those three hops share — the per-session
- * queue, the parked waiters, the pending answers, and their expiry — lives
- * here, so a session's exit ends all of it through one call.
+ * queue, the parked waiters, the pending answers, receipt cache, and their
+ * expiry — lives here, so a session's exit ends all of it through one call.
+ *
+ * A command moves through a small set of states. There is no claimed-vs-
+ * executing handshake: once the panel takes a command it is `claimed`, and
+ * only a receipt (or an honest `unknown`) closes it. Receipts are cached so a
+ * late POST after the tool timed out can still record what happened; a
+ * claimed timeout never tells the model to blindly retry.
  */
 
 /**
- * @typedef {{ id?: unknown, at?: unknown, [key: string]: unknown }} QueuedCommand
- * @typedef {{ ok: boolean, value?: any, error?: string | null }} PanelAnswer
+ * @typedef {'queued' | 'claimed' | 'completed' | 'failed' | 'cancelled' | 'unknown'} CommandState
+ * @typedef {{ id?: unknown, at?: unknown, connectionId?: unknown, kind?: unknown, [key: string]: unknown }} QueuedCommand
+ * @typedef {{ ok: boolean, value?: any, error?: string | null, state?: CommandState, retryable?: boolean }} PanelAnswer
  * @typedef {{ body: { ok: boolean, command?: QueuedCommand | null, error?: string }, status: number }} PollResult
  * @typedef {{
+ *   id: string,
+ *   sessionId: string,
+ *   connectionId: string | null,
+ *   kind: string | null,
+ *   state: CommandState,
+ *   queuedAt: number,
+ *   deadlineAt: number,
+ *   claimedAt: number | null,
+ *   finishedAt: number | null,
+ *   result: PanelAnswer | null,
+ * }} CommandRecord
+ * @typedef {{
  *   ask: (sessionId: string, command: QueuedCommand & { id: string }, options: { timeoutMs: number, what: string, signal?: AbortSignal }) => Promise<PanelAnswer>,
- *   poll: (sessionId: string, options?: { timeoutMs?: number, signal?: AbortSignal }) => Promise<PollResult>,
- *   answer: (id: string, result: { ok?: unknown, value?: unknown, error?: unknown }) => boolean,
+ *   poll: (sessionId: string, options?: { timeoutMs?: number, signal?: AbortSignal, connectionId?: string }) => Promise<PollResult>,
+ *   answer: (id: string, result: { ok?: unknown, value?: unknown, error?: unknown }, meta?: { sessionId?: string, connectionId?: string }) => { accepted: boolean, late: boolean, state: CommandState | null },
+ *   status: (query: { sessionId?: string, id?: string, connectionId?: string }) => { ok: boolean, commands: CommandRecord[], error?: string },
  *   release: (sessionId: string) => void,
  *   close: () => void,
  *   connected: (sessionId: string) => boolean,
@@ -26,6 +46,12 @@
 
 /** How long a queued command may wait for a panel before it is dropped. */
 const COMMAND_TTL_MS = 60_000
+
+/** How long a finished receipt stays in the Host cache. */
+const RECEIPT_TTL_MS = 5 * 60_000
+
+/** Upper bound on cached receipts across every session. */
+const RECEIPT_CACHE_MAX = 128
 
 /**
  * Take the next command a panel can still act on.
@@ -51,27 +77,56 @@ export function takeCommand(queue, now = Date.now()) {
 /**
  * Create the command channel the Host routes and tools share.
  *
+ * @param {{ receiptTtlMs?: number, receiptCacheMax?: number }} [options] - optional cache bounds.
  * @returns {CommandChannel} the channel.
  */
-export function createCommandChannel() {
-  /** @type {Map<string, { queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void }>, lastPollAt: number }>} */
+export function createCommandChannel(options = {}) {
+  const receiptTtlMs = Number.isFinite(options.receiptTtlMs) ? Math.max(1_000, options.receiptTtlMs) : RECEIPT_TTL_MS
+  const receiptCacheMax = Number.isFinite(options.receiptCacheMax) ? Math.max(1, Math.floor(options.receiptCacheMax)) : RECEIPT_CACHE_MAX
+
+  /** @type {Map<string, { queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void }>, lastPollAt: number, connectionId: string | null }>} */
   const queues = new Map()
-  /** @type {Map<string, { finish: (outcome: PanelAnswer | ((claimed: boolean) => Error)) => void, sessionId: string }>} */
+  /** @type {Map<string, { finish: (outcome: PanelAnswer | ((claimed: boolean) => Error | PanelAnswer)) => void, sessionId: string, record: CommandRecord }>} */
   const pending = new Map()
+  /** @type {Map<string, CommandRecord>} */
+  const receipts = new Map()
   let closed = false
   const closedMessage = 'The ComfyUI plugin was unloaded; reopen the panel and retry.'
 
   /**
    * @param {string} sessionId - the session whose panel polls.
-   * @returns {{ queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void }>, lastPollAt: number }} its queue state, created on first use.
+   * @returns {{ queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void }>, lastPollAt: number, connectionId: string | null }} its queue state, created on first use.
    */
   function stateOf(sessionId) {
     let state = queues.get(sessionId)
     if (state === undefined) {
-      state = { queue: [], waiters: [], lastPollAt: 0 }
+      state = { queue: [], waiters: [], lastPollAt: 0, connectionId: null }
       queues.set(sessionId, state)
     }
     return state
+  }
+
+  /**
+   * Drop expired receipts and enforce the cache size bound.
+   * @param {number} [now]
+   */
+  function pruneReceipts(now = Date.now()) {
+    for (const [id, record] of receipts) {
+      const finishedAt = record.finishedAt ?? record.queuedAt
+      if (now - finishedAt > receiptTtlMs) receipts.delete(id)
+    }
+    if (receipts.size <= receiptCacheMax) return
+    const ordered = [...receipts.entries()].sort((a, b) => (a[1].finishedAt ?? a[1].queuedAt) - (b[1].finishedAt ?? b[1].queuedAt))
+    const excess = ordered.length - receiptCacheMax
+    for (let i = 0; i < excess; i += 1) receipts.delete(ordered[i][0])
+  }
+
+  /**
+   * @param {CommandRecord} record
+   */
+  function rememberReceipt(record) {
+    pruneReceipts()
+    receipts.set(record.id, record)
   }
 
   /**
@@ -88,12 +143,6 @@ export function createCommandChannel() {
   /**
    * Drop a command the panel never picked up.
    *
-   * A tool that has already failed must not reach the editor later: the panel
-   * can reconnect minutes after a tool call reported that it never answered,
-   * and applying the edit then would change a graph the model no longer
-   * believes it touched — with the result discarded, because the waiter is
-   * gone. The queue and the tool call have to expire together.
-   *
    * @param {string} sessionId - the session the command was queued for.
    * @param {string} id - the command id to forget.
    * @returns {boolean} whether the command was still queued.
@@ -107,10 +156,31 @@ export function createCommandChannel() {
   }
 
   /**
+   * Mark a command as claimed when a panel takes it from the queue.
+   * @param {QueuedCommand | null} command
+   * @param {string | null} connectionId
+   */
+  function markClaimed(command, connectionId) {
+    if (command === null || typeof command.id !== 'string') return command
+    const waiting = pending.get(command.id)
+    if (waiting === undefined) return command
+    const record = waiting.record
+    if (record.state === 'queued') {
+      record.state = 'claimed'
+      record.claimedAt = Date.now()
+      record.connectionId = typeof connectionId === 'string' && connectionId.length > 0
+        ? connectionId
+        : record.connectionId
+    }
+    return command
+  }
+
+  /**
    * Queue one command for a session's panel and wait for its result.
    *
    * Cancellation retracts an unclaimed command. Once handed to the panel,
-   * the caller stops waiting and the panel can still finish and sync its work.
+   * a timeout or abort becomes `unknown`: the panel may already have acted,
+   * so the model must not blindly retry.
    *
    * @param {string} sessionId - the session whose panel should answer.
    * @param {QueuedCommand & { id: string }} command - command body; its `id` correlates the result.
@@ -120,24 +190,100 @@ export function createCommandChannel() {
   function ask(sessionId, command, { timeoutMs, what, signal }) {
     if (closed) return Promise.reject(new Error(closedMessage))
     if (signal?.aborted) return Promise.reject(new DOMException(`The ${what} was cancelled before it reached ComfyUI.`, 'AbortError'))
+    const existing = receipts.get(command.id)
+    if (existing?.result !== null && existing?.result !== undefined) {
+      return Promise.resolve({ ...existing.result, state: existing.state })
+    }
     return new Promise((resolve, reject) => {
-      const claimedHint = ' The panel may have acted on it. Check the editor state before retrying.'
-      /** @param {PanelAnswer | ((claimed: boolean) => Error)} outcome */
+      const queuedAt = Date.now()
+      /** @type {CommandRecord} */
+      const record = {
+        id: command.id,
+        sessionId,
+        connectionId: null,
+        kind: typeof command.kind === 'string' ? command.kind : (Array.isArray(command.operations) ? 'edit' : what),
+        state: 'queued',
+        queuedAt,
+        deadlineAt: queuedAt + timeoutMs,
+        claimedAt: null,
+        finishedAt: null,
+        result: null,
+      }
+      /** @param {PanelAnswer | ((claimed: boolean) => Error | PanelAnswer)} outcome */
       const finish = outcome => {
         pending.delete(command.id)
         clearTimeout(timer)
         signal?.removeEventListener('abort', onAbort)
-        const claimed = !drop(sessionId, command.id)
-        if (typeof outcome === 'function') reject(outcome(claimed))
-        else resolve(outcome)
+        const claimed = !drop(sessionId, command.id) || record.state === 'claimed' || record.state === 'unknown'
+        if (typeof outcome === 'function') {
+          const next = outcome(claimed)
+          if (next instanceof Error) {
+            if (claimed && record.state !== 'completed' && record.state !== 'failed') {
+              record.state = 'unknown'
+              record.finishedAt = Date.now()
+              record.result = {
+                ok: false,
+                value: null,
+                error: next.message,
+                state: 'unknown',
+                retryable: false,
+              }
+              rememberReceipt(record)
+            } else if (!claimed) {
+              record.state = 'cancelled'
+              record.finishedAt = Date.now()
+              record.result = {
+                ok: false,
+                value: null,
+                error: next.message,
+                state: 'cancelled',
+                retryable: true,
+              }
+              rememberReceipt(record)
+            }
+            reject(next)
+            return
+          }
+          record.state = next.state ?? (next.ok === false ? 'failed' : 'completed')
+          record.finishedAt = Date.now()
+          record.result = next
+          rememberReceipt(record)
+          resolve(next)
+          return
+        }
+        record.state = outcome.state ?? (outcome.ok === false ? 'failed' : 'completed')
+        record.finishedAt = Date.now()
+        record.result = outcome
+        rememberReceipt(record)
+        resolve(outcome)
       }
-      const onAbort = () => finish(claimed => new DOMException(`The ${what} was cancelled.${claimed ? claimedHint : ''}`, 'AbortError'))
-      const timer = setTimeout(() => finish(claimed => new Error(
-        `The ComfyUI panel did not answer the ${what} in time.${claimed ? claimedHint : ''}`,
-      )), timeoutMs)
-      pending.set(command.id, { finish, sessionId })
+      const onAbort = () => finish(claimed => {
+        if (claimed) {
+          return {
+            ok: false,
+            value: null,
+            error: `The ${what} was cancelled after the panel took it. The result is unknown; check the editor before deciding whether to retry.`,
+            state: 'unknown',
+            retryable: false,
+          }
+        }
+        return new DOMException(`The ${what} was cancelled.`, 'AbortError')
+      })
+      const timer = setTimeout(() => finish(claimed => {
+        if (claimed) {
+          return {
+            ok: false,
+            value: null,
+            error: `The ComfyUI panel did not confirm the ${what} in time. The result is unknown; check the editor before deciding whether to retry.`,
+            state: 'unknown',
+            retryable: false,
+          }
+        }
+        return new Error(`The ComfyUI panel did not answer the ${what} in time.`)
+      }), timeoutMs)
+      pending.set(command.id, { finish, sessionId, record })
       signal?.addEventListener('abort', onAbort, { once: true })
-      enqueue(sessionId, command)
+      enqueue(sessionId, { ...command, at: typeof command.at === 'number' ? command.at : queuedAt })
     })
   }
 
@@ -146,24 +292,23 @@ export function createCommandChannel() {
    * the request aborts.
    *
    * @param {string} sessionId - the session whose panel is polling.
-   * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options] - the client's budget, clamped to 1-25 s, and the request's abort signal.
+   * @param {{ timeoutMs?: number, signal?: AbortSignal, connectionId?: string }} [options] - the client's budget, clamped to 1-25 s, and the request's abort signal.
    * @returns {Promise<PollResult>} the response body and its HTTP status.
    */
   function poll(sessionId, options = {}) {
     if (closed) return Promise.resolve({ body: { ok: false, error: closedMessage }, status: 503 })
-    // Already aborted, and Node does not replay the abort event. This has to
-    // run before `takeCommand`: a dead poll must not consume a queued command
-    // and then return 499, or the tool times out and the edit is gone.
     if (options.signal?.aborted) return Promise.resolve({ body: { ok: false, error: 'poll aborted' }, status: 499 })
     const requested = typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs)
       ? options.timeoutMs
       : 20000
     const budget = Math.min(25000, Math.max(1000, requested))
+    const connectionId = typeof options.connectionId === 'string' && options.connectionId.length > 0
+      ? options.connectionId
+      : null
     const state = stateOf(sessionId)
     state.lastPollAt = Date.now()
-    // `takeCommand` skips anything the tool has given up on, so a panel that
-    // polls after a timeout gets nothing instead of a stale edit.
-    const live = takeCommand(state.queue)
+    if (connectionId !== null) state.connectionId = connectionId
+    const live = markClaimed(takeCommand(state.queue), connectionId)
     if (live !== null) return Promise.resolve({ body: { ok: true, command: live }, status: 200 })
     return new Promise(resolve => {
       let settled = false
@@ -177,7 +322,12 @@ export function createCommandChannel() {
         resolve({ body, status })
       }
       const timer = setTimeout(() => finish({ ok: true, command: null }, 200), budget)
-      const waiter = { resolve: command => finish({ ok: true, command }, 200) }
+      const waiter = {
+        resolve: command => {
+          const claimed = markClaimed(command, connectionId)
+          finish({ ok: true, command: claimed }, 200)
+        },
+      }
       state.waiters.push(waiter)
       const onAbort = () => finish({ ok: false, error: 'poll aborted' }, 499)
       options.signal?.addEventListener('abort', onAbort, { once: true })
@@ -186,46 +336,140 @@ export function createCommandChannel() {
 
   /**
    * Hand the panel's posted result to the tool call still waiting for it.
+   * A late receipt after the Host timed out still updates the cache.
    *
    * @param {string} id - the command id the panel answers with.
    * @param {{ ok?: unknown, value?: unknown, error?: unknown }} result - the posted result.
-   * @returns {boolean} whether a tool call was still waiting for it.
+   * @param {{ sessionId?: string, connectionId?: string }} [meta] - optional ownership checks.
+   * @returns {{ accepted: boolean, late: boolean, state: CommandState | null }}
    */
-  function answer(id, result) {
-    const waiting = pending.get(id)
-    if (waiting === undefined) return false
-    waiting.finish({
+  function answer(id, result, meta = {}) {
+    const payload = {
       ok: result?.ok !== false,
       value: result?.value ?? null,
       error: typeof result?.error === 'string' ? result.error.slice(0, 2000) : null,
-    })
-    return true
+    }
+    const waiting = pending.get(id)
+    if (waiting !== undefined) {
+      if (typeof meta.sessionId === 'string' && meta.sessionId.length > 0 && meta.sessionId !== waiting.sessionId) {
+        return { accepted: false, late: false, state: waiting.record.state }
+      }
+      if (
+        typeof meta.connectionId === 'string'
+        && meta.connectionId.length > 0
+        && waiting.record.connectionId !== null
+        && waiting.record.connectionId !== meta.connectionId
+      ) {
+        return { accepted: false, late: false, state: waiting.record.state }
+      }
+      if (typeof meta.connectionId === 'string' && meta.connectionId.length > 0) {
+        waiting.record.connectionId = meta.connectionId
+      }
+      const state = payload.ok ? 'completed' : 'failed'
+      waiting.finish({ ...payload, state, retryable: false })
+      return { accepted: true, late: false, state }
+    }
+
+    const cached = receipts.get(id)
+    if (cached !== undefined) {
+      if (typeof meta.sessionId === 'string' && meta.sessionId.length > 0 && meta.sessionId !== cached.sessionId) {
+        return { accepted: false, late: true, state: cached.state }
+      }
+      if (
+        typeof meta.connectionId === 'string'
+        && meta.connectionId.length > 0
+        && cached.connectionId !== null
+        && cached.connectionId !== meta.connectionId
+      ) {
+        return { accepted: false, late: true, state: cached.state }
+      }
+      // Late receipt after timeout: prefer a concrete panel result over unknown.
+      if (cached.state === 'unknown' || cached.result === null) {
+        cached.state = payload.ok ? 'completed' : 'failed'
+        cached.finishedAt = Date.now()
+        cached.result = { ...payload, state: cached.state, retryable: false }
+        if (typeof meta.connectionId === 'string' && meta.connectionId.length > 0) {
+          cached.connectionId = meta.connectionId
+        }
+        rememberReceipt(cached)
+        return { accepted: true, late: true, state: cached.state }
+      }
+      return { accepted: true, late: true, state: cached.state }
+    }
+
+    // Receipt for a command this Host never saw (restart). Cache what we can.
+    if (typeof meta.sessionId === 'string' && meta.sessionId.length > 0) {
+      const now = Date.now()
+      /** @type {CommandRecord} */
+      const record = {
+        id,
+        sessionId: meta.sessionId,
+        connectionId: typeof meta.connectionId === 'string' ? meta.connectionId : null,
+        kind: null,
+        state: payload.ok ? 'completed' : 'failed',
+        queuedAt: now,
+        deadlineAt: now,
+        claimedAt: now,
+        finishedAt: now,
+        result: { ...payload, state: payload.ok ? 'completed' : 'failed', retryable: false },
+      }
+      rememberReceipt(record)
+      return { accepted: true, late: true, state: record.state }
+    }
+    return { accepted: false, late: false, state: null }
+  }
+
+  /**
+   * Read command records for diagnostics and late reconciliation.
+   * @param {{ sessionId?: string, id?: string, connectionId?: string }} query
+   */
+  function status(query = {}) {
+    pruneReceipts()
+    const id = typeof query.id === 'string' ? query.id : ''
+    const sessionId = typeof query.sessionId === 'string' ? query.sessionId : ''
+    const connectionId = typeof query.connectionId === 'string' ? query.connectionId : ''
+    /** @type {CommandRecord[]} */
+    const commands = []
+    const seen = new Set()
+    const push = record => {
+      if (seen.has(record.id)) return
+      if (id.length > 0 && record.id !== id) return
+      if (sessionId.length > 0 && record.sessionId !== sessionId) return
+      if (connectionId.length > 0 && record.connectionId !== connectionId) return
+      seen.add(record.id)
+      commands.push({ ...record, result: record.result === null ? null : { ...record.result } })
+    }
+    for (const waiting of pending.values()) push(waiting.record)
+    for (const record of receipts.values()) push(record)
+    commands.sort((a, b) => a.queuedAt - b.queuedAt)
+    return { ok: true, commands }
   }
 
   /**
    * End everything the Host is still holding for a session whose agent went
    * away.
    *
-   * DSH disposes an agent on clear and compaction too, and the same session id
-   * comes back with a fresh agent; a long-poll or a tool call parked on the old
-   * panel must not wait out its timeout against an editor nobody owns any more.
-   * A queued edit is dropped with its tool call: handing it to the next panel
-   * would change a graph the model no longer believes it touched.
-   *
    * @param {string} sessionId - the session whose agent was disposed.
    */
   function release(sessionId) {
     for (const waiting of pending.values()) {
       if (waiting.sessionId === sessionId) {
-        waiting.finish(claimed => new Error(claimed
-          ? 'The ComfyUI session closed after the panel took the command. Check the editor state before retrying.'
-          : 'The ComfyUI session closed before the panel answered; open the tab again and retry.'))
+        waiting.finish(claimed => {
+          if (claimed) {
+            return {
+              ok: false,
+              value: null,
+              error: 'The ComfyUI session closed after the panel took the command. The result is unknown; check the editor before deciding whether to retry.',
+              state: 'unknown',
+              retryable: false,
+            }
+          }
+          return new Error('The ComfyUI session closed before the panel answered; open the tab again and retry.')
+        })
       }
     }
     const state = queues.get(sessionId)
     if (state !== undefined) {
-      // Resolving a waiter with no command releases the open HTTP request so
-      // the panel's loop can re-arm under the new agent.
       for (const waiter of [...state.waiters]) waiter.resolve(null)
       queues.delete(sessionId)
     }
@@ -235,9 +479,18 @@ export function createCommandChannel() {
   function close() {
     closed = true
     for (const waiting of pending.values()) {
-      waiting.finish(claimed => new Error(claimed
-        ? 'The ComfyUI plugin was unloaded after the panel took the command. Check the editor state before retrying.'
-        : closedMessage))
+      waiting.finish(claimed => {
+        if (claimed) {
+          return {
+            ok: false,
+            value: null,
+            error: 'The ComfyUI plugin was unloaded after the panel took the command. The result is unknown; check the editor before deciding whether to retry.',
+            state: 'unknown',
+            retryable: false,
+          }
+        }
+        return new Error(closedMessage)
+      })
     }
     for (const state of queues.values()) {
       for (const waiter of [...state.waiters]) waiter.resolve(null)
@@ -246,9 +499,7 @@ export function createCommandChannel() {
   }
 
   /**
-   * Whether this session's panel is listening for commands. A long-poll stays
-   * open for up to 20 s, so an idle waiter counts as connected even when the
-   * last request started earlier than the freshness window.
+   * Whether this session's panel is listening for commands.
    *
    * @param {string} sessionId - the session to ask about.
    * @returns {boolean} whether the panel is connected.
@@ -261,9 +512,7 @@ export function createCommandChannel() {
   }
 
   /**
-   * Whether a panel long-poll is parked right now. `connected` also covers the
-   * 15 s freshness window after the last request, so it cannot tell a live
-   * command channel from one that stopped polling; this is the narrow signal.
+   * Whether a panel long-poll is parked right now.
    *
    * @param {string} sessionId - the session to ask about.
    * @returns {boolean} whether a poll is waiting for a command.
@@ -273,5 +522,5 @@ export function createCommandChannel() {
     return state !== undefined && state.waiters.length > 0
   }
 
-  return { ask, poll, answer, release, close, connected, waiting }
+  return { ask, poll, answer, status, release, close, connected, waiting }
 }

@@ -205,6 +205,19 @@ export function apply(ctx, rawConfig = {}) {
 
   ctx.effect(() => {
     const dispose = ctx.connection.fetch.register({
+      path: '/api/comfyui/commands/status',
+      methods: ['GET'],
+      // DSH builds a streaming Request unless the route asks for a buffered
+      // body, and a GET Request cannot carry a body. Without this the live
+      // Host answers GET /api/comfyui/commands/status with an empty 400.
+      requestBody: 'buffered',
+      fetch: request => bridgeCommandStatus(request),
+    })
+    return () => { void dispose() }
+  }, 'dsh-comfyui: command status route')
+
+  ctx.effect(() => {
+    const dispose = ctx.connection.fetch.register({
       path: '/api/comfyui/service',
       methods: ['GET', 'POST'],
       requestBody: 'buffered',
@@ -603,7 +616,12 @@ export function apply(ctx, rawConfig = {}) {
     }
     const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
     if (sessionId.length === 0) return json({ ok: false, error: 'sessionId is required' }, 400)
-    const polled = await commands.poll(sessionId, { timeoutMs: body?.timeoutMs, signal: request.signal })
+    const connectionId = typeof body?.connectionId === 'string' ? body.connectionId : undefined
+    const polled = await commands.poll(sessionId, {
+      timeoutMs: body?.timeoutMs,
+      signal: request.signal,
+      connectionId,
+    })
     return json(polled.body, polled.status)
   }
 
@@ -617,8 +635,26 @@ export function apply(ctx, rawConfig = {}) {
       return json({ ok: false, error: 'invalid JSON body' }, 400)
     }
     const id = typeof body?.id === 'string' ? body.id : ''
-    const accepted = commands.answer(id, { ok: body?.ok, value: body?.value, error: body?.error })
-    return json({ ok: true, accepted })
+    if (id.length === 0) return json({ ok: false, error: 'id is required' }, 400)
+    const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : undefined
+    const connectionId = typeof body?.connectionId === 'string' ? body.connectionId : undefined
+    const accepted = commands.answer(
+      id,
+      { ok: body?.ok, value: body?.value, error: body?.error },
+      { sessionId, connectionId },
+    )
+    return json({ ok: true, accepted: accepted.accepted, late: accepted.late, state: accepted.state })
+  }
+
+  async function bridgeCommandStatus(request) {
+    const url = new URL(request.url, 'http://localhost')
+    const sessionId = url.searchParams.get('sessionId') ?? undefined
+    const id = url.searchParams.get('id') ?? undefined
+    const connectionId = url.searchParams.get('connectionId') ?? undefined
+    if ((sessionId === undefined || sessionId.length === 0) && (id === undefined || id.length === 0)) {
+      return json({ ok: false, error: 'sessionId or id is required' }, 400)
+    }
+    return json(commands.status({ sessionId, id, connectionId }))
   }
 
   /**
@@ -1723,6 +1759,19 @@ export function apply(ctx, rawConfig = {}) {
         const answer = await commands.ask(sessionId, { id, operations, at: Date.now() }, { timeoutMs: 20000, what: 'edit', signal: exec?.signal })
         const value = answer.value ?? null
         const ok = answer.ok === true
+        if (answer.state === 'unknown') {
+          return {
+            text: JSON.stringify({
+              id,
+              sessionId,
+              ok: false,
+              state: 'unknown',
+              retryable: false,
+              error: answer.error ?? 'The edit result is unknown; check the editor before deciding whether to retry.',
+              result: value,
+            }, null, 2),
+          }
+        }
         if (!ok && !Number.isSafeInteger(value?.applied)) {
           throw new Error(`ComfyUI rejected the edit: ${answer.error ?? 'unknown error'}`)
         }
@@ -1769,6 +1818,9 @@ export function apply(ctx, rawConfig = {}) {
         }
         const id = randomUUID()
         const answer = await commands.ask(sessionId, { id, kind: 'screenshot', at: Date.now() }, { timeoutMs: 15000, what: 'screenshot', signal: exec?.signal })
+        if (answer.state === 'unknown') {
+          throw new Error(answer.error ?? 'The screenshot result is unknown; check the editor before deciding whether to retry.')
+        }
         if (answer.ok !== true) throw new Error(`ComfyUI rejected the screenshot: ${answer.error ?? 'unknown error'}`)
         const value = answer.value ?? {}
         const dataUrl = typeof value.dataUrl === 'string' ? value.dataUrl : ''
@@ -2169,6 +2221,21 @@ export function apply(ctx, rawConfig = {}) {
           { id, kind: 'workflow', workflow, name, at: Date.now() },
           { timeoutMs: 20000, what: 'workflow load', signal: exec?.signal },
         )
+        if (answer.state === 'unknown') {
+          // The panel took the load but never confirmed it. Reporting a
+          // rejection would invite a blind retry that could load it twice.
+          return {
+            text: JSON.stringify({
+              id,
+              sessionId,
+              name,
+              ok: false,
+              state: 'unknown',
+              retryable: false,
+              error: answer.error ?? 'The workflow load result is unknown; check the editor before deciding whether to retry.',
+            }, null, 2),
+          }
+        }
         if (answer.ok !== true) throw new Error(`ComfyUI rejected the workflow load: ${answer.error ?? 'unknown error'}`)
         const value = answer.value ?? {}
         // A page holding the previous client treats an unknown kind as an edit
@@ -2227,7 +2294,9 @@ export function apply(ctx, rawConfig = {}) {
        */
       async execute(args, exec) {
         const target = tabTarget(args)
-        const { id, value } = await askPanel(sessionId, { kind: 'switch-tab', ...target }, 'tab switch', exec?.signal)
+        const asked = await askPanel(sessionId, { kind: 'switch-tab', ...target }, 'tab switch', exec?.signal)
+        if (asked.unknown !== undefined) return asked.unknown
+        const { id, value } = asked
         if (typeof value.switched !== 'string' || typeof value.path !== 'string') {
           throw new Error('The panel did not confirm the tab switch. Hard-refresh the page so the panel learns the command, then retry.')
         }
@@ -2283,7 +2352,9 @@ export function apply(ctx, rawConfig = {}) {
         if (args?.confirm !== true) {
           throw new Error('Closing a tab needs confirm: true, and only after the user asked for it. Ask them first, then retry.')
         }
-        const { id, value } = await askPanel(sessionId, { kind: 'close-tab', ...target }, 'tab close', exec?.signal)
+        const asked = await askPanel(sessionId, { kind: 'close-tab', ...target }, 'tab close', exec?.signal)
+        if (asked.unknown !== undefined) return asked.unknown
+        const { id, value } = asked
         if (typeof value.name !== 'string' || (value.status !== 'closed' && value.status !== 'awaiting-confirmation')) {
           throw new Error('The panel did not confirm the tab close. Hard-refresh the page so the panel learns the command, then retry.')
         }
@@ -2348,7 +2419,7 @@ export function apply(ctx, rawConfig = {}) {
    * @param {Record<string, unknown>} body - the command's `kind` and arguments.
    * @param {string} what - the operation's name, for the error messages.
    * @param {AbortSignal} [signal] - the tool cancellation signal.
-   * @returns {Promise<{id: string, value: any}>} the command id and what the panel answered.
+   * @returns {Promise<{id: string, value: any, unknown?: { text: string }}>} the command id and what the panel answered, or a structured unknown result when the panel took the command but never confirmed it.
    */
   async function askPanel(sessionId, body, what, signal) {
     if (!commands.connected(sessionId)) {
@@ -2356,6 +2427,24 @@ export function apply(ctx, rawConfig = {}) {
     }
     const id = randomUUID()
     const answer = await commands.ask(sessionId, { id, ...body, at: Date.now() }, { timeoutMs: 20000, what, signal })
+    if (answer.state === 'unknown') {
+      // Claimed but never confirmed: hand the caller a structured unknown
+      // result instead of a rejection that reads like "it failed, retry".
+      return {
+        id,
+        value: answer.value ?? {},
+        unknown: {
+          text: JSON.stringify({
+            id,
+            sessionId,
+            ok: false,
+            state: 'unknown',
+            retryable: false,
+            error: answer.error ?? `The ${what} result is unknown; check the editor before deciding whether to retry.`,
+          }, null, 2),
+        },
+      }
+    }
     if (answer.ok !== true) throw new Error(`ComfyUI rejected the ${what}: ${answer.error ?? 'unknown error'}`)
     return { id, value: answer.value ?? {} }
   }

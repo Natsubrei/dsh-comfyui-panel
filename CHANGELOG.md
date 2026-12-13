@@ -11,6 +11,19 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- Command channel keeps a bounded receipt cache and exposes `GET /api/comfyui/commands/status` so a late panel result can still be recorded after the tool wait ends.
+- Panels send a stable `connectionId` with command poll and result posts.
+
+### Changed
+
+- When a panel has already claimed a command, a timeout, cancel, or unload returns `state: "unknown"` with `retryable: false` instead of telling the model to retry blindly.
+- The panel caches each command result before posting it and resends the same payload on transport failure instead of re-running the command.
+- Workflow load, tab switch and tab close report a claimed-but-unconfirmed command as `state: "unknown"` with `retryable: false`, like edit.
+- The panel resends receipts the Host has not accepted after each successful command poll, without running the command again.
+- `GET /api/comfyui/commands/status` sets `requestBody: "buffered"`, so DSH can dispatch the GET instead of answering an empty 400.
+
 ## [0.16.0] - 2026-12-13
 
 ### Added

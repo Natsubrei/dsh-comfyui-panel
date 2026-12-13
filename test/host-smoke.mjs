@@ -1766,6 +1766,19 @@ assert.equal(edited.links, 1)
   })
 }
 
+// The status route is GET-only. DSH rejects a GET whose route does not ask
+// for a buffered body, so the registration must match the other GET routes.
+{
+  const route = host.fetches.get('/api/comfyui/commands/status')
+  assert.equal(route.requestBody, 'buffered', 'GET status must use a buffered body so DSH can dispatch it')
+  const missing = await route.fetch(new Request('http://127.0.0.1/api/comfyui/commands/status'))
+  assert.equal(missing.status, 400)
+  assert.equal((await missing.json()).error, 'sessionId or id is required')
+  const listed = await route.fetch(new Request('http://127.0.0.1/api/comfyui/commands/status?sessionId=s1'))
+  assert.equal(listed.status, 200)
+  assert.equal((await listed.json()).ok, true)
+}
+
 // Both command routes cap the body like the state, event and service bridges
 // do. A route without a cap reads whatever a client sends into memory, and the
 // poll is the one a panel can hit every few seconds.
@@ -2178,6 +2191,58 @@ assert.equal(edited.links, 1)
       s1.tools.get('comfyui_workflow_switch').execute({ path: '../escape.json' }, exec),
       /path segments|control characters/,
     )
+
+    // A command the panel claimed but never confirmed is unknown, not a
+    // rejection: the tool says so and marks it not retryable, so the model
+    // checks the editor instead of loading or switching again.
+    const claimThenCancel = async (tool, args) => {
+      const controller = new AbortController()
+      const poll = startPoll()
+      await delay(30)
+      const pending = s1.tools.get(tool).execute(args, { ...exec, signal: controller.signal })
+      const command = (await (await poll).json()).command
+      assert.ok(command?.id, tool + ' hands its command to the panel')
+      controller.abort()
+      return { command, result: parse(await pending) }
+    }
+    {
+      const { command, result } = await claimThenCancel('comfyui_workflow_load', { name: 'imported' })
+      assert.equal(command.kind, 'workflow')
+      assert.equal(result.state, 'unknown', 'a claimed load that is never confirmed is unknown')
+      assert.equal(result.retryable, false)
+      assert.equal(result.ok, false)
+      assert.equal(result.id, command.id)
+      assert.match(result.error, /unknown/)
+      assert.doesNotMatch(result.error, /rejected/)
+    }
+    {
+      const { result } = await claimThenCancel('comfyui_workflow_switch', { name: 'portrait' })
+      assert.equal(result.state, 'unknown', 'a claimed tab switch that is never confirmed is unknown')
+      assert.equal(result.retryable, false)
+      assert.doesNotMatch(result.error, /rejected/)
+    }
+    {
+      const { result } = await claimThenCancel('comfyui_workflow_close', { name: 'portrait', confirm: true })
+      assert.equal(result.state, 'unknown', 'a claimed tab close that is never confirmed is unknown')
+      assert.equal(result.retryable, false)
+      assert.doesNotMatch(result.error, /rejected/)
+    }
+    // A panel that answers and refuses is still a rejection.
+    {
+      const poll = startPoll()
+      await delay(30)
+      const refused = s1.tools.get('comfyui_workflow_load').execute({ name: 'imported' }, exec)
+      const command = (await (await poll).json()).command
+      await host.fetches.get('/api/comfyui/commands/result').fetch(new Request(
+        'http://127.0.0.1/api/comfyui/commands/result',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId: 's1', id: command.id, ok: false, error: 'The editor refused the file' }),
+        },
+      ))
+      await assert.rejects(refused, /ComfyUI rejected the workflow load: The editor refused the file/)
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
