@@ -1749,17 +1749,15 @@
         workflowChanged: "The file changed after preview. Review the updated workflow before opening it.",
         imageFormat: "Choose a PNG, JPEG or WebP image.",
         emptyModels: "No models installed in this category.",
+        emptyModelsPath: "Expected under models/{{folder}} on the connected ComfyUI.",
         emptyLocal: "No files in workflows/ yet. Save the current canvas or import a workflow.",
         saveCanvas: "Save current canvas",
         clearFilter: "Clear filter",
         uploaded: "Uploaded",
+        uploadKept: "Existing image kept",
+        uploadCopy: "Saved as a copy",
         showInput: "Show upload",
         localFolder: "Files in the connected ComfyUI workflows/ folder",
-        legacyTitle: "Earlier DSH workflows",
-        legacyHint: "Save a copy in ComfyUI or download JSON. The original stays in DSH.",
-        legacyCopy: "Copy to ComfyUI",
-        legacyExport: "Download JSON",
-        legacyUnavailable: "Could not read earlier DSH workflows. Check DSH storage and retry.",
         emptyInputs: "Upload a PNG, JPEG or WebP, or copy an image from Outputs.",
         noMatches: "No matches. Try a different search or category.",
         moreResults: "Load more",
@@ -1805,7 +1803,8 @@
         copyName: "Copy name",
         pickFolder: "Model category",
         inputHint: "Add a LoadImage node to the canvas with the selected image.",
-        modelHint: "Installed on the connected ComfyUI server. Ask Assistant adds the name to your draft.",
+        modelHint: "Installed on the connected ComfyUI server.",
+        modelAskHint: "Ask Assistant adds the name to your draft.",
         copyFailed: "Could not copy. Select the filename to copy it manually.",
         editorNeeded: "Wait for the ComfyUI editor to connect.",
         tabFailed: "Could not verify the new tab. Check the canvas before retrying.",
@@ -2045,17 +2044,15 @@
         workflowChanged: "\u6587\u4EF6\u5728\u9884\u68C0\u540E\u6709\u53D8\u66F4\uFF0C\u5DF2\u66F4\u65B0\u9884\u68C0\u7ED3\u679C\u3002\u8BF7\u786E\u8BA4\u540E\u518D\u6B21\u6253\u5F00\u3002",
         imageFormat: "\u8BF7\u9009\u62E9 PNG\u3001JPEG \u6216 WebP \u56FE\u7247\u3002",
         emptyModels: "\u6B64\u5206\u7C7B\u4E0B\u8FD8\u6CA1\u6709\u5B89\u88C5\u6A21\u578B\u3002",
+        emptyModelsPath: "\u53EF\u5728\u5DF2\u8FDE\u63A5\u7684 ComfyUI \u7684 models/{{folder}} \u4E0B\u67E5\u770B\u3002",
         emptyLocal: "workflows/ \u76EE\u5F55\u91CC\u8FD8\u6CA1\u6709\u6587\u4EF6\u3002\u53EF\u4EE5\u4FDD\u5B58\u5F53\u524D\u753B\u5E03\uFF0C\u6216\u5BFC\u5165\u5DE5\u4F5C\u6D41\u3002",
         saveCanvas: "\u4FDD\u5B58\u5F53\u524D\u753B\u5E03",
         clearFilter: "\u6E05\u9664\u7B5B\u9009",
         uploaded: "\u5DF2\u4E0A\u4F20",
+        uploadKept: "\u672A\u91CD\u590D\u4FDD\u5B58\uFF0C\u6CBF\u7528\u5DF2\u6709\u56FE\u7247",
+        uploadCopy: "\u5DF2\u53E6\u5B58\u4E3A\u526F\u672C",
         showInput: "\u67E5\u770B\u65B0\u56FE",
         localFolder: "\u5F53\u524D ComfyUI \u8FDE\u63A5\u4E0B\u7684 workflows/ \u76EE\u5F55",
-        legacyTitle: "\u65E7\u7248 DSH \u5DE5\u4F5C\u6D41",
-        legacyHint: "\u53EF\u5C06\u5DE5\u4F5C\u6D41\u53E6\u5B58\u5230 ComfyUI\uFF0C\u6216\u4E0B\u8F7D JSON\u3002\u539F\u59CB\u8BB0\u5F55\u4ECD\u4FDD\u7559\u5728 DSH\u3002",
-        legacyCopy: "\u53E6\u5B58\u5230 ComfyUI",
-        legacyExport: "\u4E0B\u8F7D JSON",
-        legacyUnavailable: "\u65E0\u6CD5\u8BFB\u53D6\u65E7\u7248\u5DE5\u4F5C\u6D41\uFF0C\u8BF7\u68C0\u67E5 DSH \u5B58\u50A8\u540E\u91CD\u8BD5\u3002",
         emptyInputs: "\u4E0A\u4F20 PNG\u3001JPEG \u6216 WebP\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u300C\u8F93\u51FA\u300D\u590D\u5236\u56FE\u7247\u5230\u8FD9\u91CC\u3002",
         noMatches: "\u6CA1\u6709\u5339\u914D\u7ED3\u679C\uFF0C\u8BD5\u8BD5\u5176\u4ED6\u5173\u952E\u8BCD\u6216\u5206\u7C7B\u3002",
         moreResults: "\u52A0\u8F7D\u66F4\u591A",
@@ -2101,7 +2098,8 @@
         copyName: "\u590D\u5236\u540D\u79F0",
         pickFolder: "\u6A21\u578B\u5206\u7C7B",
         inputHint: "\u9009\u62E9\u56FE\u7247\uFF0C\u4E3A\u5F53\u524D\u753B\u5E03\u6DFB\u52A0\u4E00\u4E2A LoadImage \u8282\u70B9\u3002",
-        modelHint: "\u8FD9\u91CC\u663E\u793A\u5DF2\u8FDE\u63A5\u7684 ComfyUI \u4E0A\u5B89\u88C5\u7684\u6A21\u578B\u3002\u70B9\u300C\u8BE2\u95EE\u52A9\u624B\u300D\u53EF\u5C06\u540D\u79F0\u586B\u5165\u8349\u7A3F\u3002",
+        modelHint: "\u8FD9\u91CC\u663E\u793A\u5DF2\u8FDE\u63A5\u7684 ComfyUI \u4E0A\u5B89\u88C5\u7684\u6A21\u578B\u3002",
+        modelAskHint: "\u70B9\u300C\u8BE2\u95EE\u52A9\u624B\u300D\u53EF\u5C06\u540D\u79F0\u586B\u5165\u8349\u7A3F\u3002",
         copyFailed: "\u672A\u80FD\u590D\u5236\uFF0C\u8BF7\u9009\u4E2D\u6587\u4EF6\u540D\u624B\u52A8\u590D\u5236\u3002",
         editorNeeded: "\u8BF7\u7B49\u5F85 ComfyUI \u7F16\u8F91\u5668\u8FDE\u63A5\u3002",
         tabFailed: "\u65E0\u6CD5\u786E\u8BA4\u65B0\u6807\u7B7E\u662F\u5426\u6253\u5F00\uFF0C\u8BF7\u68C0\u67E5\u753B\u5E03\u540E\u518D\u8BD5\u3002",
@@ -2581,11 +2579,6 @@
       form.dsh-comfyui-callout { padding-block: 12px; border: none; }
       .dsh-comfyui-page .dsh-comfyui-library-item[data-recent] { border-color: var(--dsw-alias-state-success-primary); }
       .dsh-comfyui-callout { background: var(--hover); border-radius: 10px; padding: 12px 16px; font-size: 13px; line-height: 20px; }
-      .dsh-comfyui-legacy { grid-column: 1 / -1; }
-      .dsh-comfyui-legacy summary { cursor: pointer; font-weight: 600; }
-      .dsh-comfyui-legacy .dsh-comfyui-library-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-      .dsh-comfyui-legacy .dsh-comfyui-button { background: var(--surface); }
-      .dsh-comfyui-legacy .dsh-comfyui-sheet-hint { margin-top: 6px; }
       .dsh-comfyui-library-list {
         display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 14px;
         overflow: auto; overscroll-behavior: contain; min-height: min(160px, 40%); padding: 1px;
@@ -2643,8 +2636,6 @@
         .dsh-comfyui-service-actions .dsh-comfyui-button { justify-content: center; }
         .dsh-comfyui-library-row:has([data-save-canvas]) .dsh-comfyui-button { flex: 1 1 40%; }
         .dsh-comfyui-library-row [data-save-canvas] { min-width: 100%; }
-        .dsh-comfyui-legacy .dsh-comfyui-library-row strong { flex-basis: 100%; }
-        .dsh-comfyui-legacy .dsh-comfyui-button { flex: 1 1 auto; padding-inline: 8px; }
         .dsh-comfyui-library-row #dsh-comfyui-save-name { flex-basis: 100%; }
         .dsh-comfyui-library-item { padding: 12px; gap: 8px; }
         .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: calc(100% - 52px); }
@@ -2716,8 +2707,9 @@
         display: flex; align-items: center; flex-wrap: wrap; gap: 16px;
       }
       .dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: auto; height: 36px; padding: 0 14px; border-radius: 8px; }
-      .dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; font-size: 12px; line-height: 17px; overflow-wrap: anywhere; }
-      .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; }
+      .dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; overflow-wrap: anywhere; }
+      .dsh-comfyui-sheet-hint { font-size: 12px; line-height: 17px; }
+      .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; font-size: 13px; line-height: 20px; font-weight: 500; }
       .dsh-comfyui-sheet-hint { color: var(--ink2); }
       .dsh-comfyui-desk {
         --ink: var(--dsw-alias-label-primary);
@@ -3677,13 +3669,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             h(
               "div",
               { className: "dsh-comfyui-library-row" },
-              saved ? h("strong", { className: "dsh-comfyui-sheet-saved", role: "status" }, t("savedWorkflow"), ` \xB7 workflows/${saved}.json`) : h(
-                React.Fragment,
-                null,
-                h("label", { className: "dsh-comfyui-sheet-hint", htmlFor: "dsh-comfyui-filename" }, t("fileName")),
-                h("input", { id: "dsh-comfyui-filename", placeholder: t("fileName"), value: name, disabled: busy, onChange: (event) => setName(event.target.value) }),
-                libraryButton(t("saveWorkflow"), save, busy || !name.trim(), !!entry.workflow)
-              ),
+              saved ? h("strong", { className: "dsh-comfyui-sheet-saved", role: "status" }, t("savedWorkflow"), ` \xB7 workflows/${saved}.json`) : null,
+              h("label", { className: "dsh-comfyui-sheet-hint", htmlFor: "dsh-comfyui-filename" }, t("fileName")),
+              h("input", { id: "dsh-comfyui-filename", placeholder: t("fileName"), value: name, disabled: busy, onChange: (event) => setName(event.target.value) }),
+              libraryButton(t("saveWorkflow"), save, busy || !name.trim(), !!entry.workflow),
               !selection.canvas && (saved || !entry.workflow) ? libraryButton(t("openCopy"), () => open(true), busy) : null,
               selection.canvas ? null : libraryButton(t("openWorkflow"), () => open(), busy, !!saved || !entry.workflow)
             )
@@ -3721,11 +3710,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           target?.focus({ preventScroll: true });
         }, [busy, saveTarget]);
         const request = (args, signal, file = void 0) => libraryRequest(sessionId, args, signal, file);
-        const startSave = (legacy = "") => {
+        const startSave = () => {
           trigger.current = document.activeElement;
           setError("");
           setSavedName("");
-          setSaveTarget({ legacy, name: legacy || (canvasName ? `${canvasName} (2)` : "") });
+          setSaveTarget({ name: canvasName ? `${canvasName} (2)` : "" });
         };
         const endSave = () => {
           setError("");
@@ -3736,8 +3725,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           event.preventDefault();
           if (busy || invalid || !saveTarget.name.trim()) return;
           void run(async (signal) => {
-            const { name, legacy } = saveTarget;
-            const workflow = legacy ? (await request({ action: "legacy", name: legacy }, signal)).workflow : readCanvas();
+            const { name } = saveTarget;
+            const workflow = readCanvas();
             const file = await request({ action: "save", name, workflow }, signal);
             setSavedName(file.name);
             endSave();
@@ -3745,14 +3734,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             void search();
           }, "savingWorkflow");
         };
-        const exportLegacy = (name) => run(async (signal) => {
-          const { workflow } = await request({ action: "legacy", name }, signal);
-          const link = document.createElement("a");
-          link.download = `${name.replace(/\.json$/i, "")}.json`;
-          link.href = URL.createObjectURL(new Blob([JSON.stringify(workflow, null, 2)], { type: "application/json" }));
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(link.href), 1e3);
-        });
         const search = (next = false, order = sort) => run(async (signal) => {
           if (online && !next) setResult(null);
           const term2 = next ? result.query : query;
@@ -3795,7 +3776,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             saveTarget ? h(
               "form",
               { key: "save", className: "dsh-comfyui-library-row dsh-comfyui-callout", onSubmit: saveFile },
-              h("label", { htmlFor: "dsh-comfyui-save-name" }, saveTarget.legacy ? t("legacyCopy") : t("saveCanvas")),
+              h("label", { htmlFor: "dsh-comfyui-save-name" }, t("saveCanvas")),
               h("input", {
                 id: "dsh-comfyui-save-name",
                 autoFocus: true,
@@ -3860,25 +3841,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             saveTarget && invalid ? null : feedback,
             savedName && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, `${t("savedWorkflow")} \xB7 workflows/${savedName}.json`),
             result?.warning ? h("p", { className: "dsh-comfyui-sheet-hint" }, t("localWarning")) : null,
-            result?.legacyWarning && h("p", { className: "dsh-comfyui-sheet-hint" }, t("legacyUnavailable")),
-            (!result || result.warning || result.legacyWarning) && !busy ? libraryButton(t("retry"), () => search()) : null,
+            (!result || result.warning) && !busy ? libraryButton(t("retry"), () => search()) : null,
             h(
               "div",
               { ref: list, className: "dsh-comfyui-library-list", "data-kind": online ? "search" : "local", inert: saveTarget ? "inert" : void 0 },
-              !online && result?.legacy?.length > 0 && h(
-                "details",
-                { className: "dsh-comfyui-legacy dsh-comfyui-callout" },
-                h("summary", null, `${t("legacyTitle")} \xB7 ${result.legacy.length}`),
-                h("p", { className: "dsh-comfyui-sheet-hint" }, t("legacyHint")),
-                ...result.legacy.map(({ name }) => h(
-                  "div",
-                  { className: "dsh-comfyui-library-row", key: name },
-                  h("strong", null, name),
-                  libraryButton(t("checkFlow"), () => choose(async (signal) => [await request({ action: "legacy", name }, signal)]), busy),
-                  libraryButton(t("legacyExport"), () => exportLegacy(name), busy),
-                  libraryButton(t("legacyCopy"), () => startSave(name), busy)
-                ))
-              ),
               result && !result.warning && !rows.length && !busy ? h("p", { className: "dsh-comfyui-sheet-hint" }, t(!online && !query ? "emptyLocal" : "noMatches")) : null,
               ...rows.map((item, index) => {
                 if (!online) return h(
@@ -3972,9 +3938,12 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return setError(t("imageFormat"));
           if (file.size > 20 * 1024 * 1024) return setError(t("fileLimit"));
           void run(async (signal) => {
+            const requested = file.name.split(/[\\/]/).pop();
+            const known = /* @__PURE__ */ new Set([...data?.items ?? [], ...uploads]);
             const { input } = await libraryRequest(sessionId, { action: "upload" }, signal, file);
             setUploads((previous) => [input, ...previous.filter((name) => name !== input)]);
-            setNotice(`${t("uploaded")} \xB7 ${input}`);
+            const label = input !== requested ? t("uploadCopy") : known.has(requested) ? t("uploadKept") : t("uploaded");
+            setNotice(`${label} \xB7 ${input}`);
             if (!data) setData({ query, items: [], nextOffset: null });
           });
         };
@@ -4032,7 +4001,12 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             ) : null
           ) : null,
           !busy && !data && feedback ? libraryButton(t("retry"), () => search()) : null,
-          data && !rows.length && !busy ? h("p", { className: "dsh-comfyui-sheet-hint" }, t(data.query.trim() ? "noMatches" : images ? "emptyInputs" : "emptyModels")) : null,
+          data && !rows.length && !busy ? h(
+            "p",
+            { className: "dsh-comfyui-sheet-hint" },
+            data.query.trim() ? t("noMatches") : images ? t("emptyInputs") : [t("emptyModels"), folder ? t("emptyModelsPath").replace("{{folder}}", folder) : null].filter(Boolean).join(" ")
+          ) : null,
+          !images && rows?.length ? h("p", { className: "dsh-comfyui-sheet-hint" }, t("modelAskHint")) : null,
           h(
             "div",
             { ref: results, className: "dsh-comfyui-library-list", "data-kind": images ? "inputs" : "models" },

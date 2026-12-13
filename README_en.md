@@ -12,7 +12,7 @@ Open the ComfyUI editor inside DeepSeek Harness and ask the model in the right s
 
 ## Install
 
-DSH requires Node.js 24.9 or newer. The current source supports DSH `>=0.1.2-alpha.4 <0.4.0-0`. When installing from the plugin market, check the compatibility range for the selected release.
+DSH requires Node.js 24.9 or newer. If DSH is not installed yet, run `npm i -g @deepseek-ai/dsh`. The current source supports DSH `>=0.1.2-alpha.4 <0.4.0-0`. When installing from the plugin market, check the compatibility range for the selected release.
 
 In the DSH web or desktop app, open **Plugins** in the left sidebar, choose **Add plugin → Install a third-party plugin**, and type the npm package name `dsh-comfyui-panel`. You can also install into the `web` profile from the CLI.
 
@@ -50,8 +50,6 @@ Type `/` to open the command menu. Use the arrow keys to select and Escape to cl
 
 **Workflows** lists files under `workflows/` in the connected ComfyUI user directory. Choose **Save current canvas**, enter a file name and choose **Save as new file**. Subfolders such as `stickers/hello` are supported. If the file already exists, the panel asks for another name and preserves the original. Choose **Preview** to check a file or **Check current canvas** to inspect your edits. Escape closes the preview or naming form first. Press it again to return to the canvas.
 
-If DSH has older saved workflows, expand **Earlier DSH workflows** to preview one, download its JSON or **Copy to ComfyUI**. The original stays in DSH. Other sessions connected to the same ComfyUI can use the new file.
-
 ![Workflows page showing dependency checks and the option to save a copy of the current canvas](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
 
 **Discover** searches Civitai. Search for a term such as `upscale`, and sort by downloads, rating, or date. If sorting fails, choose **Retry** to reload the first page. Cards show the author, base model, downloads, and likes. Switch to **Models** to check dependencies and return to the same results and scroll position. **Import JSON / ZIP** also accepts local files.
@@ -63,9 +61,9 @@ Civitai searches request public workflows with the adult content filter enabled.
 
 ## Inputs, Outputs, and Models
 
-- **Inputs** lists top-level PNG, JPEG, and WebP files available to `LoadImage`. Uploads up to 20 MB keep the current filter and appear first when they match. Choose **Show upload** or × in the search field to clear the filter. ComfyUI deduplicates or renames conflicting files. **Add LoadImage** adds a node to the current canvas and returns to **Canvas**.
+- **Inputs** lists top-level PNG, JPEG, and WebP files available to `LoadImage`. Uploads up to 20 MB keep the current filter and appear first when they match. Choose **Show upload** or × in the search field to clear the filter. If ComfyUI returns a different filename, the panel says it saved a copy; if the same name was already present with unchanged content, it says the existing image was kept. **Add LoadImage** adds a node to the current canvas and returns to **Canvas**.
 - **Outputs** lists this session’s ten most recent runs by time and short ID at the top. Choose **Follow latest** to resume automatic updates. Each page shows up to eight saved images or videos. Switching runs resets the page. You can download the originals, preview images, or copy a saved PNG, JPEG, or WebP image to inputs. Failed runs show the node and reason. These runs remain available after DSH restarts.
-- **Models** filters installed files by ComfyUI category and filename. If a category fails to load, choose **Retry** to reload your selection. Copy a relative path, or use **Ask Assistant** to add the model name and category to the draft. Ask Assistant stays on the current page.
+- **Models** filters installed files by ComfyUI category and filename. If a category fails to load, choose **Retry** to reload your selection. An empty category mentions `models/<category>` and does not tell you to click **Ask Assistant** when that button is absent. When models are listed, copy a relative path, or use **Ask Assistant** to add the name and category to the draft (stays on the current page).
 
 ![Outputs page showing a completed run, its output preview, and a download link](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 

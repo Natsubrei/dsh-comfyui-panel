@@ -12,7 +12,7 @@
 
 ## 安装
 
-DSH 要求 Node.js 24.9 或更高版本。当前源码支持 DSH `>=0.1.2-alpha.4 <0.4.0-0`。从插件市场安装时，请查看对应发布版本的兼容范围。
+DSH 要求 Node.js 24.9 或更高版本。若尚未安装 DSH，可先执行 `npm i -g @deepseek-ai/dsh`。当前源码支持 DSH `>=0.1.2-alpha.4 <0.4.0-0`。从插件市场安装时，请查看对应发布版本的兼容范围。
 
 在 DSH 网页版或桌面版打开左侧栏的 **插件**，点 **添加插件 → 安装第三方插件**，填 npm 包名 `dsh-comfyui-panel`。也可以从 CLI 安装到 `web` profile。
 
@@ -50,8 +50,6 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 **工作流** 列出所连接的 ComfyUI 用户目录中 `workflows/` 下的文件。点 **保存当前画布**，输入文件名，再点 **保存为新文件**。支持子目录，例如 `表情/收到`。遇到同名文件时，面板会提示换名，原文件保持不变。点 **预检** 查看文件依赖，或点 **检查当前画布** 查看正在编辑的图。按 Escape 先退出预检或文件命名，再按一次回到画布。
 
-如果当前 DSH 存储里有 **旧版 DSH 工作流**，展开该列表即可预检、下载 JSON 或逐个 **另存到 ComfyUI**。复制后原始记录仍保留在 DSH，其他连接同一 ComfyUI 的会话可以使用新文件。
-
 ![工作流页中的画布依赖检查结果和保存副本入口](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
 
 在 **发现** 中搜索 Civitai。输入关键词（如 `upscale`），按下载量、评分或发布时间排序。切换排序失败时，点 **重试** 从第一页重新加载。卡片列出作者、基础模型、下载量和点赞数。切到 **模型** 核对依赖后，再回到 **发现**，搜索结果和滚动位置会保留。也可以点 **导入 JSON / ZIP** 选择本地文件。
@@ -63,9 +61,9 @@ Civitai 搜索请求公开的非成人工作流。部分作者要求登录才能
 
 ## 输入、输出和模型
 
-- **输入** 显示 `LoadImage` 可选的顶层 PNG、JPEG 和 WebP。上传图片（最大 20 MB）时保留现有筛选，新图匹配时置顶。点 **查看新图** 或搜索框中的 × 可清除筛选。同名文件由 ComfyUI 去重或改名。点 **添加 LoadImage** 为当前画布加上节点并回到 **画布**。
+- **输入** 显示 `LoadImage` 可选的顶层 PNG、JPEG 和 WebP。上传图片（最大 20 MB）时保留现有筛选，新图匹配时置顶。点 **查看新图** 或搜索框中的 × 可清除筛选。若返回的文件名与所选不同，面板会提示已另存为副本；若同名且内容未变，会提示沿用已有图片。点 **添加 LoadImage** 为当前画布加上节点并回到 **画布**。
 - **输出** 在页面顶部按时间和短 ID 切换当前会话最近十次任务，点 **跟随最新运行** 恢复自动切换。切换任务时从第一页开始。每页最多显示八个已保存的图片或视频。可下载原文件、预览图片，或把已保存的 PNG、JPEG 和 WebP 复制到输入。任务失败时可查看出错节点和原因。DSH 重启后仍会找回这些任务。
-- **模型** 按 ComfyUI 分类和文件名查找已安装模型。切换分类失败时，点 **重试** 重新加载所选分类。可复制相对路径，或点 **询问助手** 将分类和名称填入草稿。询问助手会留在当前页。
+- **模型** 按 ComfyUI 分类和文件名查找已安装模型。切换分类失败时，点 **重试** 重新加载所选分类。空分类会提示可在 `models/<分类>` 下查看，不再引导点击不存在的 **询问助手**。有模型时，可复制相对路径，或点 **询问助手** 将分类和名称填入草稿（留在当前页）。
 
 ![输出页：运行完成状态、产物缩略图和下载入口](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 
@@ -125,7 +123,7 @@ Civitai 搜索请求公开的非成人工作流。部分作者要求登录才能
 ## 兼容性与信任
 
 - 面板最后在 `comfyui-frontend-package` 1.61.13 上验证。`comfyui_status` 会报告不同的版本或未上报的版本。升级前端后的检查步骤见 [ComfyUI 集成说明](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/dev/comfyui-bridge.md)。
-- 工作流名称是 `workflows/` 下去掉 `.json` 的相对路径。助手按文件名加载工作流前，请先将旧版记录另存到 ComfyUI。
+- 工作流名称是 `workflows/` 下去掉 `.json` 的相对路径。
 - ComfyUI 前端和自定义节点界面在 DSH 的同源 iframe 中运行。请使用可信的节点包和 `upstream`。代理凭据和权限范围见 [安全说明](SECURITY.md)。
 
 开发和测试见 [贡献指南](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/CONTRIBUTING.md)。

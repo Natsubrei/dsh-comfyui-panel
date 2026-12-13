@@ -24,7 +24,7 @@ import { createWorkflowStore, RunOwnerNotDurable } from './storage.js'
 import { createServiceController, frontendReport, planFromSettings } from './service.js'
 import { needsCpuMode } from './supervisor.js'
 import { createCommandChannel } from './commands.js'
-import { createSessionStore, submissionOrder, validWorkflowName } from './session-store.js'
+import { createSessionStore, submissionOrder } from './session-store.js'
 import { checkWorkflowDependencies } from './dependencies.js'
 import { createLibrary } from './library.js'
 import { MAX_WORKFLOW_BYTES, validateWorkflow } from './workflow-file.js'
@@ -140,8 +140,8 @@ export function apply(ctx, rawConfig = {}) {
     graphReadTool, editTool, screenshotTool, nodeInfoTool,
     workflowSaveTool, workflowListTool, workflowLoadTool, workflowSwitchTool, workflowCloseTool,
     workflowExportTool, workflowCheckTool, workflowImportTool,
-    readLegacyWorkflow, loadableWorkflowName, comfyuiWorkflows, comfyuiWorkflow,
-    saveNamedWorkflow, persistence, legacyStorageError,
+    loadableWorkflowName, comfyuiWorkflows, comfyuiWorkflow,
+    saveNamedWorkflow, persistence,
   } = workflow
 
   /** @param {string} sessionId - the owner of the available outputs. */
@@ -312,25 +312,13 @@ export function apply(ctx, rawConfig = {}) {
     fetchJson, checkDependencies, downloadOutputImage,
     resolveKey: async () => (await ctx.get('credentials')?.resolve('CIVITAI_API_KEY'))?.value,
     async listLocal() {
-      const [{ workflows, warning }, slots] = await Promise.all([
-        comfyuiWorkflows(),
-        store.legacyWorkflows(),
-      ])
-      const legacyWarning = legacyStorageError()
-      const legacy = []
-      for (const record of slots) {
-        const name = validWorkflowName(record?.name)
-        if (name !== null && name === record.name) legacy.push({ name })
-      }
+      const { workflows, warning } = await comfyuiWorkflows()
       return {
         items: workflows.map(({ name }) => ({ name })),
-        legacy,
         warning,
-        ...(legacyWarning === null ? {} : { legacyWarning }),
       }
     },
     localGraph: name => comfyuiWorkflow(loadableWorkflowName(name)),
-    legacyGraph: readLegacyWorkflow,
     save: (name, workflow, signal) => saveNamedWorkflow(name, workflow, false, signal),
     async ownedRun(sessionId, promptId) {
       if (!await requireRun(sessionId, promptId)) return null
