@@ -22,6 +22,7 @@ the version bump.
 - The panel caches each command result before posting it and resends the same payload on transport failure instead of re-running the command.
 - Workflow load, tab switch and tab close report a claimed-but-unconfirmed command as `state: "unknown"` with `retryable: false`, like edit.
 - The panel resends receipts the Host has not accepted after each successful command poll, without running the command again.
+- `GET /api/comfyui/commands/status` sets `requestBody: "buffered"`, so DSH can dispatch the GET instead of answering an empty 400.
 
 ## [0.16.0] - 2026-12-13
 

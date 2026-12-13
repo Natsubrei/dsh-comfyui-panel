@@ -207,6 +207,10 @@ export function apply(ctx, rawConfig = {}) {
     const dispose = ctx.connection.fetch.register({
       path: '/api/comfyui/commands/status',
       methods: ['GET'],
+      // DSH builds a streaming Request unless the route asks for a buffered
+      // body, and a GET Request cannot carry a body. Without this the live
+      // Host answers GET /api/comfyui/commands/status with an empty 400.
+      requestBody: 'buffered',
       fetch: request => bridgeCommandStatus(request),
     })
     return () => { void dispose() }

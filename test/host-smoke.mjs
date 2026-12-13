@@ -1766,6 +1766,19 @@ assert.equal(edited.links, 1)
   })
 }
 
+// The status route is GET-only. DSH rejects a GET whose route does not ask
+// for a buffered body, so the registration must match the other GET routes.
+{
+  const route = host.fetches.get('/api/comfyui/commands/status')
+  assert.equal(route.requestBody, 'buffered', 'GET status must use a buffered body so DSH can dispatch it')
+  const missing = await route.fetch(new Request('http://127.0.0.1/api/comfyui/commands/status'))
+  assert.equal(missing.status, 400)
+  assert.equal((await missing.json()).error, 'sessionId or id is required')
+  const listed = await route.fetch(new Request('http://127.0.0.1/api/comfyui/commands/status?sessionId=s1'))
+  assert.equal(listed.status, 200)
+  assert.equal((await listed.json()).ok, true)
+}
+
 // Both command routes cap the body like the state, event and service bridges
 // do. A route without a cap reads whatever a client sends into memory, and the
 // poll is the one a panel can hit every few seconds.
