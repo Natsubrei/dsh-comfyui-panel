@@ -339,8 +339,8 @@ try {
   assert.deepEqual(previewBody.workflow, WORKFLOW)
   await assert.rejects(callTool('comfyui_library', { action: 'inspect', versionId: -1 }, 'contract-library'), /versionId/)
 
-  // A historical DSH slot is readable by name and is not a ComfyUI file.
-  // The model tool must not gain this action. Nothing here writes the table.
+  // Historical DSH workflow rows may remain in storage, but the panel API no
+  // longer lists or reads them. The model tool must not gain action "legacy".
   const legacyRecord = {
     name: 'kept',
     workflow: IMPORT_WORKFLOW,
@@ -355,19 +355,14 @@ try {
   const legacyList = await post('/api/comfyui/library', { action: 'local', sessionId: SESSION_ID })
   assert.equal(legacyList.status, 200)
   const legacyListBody = await legacyList.json()
-  assert.deepEqual(legacyListBody.legacy, [{ name: 'kept' }])
-  assert.equal(legacyListBody.legacyWarning, undefined)
+  assert.equal('legacy' in legacyListBody, false)
+  assert.equal('legacyWarning' in legacyListBody, false)
   assert.ok(legacyListBody.items.some(item => item.name === 'contract'))
   const legacyRead = await post('/api/comfyui/library', {
     action: 'legacy', sessionId: SESSION_ID, name: 'kept', workflow: { nodes: [] },
   })
-  assert.equal(legacyRead.status, 200)
-  assert.deepEqual(await legacyRead.json(), { name: 'kept', workflow: IMPORT_WORKFLOW })
-  const legacyMissing = await post('/api/comfyui/library', { action: 'legacy', sessionId: SESSION_ID, name: 'missing' })
-  assert.equal(legacyMissing.status, 400)
-  assert.match((await legacyMissing.json()).error, /No saved DSH workflow named "missing"/u)
-  const legacyNoSession = await post('/api/comfyui/library', { action: 'legacy', name: 'kept' })
-  assert.equal(legacyNoSession.status, 400)
+  assert.equal(legacyRead.status, 400)
+  assert.match((await legacyRead.json()).error, /Unknown library action/u)
   assert.equal(tables.get('workflows').get('kept'), legacyRecord)
   assert.equal(tables.get('workflows').size, 1)
   assert.equal(schemas.comfyui_library?.parameters?.properties?.action?.enum?.includes('legacy'), false)

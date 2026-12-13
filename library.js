@@ -25,14 +25,13 @@ function page(names, { query = '', offset = 0 }) {
  *   fetchJson: (path: string, timeout: number, init?: RequestInit) => Promise<{ok: boolean, status: number, data: any}>,
  *   resolveKey: () => Promise<string | undefined>,
  *   checkDependencies: (graph: { workflow: any }, signal: AbortSignal) => Promise<import('./dependencies.js').DependencyReport>,
- *   listLocal: () => Promise<{items: object[], legacy: {name: string}[], warning?: string, legacyWarning?: string}>,
+ *   listLocal: () => Promise<{items: object[], warning?: string}>,
  *   localGraph: (name: string) => Promise<any>,
- *   legacyGraph: (name: unknown) => Promise<{name: string, workflow: any}>,
  *   save: (name: string, workflow: any, signal: AbortSignal) => Promise<{name: string}>,
  *   ownedRun: (sessionId: string, promptId: string) => Promise<{outputs?: unknown} | null>,
  *   downloadOutputImage: (item: import('./outputs.js').RunOutput, signal: AbortSignal) => Promise<{reason: string} | {bytes: Uint8Array, mediaType: string}>
  * }} services */
-export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLocal, localGraph, legacyGraph, save, ownedRun, downloadOutputImage }) {
+export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLocal, localGraph, save, ownedRun, downloadOutputImage }) {
   /** @param {string} path @param {AbortSignal} signal @param {RequestInit} [init] */
   async function upstream(path, signal, init = {}) {
     const response = await fetchJson(path, 15_000, { ...init, signal })
@@ -121,7 +120,6 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
     if (typeof sessionId !== 'string' || !sessionId) throw new Error('sessionId is required')
     switch (args.action) {
       case 'local': return listLocal()
-      case 'legacy': return legacyGraph(args.name)
       case 'download': {
         const file = await downloadCivitai(args.versionId, resolveKey, signal)
         return { files: await readWorkflows(file.bytes, file.name, signal) }

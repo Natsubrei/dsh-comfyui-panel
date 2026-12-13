@@ -27,6 +27,9 @@ the version bump.
 
 ### Changed
 
+- Removed the **Earlier DSH workflows** list from **Workflows**. Historical rows remain in DSH storage and are not deleted; the panel no longer lists, previews, downloads, or copies them. The `legacy` library action is gone. Install docs now mention `npm i -g @deepseek-ai/dsh` for installing DSH itself.
+
+
 - The proxy no longer forwards `Authorization` to ComfyUI by default, so a DSH credential stays on the DSH origin. ComfyUI cookies are still forwarded. See SECURITY.md.
 - Workflow sync, command-result, and upload body caps are named separately and documented in SECURITY.md.
 - Only the panel connection that currently holds edit rights receives commands. A newly opened window of the same session takes those rights; a window that already lost them does not take them back by polling again. After the holder disconnects, another window can take over.
@@ -38,6 +41,12 @@ the version bump.
 - `GET /api/comfyui/commands/status` sets `requestBody: "buffered"`, so DSH can dispatch the GET instead of answering an empty 400.
 
 ### Fixed
+
+- **Inputs** upload notices distinguish a new upload, an unchanged existing image, and a ComfyUI-renamed copy.
+- **Models** empty state no longer tells you to click **Ask Assistant** when that button is absent, and can mention `models/<category>`.
+- Civitai authorization errors use slightly larger alert text so the recovery hint is easier to notice.
+- After **Save as new file** on the preview page, the success message stays and the form remains so you can save another copy without leaving.
+
 
 - `comfyui_edit` with `atomic: true` refuses the batch with `ATOMIC_SNAPSHOT_UNAVAILABLE` when the editor cannot snapshot the canvas, instead of editing without a restore point and risking `rollback_failed`.
 - `comfyui_run` temporary `overrides` use `/object_info` when available to check INT/FLOAT ranges and COMBO choices (for example steps, cfg, seed, sampler_name, checkpoint). Missing or incomplete node definitions still allow the previous scalar-only checks so a cache miss does not reject every override. Illegal values keep returning `INVALID_OVERRIDES` with per-field reasons.

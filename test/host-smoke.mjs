@@ -3067,11 +3067,11 @@ assert.match(stoppedExternal.error, /started outside the plugin/)
       method: 'POST', body: JSON.stringify({ sessionId: 'memory-desk', ...body }),
     }))
     const unavailableList = await (await postLibrary({ action: 'local' })).json()
-    assert.deepEqual(unavailableList.legacy, [])
-    assert.equal(unavailableList.legacyWarning, 'Older DSH workflow slots are unavailable: storageDomain is not mounted')
+    assert.equal('legacy' in unavailableList, false)
+    assert.equal('legacyWarning' in unavailableList, false)
     const unavailableSlot = await postLibrary({ action: 'legacy', name: 'kept' })
     assert.equal(unavailableSlot.status, 400)
-    assert.equal((await unavailableSlot.json()).error, unavailableList.legacyWarning)
+    assert.match((await unavailableSlot.json()).error, /Unknown library action/u)
     const listed = parse(await memoryTools.get('comfyui_workflow_list').execute({}, memoryExec))
     assert.equal(listed.workflows.every(item => !('source' in item)), true)
     assert.ok(listed.workflows.some(item => item.name === 'a'), 'listing does not need DSH storage')
@@ -3097,8 +3097,8 @@ assert.match(stoppedExternal.error, /started outside the plugin/)
     assert.equal((await requestService(memoryHost)).durable, true)
     assert.equal(late.state.workflows.size, 0, 'mounting storage does not migrate the ComfyUI file')
     const openedLegacy = await (await postLibrary({ action: 'local' })).json()
-    assert.deepEqual(openedLegacy.legacy, [])
-    assert.equal(openedLegacy.legacyWarning, undefined, 'an open domain with no historical slots is an empty list')
+    assert.equal('legacy' in openedLegacy, false)
+    assert.equal('legacyWarning' in openedLegacy, false)
   } finally {
     memoryHost.dispose()
   }
@@ -3181,8 +3181,8 @@ assert.equal(viewRequests.length, earlierDownloads)
 }
 
 {
-  // Historical DSH slots are listed by name and read back for the existing
-  // preview. Save-as writes a ComfyUI file and does not write the old table.
+  // Historical DSH workflow rows stay in storage, but the panel no longer lists
+  // or reads them. The model tool never gained action "legacy".
   const legacyGraph = { nodes: [{ id: 1, type: 'CheckpointLoaderSimple', widgets_values: ['other.safetensors'] }] }
   const oldSlot = {
     name: 'old-slot',
@@ -3194,79 +3194,25 @@ assert.equal(viewRequests.length, earlierDownloads)
     createdAt: 10,
     updatedAt: 30,
   }
-  const olderSlot = {
-    name: 'older-slot',
-    workflow: { nodes: [{ id: 2, type: 'KSampler' }] },
-    revision: 1,
-    nodes: 1,
-    links: 0,
-    sourceSessionId: 'retired-session',
-    createdAt: 1,
-    updatedAt: 20,
-  }
-  const brokenSlot = {
-    name: 'broken-slot',
-    workflow: { prompt: {} },
-    revision: 0,
-    nodes: 0,
-    links: 0,
-    sourceSessionId: 'retired-session',
-    createdAt: 1,
-    updatedAt: 40,
-  }
-  const hiddenSlot = { ...oldSlot, name: 'has\ncontrol', updatedAt: 50 }
   storage.state.workflows.set(oldSlot.name, oldSlot)
-  storage.state.workflows.set(olderSlot.name, olderSlot)
-  storage.state.workflows.set(brokenSlot.name, brokenSlot)
-  storage.state.workflows.set(hiddenSlot.name, hiddenSlot)
   const route = host2.fetches.get('/api/comfyui/library')
   const request = args => route.fetch(new Request('http://localhost/api/comfyui/library', {
     method: 'POST', body: JSON.stringify({ sessionId: 's1', ...args }),
   }))
   const listed = await (await request({ action: 'local' })).json()
-  assert.deepEqual(listed.legacy, [
-    { name: 'broken-slot' },
-    { name: 'old-slot' },
-    { name: 'older-slot' },
-  ])
-  assert.equal(listed.legacyWarning, undefined)
+  assert.equal('legacy' in listed, false)
   assert.equal(listed.items.some(item => item.name === 'old-slot'), false)
-  const read = await (await request({ action: 'legacy', name: 'old-slot', workflow: { nodes: [] } })).json()
-  assert.deepEqual(read, { name: 'old-slot', workflow: legacyGraph })
-  const checked = await (await request({ action: 'preview', workflow: read.workflow })).json()
-  assert.equal(checked.nodes, 1)
-  assert.equal(checked.links, 0)
-  assert.deepEqual(checked.workflow, legacyGraph)
-  assert.equal(checked.dependencies.missingModels[0].value, 'other.safetensors')
-  const missing = await request({ action: 'legacy', name: 'missing-slot' })
-  assert.equal(missing.status, 400)
-  assert.equal((await missing.json()).error, 'No saved DSH workflow named "missing-slot".')
-  const broken = await request({ action: 'legacy', name: 'broken-slot' })
-  assert.equal(broken.status, 400)
-  assert.match((await broken.json()).error, /ComfyUI UI workflow/u)
-  const invalid = await request({ action: 'legacy', name: 'has\ncontrol' })
-  assert.equal(invalid.status, 400)
-  assert.match((await invalid.json()).error, /control characters/u)
-  const unnamed = await request({ action: 'legacy' })
-  assert.equal(unnamed.status, 400)
-  assert.match((await unnamed.json()).error, /name is required/u)
+  const removed = await request({ action: 'legacy', name: 'old-slot' })
+  assert.equal(removed.status, 400)
+  assert.match((await removed.json()).error, /Unknown library action/u)
   await assert.rejects(
     s1Again.tools.get('comfyui_library').execute({ action: 'legacy', name: 'old-slot' }, exec),
     /Unknown library action/u,
   )
-  const writesBefore = userdataWrites.length
-  const saved = await request({ action: 'save', name: 'migrated-old-slot', workflow: read.workflow })
-  assert.equal(saved.status, 200)
-  assert.deepEqual(await saved.json(), { name: 'migrated-old-slot', replaced: false })
-  assert.ok(userdataWrites.length > writesBefore)
   assert.equal(storage.state.workflows.get('old-slot'), oldSlot)
-  assert.equal(storage.state.workflows.get('broken-slot'), brokenSlot)
-  assert.equal(storage.state.workflows.get(hiddenSlot.name), hiddenSlot)
   assert.equal(storage2.puts.includes('workflows'), false)
-  const again = await (await request({ action: 'local' })).json()
-  assert.deepEqual(again.legacy, listed.legacy)
-  assert.ok(again.items.some(item => item.name === 'migrated-old-slot'))
 }
+
 const attachments = await outputs.execute({ promptId: 'p1' }, exec)
 assert.equal(attachments.images.length, 4)
 const outputWorkspace = mkdtempSync(join(tmpdir(), 'dsh-comfyui-output-test-'))

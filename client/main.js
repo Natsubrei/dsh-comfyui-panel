@@ -99,13 +99,10 @@ window.__ModuleLoader__.load({
       fileLimit: 'Choose a workflow up to 12 MB or an input image up to 20 MB.',
       workflowChanged: 'The file changed after preview. Review the updated workflow before opening it.',
       imageFormat: 'Choose a PNG, JPEG or WebP image.',
-      emptyModels: 'No models installed in this category.',
+      emptyModels: 'No models installed in this category.', emptyModelsPath: 'Expected under models/{{folder}} on the connected ComfyUI.',
       emptyLocal: 'No files in workflows/ yet. Save the current canvas or import a workflow.',
-      saveCanvas: 'Save current canvas', clearFilter: 'Clear filter', uploaded: 'Uploaded', showInput: 'Show upload',
+      saveCanvas: 'Save current canvas', clearFilter: 'Clear filter', uploaded: 'Uploaded', uploadKept: 'Existing image kept', uploadCopy: 'Saved as a copy', showInput: 'Show upload',
       localFolder: 'Files in the connected ComfyUI workflows/ folder',
-      legacyTitle: 'Earlier DSH workflows', legacyHint: 'Save a copy in ComfyUI or download JSON. The original stays in DSH.',
-      legacyCopy: 'Copy to ComfyUI', legacyExport: 'Download JSON',
-      legacyUnavailable: 'Could not read earlier DSH workflows. Check DSH storage and retry.',
       emptyInputs: 'Upload a PNG, JPEG or WebP, or copy an image from Outputs.',
       noMatches: 'No matches. Try a different search or category.', moreResults: 'Load more', sourcePage: 'Source',
       byDownloads: 'Most downloaded', byRating: 'Highest rated', byDate: 'Newest', sortBy: 'Sort by',
@@ -122,7 +119,7 @@ window.__ModuleLoader__.load({
       offlineLibrary: 'Server unavailable. Check the connection and retry.', invalidGraph: 'Select a ComfyUI UI workflow JSON, or a ZIP containing one.',
       localWarning: 'Could not read the workflow directory. Check the ComfyUI connection.',
       copyInput: 'Copy to inputs', copiedInput: 'Available in Inputs', addImage: 'Add LoadImage', copyName: 'Copy name', pickFolder: 'Model category',
-      inputHint: 'Add a LoadImage node to the canvas with the selected image.', modelHint: 'Installed on the connected ComfyUI server. Ask Assistant adds the name to your draft.',
+      inputHint: 'Add a LoadImage node to the canvas with the selected image.', modelHint: 'Installed on the connected ComfyUI server.', modelAskHint: 'Ask Assistant adds the name to your draft.',
       copyFailed: 'Could not copy. Select the filename to copy it manually.', editorNeeded: 'Wait for the ComfyUI editor to connect.',
       tabFailed: 'Could not verify the new tab. Check the canvas before retrying.',
       title: 'ComfyUI',
@@ -322,13 +319,10 @@ window.__ModuleLoader__.load({
       fileLimit: '工作流最大 12 MB，输入图片最大 20 MB。',
       workflowChanged: '文件在预检后有变更，已更新预检结果。请确认后再次打开。',
       imageFormat: '请选择 PNG、JPEG 或 WebP 图片。',
-      emptyModels: '此分类下还没有安装模型。',
+      emptyModels: '此分类下还没有安装模型。', emptyModelsPath: '可在已连接的 ComfyUI 的 models/{{folder}} 下查看。',
       emptyLocal: 'workflows/ 目录里还没有文件。可以保存当前画布，或导入工作流。',
-      saveCanvas: '保存当前画布', clearFilter: '清除筛选', uploaded: '已上传', showInput: '查看新图',
+      saveCanvas: '保存当前画布', clearFilter: '清除筛选', uploaded: '已上传', uploadKept: '未重复保存，沿用已有图片', uploadCopy: '已另存为副本', showInput: '查看新图',
       localFolder: '当前 ComfyUI 连接下的 workflows/ 目录',
-      legacyTitle: '旧版 DSH 工作流', legacyHint: '可将工作流另存到 ComfyUI，或下载 JSON。原始记录仍保留在 DSH。',
-      legacyCopy: '另存到 ComfyUI', legacyExport: '下载 JSON',
-      legacyUnavailable: '无法读取旧版工作流，请检查 DSH 存储后重试。',
       emptyInputs: '上传 PNG、JPEG 或 WebP，也可以从「输出」复制图片到这里。',
       noMatches: '没有匹配结果，试试其他关键词或分类。', moreResults: '加载更多', sourcePage: '原页',
       byDownloads: '下载最多', byRating: '评分最高', byDate: '最新发布', sortBy: '排序方式',
@@ -345,7 +339,7 @@ window.__ModuleLoader__.load({
       offlineLibrary: '服务暂时不可用，请检查连接后重试。', invalidGraph: '请选择 ComfyUI 画布工作流 JSON，或包含它的 ZIP。',
       localWarning: '无法读取工作流目录，请检查 ComfyUI 连接。',
       copyInput: '复制到输入', copiedInput: '已加入输入', addImage: '添加 LoadImage', copyName: '复制名称', pickFolder: '模型分类',
-      inputHint: '选择图片，为当前画布添加一个 LoadImage 节点。', modelHint: '这里显示已连接的 ComfyUI 上安装的模型。点「询问助手」可将名称填入草稿。',
+      inputHint: '选择图片，为当前画布添加一个 LoadImage 节点。', modelHint: '这里显示已连接的 ComfyUI 上安装的模型。', modelAskHint: '点「询问助手」可将名称填入草稿。',
       copyFailed: '未能复制，请选中文件名手动复制。', editorNeeded: '请等待 ComfyUI 编辑器连接。',
       tabFailed: '无法确认新标签是否打开，请检查画布后再试。',
       title: 'ComfyUI',
@@ -820,11 +814,6 @@ window.__ModuleLoader__.load({
       form.dsh-comfyui-callout { padding-block: 12px; border: none; }
       .dsh-comfyui-page .dsh-comfyui-library-item[data-recent] { border-color: var(--dsw-alias-state-success-primary); }
       .dsh-comfyui-callout { background: var(--hover); border-radius: 10px; padding: 12px 16px; font-size: 13px; line-height: 20px; }
-      .dsh-comfyui-legacy { grid-column: 1 / -1; }
-      .dsh-comfyui-legacy summary { cursor: pointer; font-weight: 600; }
-      .dsh-comfyui-legacy .dsh-comfyui-library-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-      .dsh-comfyui-legacy .dsh-comfyui-button { background: var(--surface); }
-      .dsh-comfyui-legacy .dsh-comfyui-sheet-hint { margin-top: 6px; }
       .dsh-comfyui-library-list {
         display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 14px;
         overflow: auto; overscroll-behavior: contain; min-height: min(160px, 40%); padding: 1px;
@@ -882,8 +871,6 @@ window.__ModuleLoader__.load({
         .dsh-comfyui-service-actions .dsh-comfyui-button { justify-content: center; }
         .dsh-comfyui-library-row:has([data-save-canvas]) .dsh-comfyui-button { flex: 1 1 40%; }
         .dsh-comfyui-library-row [data-save-canvas] { min-width: 100%; }
-        .dsh-comfyui-legacy .dsh-comfyui-library-row strong { flex-basis: 100%; }
-        .dsh-comfyui-legacy .dsh-comfyui-button { flex: 1 1 auto; padding-inline: 8px; }
         .dsh-comfyui-library-row #dsh-comfyui-save-name { flex-basis: 100%; }
         .dsh-comfyui-library-item { padding: 12px; gap: 8px; }
         .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: calc(100% - 52px); }
@@ -955,8 +942,9 @@ window.__ModuleLoader__.load({
         display: flex; align-items: center; flex-wrap: wrap; gap: 16px;
       }
       .dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: auto; height: 36px; padding: 0 14px; border-radius: 8px; }
-      .dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; font-size: 12px; line-height: 17px; overflow-wrap: anywhere; }
-      .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; }
+      .dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; overflow-wrap: anywhere; }
+      .dsh-comfyui-sheet-hint { font-size: 12px; line-height: 17px; }
+      .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; font-size: 13px; line-height: 20px; font-weight: 500; }
       .dsh-comfyui-sheet-hint { color: var(--ink2); }
       .dsh-comfyui-desk {
         --ink: var(--dsw-alias-label-primary);
@@ -1929,11 +1917,10 @@ window.__ModuleLoader__.load({
             h('p', { className: 'dsh-comfyui-sheet-hint' }, t(selection.canvas || !entry.workflow ? 'canvasHint' : 'reviewHint')),
           ),
           h('div', { className: 'dsh-comfyui-library-row' },
-            saved ? h('strong', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, t('savedWorkflow'), ` · workflows/${saved}.json`) : h(React.Fragment, null,
-              h('label', { className: 'dsh-comfyui-sheet-hint', htmlFor: 'dsh-comfyui-filename' }, t('fileName')),
-              h('input', { id: 'dsh-comfyui-filename', placeholder: t('fileName'), value: name, disabled: busy, onChange: event => setName(event.target.value) }),
-              libraryButton(t('saveWorkflow'), save, busy || !name.trim(), !!entry.workflow),
-            ),
+            saved ? h('strong', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, t('savedWorkflow'), ` · workflows/${saved}.json`) : null,
+            h('label', { className: 'dsh-comfyui-sheet-hint', htmlFor: 'dsh-comfyui-filename' }, t('fileName')),
+            h('input', { id: 'dsh-comfyui-filename', placeholder: t('fileName'), value: name, disabled: busy, onChange: event => setName(event.target.value) }),
+            libraryButton(t('saveWorkflow'), save, busy || !name.trim(), !!entry.workflow),
             !selection.canvas && (saved || !entry.workflow) ? libraryButton(t('openCopy'), () => open(true), busy) : null,
             selection.canvas ? null : libraryButton(t('openWorkflow'), () => open(), busy, !!saved || !entry.workflow),
           ),
@@ -1971,11 +1958,11 @@ window.__ModuleLoader__.load({
         target?.focus({ preventScroll: true })
       }, [busy, saveTarget])
       const request = (args, signal, file = undefined) => libraryRequest(sessionId, args, signal, file)
-      const startSave = (legacy = '') => {
+      const startSave = () => {
         trigger.current = document.activeElement
         setError('')
         setSavedName('')
-        setSaveTarget({ legacy, name: legacy || (canvasName ? `${canvasName} (2)` : '') })
+        setSaveTarget({ name: canvasName ? `${canvasName} (2)` : '' })
       }
       const endSave = () => {
         setError('')
@@ -1986,8 +1973,8 @@ window.__ModuleLoader__.load({
         event.preventDefault()
         if (busy || invalid || !saveTarget.name.trim()) return
         void run(async signal => {
-          const { name, legacy } = saveTarget
-          const workflow = legacy ? (await request({ action: 'legacy', name: legacy }, signal)).workflow : readCanvas()
+          const { name } = saveTarget
+          const workflow = readCanvas()
           const file = await request({ action: 'save', name, workflow }, signal)
           setSavedName(file.name)
           endSave()
@@ -1995,14 +1982,6 @@ window.__ModuleLoader__.load({
           void search()
         }, 'savingWorkflow')
       }
-      const exportLegacy = name => run(async signal => {
-        const { workflow } = await request({ action: 'legacy', name }, signal)
-        const link = document.createElement('a')
-        link.download = `${name.replace(/\.json$/i, '')}.json`
-        link.href = URL.createObjectURL(new Blob([JSON.stringify(workflow, null, 2)], { type: 'application/json' }))
-        link.click()
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-      })
       const search = (next = false, order = sort) => run(async signal => {
         // A cursor belongs to one successful search. A failed replacement
         // leaves the new filters in place with a retry, never stale cards.
@@ -2040,7 +2019,7 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: selection ? 'none' : 'contents' } },
           heading,
           saveTarget ? h('form', { key: 'save', className: 'dsh-comfyui-library-row dsh-comfyui-callout', onSubmit: saveFile },
-            h('label', { htmlFor: 'dsh-comfyui-save-name' }, saveTarget.legacy ? t('legacyCopy') : t('saveCanvas')),
+            h('label', { htmlFor: 'dsh-comfyui-save-name' }, t('saveCanvas')),
             h('input', { id: 'dsh-comfyui-save-name', autoFocus: true, value: saveTarget.name, placeholder: t('fileName'), disabled: busy,
               'aria-invalid': invalid, 'aria-describedby': invalid ? 'dsh-comfyui-save-error' : undefined,
               onFocus: e => e.target.select(), onChange: e => { setError(''); setSaveTarget({ ...saveTarget, name: e.target.value }) } }),
@@ -2064,16 +2043,8 @@ window.__ModuleLoader__.load({
           saveTarget && invalid ? null : feedback,
           savedName && h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, `${t('savedWorkflow')} · workflows/${savedName}.json`),
           result?.warning ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t('localWarning')) : null,
-          result?.legacyWarning && h('p', { className: 'dsh-comfyui-sheet-hint' }, t('legacyUnavailable')),
-          (!result || result.warning || result.legacyWarning) && !busy ? libraryButton(t('retry'), () => search()) : null,
+          (!result || result.warning) && !busy ? libraryButton(t('retry'), () => search()) : null,
           h('div', { ref: list, className: 'dsh-comfyui-library-list', 'data-kind': online ? 'search' : 'local', inert: saveTarget ? 'inert' : undefined },
-            !online && result?.legacy?.length > 0 && h('details', { className: 'dsh-comfyui-legacy dsh-comfyui-callout' },
-              h('summary', null, `${t('legacyTitle')} · ${result.legacy.length}`),
-              h('p', { className: 'dsh-comfyui-sheet-hint' }, t('legacyHint')),
-              ...result.legacy.map(({ name }) => h('div', { className: 'dsh-comfyui-library-row', key: name },
-                h('strong', null, name), libraryButton(t('checkFlow'), () => choose(async signal => [await request({ action: 'legacy', name }, signal)]), busy),
-                libraryButton(t('legacyExport'), () => exportLegacy(name), busy),
-                libraryButton(t('legacyCopy'), () => startSave(name), busy)))),
             result && !result.warning && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t(!online && !query ? 'emptyLocal' : 'noMatches')) : null,
             ...rows.map((item, index) => {
               if (!online) return h('article', { key: item.name, className: 'dsh-comfyui-library-item', 'data-recent': savedName === item.name ? '' : undefined },
@@ -2140,10 +2111,15 @@ window.__ModuleLoader__.load({
         if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return setError(t('imageFormat'))
         if (file.size > 20 * 1024 * 1024) return setError(t('fileLimit'))
         void run(async signal => {
+          const requested = file.name.split(/[\\/]/).pop()
+          const known = new Set([...(data?.items ?? []), ...uploads])
           const { input } = await libraryRequest(sessionId, { action: 'upload' }, signal, file)
           // Pin the server's final filename independently of the paginated results.
           setUploads(previous => [input, ...previous.filter(name => name !== input)])
-          setNotice(`${t('uploaded')} · ${input}`)
+          const label = input !== requested ? t('uploadCopy')
+            : known.has(requested) ? t('uploadKept')
+              : t('uploaded')
+          setNotice(`${label} · ${input}`)
           if (!data) setData({ query, items: [], nextOffset: null })
         })
       }
@@ -2164,7 +2140,11 @@ window.__ModuleLoader__.load({
           data && uploaded && !pinned.includes(uploaded) ? h(React.Fragment, null,
             h('span', { className: 'dsh-comfyui-sheet-hint' }, t('hiddenInput')), libraryButton(t('showInput'), clear, busy)) : null) : null,
         !busy && !data && feedback ? libraryButton(t('retry'), () => search()) : null,
-        data && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t(data.query.trim() ? 'noMatches' : images ? 'emptyInputs' : 'emptyModels')) : null,
+        data && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' },
+          data.query.trim() ? t('noMatches')
+            : images ? t('emptyInputs')
+              : [t('emptyModels'), folder ? t('emptyModelsPath').replace('{{folder}}', folder) : null].filter(Boolean).join(' ')) : null,
+        !images && rows?.length ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t('modelAskHint')) : null,
         h('div', { ref: results, className: 'dsh-comfyui-library-list', 'data-kind': images ? 'inputs' : 'models' },
           rows?.map(name => h('article', { className: 'dsh-comfyui-library-item', key: name, 'data-recent': notice && name === uploaded ? '' : undefined },
             images ? h('img', { src: `${PANEL_URL}view?${new URLSearchParams({ type: 'input', filename: name, preview: 'webp' })}`, loading: 'lazy', alt: '' }) : null,
