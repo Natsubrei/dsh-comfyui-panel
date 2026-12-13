@@ -64,6 +64,7 @@ export {
 export {
   EditBatchError,
   WorkflowChangedError,
+  AtomicSnapshotUnavailableError,
   liveGraphSignature,
   activeTabIdFromApp,
   assertEditTarget,

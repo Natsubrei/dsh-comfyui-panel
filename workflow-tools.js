@@ -165,7 +165,7 @@ export function createWorkflowTools(deps) {
   function editTool(sessionId) {
     return {
       name: 'comfyui_edit',
-      description: 'Edit this session\'s synced workflow with its ComfyUI panel open. Call comfyui_graph_read first and pass the revision you read as expectedRevision so a concurrent change is rejected instead of applied on top of a stale plan. Call comfyui_node_info for class types and input names. Edits run in order and stop at the first failure. With atomic true, a failed batch restores the pre-edit canvas; the default keeps partial applies. The panel syncs the resulting graph. A WORKFLOW_CHANGED result means the active graph moved after the read — re-read before planning another edit.',
+      description: 'Edit this session\'s synced workflow with its ComfyUI panel open. Call comfyui_graph_read first and pass the revision you read as expectedRevision so a concurrent change is rejected instead of applied on top of a stale plan. Call comfyui_node_info for class types and input names. Edits run in order and stop at the first failure. With atomic true, the panel snapshots first and restores the pre-edit canvas if any operation fails; if a snapshot cannot be taken, it returns ATOMIC_SNAPSHOT_UNAVAILABLE without changing the canvas. The default keeps partial applies. The panel syncs the resulting graph. A WORKFLOW_CHANGED result means the active graph moved after the read — re-read before planning another edit.',
       parameters: {
         type: 'object',
         properties: {
@@ -175,7 +175,7 @@ export function createWorkflowTools(deps) {
           },
           atomic: {
             type: 'boolean',
-            description: 'When true, restore the pre-batch canvas if any operation fails. Defaults to false, which keeps the previous partial-apply behaviour.',
+            description: 'When true, snapshot the canvas before editing and restore it if any operation fails. If the snapshot cannot be taken, the edit is refused with ATOMIC_SNAPSHOT_UNAVAILABLE and the canvas is unchanged. Defaults to false.',
           },
           operations: {
             type: 'array',
@@ -262,6 +262,16 @@ export function createWorkflowTools(deps) {
               ok: false,
               code: 'WORKFLOW_CHANGED',
               message: typeof value?.message === 'string' ? value.message : 'The active graph changed after it was read.',
+              retryable: false,
+            }, null, 2),
+          }
+        }
+        if (value?.code === 'ATOMIC_SNAPSHOT_UNAVAILABLE' || (ok !== true && typeof answer.error === 'string' && answer.error.includes('could not snapshot the canvas'))) {
+          return {
+            text: JSON.stringify({
+              ok: false,
+              code: 'ATOMIC_SNAPSHOT_UNAVAILABLE',
+              message: typeof value?.message === 'string' ? value.message : 'Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.',
               retryable: false,
             }, null, 2),
           }

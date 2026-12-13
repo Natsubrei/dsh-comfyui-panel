@@ -29,6 +29,13 @@ export class WorkflowChangedError extends Error {
     this.retryable = false
   }
 }
+export class AtomicSnapshotUnavailableError extends Error {
+  constructor(message = 'Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.') {
+    super(message)
+    this.code = 'ATOMIC_SNAPSHOT_UNAVAILABLE'
+    this.retryable = false
+  }
+}
 /**
  * UI-workflow signature of the live canvas, matching the Host's graphSignature.
  * Selection and the API prompt are omitted on purpose.
@@ -186,8 +193,13 @@ export async function applyEdits(app, operations, { liteGraph, sync, onApplied, 
   if (graph === undefined || graph === null || liteGraph == null) throw new Error('ComfyUI graph is not ready')
   /** @type {any | null} */
   let snapshot = null
-  if (atomic === true && typeof graph.serialize === 'function') {
+  if (atomic === true) {
+    // Atomic batches need a restore point before any mutation. A missing or
+    // failing serialize must refuse the whole batch rather than risk
+    // rollback_failed with a partially edited canvas.
+    if (typeof graph.serialize !== 'function') throw new AtomicSnapshotUnavailableError()
     try { snapshot = JSON.parse(JSON.stringify(graph.serialize())) } catch { snapshot = null }
+    if (snapshot === null) throw new AtomicSnapshotUnavailableError()
   }
   const batch = executeOperations(app, operations, liteGraph)
   if (batch.failed !== null && atomic === true) {

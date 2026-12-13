@@ -3338,6 +3338,55 @@ const stage = (service, extra = {}) => overlayPlan({
   })
 }
 
+{
+  // atomic: true must refuse before any edit when a snapshot cannot be taken.
+  const { applyEdits, AtomicSnapshotUnavailableError } = mod.__ops
+  const { graph, nodes } = makeGraph()
+  const widget = { name: 'steps', value: 12 }
+  nodes.set(7, makeNode(graph, 7, [], [widget]))
+  let serializeCalls = 0
+  graph.serialize = () => {
+    serializeCalls += 1
+    throw new Error('serialize exploded')
+  }
+  const app = {
+    rootGraph: graph,
+    extensionManager: { workflow: { activeWorkflow: { path: 'workflows/a.json', changeTracker: { captureCanvasState() {} } } } },
+  }
+  await assert.rejects(applyEdits(app, [{ op: 'set_widget', id: 7, name: 'steps', value: 99 }], {
+    liteGraph: {},
+    atomic: true,
+    sync: async () => 1,
+  }), error => {
+    const err = /** @type {{ code?: string, retryable?: boolean, message?: string }} */ (error)
+    assert.ok(error instanceof AtomicSnapshotUnavailableError || err.code === 'ATOMIC_SNAPSHOT_UNAVAILABLE')
+    assert.equal(err.code, 'ATOMIC_SNAPSHOT_UNAVAILABLE')
+    assert.equal(err.retryable, false)
+    assert.match(String(err.message), /nothing was changed|snapshot/i)
+    return true
+  })
+  assert.equal(serializeCalls, 1)
+  assert.equal(nodes.get(7).widgets[0].value, 12, 'atomic snapshot failure must not start editing')
+
+  // Missing serialize is also a refused atomic batch.
+  delete graph.serialize
+  await assert.rejects(applyEdits(app, [{ op: 'set_widget', id: 7, name: 'steps', value: 88 }], {
+    liteGraph: {},
+    atomic: true,
+    sync: async () => 1,
+  }), error => /** @type {{ code?: string }} */ (error).code === 'ATOMIC_SNAPSHOT_UNAVAILABLE')
+  assert.equal(nodes.get(7).widgets[0].value, 12)
+
+  // Non-atomic keeps editing even when serialize would fail (it is not called).
+  graph.serialize = () => { throw new Error('should not be called') }
+  const ok = await applyEdits(app, [{ op: 'set_widget', id: 7, name: 'steps', value: 5 }], {
+    liteGraph: {},
+    atomic: false,
+    sync: async () => 2,
+  })
+  assert.equal(ok.state, 'completed')
+  assert.equal(nodes.get(7).widgets[0].value, 5)
+}
 
 // Snapshot consistency: if the graph changes while toPrompt runs, capture retries.
 {
