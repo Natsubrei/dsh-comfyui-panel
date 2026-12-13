@@ -2807,6 +2807,12 @@ window.__ModuleLoader__.load({
        */
       const applySync = useCallback((app, result) => {
         if (result.posted !== true) return
+        // A snapshot the Host refused because this window is not the editor
+        // was not stored. Do not show it as a successful sync.
+        if (result.accepted === false) {
+          setStatus(current => current === 'syncing' ? 'ready' : current)
+          return
+        }
         setStats({ nodes: result.nodes, links: result.links, revision: result.revision, name: result.name, tabs: result.tabs })
         // A tool can name the session (save, load) while the panel is open; the
         // editor's tab follows when the file it names really exists.
@@ -2843,7 +2849,8 @@ window.__ModuleLoader__.load({
 
       const syncNow = useCallback(async (force = true) => {
         try {
-          return (await pushNow(force)).posted === true
+          const result = await pushNow(force)
+          return result.posted === true && result.accepted !== false
         } catch {
           return false
         }
@@ -3146,7 +3153,13 @@ window.__ModuleLoader__.load({
               })
               if (!response.ok) throw new Error(`command poll HTTP ${response.status}`)
               const data = await response.json()
-              if (typeof data?.editing === 'boolean') setEditingWindow(data.editing)
+              if (typeof data?.editing === 'boolean') {
+                setEditingWindow(data.editing)
+                // Confirmation, not the initial editingWindow=true default.
+                // If this window was rejected as not_editor before it held
+                // edit rights, post the current graph now.
+                loopRef.current?.sync?.setEditing?.(data.editing)
+              }
               // The Host answered, so the result route is reachable again:
               // resend receipts that failed earlier, one attempt each.
               await flushCommandReceipts(receiptCacheRef.current, payload => postCommandResult(payload, 0))

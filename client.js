@@ -1374,6 +1374,10 @@
     let lastLinks = 0;
     let lastTabs = 0;
     let lastAt = 0;
+    let owedToHost = false;
+    let confirmedEditor = false;
+    let catchUpScheduled = false;
+    let catchUpRunning = false;
     let generation = 0;
     let latest = Promise.resolve({ posted: false });
     let debounceHandle = null;
@@ -1589,6 +1593,8 @@
           if (started !== generation) return latestView(hostRevision);
           if (saved?.accepted === false) {
             if (saved?.reason === "not_editor") {
+              owedToHost = true;
+              if (confirmedEditor && !catchUpRunning) scheduleCatchUp();
               return {
                 posted: true,
                 accepted: false,
@@ -1616,6 +1622,7 @@
           lastLinks = links;
           lastTabs = tabs.length;
           lastAt = now();
+          owedToHost = false;
           return {
             posted: true,
             revision,
@@ -1639,7 +1646,32 @@
       if (debounceWait !== null) return debounceWait.promise.then(() => latest);
       return latest;
     }
-    return { push, snapshot, reset, adopt, settled };
+    function scheduleCatchUp() {
+      if (catchUpScheduled || catchUpRunning || !owedToHost || !confirmedEditor) return;
+      catchUpScheduled = true;
+      queueMicrotask(() => {
+        void runCatchUp();
+      });
+    }
+    async function runCatchUp() {
+      catchUpScheduled = false;
+      if (!owedToHost || !confirmedEditor || catchUpRunning) return;
+      catchUpRunning = true;
+      try {
+        await push(true);
+      } catch {
+      } finally {
+        catchUpRunning = false;
+      }
+    }
+    function setEditing(isEditor) {
+      confirmedEditor = isEditor === true;
+      if (confirmedEditor && owedToHost) scheduleCatchUp();
+    }
+    function owesHost() {
+      return owedToHost;
+    }
+    return { push, snapshot, reset, adopt, settled, setEditing, owesHost };
   }
 
   // client/bridge/receipts.js
@@ -4556,6 +4588,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, []);
         const applySync = useCallback((app, result) => {
           if (result.posted !== true) return;
+          if (result.accepted === false) {
+            setStatus((current) => current === "syncing" ? "ready" : current);
+            return;
+          }
           setStats({ nodes: result.nodes, links: result.links, revision: result.revision, name: result.name, tabs: result.tabs });
           if (result.adoptName !== null) void adoptWorkflowName(app, result.adoptName);
           setLastSyncAt(result.at);
@@ -4585,7 +4621,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, [applySync, loop, readApp, t]);
         const syncNow = useCallback(async (force = true) => {
           try {
-            return (await pushNow(force)).posted === true;
+            const result = await pushNow(force);
+            return result.posted === true && result.accepted !== false;
           } catch {
             return false;
           }
@@ -4858,7 +4895,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 });
                 if (!response.ok) throw new Error(`command poll HTTP ${response.status}`);
                 const data = await response.json();
-                if (typeof data?.editing === "boolean") setEditingWindow(data.editing);
+                if (typeof data?.editing === "boolean") {
+                  setEditingWindow(data.editing);
+                  loopRef.current?.sync?.setEditing?.(data.editing);
+                }
                 await flushCommandReceipts(receiptCacheRef.current, (payload2) => postCommandResult(payload2, 0));
                 const command = data?.command;
                 if (command === void 0 || command === null) continue;

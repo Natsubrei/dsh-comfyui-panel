@@ -29,7 +29,7 @@
  * @param {number} [options.snapshotRetries] - max capture attempts when the tab or graph moves mid-capture (default 3).
  * @param {(fn: () => void, ms: number) => any} [options.setTimer] - injectable timer for debounce tests.
  * @param {(handle: any) => void} [options.clearTimer] - injectable timer cancellation.
- * @returns {{push: (force?: boolean) => Promise<any>, snapshot: () => any, reset: () => void, adopt: (name: string) => void, settled: () => Promise<any>}}
+ * @returns {{push: (force?: boolean) => Promise<any>, snapshot: () => any, reset: () => void, adopt: (name: string) => void, settled: () => Promise<any>, setEditing: (isEditor: boolean) => void, owesHost: () => boolean}}
  *   `push` reports the decision; `snapshot` reads what the last successful
  *   push left; `reset` forgets the signature and names, as an iframe reload
  *   must; `adopt` remembers a name the panel itself put into the editor so
@@ -60,6 +60,12 @@ export function createSync({
   let lastLinks = 0
   let lastTabs = 0
   let lastAt = 0
+  /** True after the Host rejected a snapshot because this window is not the editor. */
+  let owedToHost = false
+  /** Set only by a command poll. The panel's initial view-only flag is not confirmation. */
+  let confirmedEditor = false
+  let catchUpScheduled = false
+  let catchUpRunning = false
   /**
    * Bumped only by a push that will try to post. A quiet tick must not
    * take a number: it would cancel an in-flight post that the Host is
@@ -349,6 +355,11 @@ export function createSync({
           // A non-editor window must not keep retrying the same overwrite, and
           // must not clear lastJson (which would force another post).
           if (saved?.reason === 'not_editor') {
+            // Keep lastJson so an unchanged view-only window does not repost,
+            // but remember the Host never stored this graph. A later
+            // confirmation that this window is the editor posts it again.
+            owedToHost = true
+            if (confirmedEditor && !catchUpRunning) scheduleCatchUp()
             return {
               posted: true,
               accepted: false,
@@ -376,6 +387,7 @@ export function createSync({
         lastLinks = links
         lastTabs = tabs.length
         lastAt = now()
+        owedToHost = false
         return {
           posted: true,
           revision,
@@ -402,5 +414,41 @@ export function createSync({
     return latest
   }
 
-  return { push, snapshot, reset, adopt, settled }
+  function scheduleCatchUp() {
+    if (catchUpScheduled || catchUpRunning || !owedToHost || !confirmedEditor) return
+    catchUpScheduled = true
+    queueMicrotask(() => { void runCatchUp() })
+  }
+
+  async function runCatchUp() {
+    catchUpScheduled = false
+    if (!owedToHost || !confirmedEditor || catchUpRunning) return
+    catchUpRunning = true
+    try {
+      await push(true)
+    } catch {
+      // The next poll that still confirms this window is the editor can retry.
+    } finally {
+      catchUpRunning = false
+    }
+  }
+
+  /**
+   * Record whether a command poll confirmed this window holds edit rights.
+   * A confirmation posts the current graph when an earlier snapshot was
+   * rejected as not_editor, even if the graph has not changed.
+   * @param {boolean} isEditor
+   * @returns {void}
+   */
+  function setEditing(isEditor) {
+    confirmedEditor = isEditor === true
+    if (confirmedEditor && owedToHost) scheduleCatchUp()
+  }
+
+  /** @returns {boolean} whether a rejected snapshot still has to reach the Host. */
+  function owesHost() {
+    return owedToHost
+  }
+
+  return { push, snapshot, reset, adopt, settled, setEditing, owesHost }
 }
