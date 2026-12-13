@@ -13,11 +13,15 @@ the version bump.
 
 ### Added
 
+- `comfyui_edit` accepts optional `expectedRevision` and `atomic`. A mismatched revision returns `WORKFLOW_CHANGED` without applying the edit; `atomic: true` restores the pre-batch canvas when an operation fails.
+- Session mirrors keep `connectionId`, `activeTabId` and `graphSignature` so an edit can target the live panel connection, active tab and normalized UI workflow.
 - Command channel keeps a bounded receipt cache and exposes `GET /api/comfyui/commands/status` so a late panel result can still be recorded after the tool wait ends.
 - Panels send a stable `connectionId` with command poll and result posts.
 
 ### Changed
 
+- Only the panel connection that currently holds edit rights receives commands; a newer window of the same session revokes the previous connection's eligibility.
+- Edit commands carry the Host's tab identity and graph signature so the panel can refuse an edit when the live canvas moved before Host revision caught up.
 - When a panel has already claimed a command, a timeout, cancel, or unload returns `state: "unknown"` with `retryable: false` instead of telling the model to retry blindly.
 - The panel caches each command result before posting it and resends the same payload on transport failure instead of re-running the command.
 - Workflow load, tab switch and tab close report a claimed-but-unconfirmed command as `state: "unknown"` with `retryable: false`, like edit.

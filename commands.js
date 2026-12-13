@@ -41,6 +41,7 @@
  *   close: () => void,
  *   connected: (sessionId: string) => boolean,
  *   waiting: (sessionId: string) => boolean,
+ *   editingConnection: (sessionId: string) => string | null,
  * }} CommandChannel
  */
 
@@ -84,7 +85,7 @@ export function createCommandChannel(options = {}) {
   const receiptTtlMs = Number.isFinite(options.receiptTtlMs) ? Math.max(1_000, options.receiptTtlMs) : RECEIPT_TTL_MS
   const receiptCacheMax = Number.isFinite(options.receiptCacheMax) ? Math.max(1, Math.floor(options.receiptCacheMax)) : RECEIPT_CACHE_MAX
 
-  /** @type {Map<string, { queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void }>, lastPollAt: number, connectionId: string | null }>} */
+  /** @type {Map<string, { queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void, connectionId: string | null }>, lastPollAt: number, connectionId: string | null }>} */
   const queues = new Map()
   /** @type {Map<string, { finish: (outcome: PanelAnswer | ((claimed: boolean) => Error | PanelAnswer)) => void, sessionId: string, record: CommandRecord }>} */
   const pending = new Map()
@@ -95,7 +96,7 @@ export function createCommandChannel(options = {}) {
 
   /**
    * @param {string} sessionId - the session whose panel polls.
-   * @returns {{ queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void }>, lastPollAt: number, connectionId: string | null }} its queue state, created on first use.
+   * @returns {{ queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void, connectionId: string | null }>, lastPollAt: number, connectionId: string | null }} its queue state, created on first use.
    */
   function stateOf(sessionId) {
     let state = queues.get(sessionId)
@@ -135,9 +136,24 @@ export function createCommandChannel(options = {}) {
    */
   function enqueue(sessionId, command) {
     const state = stateOf(sessionId)
-    const waiter = state.waiters.shift()
-    if (waiter !== undefined) waiter.resolve(command)
-    else state.queue.push(command)
+    // Prefer the connection that currently holds edit rights. If that panel is
+    // not parked, fall back to an anonymous waiter so older panels and tests
+    // that omit connectionId still receive commands.
+    let index = -1
+    if (state.connectionId !== null) {
+      index = state.waiters.findIndex(waiter => waiter.connectionId === state.connectionId)
+    }
+    if (index === -1) {
+      index = state.waiters.findIndex(waiter =>
+        state.connectionId === null || waiter.connectionId === null
+      )
+    }
+    if (index !== -1) {
+      const [waiter] = state.waiters.splice(index, 1)
+      waiter.resolve(command)
+    } else {
+      state.queue.push(command)
+    }
   }
 
   /**
@@ -307,8 +323,24 @@ export function createCommandChannel(options = {}) {
       : null
     const state = stateOf(sessionId)
     state.lastPollAt = Date.now()
-    if (connectionId !== null) state.connectionId = connectionId
-    const live = markClaimed(takeCommand(state.queue), connectionId)
+    if (connectionId !== null) {
+      // A named connection takes edit rights. Parked polls from any other
+      // connection — including anonymous ones left by older tests or panels —
+      // are dismissed so they cannot claim a later edit.
+      if (state.connectionId !== connectionId) {
+        const keep = []
+        for (const parked of state.waiters) {
+          if (parked.connectionId === connectionId) keep.push(parked)
+          else parked.resolve(null)
+        }
+        state.waiters = keep
+      }
+      state.connectionId = connectionId
+    }
+    const eligible = state.connectionId === null
+      || connectionId === null
+      || connectionId === state.connectionId
+    const live = eligible ? markClaimed(takeCommand(state.queue), connectionId) : null
     if (live !== null) return Promise.resolve({ body: { ok: true, command: live }, status: 200 })
     return new Promise(resolve => {
       let settled = false
@@ -323,6 +355,7 @@ export function createCommandChannel(options = {}) {
       }
       const timer = setTimeout(() => finish({ ok: true, command: null }, 200), budget)
       const waiter = {
+        connectionId,
         resolve: command => {
           const claimed = markClaimed(command, connectionId)
           finish({ ok: true, command: claimed }, 200)
@@ -499,6 +532,15 @@ export function createCommandChannel(options = {}) {
   }
 
   /**
+   * The panel connection that currently holds edit rights, if any.
+   * @param {string} sessionId
+   * @returns {string | null}
+   */
+  function editingConnection(sessionId) {
+    return queues.get(sessionId)?.connectionId ?? null
+  }
+
+  /**
    * Whether this session's panel is listening for commands.
    *
    * @param {string} sessionId - the session to ask about.
@@ -522,5 +564,5 @@ export function createCommandChannel(options = {}) {
     return state !== undefined && state.waiters.length > 0
   }
 
-  return { ask, poll, answer, status, release, close, connected, waiting }
+  return { ask, poll, answer, status, release, close, connected, waiting, editingConnection }
 }

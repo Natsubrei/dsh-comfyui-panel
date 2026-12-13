@@ -49,6 +49,16 @@ function makeGraph() {
     getNodeById: id => nodes.get(id),
     add: node => { nodes.set(node.id, node) },
     remove: node => { nodes.delete(node.id) },
+    serialize() {
+      return {
+        nodes: [...nodes.values()].map(node => ({
+          id: node.id,
+          type: node.type,
+          widgets_values: (node.widgets ?? []).map(widget => widget.value),
+        })),
+        links: [...links.entries()].map(([id, link]) => [id, link.origin_id, link.origin_slot, link.target_id, link.target_slot]),
+      }
+    },
   }
   return { graph, nodes, links }
 }
@@ -1018,6 +1028,7 @@ const stage = (service, extra = {}) => overlayPlan({
       assert.deepEqual(error.receipt, {
         applied: 1, nodes: 1, links: 0, operations: [{ op: 'set_widget', id: 7, name: 'steps', value: 6 }],
         failed: null, revision: null, syncError: 'The Host did not confirm the updated graph. Check the editor before retrying the edit',
+        state: 'sync_unconfirmed',
       })
       return true
     },
@@ -1029,6 +1040,7 @@ const stage = (service, extra = {}) => overlayPlan({
   })
   assert.equal(landed.applied, 1)
   assert.equal(landed.revision, 42)
+  assert.equal(landed.state, 'completed')
   assert.equal(widget.value, 8)
 }
 
@@ -1094,6 +1106,7 @@ const stage = (service, extra = {}) => overlayPlan({
     assert.deepEqual(error.receipt, {
       applied: 1, nodes: 2, links: 0, operations: [operations[0]],
       failed: { index: 1, op: 'add_node', error: 'initial widget callback failed' }, revision: 43, syncError: null,
+      state: 'partial',
     })
     return true
   })
@@ -1120,6 +1133,7 @@ const stage = (service, extra = {}) => overlayPlan({
       applied: 0, nodes: 1, links: 0, operations: [],
       failed: { index: 0, op: 'set_widget', error: 'widget callback failed' }, revision: null,
       syncError: 'The Host did not confirm the updated graph. Check the editor before retrying the edit (HTTP 500)',
+      state: 'sync_unconfirmed',
     })
     return true
   })
@@ -1156,6 +1170,7 @@ const stage = (service, extra = {}) => overlayPlan({
       failed: { index: 1, op: 'connect', error: 'ComfyUI did not connect 5:0 to 7.positive' },
       revision: null,
       syncError: 'The Host did not confirm the updated graph. Check the editor before retrying the edit (HTTP 500)',
+      state: 'sync_unconfirmed',
     })
     return true
   })
@@ -3186,4 +3201,132 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(await flushCommandReceipts(throwing, async () => { throw new Error('offline') }, 1000, ttl), 0)
   assert.equal(throwing.get('x').accepted, false, 'a thrown POST leaves the receipt pending')
 }
+
+
+// --- PR2: edit protection and atomic batches ---
+{
+  const { applyEdits, liveGraphSignature, assertEditTarget, WorkflowChangedError } = mod.__ops
+  const { graph, nodes } = makeGraph()
+  const widget = { name: 'steps', value: 12 }
+  nodes.set(7, makeNode(graph, 7, [], [widget]))
+  const activeWorkflow = { path: 'workflows/a.json', changeTracker: { captureCanvasState() {} } }
+  const app = {
+    rootGraph: graph,
+    loadGraphData: async (workflow) => {
+      nodes.clear()
+      for (const node of workflow.nodes ?? []) {
+        const w = { name: 'steps', value: Array.isArray(node.widgets_values) ? node.widgets_values[0] : 12 }
+        nodes.set(node.id, makeNode(graph, node.id, [], [w]))
+      }
+    },
+    extensionManager: {
+      workflow: {
+        activeWorkflow,
+        openWorkflows: [activeWorkflow],
+        isActive: workflow => workflow === activeWorkflow,
+      },
+    },
+  }
+
+  const ok = await applyEdits(app, [{ op: 'set_widget', id: 7, name: 'steps', value: 6 }], {
+    liteGraph: {},
+    sync: async () => 9,
+  })
+  assert.equal(ok.state, 'completed')
+  assert.equal(nodes.get(7).widgets[0].value, 6)
+
+  const signature = liveGraphSignature(app)
+  assert.throws(
+    () => assertEditTarget(app, { targetGraphSignature: signature + '-stale' }, 'panel-a'),
+    error => error instanceof WorkflowChangedError,
+  )
+  assert.throws(
+    () => assertEditTarget(app, { targetConnectionId: 'other' }, 'panel-a'),
+    error => error instanceof WorkflowChangedError,
+  )
+  assert.throws(
+    () => assertEditTarget(app, { targetTabId: 'workflows/other.json' }, 'panel-a'),
+    error => error instanceof WorkflowChangedError,
+  )
+  assertEditTarget(app, {
+    targetGraphSignature: signature,
+    targetConnectionId: 'panel-a',
+    targetTabId: 'workflows/a.json',
+  }, 'panel-a')
+}
+
+{
+  const { applyEdits } = mod.__ops
+  const { graph, nodes } = makeGraph()
+  const widget = { name: 'steps', value: 12 }
+  nodes.set(7, makeNode(graph, 7, [], [widget]))
+  const app = {
+    rootGraph: graph,
+    loadGraphData: async (workflow) => {
+      nodes.clear()
+      graph.links.clear()
+      for (const node of workflow.nodes ?? []) {
+        const values = Array.isArray(node.widgets_values) ? node.widgets_values : [12]
+        nodes.set(node.id, makeNode(graph, node.id, [], [{ name: 'steps', value: values[0] }]))
+      }
+    },
+    extensionManager: { workflow: { activeWorkflow: { path: 'workflows/a.json', changeTracker: { captureCanvasState() {} } } } },
+  }
+
+  await assert.rejects(applyEdits(app, [
+    { op: 'set_widget', id: 7, name: 'steps', value: 3 },
+    { op: 'remove_node', id: 99 },
+  ], {
+    liteGraph: {},
+    atomic: true,
+    sync: async () => 11,
+  }), error => {
+    assert.ok(error instanceof Error && 'receipt' in error)
+    const receipt = /** @type {{ state: string, applied: number }} */ (error.receipt)
+    assert.equal(receipt.state, 'rolled_back')
+    assert.equal(receipt.applied, 0)
+    assert.equal(nodes.get(7).widgets[0].value, 12, 'atomic failure restores the pre-batch widget')
+    assert.equal(nodes.has(7), true)
+    return true
+  })
+
+  await assert.rejects(applyEdits(app, [{ op: 'set_widget', id: 7, name: 'steps', value: 8 }], {
+    liteGraph: {},
+    atomic: true,
+    sync: async () => { throw new Error('HTTP 500') },
+  }), error => {
+    assert.ok(error instanceof Error && 'receipt' in error)
+    const receipt = /** @type {{ state: string }} */ (error.receipt)
+    assert.equal(receipt.state, 'sync_unconfirmed')
+    assert.equal(nodes.get(7).widgets[0].value, 8, 'sync failure must not roll the canvas back')
+    return true
+  })
+}
+
+{
+  const { applyEdits } = mod.__ops
+  const { graph, nodes } = makeGraph()
+  const widget = { name: 'steps', value: 12 }
+  nodes.set(7, makeNode(graph, 7, [], [widget]))
+  const app = {
+    rootGraph: graph,
+    loadGraphData: async () => { throw new Error('cannot restore') },
+    extensionManager: { workflow: { activeWorkflow: { path: 'workflows/a.json', changeTracker: { captureCanvasState() {} } } } },
+  }
+  await assert.rejects(applyEdits(app, [
+    { op: 'set_widget', id: 7, name: 'steps', value: 4 },
+    { op: 'remove_node', id: 99 },
+  ], {
+    liteGraph: {},
+    atomic: true,
+    sync: async () => 12,
+  }), error => {
+    assert.ok(error instanceof Error && 'receipt' in error)
+    const receipt = /** @type {{ state: string }} */ (error.receipt)
+    assert.equal(receipt.state, 'rollback_failed')
+    assert.equal(nodes.get(7).widgets[0].value, 4, 'a failed restore leaves the partial edit')
+    return true
+  })
+}
+
 console.log('client ops test passed')

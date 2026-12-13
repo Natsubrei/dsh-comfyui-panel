@@ -165,4 +165,25 @@ import { createCommandChannel, takeCommand } from '../commands.js'
   assert.deepEqual(listed, ['b', 'c'], 'the receipt cache drops the oldest entries first')
 }
 
+
+{
+  const channels = createCommandChannel()
+  const first = channels.poll('s-edit-rights', { timeoutMs: 5000, connectionId: 'panel-old' })
+  const second = channels.poll('s-edit-rights', { timeoutMs: 5000, connectionId: 'panel-new' })
+  assert.deepEqual(await first, { body: { ok: true, command: null }, status: 200 })
+  assert.equal(channels.editingConnection('s-edit-rights'), 'panel-new')
+  const ask = channels.ask('s-edit-rights', { id: 'only-new', operations: [{ op: 'remove_node', id: 1 }] }, { timeoutMs: 5000, what: 'edit' })
+  assert.equal((await second).body.command?.id, 'only-new', 'only the editing connection receives the command')
+  assert.equal(channels.answer('only-new', { ok: true, value: { applied: 1 } }, { sessionId: 's-edit-rights', connectionId: 'panel-new' }).accepted, true)
+  await ask
+
+  const parkedNew = channels.poll('s-edit-rights', { timeoutMs: 5000, connectionId: 'panel-new' })
+  const steal = channels.poll('s-edit-rights', { timeoutMs: 1000, connectionId: 'panel-old' })
+  assert.deepEqual(await parkedNew, { body: { ok: true, command: null }, status: 200 }, 'losing edit rights ends the previous poll')
+  assert.equal(channels.editingConnection('s-edit-rights'), 'panel-old')
+  const queued = channels.ask('s-edit-rights', { id: 'for-old', operations: [] }, { timeoutMs: 5000, what: 'edit' })
+  assert.equal((await steal).body.command?.id, 'for-old')
+  channels.answer('for-old', { ok: true, value: { applied: 0 } }, { sessionId: 's-edit-rights', connectionId: 'panel-old' })
+  await queued
+}
 console.log('commands test passed')
