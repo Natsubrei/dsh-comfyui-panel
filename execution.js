@@ -242,11 +242,99 @@ function sessionPromptsFromItems(list, sessionId, submittedAt) {
 }
 
 /**
- * Result body when `/prompt` may have been accepted but the response was lost.
+ * Match a prompt by the Host-issued submission id ComfyUI kept in extra_data.
+ * Used when recovering a lost `/prompt` response. A missing field does not match.
+ * @param {any[]} list
+ * @param {string} sessionId
  * @param {string} submissionId
- * @param {Record<string, unknown>} [extra]
+ * @returns {string[]}
  */
+function submissionPromptsFromItems(list, sessionId, submissionId) {
+  /** @type {string[]} */
+  const ids = []
+  if (typeof sessionId !== 'string' || sessionId.length === 0) return ids
+  if (typeof submissionId !== 'string' || submissionId.length === 0) return ids
+  for (const item of list) {
+    if (!Array.isArray(item) || item.length < 4) continue
+    const promptId = item[1]
+    const extra = item[3]
+    if (typeof promptId !== 'string' || promptId.length === 0) continue
+    if (!isObject(extra)) continue
+    if (extra.dsh_session_id !== sessionId) continue
+    if (extra.dsh_submission_id !== submissionId) continue
+    ids.push(promptId)
+  }
+  return ids
+}
+
 /**
+ * Scan `/queue` for the prompt that carries this Host submission id.
+ * @param {any} data
+ * @param {string} sessionId
+ * @param {string} submissionId
+ * @returns {string[]}
+ */
+export function findSubmissionInQueue(data, sessionId, submissionId) {
+  if (!isObject(data) || !Array.isArray(data.queue_running) || !Array.isArray(data.queue_pending)) return []
+  return [
+    ...submissionPromptsFromItems(data.queue_running, sessionId, submissionId),
+    ...submissionPromptsFromItems(data.queue_pending, sessionId, submissionId),
+  ]
+}
+
+/**
+ * Scan `/history` for the prompt that carries this Host submission id.
+ * @param {any} data
+ * @param {string} sessionId
+ * @param {string} submissionId
+ * @returns {string[]}
+ */
+export function findSubmissionInHistory(data, sessionId, submissionId) {
+  if (!isObject(data) || typeof sessionId !== 'string' || sessionId.length === 0) return []
+  if (typeof submissionId !== 'string' || submissionId.length === 0) return []
+  /** @type {any[]} */
+  const items = []
+  for (const [promptId, entry] of Object.entries(data)) {
+    if (!isObject(entry) || !Array.isArray(entry.prompt)) continue
+    const item = entry.prompt.slice()
+    if (typeof item[1] !== 'string' || item[1].length === 0) item[1] = promptId
+    items.push(item)
+  }
+  return submissionPromptsFromItems(items, sessionId, submissionId)
+}
+
+/**
+ * Build the extra_data object posted with `/prompt`.
+ * dsh_* keys stay on the ComfyUI prompt for recovery and the outputs page;
+ * only extra_pnginfo.workflow is written into PNG text chunks by SaveImage.
+ * @param {{
+ *   sessionId: string,
+ *   submissionId: string,
+ *   revision: number,
+ *   workflow: any,
+ *   overrides?: any[],
+ *   seeds?: Record<string, any>,
+ * }} input
+ */
+export function promptExtraData(input) {
+  const { sessionId, submissionId, revision, workflow, overrides, seeds } = input
+  return {
+    dsh_session_id: sessionId,
+    dsh_submission_id: submissionId,
+    dsh_workflow_revision: revision,
+    // Overrides stay out of PNG chunks: SaveImage only writes
+    // extra_pnginfo, which still carries the unchanged canvas.
+    ...(Array.isArray(overrides) && overrides.length > 0 ? { dsh_overrides: overrides } : {}),
+    ...(isObject(seeds) && Object.keys(seeds).length > 0 ? { dsh_seeds: seeds } : {}),
+    // SaveImage writes each extra_pnginfo key as a PNG text chunk, so
+    // the UI workflow travels with the image and a PNG dragged back
+    // into ComfyUI restores it. The API prompt is not attached.
+    extra_pnginfo: { workflow },
+  }
+}
+
+/**
+ * Result body when `/prompt` may have been accepted but the response was lost.
  * @param {string} submissionId
  * @param {Record<string, unknown>} [extra]
  * @returns {{ status: 'submission_unknown', submissionId: string, retryable: false } & Record<string, unknown>}
@@ -599,10 +687,12 @@ export function createExecution(deps) {
   }
 
   async function recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes = {}) {
+    // Exact match only: the Host stamped dsh_submission_id on the prompt.
+    // Do not fall back to create_time proximity; a missing field stays unknown.
     const queue = await fetchJson('/queue', 2500).catch(() => null)
-    const queued = queue?.ok === true ? findSessionPromptsInQueue(queue.data, sessionId, submittedAt) : []
+    const queued = queue?.ok === true ? findSubmissionInQueue(queue.data, sessionId, submissionId) : []
     const history = await fetchJson('/history', 2500).catch(() => null)
-    const finished = history?.ok === true ? findSessionPromptsInHistory(history.data, sessionId, submittedAt) : []
+    const finished = history?.ok === true ? findSubmissionInHistory(history.data, sessionId, submissionId) : []
     const matches = [...new Set([...queued, ...finished])]
     // Never claim a prompt this session already tracks. That would attach the
     // lost submission to an earlier run that is still visible.
@@ -738,18 +828,14 @@ export function createExecution(deps) {
               // execution events only to that client, and without it the run
               // never appears in the queue, preview, or history of the UI.
               client_id: state.clientId ?? clientId,
-              extra_data: {
-                dsh_session_id: sessionId,
-                dsh_workflow_revision: state.revision,
-                // Overrides stay out of PNG chunks: SaveImage only writes
-                // extra_pnginfo, which still carries the unchanged canvas.
-                ...(appliedOverrides.length > 0 ? { dsh_overrides: appliedOverrides } : {}),
-                ...(Object.keys(seeds).length > 0 ? { dsh_seeds: seeds } : {}),
-                // SaveImage writes each extra_pnginfo key as a PNG text chunk, so
-                // the UI workflow travels with the image and a PNG dragged back
-                // into ComfyUI restores it. The API prompt is not attached.
-                extra_pnginfo: { workflow: state.workflow },
-              },
+              extra_data: promptExtraData({
+                sessionId,
+                submissionId,
+                revision: state.revision,
+                workflow: state.workflow,
+                overrides: appliedOverrides,
+                seeds,
+              }),
             }),
           })
         } catch (error) {

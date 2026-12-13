@@ -986,6 +986,8 @@ const runBody = queuedBodies.at(-1)
 assert.ok(Array.isArray(runBody?.extra_data?.extra_pnginfo?.workflow?.nodes), 'the run carries the UI workflow')
 assert.ok(runBody.extra_data.extra_pnginfo.workflow.nodes.length > 0)
 assert.equal(runBody.extra_data.dsh_session_id, 's1')
+assert.equal(typeof runBody.extra_data.dsh_submission_id, 'string')
+assert.ok(runBody.extra_data.dsh_submission_id.length > 0, 'each queued prompt carries a Host submission id')
 assert.equal('prompt' in runBody.extra_data.extra_pnginfo, false, 'the API prompt stays out of the PNG metadata')
 assert.equal(storage.state.run_owners.get(run.prompt_id)?.sessionId, 's1', 'an accepted run is owned by the session that queued it')
 
@@ -1052,6 +1054,8 @@ assert.equal(storage.state.run_owners.get(run.prompt_id)?.sessionId, 's1', 'an a
   assert.equal(queued.prompt['12'].inputs.cfg, 5.5)
   assert.equal(queued.prompt['6'].inputs.text, 'A mountain landscape at sunrise')
   assert.deepEqual(queued.extra_data.dsh_overrides?.map(item => `${item.nodeId}.${item.field}`).sort(), ['12.cfg', '12.steps', '6.text'])
+  assert.equal(typeof queued.extra_data.dsh_submission_id, 'string')
+  assert.ok(queued.extra_data.dsh_submission_id.length > 0)
   assert.ok(Array.isArray(queued.extra_data.extra_pnginfo.workflow.nodes), 'PNG still carries the canvas workflow')
   assert.equal('dsh_overrides' in (queued.extra_data.extra_pnginfo ?? {}), false, 'overrides stay out of PNG chunks')
 
