@@ -86,6 +86,7 @@ export function createRunTracker(options) {
   let stopped = false
   /** @type {Promise<{ ok: boolean, status: number, data: any, error?: string }> | null} */
   let queueInflight = null
+  let queueSeq = 0
   /** @type {{ at: number, result: { ok: boolean, status: number, data: any, error?: string } } | null} */
   let queueCached = null
 
@@ -326,8 +327,10 @@ export function createRunTracker(options) {
       return queueCached.result
     }
     if (!fresh && queueInflight !== null) return queueInflight
+    const seq = ++queueSeq
     const pending = read('/queue').then(result => {
-      queueCached = { at: now(), result }
+      // A slower earlier read must not replace a newer fresh read.
+      if (seq === queueSeq) queueCached = { at: now(), result }
       if (queueInflight === pending) queueInflight = null
       return result
     })

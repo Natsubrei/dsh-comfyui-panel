@@ -80,24 +80,62 @@ export function applySeedControls(workflow, prompt, random = Math.random, cursor
  * @param {string} sessionId
  * @returns {string[]} matching prompt ids (running then pending order).
  */
-export function findSessionPromptsInQueue(data, sessionId) {
+export function findSessionPromptsInQueue(data, sessionId, submittedAt) {
   if (!isObject(data) || !Array.isArray(data.queue_running) || !Array.isArray(data.queue_pending)) return []
   if (typeof sessionId !== 'string' || sessionId.length === 0) return []
-  /** @param {any[]} list */
-  const from = list => {
-    /** @type {string[]} */
-    const ids = []
-    for (const item of list) {
-      if (!Array.isArray(item) || item.length < 4) continue
-      const promptId = item[1]
-      const extra = item[3]
-      if (typeof promptId !== 'string' || promptId.length === 0) continue
-      if (!isObject(extra)) continue
-      if (extra.dsh_session_id === sessionId) ids.push(promptId)
-    }
-    return ids
+  return [
+    ...sessionPromptsFromItems(data.queue_running, sessionId, submittedAt),
+    ...sessionPromptsFromItems(data.queue_pending, sessionId, submittedAt),
+  ]
+}
+
+/**
+ * Session-tagged prompts in a ComfyUI `/history` body. A lost `/prompt`
+ * response can finish before the queue is read, so history is checked too.
+ * @param {any} data - history JSON, keyed by prompt id.
+ * @param {string} sessionId
+ * @param {number} [submittedAt] - host time of this submission. Older entries are ignored.
+ * @returns {string[]}
+ */
+export function findSessionPromptsInHistory(data, sessionId, submittedAt) {
+  if (!isObject(data) || typeof sessionId !== 'string' || sessionId.length === 0) return []
+  /** @type {any[]} */
+  const items = []
+  for (const [promptId, entry] of Object.entries(data)) {
+    if (!isObject(entry) || !Array.isArray(entry.prompt)) continue
+    const item = entry.prompt.slice()
+    if (typeof item[1] !== 'string' || item[1].length === 0) item[1] = promptId
+    items.push(item)
   }
-  return [...from(data.queue_running), ...from(data.queue_pending)]
+  return sessionPromptsFromItems(items, sessionId, submittedAt)
+}
+
+/**
+ * @param {any[]} list
+ * @param {string} sessionId
+ * @param {number} [submittedAt]
+ * @returns {string[]}
+ */
+function sessionPromptsFromItems(list, sessionId, submittedAt) {
+  /** @type {string[]} */
+  const ids = []
+  for (const item of list) {
+    if (!Array.isArray(item) || item.length < 4) continue
+    const promptId = item[1]
+    const extra = item[3]
+    if (typeof promptId !== 'string' || promptId.length === 0) continue
+    if (!isObject(extra)) continue
+    if (extra.dsh_session_id !== sessionId) continue
+    if (typeof submittedAt === 'number' && Number.isFinite(submittedAt)) {
+      const created = extra.create_time
+      // A missing stamp cannot prove this prompt is the lost submission.
+      if (typeof created !== 'number' || !Number.isFinite(created)) continue
+      // Allow a small clock skew between the Host and ComfyUI.
+      if (created < submittedAt - 2000) continue
+    }
+    ids.push(promptId)
+  }
+  return ids
 }
 
 /**
@@ -401,10 +439,14 @@ export function createExecution(deps) {
    */
   async function recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state) {
     const queue = await fetchJson('/queue', 2500).catch(() => null)
-    const matches = queue?.ok === true ? findSessionPromptsInQueue(queue.data, sessionId) : []
-    // Prefer a prompt this session does not already track as its own run.
+    const queued = queue?.ok === true ? findSessionPromptsInQueue(queue.data, sessionId, submittedAt) : []
+    const history = await fetchJson('/history', 2500).catch(() => null)
+    const finished = history?.ok === true ? findSessionPromptsInHistory(history.data, sessionId, submittedAt) : []
+    const matches = [...new Set([...queued, ...finished])]
+    // Never claim a prompt this session already tracks. That would attach the
+    // lost submission to an earlier run that is still visible.
     const fresh = matches.filter(id => sessionStore.runFor(sessionId, id) === null)
-    const promptId = fresh.length === 1 ? fresh[0] : (matches.length === 1 ? matches[0] : null)
+    const promptId = fresh.length === 1 ? fresh[0] : null
     if (promptId === null) return null
     pendingSubmissions.delete(submissionId)
     const claim = await claimRun(sessionId, promptId)

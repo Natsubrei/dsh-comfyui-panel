@@ -190,9 +190,21 @@ export function createSync({
     return json !== lastJson || renamed || tabsJson !== lastTabsJson
   }
 
+  function dropDebounce(result) {
+    clearDebounce()
+    if (debounceWait === null) return
+    const waiter = debounceWait
+    debounceWait = null
+    waiter.resolve(result)
+  }
+
   async function push(force = false) {
     if (sessionId === undefined || sessionId === null) return { posted: false, ...snapshot() }
-    if (allow?.() === false) return { posted: false, held: true, ...snapshot() }
+    if (allow?.() === false) {
+      const held = { posted: false, held: true, ...snapshot() }
+      dropDebounce(held)
+      return held
+    }
     if (force || debounceMs <= 0) {
       clearDebounce()
       if (debounceWait !== null) {
@@ -237,6 +249,10 @@ export function createSync({
     const waiter = debounceWait
     debounceWait = null
     if (waiter === null) return
+    if (allow?.() === false) {
+      waiter.resolve({ posted: false, held: true, ...snapshot() })
+      return
+    }
     try {
       waiter.resolve(await pushOnce(false))
     } catch (error) {
@@ -358,6 +374,7 @@ export function createSync({
 
   /** @returns {Promise<any>} the newest push that decided to post. */
   function settled() {
+    if (debounceWait !== null) return debounceWait.promise.then(() => latest)
     return latest
   }
 

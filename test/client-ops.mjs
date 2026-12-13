@@ -3454,4 +3454,69 @@ const stage = (service, extra = {}) => overlayPlan({
 }
 
 
+
+// A debounced change must not post after the canvas is held for a session switch,
+// and settled() must wait for that debounce instead of the previous push.
+{
+  const { createSync } = mod.__ops
+  const clock = { at: 1_000, timers: /** @type {{ fn: () => void, at: number }[]} */ ([]) }
+  let allowed = true
+  const state = {
+    workflow: { nodes: [{ id: 1, type: 'Test' }], links: [] },
+    selection: [],
+    name: null,
+    tabs: [],
+    clientId: 'c1',
+    prompt: { output: { 1: { class_type: 'Test' } } },
+  }
+  const calls = []
+  const sync = createSync({
+    sessionId: 'session-1',
+    debounceMs: 400,
+    allow: () => allowed,
+    now: () => clock.at,
+    setTimer: (fn, ms) => {
+      const handle = { fn, at: clock.at + ms }
+      clock.timers.push(handle)
+      return handle
+    },
+    clearTimer: handle => {
+      const index = clock.timers.indexOf(handle)
+      if (index !== -1) clock.timers.splice(index, 1)
+    },
+    editor: () => ({
+      graph: () => ({ serialize: () => state.workflow }),
+      serialize: () => state.workflow,
+      selection: () => state.selection,
+      name: () => state.name,
+      tabs: () => state.tabs,
+      clientId: () => state.clientId,
+      activeTabId: () => null,
+      project: () => ({ nodes: [], linkCount: 0, selection: [] }),
+      toPrompt: () => Promise.resolve(state.prompt),
+    }),
+    post: async payload => {
+      calls.push(payload)
+      return { revision: payload.revision, accepted: true }
+    },
+  })
+  await sync.push(true)
+  assert.equal(calls.length, 1)
+  state.workflow = { nodes: [{ id: 1, type: 'Test' }, { id: 2, type: 'Edited' }], links: [] }
+  const pending = sync.push(false)
+  assert.equal(clock.timers.length, 1)
+  let settledDone = false
+  const waiting = sync.settled().then(() => { settledDone = true })
+  await Promise.resolve()
+  assert.equal(settledDone, false, 'settled waits for the debounced post')
+  allowed = false
+  const held = await sync.push(false)
+  assert.equal(held.held, true)
+  assert.equal(clock.timers.length, 0, 'holding the canvas cancels the debounce')
+  const debounced = await pending
+  assert.equal(debounced.held, true)
+  await waiting
+  assert.equal(calls.length, 1, 'a held canvas does not receive the debounced post')
+}
+
 console.log('client ops test passed')

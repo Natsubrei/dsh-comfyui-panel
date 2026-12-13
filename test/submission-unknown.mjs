@@ -2,7 +2,7 @@
  * Submission-unknown helpers: lost /prompt responses must not resubmit.
  */
 import assert from 'node:assert/strict'
-import { findSessionPromptsInQueue, submissionUnknownBody } from '../execution.js'
+import { findSessionPromptsInHistory, findSessionPromptsInQueue, submissionUnknownBody } from '../execution.js'
 
 {
   const body = submissionUnknownBody('sub-1', { sessionId: 's1' })
@@ -27,4 +27,21 @@ import { findSessionPromptsInQueue, submissionUnknownBody } from '../execution.j
   assert.deepEqual(findSessionPromptsInQueue(null, 's1'), [])
 }
 
+{
+  const submittedAt = 1_000_000
+  const history = {
+    old: { prompt: [0, 'old', {}, { dsh_session_id: 's1', create_time: submittedAt - 60_000 }] },
+    fresh: { prompt: [1, 'fresh', {}, { dsh_session_id: 's1', create_time: submittedAt + 10 }] },
+    other: { prompt: [2, 'other', {}, { dsh_session_id: 's2', create_time: submittedAt + 10 }] },
+    unstamped: { prompt: [3, 'unstamped', {}, { dsh_session_id: 's1' }] },
+  }
+  assert.deepEqual(findSessionPromptsInHistory(history, 's1', submittedAt), ['fresh'])
+  const queue = {
+    queue_running: [[1, 'old-run', {}, { dsh_session_id: 's1', create_time: submittedAt - 60_000 }]],
+    queue_pending: [[2, 'new-run', {}, { dsh_session_id: 's1', create_time: submittedAt + 5 }]],
+  }
+  assert.deepEqual(findSessionPromptsInQueue(queue, 's1', submittedAt), ['new-run'])
+}
+
 console.log('submission unknown helpers test passed')
+

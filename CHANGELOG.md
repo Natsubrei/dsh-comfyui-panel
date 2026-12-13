@@ -15,7 +15,7 @@ the version bump.
 
 - Mixed sync and snapshot consistency on the panel: AI edits, tab switches, live reads and the 30s full sync still post immediately; ordinary parameter edits from the 1.2s poll are debounced. A capture retries when the active tab or normalized UI workflow changes mid-flight so the UI graph and API prompt stay aligned.
 - Shared ComfyUI `/queue` reads in the run tracker (short soft cache; cancel verification bypasses it).
-- `comfyui_run` returns `status: "submission_unknown"` with `retryable: false` when the `/prompt` response is lost, after querying the queue once. It does not resubmit automatically.
+- `comfyui_run` returns `status: "submission_unknown"` with `retryable: false` when the `/prompt` response is lost, after querying the queue and history once. It does not resubmit automatically, and it does not claim a prompt this session already tracks.
 - `comfyui_graph_read` accepts optional precise-query filters: `nodeIds`, `nodeTypes`, `search`, `upstreamDepth` / `downstreamDepth`, `includeWidgets`, `includeConnections`, `fullWidgets`, and `limit`. The response includes `revision`, `matched`, and `truncated`.
 - Plugin config `forwardAuthorization` (default `false`) forwards the browser `Authorization` header to ComfyUI when an authenticated remote upstream needs it.
 - `comfyui_edit` accepts optional `expectedRevision` and `atomic`. A mismatched revision returns `WORKFLOW_CHANGED` without applying the edit; `atomic: true` restores the pre-batch canvas when an operation fails.

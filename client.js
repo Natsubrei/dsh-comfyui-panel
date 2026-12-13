@@ -1441,9 +1441,20 @@
       const renamed = firstSync ? editorName !== null : lastEditorName !== editorName;
       return json !== lastJson || renamed || tabsJson !== lastTabsJson;
     }
+    function dropDebounce(result) {
+      clearDebounce();
+      if (debounceWait === null) return;
+      const waiter = debounceWait;
+      debounceWait = null;
+      waiter.resolve(result);
+    }
     async function push(force = false) {
       if (sessionId === void 0 || sessionId === null) return { posted: false, ...snapshot() };
-      if (allow?.() === false) return { posted: false, held: true, ...snapshot() };
+      if (allow?.() === false) {
+        const held = { posted: false, held: true, ...snapshot() };
+        dropDebounce(held);
+        return held;
+      }
       if (force || debounceMs <= 0) {
         clearDebounce();
         if (debounceWait !== null) {
@@ -1485,6 +1496,10 @@
       const waiter = debounceWait;
       debounceWait = null;
       if (waiter === null) return;
+      if (allow?.() === false) {
+        waiter.resolve({ posted: false, held: true, ...snapshot() });
+        return;
+      }
       try {
         waiter.resolve(await pushOnce(false));
       } catch (error) {
@@ -1591,6 +1606,7 @@
       }
     }
     function settled() {
+      if (debounceWait !== null) return debounceWait.promise.then(() => latest);
       return latest;
     }
     return { push, snapshot, reset, adopt, settled };
