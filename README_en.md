@@ -81,7 +81,7 @@ Reading or saving the current graph requires a synced or restored draft. Running
 | `comfyui_edit` | Edits nodes, links, and widgets in order, stopping at the first failure. The receipt reports the completed count, failure location and reason, and the accepted `revision` or `syncError`. | Yes |
 | `comfyui_screenshot` | Saves the canvas as a PNG and returns a path you can open with `read_image`. | Yes |
 | `comfyui_run` | Submits the synced API prompt and returns `prompt_id`. Optional `overrides` apply temporary scalar widget values for this run only (canvas unchanged; PNG still embeds the canvas workflow). Optional `expectedRevision` returns `WORKFLOW_CHANGED` on mismatch. If some outputs fail validation, it includes `node_errors`. `wait=true` attaches up to four output images, 20 MB each, or lists the files when attachments are unavailable. | No |
-| `comfyui_progress` | Checks run status and outputs in this session. The Host keeps tracking the run after the panel closes. Per-node progress and previews require the panel. | No |
+| `comfyui_progress` | Checks run status and outputs in this session. The Host keeps tracking the run after the panel closes. Per-node progress and previews require the panel. After `comfyui_run` returns `submission_unknown`, pass that `submissionId` here: `recovered` on an exact match, `submission_unknown` if still unresolved, or `expired` when the intent timed out or is not held for this session. | No |
 | `comfyui_cancel` | Cancels a run in this session. `deleted` means removed from the queue, `interrupt_requested` means an interrupt was sent, and `interrupted` means it was confirmed. `durable: false` means the record is currently held in memory. | No |
 | `comfyui_library` | Searches Civitai workflows, checks dependencies, saves a new file, lists inputs and models, or copies a session output image to inputs. | No |
 | `comfyui_outputs` | Lists this session’s ten most recent runs, or gets outputs by `prompt_id`. `metadata` returns output IDs, `attach` attaches up to four PNG, JPEG, or WebP images, and `save` writes selected images or videos by ID. | No |
@@ -96,7 +96,7 @@ Reading or saving the current graph requires a synced or restored draft. Running
 
 If an edit returns `syncError`, check the canvas before retrying, since completed edits may still be there. When cancel returns `durable: false`, a later lookup of the run retries the write. `comfyui_run` with `wait=true` and `comfyui_outputs` with `attach` show images in the assistant column. A path saved into the workspace cannot be pasted as a markdown image; the column cannot open it.
 
-While the panel is open, the Host also tracks runs started from the ComfyUI editor’s **Run** button once it receives an execution event. Tracking continues while the task is in the queue. After 30 consecutive minutes without confirmation, it reports `lost`. Use `comfyui_progress` with the `prompt_id` to check again. Drag a PNG produced by ComfyUI’s `SaveImage` back into the editor to restore its workflow.
+While the panel is open, the Host also tracks runs started from the ComfyUI editor’s **Run** button once it receives an execution event. Tracking continues while the task is in the queue. After 30 consecutive minutes without confirmation, it reports `lost`. Use `comfyui_progress` with the `prompt_id` to check again. If a queue request returns `submission_unknown`, call the same tool with that `submissionId` instead of resubmitting. Drag a PNG produced by ComfyUI’s `SaveImage` back into the editor to restore its workflow.
 
 ## Settings
 

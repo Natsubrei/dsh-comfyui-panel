@@ -1,14 +1,21 @@
 /**
  * Submission-unknown helpers: lost /prompt responses must not resubmit.
  * Recovery matches only by dsh_submission_id, never by create_time alone.
+ * Pending intents are queryable by submissionId until TTL, cap, or session clear.
  */
 import assert from 'node:assert/strict'
 import {
+  PENDING_SUBMISSION_MAX,
+  PENDING_SUBMISSION_TTL_MS,
+  clearPendingSubmissionsForSession,
   findSessionPromptsInHistory,
   findSessionPromptsInQueue,
   findSubmissionInHistory,
   findSubmissionInQueue,
+  getPendingSubmission,
   promptExtraData,
+  prunePendingSubmissions,
+  putPendingSubmission,
   submissionUnknownBody,
 } from '../execution.js'
 
@@ -52,7 +59,6 @@ import {
 }
 
 {
-  // extra_data carries the Host submission id beside the other dsh_* fields.
   const workflow = { nodes: [{ id: 1 }], links: [] }
   const overrides = [{ nodeId: '12', field: 'steps', from: 20, to: 25 }]
   const seeds = { 12: { field: 'seed', value: 9 } }
@@ -84,7 +90,6 @@ import {
 }
 
 {
-  // Exact match on session + submission id recovers the prompt.
   const submissionId = 'sub-42'
   const queue = {
     queue_running: [],
@@ -108,7 +113,6 @@ import {
 }
 
 {
-  // A missing dsh_submission_id stays unknown: no time-based claim.
   const submittedAt = 1_000_000
   const nearby = {
     queue_running: [],
@@ -127,12 +131,10 @@ import {
     },
   }
   assert.deepEqual(findSubmissionInHistory(history, 's1', 'sub-missing'), [])
-  // The older session listing still sees it by time; recovery must not use that.
   assert.deepEqual(findSessionPromptsInQueue(nearby, 's1', submittedAt), ['p-near'])
 }
 
 {
-  // Another same-session prompt with a different submission id is not claimed.
   const queue = {
     queue_running: [[1, 'p-other', {}, {
       dsh_session_id: 's1',
@@ -151,6 +153,73 @@ import {
   assert.deepEqual(findSubmissionInQueue(queue, 's2', 'sub-mine'), [])
   assert.deepEqual(findSubmissionInQueue(null, 's1', 'sub-mine'), [])
   assert.deepEqual(findSubmissionInHistory({}, 's1', 'sub-mine'), [])
+}
+
+{
+  assert.equal(PENDING_SUBMISSION_TTL_MS, 15 * 60 * 1000)
+  assert.equal(PENDING_SUBMISSION_MAX, 32)
+  const map = new Map()
+  const now = 5_000_000
+  putPendingSubmission(map, 'alive', { sessionId: 's1', at: now - 60_000 })
+  putPendingSubmission(map, 'stale', { sessionId: 's1', at: now - PENDING_SUBMISSION_TTL_MS - 1 })
+  // putPendingSubmission prunes on write using entry.at of the new write,
+  // so insert stale first then alive with a later clock via prune:
+  const map2 = new Map()
+  map2.set('stale', { sessionId: 's1', at: now - PENDING_SUBMISSION_TTL_MS - 1 })
+  map2.set('alive', { sessionId: 's1', at: now - 1_000 })
+  prunePendingSubmissions(map2, now)
+  assert.equal(map2.has('stale'), false)
+  assert.equal(map2.has('alive'), true)
+  assert.deepEqual(getPendingSubmission(map2, 's1', 'stale', now), { kind: 'expired' })
+  assert.equal(getPendingSubmission(map2, 's1', 'alive', now).kind, 'pending')
+  assert.deepEqual(getPendingSubmission(map2, 's1', 'missing', now), { kind: 'expired' })
+}
+
+{
+  // Cross-session lookup must not reveal or return a foreign pending entry.
+  const map = new Map()
+  const now = 1_000_000
+  putPendingSubmission(map, 'sub-a', { sessionId: 's1', at: now, revision: 1 })
+  assert.equal(getPendingSubmission(map, 's1', 'sub-a', now).kind, 'pending')
+  assert.deepEqual(getPendingSubmission(map, 's2', 'sub-a', now), { kind: 'expired' })
+  assert.equal(map.has('sub-a'), true, 'foreign lookup must not delete the owner entry')
+}
+
+{
+  // Cap evicts the oldest insertion when a new intent would exceed the max.
+  const map = new Map()
+  const now = 2_000_000
+  for (let i = 0; i < PENDING_SUBMISSION_MAX; i++) {
+    putPendingSubmission(map, 'sub-' + i, { sessionId: 's1', at: now + i })
+  }
+  assert.equal(map.size, PENDING_SUBMISSION_MAX)
+  assert.equal(map.has('sub-0'), true)
+  putPendingSubmission(map, 'sub-new', { sessionId: 's1', at: now + PENDING_SUBMISSION_MAX })
+  assert.equal(map.size, PENDING_SUBMISSION_MAX)
+  assert.equal(map.has('sub-0'), false)
+  assert.equal(map.has('sub-1'), true)
+  assert.equal(map.has('sub-new'), true)
+}
+
+{
+  const map = new Map()
+  const now = 3_000_000
+  putPendingSubmission(map, 'a', { sessionId: 's1', at: now })
+  putPendingSubmission(map, 'b', { sessionId: 's2', at: now })
+  putPendingSubmission(map, 'c', { sessionId: 's1', at: now })
+  clearPendingSubmissionsForSession(map, 's1')
+  assert.equal(map.has('a'), false)
+  assert.equal(map.has('c'), false)
+  assert.equal(map.has('b'), true)
+}
+
+{
+  // Expired after TTL returns expired and drops the entry.
+  const map = new Map()
+  const at = 4_000_000
+  putPendingSubmission(map, 'old', { sessionId: 's1', at })
+  assert.deepEqual(getPendingSubmission(map, 's1', 'old', at + PENDING_SUBMISSION_TTL_MS + 1), { kind: 'expired' })
+  assert.equal(map.has('old'), false)
 }
 
 console.log('submission unknown helpers test passed')
