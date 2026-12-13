@@ -17,6 +17,7 @@ const LAYERS = [
     'test/service-plan.mjs',
     'test/projection.mjs',
     'test/submission-unknown.mjs',
+    'test/overrides.mjs',
   ]],
   ['module', [
     'test/commands.mjs',

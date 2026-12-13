@@ -35,13 +35,13 @@ import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage,
 
 import { createProxy, redactCookieHeader, redactRawHeaderPairs } from './proxy.js'
 import {
-  createExecution, applySeedControls, collectOutputImages, outputImageMediaType,
+  createExecution, applySeedControls, applyPromptOverrides, collectOutputImages, outputImageMediaType,
   clampOffset, outputPage, OUTPUT_PAGE_SIZE, MAX_OUTPUT_IMAGE_BYTES, OUTPUT_IMAGE_TIMEOUT_MS,
 } from './execution.js'
 import { createWorkflowTools } from './workflow-tools.js'
 export { takeCommand } from './commands.js'
 export { redactCookieHeader, redactRawHeaderPairs } from './proxy.js'
-export { applySeedControls, collectOutputImages, outputImageMediaType } from './execution.js'
+export { applySeedControls, applyPromptOverrides, collectOutputImages, outputImageMediaType } from './execution.js'
 
 /**
  * One row of `comfyui_status.diagnostics`. `ok: false` names a broken layer and
@@ -397,22 +397,28 @@ export function apply(ctx, rawConfig = {}) {
       // Following the latest run can switch prompt IDs between two polls.
       const pageFor = url.searchParams.get('pageFor')
       const offset = pageFor !== null && pageFor !== promptId ? 0 : clampOffset(url.searchParams.get('offset'))
+      const executionMeta = run === null || promptId === null ? null : await execution.readExecutionMeta(sessionId, promptId)
       return json({
         ok: true,
         ...(state === undefined ? { found: false, sessionId } : { found: true, ...summary(state) }),
         runs: recent.map(({ promptId, order }) => ({ promptId, submittedAt: order.createdAt ?? order.at })),
-        run: run === null ? null : {
-          promptId: run.promptId,
-          status: run.status,
-          observation: run.observation ?? null,
-          node: run.node,
-          value: run.value,
-          max: run.max,
-          startedAt: run.startedAt,
-          error: run.status === 'error' ? run.error : null,
-          previousOffset: offset > 0 ? Math.max(0, offset - OUTPUT_PAGE_SIZE) : null,
-          ...outputPage(run, offset),
-        },
+        run: run === null ? null : (() => {
+          const execution = executionMeta
+          return {
+            promptId: run.promptId,
+            status: run.status,
+            observation: run.observation ?? null,
+            node: run.node,
+            value: run.value,
+            max: run.max,
+            startedAt: run.startedAt,
+            error: run.status === 'error' ? run.error : null,
+            previousOffset: offset > 0 ? Math.max(0, offset - OUTPUT_PAGE_SIZE) : null,
+            ...(execution?.overrides ? { overrides: execution.overrides } : {}),
+            ...(execution?.seeds ? { seeds: execution.seeds } : {}),
+            ...outputPage(run, offset),
+          }
+        })(),
       })
     }
     let body

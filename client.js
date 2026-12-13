@@ -1847,6 +1847,7 @@
         runUnreachable: "ComfyUI is not answering. Still checking\u2026",
         runMissing: "This run is not in the queue or history yet. Still checking\u2026",
         runNoImages: "This run has no saved PNG, JPEG, or WebP images.",
+        runOverrides: "Temporary overrides: {{fields}}. The canvas and PNG workflow metadata were not changed.",
         runMore: "More outputs",
         runPrevious: "Previous page",
         runHistory: "Runs in this session",
@@ -2140,6 +2141,7 @@
         runUnreachable: "\u6682\u65F6\u8FDE\u4E0D\u4E0A ComfyUI\uFF0C\u6B63\u5728\u7EE7\u7EED\u786E\u8BA4\u2026",
         runMissing: "\u8FD9\u6B21\u8FD0\u884C\u76EE\u524D\u4E0D\u5728\u961F\u5217\u6216\u5386\u53F2\u91CC\uFF0C\u6B63\u5728\u7EE7\u7EED\u786E\u8BA4\u2026",
         runNoImages: "\u8FD9\u6B21\u8FD0\u884C\u6CA1\u6709\u4FDD\u5B58 PNG\u3001JPEG \u6216 WebP \u56FE\u7247\u3002",
+        runOverrides: "\u672C\u6B21\u4F7F\u7528\u4E86\u4E34\u65F6\u8986\u76D6\u53C2\u6570\uFF1A{{fields}}\u3002\u753B\u5E03\u548C PNG \u4E2D\u7684\u5DE5\u4F5C\u6D41\u5143\u6570\u636E\u672A\u6539\u52A8\u3002",
         runMore: "\u66F4\u591A\u4EA7\u7269",
         runPrevious: "\u4E0A\u4E00\u9875",
         runHistory: "\u672C\u4F1A\u8BDD\u8FD0\u884C\u8BB0\u5F55",
@@ -4206,6 +4208,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           ),
           notice === "" ? null : h("span", { className: "dsh-comfyui-sheet-hint" }, notice),
           progress === "" ? null : h("span", { className: "dsh-comfyui-sheet-hint" }, progress),
+          Array.isArray(run.overrides) && run.overrides.length > 0 ? h("span", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runOverrides").replace("{{fields}}", () => run.overrides.map((item) => `${item.nodeId}.${item.field}`).join(", "))) : null,
           run.error == null ? null : h("div", { className: "dsh-comfyui-sheet-message" }, run.error),
           items.length > 0 ? h("ul", { className: "dsh-comfyui-run-images" }, items.map((item) => {
             const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: "output" })}`;

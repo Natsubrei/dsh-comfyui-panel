@@ -13,6 +13,7 @@ the version bump.
 
 ### Added
 
+- `comfyui_run` accepts optional temporary `overrides` (node id → scalar widget inputs) and `expectedRevision`. Overrides apply only to the queued API prompt: the canvas is unchanged, PNG `extra_pnginfo.workflow` still embeds the canvas graph, and the run result plus outputs page record which fields changed. A mismatched `expectedRevision` returns `WORKFLOW_CHANGED` without submitting. Invalid overrides return `INVALID_OVERRIDES` with per-field reasons. An explicit seed override wins over control-after-generate and does not move the seed cursor used by later runs. Overrides and seeds are also kept on the ComfyUI prompt, so the outputs page can still show them after the Host forgets its in-memory note.
 - Mixed sync and snapshot consistency on the panel: AI edits, tab switches, live reads and the 30s full sync still post immediately; ordinary parameter edits from the 1.2s poll are debounced. A capture retries when the active tab or normalized UI workflow changes mid-flight so the UI graph and API prompt stay aligned.
 - Shared ComfyUI `/queue` reads in the run tracker (short soft cache; cancel verification bypasses it).
 - `comfyui_run` returns `status: "submission_unknown"` with `retryable: false` when the `/prompt` response is lost, after querying the queue and history once. It does not resubmit automatically, and it does not claim a prompt this session already tracks.

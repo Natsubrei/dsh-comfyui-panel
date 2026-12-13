@@ -102,6 +102,12 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  *
  * @typedef {Map<string, { from: number, used: number }>} SeedCursor
  *
+ * @typedef {object} ExecutionMeta
+ * @property {number} [revision] - synced revision when the run was queued.
+ * @property {Record<string, { field: string, value: number, overridden?: boolean }>} [seeds] - seeds actually submitted.
+ * @property {Array<{ nodeId: string, field: string, from: unknown, to: unknown }>} [overrides] - temporary scalar overrides for this run.
+ * @property {number} [at] - host time of the submission.
+ *
  * @typedef {object} SessionStore
  * @property {(sessionId: string) => SessionState | undefined} get
  * @property {(record: PersistedSession) => void} restore
@@ -118,6 +124,8 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  * @property {(sessionId: string, promptId: string) => RunRecord | null} runFor
  * @property {(sessionId: string) => SeedCursor} seedCursor
  * @property {(sessionId: string, cursor: SeedCursor) => void} commitSeedCursor
+ * @property {(sessionId: string, promptId: string, meta: ExecutionMeta) => void} noteExecution
+ * @property {(sessionId: string, promptId: string) => ExecutionMeta | null} executionFor
  * @property {(sessionId: string, dispose: () => void) => void} trackTools
  * @property {(sessionId: string) => boolean} hasTools
  * @property {(sessionId: string) => void} release
@@ -141,6 +149,8 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
   const progress = new Map()
   /** @type {Map<string, SeedCursor>} */
   const seedCursors = new Map()
+  /** @type {Map<string, Map<string, ExecutionMeta>>} */
+  const executions = new Map()
   /** @type {Map<string, () => void>} */
   const sessionTools = new Map()
   /** @type {Map<string, ReturnType<typeof setTimeout>>} */
@@ -543,6 +553,31 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
   }
 
   /**
+   * Remember the parameters actually submitted for a Host-queued run.
+   * In-memory for this agent lifetime; cleared with release().
+   * @param {string} sessionId
+   * @param {string} promptId
+   * @param {ExecutionMeta} meta
+   */
+  function noteExecution(sessionId, promptId, meta) {
+    let byPrompt = executions.get(sessionId)
+    if (byPrompt === undefined) {
+      byPrompt = new Map()
+      executions.set(sessionId, byPrompt)
+    }
+    byPrompt.set(promptId, { ...meta })
+  }
+
+  /**
+   * @param {string} sessionId
+   * @param {string} promptId
+   * @returns {ExecutionMeta | null}
+   */
+  function executionFor(sessionId, promptId) {
+    return executions.get(sessionId)?.get(promptId) ?? null
+  }
+
+  /**
    * Remember how to dispose the tools and digest registered on this session's
    * agent.
    * @param {string} sessionId - the session the tools belong to.
@@ -579,6 +614,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     sessionTools.delete(sessionId)
     progress.delete(sessionId)
     seedCursors.delete(sessionId)
+    executions.delete(sessionId)
     releaseCommands(sessionId)
   }
 
@@ -606,6 +642,8 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
     runFor,
     seedCursor,
     commitSeedCursor,
+    noteExecution,
+    executionFor,
     trackTools,
     hasTools,
     release,
