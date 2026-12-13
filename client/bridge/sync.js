@@ -24,6 +24,7 @@
  * @param {() => void} [options.onPost] - called once a push decides to post, so the caller can show its pending state. A superseded push does not call it.
  * @param {() => string} [options.bridgeError] - the message for a push whose editor exposes no graph.
  * @param {() => boolean} [options.allow] - when false, a push posts nothing and does not read the editor. The canvas is moving between sessions.
+ * @param {(() => string | null | undefined) | string | null | undefined} [options.connectionId] - the panel connection id sent with each sync so the Host can refuse snapshots from a non-editor window.
  * @param {number} [options.debounceMs] - delay before posting a non-forced change (default 400). Use 0 in unit tests that expect an immediate post.
  * @param {number} [options.snapshotRetries] - max capture attempts when the tab or graph moves mid-capture (default 3).
  * @param {(fn: () => void, ms: number) => any} [options.setTimer] - injectable timer for debounce tests.
@@ -37,6 +38,7 @@
  */
 export function createSync({
   sessionId, editor, post, now, onPost, bridgeError, allow,
+  connectionId,
   debounceMs = 400,
   snapshotRetries = 3,
   setTimer = (fn, ms) => setTimeout(fn, ms),
@@ -326,6 +328,7 @@ export function createSync({
       const nodes = Array.isArray(workflow.nodes) ? workflow.nodes.length : 0
       const links = Array.isArray(workflow.links) ? workflow.links.length : 0
       try {
+        const syncConnectionId = typeof connectionId === 'function' ? connectionId() : connectionId
         const saved = await post({
           sessionId,
           workflow,
@@ -336,12 +339,33 @@ export function createSync({
           file: editorName,
           pushedAt,
           tabs,
+          ...(typeof syncConnectionId === 'string' && syncConnectionId.length > 0 ? { connectionId: syncConnectionId } : {}),
           ...(renamed && editorName !== null ? { name: editorName } : {}),
         })
         const savedRevision = Number.isSafeInteger(saved?.revision) ? saved.revision : null
         const hostRevision = saved?.accepted === true ? savedRevision : null
         if (started !== generation) return latestView(hostRevision)
-        if (saved?.accepted === false) throw new Error('The Host already received a newer workflow snapshot')
+        if (saved?.accepted === false) {
+          // A non-editor window must not keep retrying the same overwrite, and
+          // must not clear lastJson (which would force another post).
+          if (saved?.reason === 'not_editor') {
+            return {
+              posted: true,
+              accepted: false,
+              reason: 'not_editor',
+              revision,
+              hostRevision: null,
+              name: displayName,
+              nodes,
+              links,
+              tabs: lastTabs,
+              at: lastAt,
+              adoptName: null,
+              snapshotAttempts: captured.attempts,
+            }
+          }
+          throw new Error('The Host already received a newer workflow snapshot')
+        }
         revision = Math.max(revision, savedRevision ?? revision)
         lastEditorName = editorName
         const hostName = typeof saved?.name === 'string' && saved.name.length > 0 ? saved.name : null

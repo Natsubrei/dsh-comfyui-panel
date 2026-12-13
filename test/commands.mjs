@@ -49,7 +49,7 @@ import { createCommandChannel, takeCommand } from '../commands.js'
 
   const waiting = channels.poll('s-gone', { timeoutMs: 5000 })
   channels.release('s-gone')
-  assert.deepEqual(await waiting, { body: { ok: true, command: null }, status: 200 })
+  assert.deepEqual(await waiting, { body: { ok: true, command: null, editing: false }, status: 200 })
   assert.equal(channels.connected('s-gone'), false)
 }
 
@@ -122,7 +122,7 @@ import { createCommandChannel, takeCommand } from '../commands.js'
   const closedClaimed = await inFlight
   assert.equal(closedClaimed.state, 'unknown')
   assert.equal(closedClaimed.retryable, false)
-  assert.deepEqual(await parked, { body: { ok: true, command: null }, status: 200 })
+  assert.deepEqual(await parked, { body: { ok: true, command: null, editing: false }, status: 200 })
   assert.equal((await channels.poll('s')).status, 503)
   assert.equal(channels.connected('other'), false)
   await assert.rejects(channels.ask('s', { id: 'after-close' }, { timeoutMs: 5000, what: 'edit' }), /plugin was unloaded/)
@@ -170,7 +170,7 @@ import { createCommandChannel, takeCommand } from '../commands.js'
   const channels = createCommandChannel()
   const first = channels.poll('s-edit-rights', { timeoutMs: 5000, connectionId: 'panel-old' })
   const second = channels.poll('s-edit-rights', { timeoutMs: 5000, connectionId: 'panel-new' })
-  assert.deepEqual(await first, { body: { ok: true, command: null }, status: 200 })
+  assert.deepEqual(await first, { body: { ok: true, command: null, editing: true }, status: 200 })
   assert.equal(channels.editingConnection('s-edit-rights'), 'panel-new')
   const ask = channels.ask('s-edit-rights', { id: 'only-new', operations: [{ op: 'remove_node', id: 1 }] }, { timeoutMs: 5000, what: 'edit' })
   assert.equal((await second).body.command?.id, 'only-new', 'only the editing connection receives the command')
@@ -179,7 +179,7 @@ import { createCommandChannel, takeCommand } from '../commands.js'
 
   const parkedNew = channels.poll('s-edit-rights', { timeoutMs: 1500, connectionId: 'panel-new' })
   const returningOld = channels.poll('s-edit-rights', { timeoutMs: 1000, connectionId: 'panel-old' })
-  assert.deepEqual(await returningOld, { body: { ok: true, command: null }, status: 200 })
+  assert.deepEqual(await returningOld, { body: { ok: true, command: null, editing: false }, status: 200 })
   assert.equal(channels.editingConnection('s-edit-rights'), 'panel-new', 'a window that already lost edit rights does not take them back by polling')
   const queued = channels.ask('s-edit-rights', { id: 'for-new', operations: [] }, { timeoutMs: 5000, what: 'edit' })
   assert.equal((await parkedNew).body.command?.id, 'for-new', 'the editing connection still receives the command')

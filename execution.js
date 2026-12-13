@@ -715,8 +715,14 @@ export function createExecution(deps) {
   /** In-memory intents for lost `/prompt` responses and recent recoveries. Not persisted.
    * Survives agent/disposed (clear/compaction): the same session id may return with a new agent.
    * Entries expire by TTL or the process-wide cap — not by dispose. */
-  /** @type {Map<string, { sessionId: string, at: number, revision: number, ticket?: any, seeds?: any, executionNotes?: any, promptId?: string }>} */
+  /** @type {Map<string, { sessionId: string, at: number, revision: number, ticket?: any, seeds?: any, executionNotes?: any, promptId?: string, cursorEntries?: Array<[string, { from: number, used: number }]>, seedSeq?: number }>} */
   const pendingSubmissions = new Map()
+  /** In-flight recoverLostSubmission promises, keyed by submissionId. */
+  /** @type {Map<string, Promise<{ text: string, prompt_id?: string, seeds?: any, executionNotes?: any } | null>>} */
+  const recoveringSubmissions = new Map()
+  /** Per-session chain: seed calc → /prompt → cursor commit. GPU wait is outside. */
+  /** @type {Map<string, Promise<void>>} */
+  const sessionSubmitGates = new Map()
 
   /**
    * Best-effort `/object_info` for override schema checks. Shares the Host
@@ -726,6 +732,11 @@ export function createExecution(deps) {
    */
   async function loadObjectInfoSafe() {
     if (objectInfoCache == null) return null
+    const holdMs = typeof objectInfoCache.testHoldMs === 'number' ? objectInfoCache.testHoldMs : 0
+    if (holdMs > 0) {
+      objectInfoCache.testHoldMs = 0
+      await delay(holdMs)
+    }
     if (objectInfoCache.data !== null && Date.now() - objectInfoCache.at < 600_000) {
       return objectInfoCache.data
     }
@@ -737,6 +748,29 @@ export function createExecution(deps) {
       return response.data
     } catch {
       return null
+    }
+  }
+
+  /**
+   * Serialize seed calculation, /prompt submission, and cursor commit per session.
+   * A rejected or failed submission must leave the gate free for the next run.
+   * @template T
+   * @param {string} sessionId
+   * @param {() => Promise<T>} fn
+   * @returns {Promise<T>}
+   */
+  async function withSessionSubmit(sessionId, fn) {
+    const previous = sessionSubmitGates.get(sessionId) ?? Promise.resolve()
+    let release = /** @type {() => void} */ (() => {})
+    const gate = new Promise(/** @param {(value?: void) => void} resolve */ resolve => { release = () => resolve() })
+    const chained = previous.catch(() => {}).then(() => gate)
+    sessionSubmitGates.set(sessionId, chained)
+    await previous.catch(() => {})
+    try {
+      return await fn()
+    } finally {
+      release()
+      if (sessionSubmitGates.get(sessionId) === chained) sessionSubmitGates.delete(sessionId)
     }
   }
 
@@ -933,7 +967,43 @@ export function createExecution(deps) {
     return fromQueue ?? remembered
   }
 
-  async function recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes = {}) {
+  /**
+   * After a lost /prompt response, look for a queue entry this session tagged.
+   * Single-flight per submissionId: concurrent lookups share one recovery.
+   * @param {string} sessionId
+   * @param {string} submissionId
+   * @param {number} submittedAt
+   * @param {any} ticket
+   * @param {any} seeds
+   * @param {{ revision: number }} state
+   * @param {Record<string, unknown>} [executionNotes]
+   * @param {{ cursorEntries?: Array<[string, { from: number, used: number }]>, seedSeq?: number }} [seedMeta]
+   * @returns {Promise<{ text: string, prompt_id?: string, seeds?: any, executionNotes?: any } | null>}
+   */
+  function recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes = {}, seedMeta = {}) {
+    const inflight = recoveringSubmissions.get(submissionId)
+    if (inflight !== undefined) return inflight
+    const promise = recoverLostSubmissionOnce(
+      sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes, seedMeta,
+    ).finally(() => {
+      if (recoveringSubmissions.get(submissionId) === promise) recoveringSubmissions.delete(submissionId)
+    })
+    recoveringSubmissions.set(submissionId, promise)
+    return promise
+  }
+
+  /**
+   * @param {string} sessionId
+   * @param {string} submissionId
+   * @param {number} submittedAt
+   * @param {any} ticket
+   * @param {any} seeds
+   * @param {{ revision: number }} state
+   * @param {Record<string, unknown>} executionNotes
+   * @param {{ cursorEntries?: Array<[string, { from: number, used: number }]>, seedSeq?: number }} seedMeta
+   * @returns {Promise<{ text: string, prompt_id?: string, seeds?: any, executionNotes?: any } | null>}
+   */
+  async function recoverLostSubmissionOnce(sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes, seedMeta) {
     // Exact match only: the Host stamped dsh_submission_id on the prompt.
     // Do not fall back to create_time proximity; a missing field stays unknown.
     const queue = await fetchJson('/queue', 2500).catch(() => null)
@@ -958,19 +1028,36 @@ export function createExecution(deps) {
       at: submittedAt,
       ...(executionNotes.overrides ? { overrides: executionNotes.overrides } : {}),
     })
+    const previous = pendingSubmissions.get(submissionId)
+    const cursorEntries = Array.isArray(seedMeta.cursorEntries)
+      ? seedMeta.cursorEntries
+      : (Array.isArray(previous?.cursorEntries) ? previous.cursorEntries : null)
+    const seedSeq = typeof seedMeta.seedSeq === 'number'
+      ? seedMeta.seedSeq
+      : (typeof previous?.seedSeq === 'number' ? previous.seedSeq : undefined)
+    // Advance the seed walk as a successful submit would. A lower seedSeq than
+    // a later successful run already committed is ignored so delayed recovery
+    // cannot roll the cursor back.
+    if (Array.isArray(cursorEntries) && cursorEntries.length > 0) {
+      sessionStore.commitSeedCursor(sessionId, new Map(cursorEntries), seedSeq)
+    }
     // Keep the submissionId→promptId mapping for TTL so a later progress
     // lookup returns recovered instead of expired (which invites a resubmit).
-    const previous = pendingSubmissions.get(submissionId)
-    pendingSubmissions.set(submissionId, {
+    putPendingSubmission(pendingSubmissions, submissionId, {
       sessionId,
       at: typeof previous?.at === 'number' ? previous.at : submittedAt,
       revision: state.revision,
       ticket,
       seeds,
       executionNotes,
+      ...(cursorEntries ? { cursorEntries } : {}),
+      ...(typeof seedSeq === 'number' ? { seedSeq } : {}),
       promptId,
     })
     return {
+      prompt_id: promptId,
+      seeds,
+      executionNotes,
       text: JSON.stringify({
         status: 'recovered',
         prompt_id: promptId,
@@ -1009,206 +1096,274 @@ export function createExecution(deps) {
       },
       output: runOutput(),
       async execute(args, exec) {
-        const state = sessionStore.get(sessionId)
-        if (state === undefined) throw new Error('No ComfyUI workflow has synced in this session. Return to ComfyUI first.')
-        if (state.prompt === null) throw new Error('The synced workflow has no API prompt yet. Wait for the ComfyUI panel to finish syncing.')
         const expectedRevision = Number.isSafeInteger(args?.expectedRevision) ? args.expectedRevision : null
-        if (expectedRevision !== null && expectedRevision !== state.revision) {
-          return {
-            text: JSON.stringify({
-              ok: false,
-              code: 'WORKFLOW_CHANGED',
-              message: 'The synced workflow changed after it was read.',
-              retryable: false,
-              expectedRevision,
-              revision: state.revision,
-            }, null, 2),
-          }
-        }
-        /** @type {Array<{ nodeId: string, field: string, from: unknown, to: unknown }>} */
-        let appliedOverrides = []
-        let workingPrompt = state.prompt
-        if (args?.overrides !== undefined) {
-          const objectInfo = await loadObjectInfoSafe()
-          const overridden = applyPromptOverrides(state.prompt, args.overrides, objectInfo)
-          if (overridden.ok !== true) {
-            return {
-              text: JSON.stringify({
-                ok: false,
-                code: 'INVALID_OVERRIDES',
-                message: 'Temporary overrides were rejected.',
-                retryable: false,
-                errors: overridden.errors,
-              }, null, 2),
+
+        /**
+         * Wait for a queued prompt to settle and attach output images.
+         * Shared by a normal submit and an immediately recovered lost response.
+         * @param {string} promptId
+         * @param {any} seeds
+         * @param {Record<string, unknown>} submissionNotes
+         */
+        const waitForQueuedRun = async (promptId, seeds, submissionNotes) => {
+          const timeout = clamp(args?.timeoutMs ?? 120000, 1000, 300000)
+          const deadline = Date.now() + timeout
+          const timedOut = () => ({ text: JSON.stringify({ prompt_id: promptId, timedOut: true, seeds, ...submissionNotes }, null, 2) })
+          const cancelledReply = () => ({ text: JSON.stringify({ prompt_id: promptId, cancelled: true, seeds, ...submissionNotes }, null, 2) })
+          for (;;) {
+            if (exec.signal.aborted) throw new Error('comfyui_run was cancelled')
+            if (Date.now() > deadline) return timedOut()
+            if (await store.runCancelled(promptId)) return cancelledReply()
+            const record = await tracker.refresh(promptId).catch(() => null)
+            if (exec.signal.aborted) throw new Error('comfyui_run was cancelled')
+            // Queue deletion never writes history. A confirmed cancel is the
+            // outcome; waiting for an entry that will not appear just times out.
+            if (record?.status === 'cancelled' || await store.runCancelled(promptId)) return cancelledReply()
+            if (record !== null && TERMINAL_RUN_STATUSES.has(record.status)) {
+              // `lost` means the tracker stopped looking. Do not claim images for a
+              // run it no longer follows.
+              if (record.status === 'lost') return timedOut()
+              const history = await fetchJson(`/history/${encodeURIComponent(promptId)}`, 5000).catch(() => undefined)
+              if (history?.ok === true && isObject(history.data) && isObject(history.data[promptId])) {
+                const settled = history.data[promptId]
+                const collected = collectOutputImages(settled)
+                const attached = await attachOutputImages(collected, exec)
+                const text = JSON.stringify({
+                  prompt_id: promptId,
+                  seeds,
+                  history: settled,
+                  images: collected.map(image => image.filename),
+                  ...submissionNotes,
+                  attachments: attached.images.length > 0 ? 'inline' : 'unavailable',
+                  ...attached.note === null ? {} : { imageNote: attached.note },
+                  ...attached.skipped.length > 0 ? { skippedImages: attached.skipped } : {},
+                }, null, 2)
+                return {
+                  text,
+                  ...attached.images.length > 0 ? { images: attached.images } : {},
+                }
+              }
+              // The tracker can settle a moment before this read sees the entry.
+              // Keep looking until the deadline instead of reporting a timeout.
             }
-          }
-          workingPrompt = overridden.prompt
-          appliedOverrides = overridden.applied
-        }
-        // The panel keeps showing the seed it had, so an `increment` would walk
-        // from the same number on every run and reproduce the image. The cursor
-        // carries where the previous runs left off; compute on a copy so a
-        // prompt ComfyUI rejects does not advance it. An explicit seed override
-        // skips control-after-generate for that node and still advances the cursor.
-        const cursor = sessionStore.seedCursor(sessionId)
-        /** @type {Set<string>} */
-        const skipSeedNodes = new Set()
-        /** @type {Map<string, number>} */
-        const originalSeedFrom = new Map()
-        for (const change of appliedOverrides) {
-          if (change.field !== 'seed' && change.field !== 'noise_seed') continue
-          if (typeof change.from !== 'number' || !Number.isInteger(change.from)) continue
-          skipSeedNodes.add(change.nodeId)
-          originalSeedFrom.set(change.nodeId, change.from)
-        }
-        const { prompt, seeds } = applySeedControls(
-          state.workflow,
-          workingPrompt,
-          Math.random,
-          cursor,
-          skipSeedNodes.size > 0 ? { skipSeedNodes, originalSeedFrom } : null,
-        )
-        const executionNotes = appliedOverrides.length > 0
-          ? {
-              overrides: appliedOverrides,
-              overrideNote: 'Temporary overrides were applied for this run only. The canvas and PNG workflow metadata were not changed.',
-            }
-          : {}
-        const submittedAt = Date.now()
-        const ticket = sessionStore.beginSubmission()
-        const submissionId = randomUUID()
-        /** @type {{ ok: boolean, status: number, data: any, error?: string } | null} */
-        let response = null
-        try {
-          response = await fetchJson('/prompt', 15000, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              prompt,
-              // Queue as the panel's socket when it reported one: ComfyUI sends
-              // execution events only to that client, and without it the run
-              // never appears in the queue, preview, or history of the UI.
-              client_id: state.clientId ?? clientId,
-              extra_data: promptExtraData({
-                sessionId,
-                submissionId,
-                revision: state.revision,
-                workflow: state.workflow,
-                overrides: appliedOverrides,
-                seeds,
-              }),
-            }),
-          })
-        } catch (error) {
-          // Transport lost the response: ComfyUI may already have the prompt.
-          // Query the queue once; never resubmit from this failure path.
-          // Only unresolved intents occupy the pending map — write after
-          // immediate recovery fails so in-flight successes cannot evict them.
-          const recovered = await recoverLostSubmission(sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes)
-          if (recovered !== null) return recovered
-          const detail = error instanceof Error ? error.message : String(error)
-          putPendingSubmission(pendingSubmissions, submissionId, {
-            sessionId,
-            at: submittedAt,
-            revision: state.revision,
-            ticket,
-            seeds,
-            executionNotes,
-          })
-          return {
-            text: JSON.stringify(submissionUnknownBody(submissionId, {
-              sessionId,
-              revision: state.revision,
-              seeds,
-              ...executionNotes,
-              error: detail,
-              action: 'Call comfyui_progress with this submissionId before queuing again. Do not resubmit this graph until the unknown submission is resolved.',
-            }), null, 2),
+            const waitMs = Math.min(1000, deadline - Date.now())
+            if (waitMs <= 0) return timedOut()
+            await pauseForRun(promptId, waitMs, exec.signal)
           }
         }
-        if (response.ok !== true) {
-          throw new Error(`ComfyUI rejected the prompt (HTTP ${response.status}): ${JSON.stringify(response.data)}`)
-        }
-        const promptId = response.data?.prompt_id
-        if (typeof promptId !== 'string') throw new Error(`ComfyUI returned no prompt_id: ${JSON.stringify(response.data)}`)
-        // The id is in ComfyUI's queue now. A conflicting owner is not this
-        // session's run. A durable put that fails still keeps the memory owner,
-        // and the id is returned so a later save from this session can retry.
-        const claim = await claimRun(sessionId, promptId)
-        if (claim === 'conflict') throw new Error('This ComfyUI prompt does not belong to this session.')
-        const accepted = response.data
-        // ComfyUI can accept the valid outputs of a partially invalid prompt.
-        const nodeErrors = accepted?.node_errors
-        const number = typeof accepted?.number === 'number' && Number.isFinite(accepted.number) ? accepted.number : null
-        const createdAt = typeof accepted?.create_time === 'number' && Number.isFinite(accepted.create_time) ? accepted.create_time : undefined
-        const remembered = await rememberSubmission(sessionId, promptId, { at: submittedAt, number, createdAt }, ticket)
-        const submissionNotes = {
-          ...(isObject(nodeErrors) && Object.keys(nodeErrors).length > 0 ? { node_errors: nodeErrors } : {}),
-          ...executionNotes,
-          ...(!remembered ? { durable: false } : {}),
-        }
-        sessionStore.noteExecution(sessionId, promptId, {
-          revision: state.revision,
-          seeds,
-          ...(appliedOverrides.length > 0 ? { overrides: appliedOverrides } : {}),
-          at: submittedAt,
+
+        const workflowChanged = (revision) => ({
+          text: JSON.stringify({
+            ok: false,
+            code: 'WORKFLOW_CHANGED',
+            message: 'The synced workflow changed after it was read.',
+            retryable: false,
+            expectedRevision,
+            revision,
+          }, null, 2),
         })
-        // Only a queued prompt moves the seed walk forward.
-        if (cursor.size > 0) sessionStore.commitSeedCursor(sessionId, cursor)
+
+        // Seed calc, /prompt, and cursor commit are serialized per session so
+        // concurrent increment runs cannot read the same cursor. GPU wait stays
+        // outside this gate.
+        const submitted = await withSessionSubmit(sessionId, async () => {
+          const state = sessionStore.get(sessionId)
+          if (state === undefined) throw new Error('No ComfyUI workflow has synced in this session. Return to ComfyUI first.')
+          if (state.prompt === null) throw new Error('The synced workflow has no API prompt yet. Wait for the ComfyUI panel to finish syncing.')
+          if (expectedRevision !== null && expectedRevision !== state.revision) {
+            return { kind: 'reply', reply: workflowChanged(state.revision) }
+          }
+          /** @type {Array<{ nodeId: string, field: string, from: unknown, to: unknown }>} */
+          let appliedOverrides = []
+          let workingPrompt = state.prompt
+          if (args?.overrides !== undefined) {
+            const objectInfo = await loadObjectInfoSafe()
+            // A panel sync may have replaced the session record while we awaited.
+            if (expectedRevision !== null) {
+              const current = sessionStore.get(sessionId)
+              if (current === undefined || current.revision !== expectedRevision) {
+                return { kind: 'reply', reply: workflowChanged(current?.revision ?? null) }
+              }
+            }
+            const overridden = applyPromptOverrides(state.prompt, args.overrides, objectInfo)
+            if (overridden.ok !== true) {
+              return {
+                kind: 'reply',
+                reply: {
+                  text: JSON.stringify({
+                    ok: false,
+                    code: 'INVALID_OVERRIDES',
+                    message: 'Temporary overrides were rejected.',
+                    retryable: false,
+                    errors: overridden.errors,
+                  }, null, 2),
+                },
+              }
+            }
+            workingPrompt = overridden.prompt
+            appliedOverrides = overridden.applied
+          }
+          // The panel keeps showing the seed it had, so an `increment` would walk
+          // from the same number on every run and reproduce the image. The cursor
+          // carries where the previous runs left off; compute on a copy so a
+          // prompt ComfyUI rejects does not advance it. An explicit seed override
+          // skips control-after-generate for that node and does not move the cursor.
+          const cursor = sessionStore.seedCursor(sessionId)
+          const seedSeq = sessionStore.allocateSeedCommitSeq(sessionId)
+          /** @type {Set<string>} */
+          const skipSeedNodes = new Set()
+          /** @type {Map<string, number>} */
+          const originalSeedFrom = new Map()
+          for (const change of appliedOverrides) {
+            if (change.field !== 'seed' && change.field !== 'noise_seed') continue
+            if (typeof change.from !== 'number' || !Number.isInteger(change.from)) continue
+            skipSeedNodes.add(change.nodeId)
+            originalSeedFrom.set(change.nodeId, change.from)
+          }
+          const { prompt, seeds } = applySeedControls(
+            state.workflow,
+            workingPrompt,
+            Math.random,
+            cursor,
+            skipSeedNodes.size > 0 ? { skipSeedNodes, originalSeedFrom } : null,
+          )
+          const cursorEntries = [...cursor.entries()]
+          const seedMeta = cursorEntries.length > 0 ? { cursorEntries, seedSeq } : { seedSeq }
+          const executionNotes = appliedOverrides.length > 0
+            ? {
+                overrides: appliedOverrides,
+                overrideNote: 'Temporary overrides were applied for this run only. The canvas and PNG workflow metadata were not changed.',
+              }
+            : {}
+          // Recheck immediately before /prompt: overrides awaited object_info and
+          // a sync may have bumped the revision. When expectedRevision was set,
+          // refuse rather than queue the old prompt against a newer mirror.
+          if (expectedRevision !== null) {
+            const current = sessionStore.get(sessionId)
+            if (current === undefined || current.revision !== expectedRevision) {
+              return { kind: 'reply', reply: workflowChanged(current?.revision ?? null) }
+            }
+          }
+          const submittedAt = Date.now()
+          const ticket = sessionStore.beginSubmission()
+          const submissionId = randomUUID()
+          /** @type {{ ok: boolean, status: number, data: any, error?: string } | null} */
+          let response = null
+          try {
+            response = await fetchJson('/prompt', 15000, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                prompt,
+                // Queue as the panel's socket when it reported one: ComfyUI sends
+                // execution events only to that client, and without it the run
+                // never appears in the queue, preview, or history of the UI.
+                client_id: state.clientId ?? clientId,
+                extra_data: promptExtraData({
+                  sessionId,
+                  submissionId,
+                  revision: state.revision,
+                  workflow: state.workflow,
+                  overrides: appliedOverrides,
+                  seeds,
+                }),
+              }),
+            })
+          } catch (error) {
+            // Transport lost the response: ComfyUI may already have the prompt.
+            // Query the queue once; never resubmit from this failure path.
+            const recovered = await recoverLostSubmission(
+              sessionId, submissionId, submittedAt, ticket, seeds, state, executionNotes, seedMeta,
+            )
+            if (recovered !== null) {
+              return { kind: 'recovered', recovered, executionNotes }
+            }
+            const detail = error instanceof Error ? error.message : String(error)
+            putPendingSubmission(pendingSubmissions, submissionId, {
+              sessionId,
+              at: submittedAt,
+              revision: state.revision,
+              ticket,
+              seeds,
+              executionNotes,
+              ...seedMeta,
+            })
+            return {
+              kind: 'reply',
+              reply: {
+                text: JSON.stringify(submissionUnknownBody(submissionId, {
+                  sessionId,
+                  revision: state.revision,
+                  seeds,
+                  ...executionNotes,
+                  error: detail,
+                  action: 'Call comfyui_progress with this submissionId before queuing again. Do not resubmit this graph until the unknown submission is resolved.',
+                }), null, 2),
+              },
+            }
+          }
+          if (response.ok !== true) {
+            throw new Error(`ComfyUI rejected the prompt (HTTP ${response.status}): ${JSON.stringify(response.data)}`)
+          }
+          const promptId = response.data?.prompt_id
+          if (typeof promptId !== 'string') throw new Error(`ComfyUI returned no prompt_id: ${JSON.stringify(response.data)}`)
+          // The id is in ComfyUI's queue now. A conflicting owner is not this
+          // session's run. A durable put that fails still keeps the memory owner,
+          // and the id is returned so a later save from this session can retry.
+          const claim = await claimRun(sessionId, promptId)
+          if (claim === 'conflict') throw new Error('This ComfyUI prompt does not belong to this session.')
+          const accepted = response.data
+          // ComfyUI can accept the valid outputs of a partially invalid prompt.
+          const nodeErrors = accepted?.node_errors
+          const number = typeof accepted?.number === 'number' && Number.isFinite(accepted.number) ? accepted.number : null
+          const createdAt = typeof accepted?.create_time === 'number' && Number.isFinite(accepted.create_time) ? accepted.create_time : undefined
+          const remembered = await rememberSubmission(sessionId, promptId, { at: submittedAt, number, createdAt }, ticket)
+          const submissionNotes = {
+            ...(isObject(nodeErrors) && Object.keys(nodeErrors).length > 0 ? { node_errors: nodeErrors } : {}),
+            ...executionNotes,
+            ...(!remembered ? { durable: false } : {}),
+          }
+          sessionStore.noteExecution(sessionId, promptId, {
+            revision: state.revision,
+            seeds,
+            ...(appliedOverrides.length > 0 ? { overrides: appliedOverrides } : {}),
+            at: submittedAt,
+          })
+          // Only a queued prompt moves the seed walk forward.
+          if (cursor.size > 0) sessionStore.commitSeedCursor(sessionId, cursor, seedSeq)
+          return {
+            kind: 'queued',
+            promptId,
+            seeds,
+            submissionNotes,
+            claim,
+            revision: state.revision,
+          }
+        })
+
+        if (submitted.kind === 'reply') return submitted.reply
+        if (submitted.kind === 'recovered') {
+          const { recovered, executionNotes } = submitted
+          if (args?.wait === true && typeof recovered.prompt_id === 'string') {
+            return waitForQueuedRun(recovered.prompt_id, recovered.seeds, {
+              recovered: true,
+              ...(executionNotes ?? {}),
+            })
+          }
+          return { text: recovered.text }
+        }
+        const { promptId, seeds, submissionNotes, claim, revision } = submitted
         if (claim === 'undurable') {
           return {
             text: JSON.stringify({
-              prompt_id: promptId, queued: true, durable: false, sessionId, revision: state.revision, seeds, ...submissionNotes,
+              prompt_id: promptId, queued: true, durable: false, sessionId, revision, seeds, ...submissionNotes,
             }, null, 2),
           }
         }
         if (args?.wait !== true) {
-          return { text: JSON.stringify({ prompt_id: promptId, queued: true, sessionId, revision: state.revision, seeds, ...submissionNotes }, null, 2) }
+          return { text: JSON.stringify({ prompt_id: promptId, queued: true, sessionId, revision, seeds, ...submissionNotes }, null, 2) }
         }
-        const timeout = clamp(args?.timeoutMs ?? 120000, 1000, 300000)
-        const deadline = Date.now() + timeout
-        const timedOut = () => ({ text: JSON.stringify({ prompt_id: promptId, timedOut: true, seeds, ...submissionNotes }, null, 2) })
-        const cancelledReply = () => ({ text: JSON.stringify({ prompt_id: promptId, cancelled: true, seeds, ...submissionNotes }, null, 2) })
-        for (;;) {
-          if (exec.signal.aborted) throw new Error('comfyui_run was cancelled')
-          if (Date.now() > deadline) return timedOut()
-          if (await store.runCancelled(promptId)) return cancelledReply()
-          const record = await tracker.refresh(promptId).catch(() => null)
-          if (exec.signal.aborted) throw new Error('comfyui_run was cancelled')
-          // Queue deletion never writes history. A confirmed cancel is the
-          // outcome; waiting for an entry that will not appear just times out.
-          if (record?.status === 'cancelled' || await store.runCancelled(promptId)) return cancelledReply()
-          if (record !== null && TERMINAL_RUN_STATUSES.has(record.status)) {
-            // `lost` means the tracker stopped looking. Do not claim images for a
-            // run it no longer follows.
-            if (record.status === 'lost') return timedOut()
-            const history = await fetchJson(`/history/${encodeURIComponent(promptId)}`, 5000).catch(() => undefined)
-            if (history?.ok === true && isObject(history.data) && isObject(history.data[promptId])) {
-              const settled = history.data[promptId]
-              const collected = collectOutputImages(settled)
-              const attached = await attachOutputImages(collected, exec)
-              const text = JSON.stringify({
-                prompt_id: promptId,
-                seeds,
-                history: settled,
-                images: collected.map(image => image.filename),
-                ...submissionNotes,
-                attachments: attached.images.length > 0 ? 'inline' : 'unavailable',
-                ...attached.note === null ? {} : { imageNote: attached.note },
-                ...attached.skipped.length > 0 ? { skippedImages: attached.skipped } : {},
-              }, null, 2)
-              return {
-                text,
-                ...attached.images.length > 0 ? { images: attached.images } : {},
-              }
-            }
-            // The tracker can settle a moment before this read sees the entry.
-            // Keep looking until the deadline instead of reporting a timeout.
-          }
-          const waitMs = Math.min(1000, deadline - Date.now())
-          if (waitMs <= 0) return timedOut()
-          await pauseForRun(promptId, waitMs, exec.signal)
-        }
+        return waitForQueuedRun(promptId, seeds, submissionNotes)
       },
     }
   }
@@ -1287,12 +1442,6 @@ export function createExecution(deps) {
    * @param {string} sessionId
    * @param {string} submissionId
    */
-  /**
-   * Resolve an unresolved `/prompt` by the Host-issued submission id.
-   * Exact match only; never resubmits; foreign or expired ids return `expired`.
-   * @param {string} sessionId
-   * @param {string} submissionId
-   */
   async function resolveSubmissionById(sessionId, submissionId) {
     const looked = getPendingSubmission(pendingSubmissions, sessionId, submissionId)
     if (looked.kind === 'expired') {
@@ -1324,6 +1473,10 @@ export function createExecution(deps) {
         }, null, 2),
       }
     }
+    const seedMeta = {
+      ...(Array.isArray(entry.cursorEntries) ? { cursorEntries: entry.cursorEntries } : {}),
+      ...(typeof entry.seedSeq === 'number' ? { seedSeq: entry.seedSeq } : {}),
+    }
     const recovered = await recoverLostSubmission(
       sessionId,
       submissionId,
@@ -1332,8 +1485,9 @@ export function createExecution(deps) {
       entry.seeds,
       { revision: entry.revision },
       entry.executionNotes ?? {},
+      seedMeta,
     )
-    if (recovered !== null) return recovered
+    if (recovered !== null) return { text: recovered.text }
     return {
       text: JSON.stringify(submissionUnknownBody(submissionId, {
         sessionId,
