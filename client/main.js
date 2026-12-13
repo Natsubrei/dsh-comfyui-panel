@@ -15,7 +15,7 @@ import {
   applyWorkflowGraph, fileWorkflow, isDraftTab, hasUnsavedWorkflow, blankWorkflowGraph, liveNodeCount,
   sessionCanvasAction, readSessionMirror, showOpenTab, closeIdleTab, openBlankTab, adoptSessionCanvas,
   namedOpenTab, loadTarget, closeReplacedDraft, loadWorkflow, activateTab, switchTab, closeTab, closeModifiedTab, performClose,
-  EditBatchError, WorkflowChangedError, liveGraphSignature, activeTabIdFromApp, assertEditTarget,
+  EditBatchError, WorkflowChangedError, AtomicSnapshotUnavailableError, liveGraphSignature, activeTabIdFromApp, assertEditTarget,
   executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, applyEdits,
   isBlob, readPreview, progressSummary, outputFiles, emptyRun, applyRunEvent, runLabel, cancelLabel,
   offerRelayEvent, mapApiEvent, relayEditorEvents,
@@ -3200,6 +3200,19 @@ window.__ModuleLoader__.load({
                       retryable: false,
                     },
                   }
+                } else if (error instanceof AtomicSnapshotUnavailableError || error?.code === 'ATOMIC_SNAPSHOT_UNAVAILABLE') {
+                  payload = {
+                    sessionId,
+                    id: command.id,
+                    ok: false,
+                    error: error instanceof Error ? error.message : 'Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.',
+                    value: {
+                      ok: false,
+                      code: 'ATOMIC_SNAPSHOT_UNAVAILABLE',
+                      message: error instanceof Error ? error.message : 'Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.',
+                      retryable: false,
+                    },
+                  }
                 } else {
                   payload = {
                     sessionId,
@@ -6195,7 +6208,7 @@ window.__ModuleLoader__.load({
       },
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor },
+      __ops: { createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that

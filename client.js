@@ -769,6 +769,13 @@
       this.retryable = false;
     }
   };
+  var AtomicSnapshotUnavailableError = class extends Error {
+    constructor(message = "Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.") {
+      super(message);
+      this.code = "ATOMIC_SNAPSHOT_UNAVAILABLE";
+      this.retryable = false;
+    }
+  };
   function liveGraphSignature(app) {
     const graph = app?.rootGraph ?? app?.graph;
     if (graph === void 0 || graph === null || typeof graph.serialize !== "function") {
@@ -874,12 +881,14 @@
     const graph = app.rootGraph ?? app.graph;
     if (graph === void 0 || graph === null || liteGraph == null) throw new Error("ComfyUI graph is not ready");
     let snapshot = null;
-    if (atomic === true && typeof graph.serialize === "function") {
+    if (atomic === true) {
+      if (typeof graph.serialize !== "function") throw new AtomicSnapshotUnavailableError();
       try {
         snapshot = JSON.parse(JSON.stringify(graph.serialize()));
       } catch {
         snapshot = null;
       }
+      if (snapshot === null) throw new AtomicSnapshotUnavailableError();
     }
     const batch = executeOperations(app, operations, liteGraph);
     if (batch.failed !== null && atomic === true) {
@@ -4887,6 +4896,19 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                         retryable: false
                       }
                     };
+                  } else if (error instanceof AtomicSnapshotUnavailableError || error?.code === "ATOMIC_SNAPSHOT_UNAVAILABLE") {
+                    payload = {
+                      sessionId,
+                      id: command.id,
+                      ok: false,
+                      error: error instanceof Error ? error.message : "Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.",
+                      value: {
+                        ok: false,
+                        code: "ATOMIC_SNAPSHOT_UNAVAILABLE",
+                        message: error instanceof Error ? error.message : "Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.",
+                        retryable: false
+                      }
+                    };
                   } else {
                     payload = {
                       sessionId,
@@ -7624,7 +7646,7 @@ ${text}` : text);
         },
         // Editor operations, dictionaries, and the bar/stage rules, exposed for
         // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-        __ops: { createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor },
+        __ops: { createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor },
         apply(ctx) {
           const t = ctx.locale.bind(NS);
           deskCtx = ctx;

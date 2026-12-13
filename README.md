@@ -78,7 +78,7 @@ Civitai 搜索请求公开的非成人工作流。部分作者要求登录才能
 | `comfyui_status` | 查上游、编辑器连接、工作流、storage、进程和最近运行。`diagnostics` 提供各环节的详情和排障动作。 | 否 |
 | `comfyui_graph_read` | 读节点、控件和连接。`layout=true` 查节点位置和重叠，`full=true` 取原始工作流和 API prompt。可用 `nodeIds` / `nodeTypes` / `search`、上下游深度、`includeWidgets` / `includeConnections` / `fullWidgets` / `limit` 做精确查询；回执带 `revision`。 | 否 |
 | `comfyui_node_info` | 查节点类型及输入定义。 | 否 |
-| `comfyui_edit` | 顺序编辑节点、连线和控件，遇到首个失败即停。回执给出已完成数量、失败位置及原因，以及 Host 接受的 `revision` 或 `syncError`。 | 是 |
+| `comfyui_edit` | 顺序编辑节点、连线和控件，遇到首个失败即停。`atomic: true` 会先快照再编辑，失败则回滚；无法快照时返回 `ATOMIC_SNAPSHOT_UNAVAILABLE` 且不改画布。回执给出已完成数量、失败位置及原因，以及 Host 接受的 `revision` 或 `syncError`。 | 是 |
 | `comfyui_screenshot` | 保存画布 PNG，返回可用 `read_image` 打开的路径。 | 是 |
 | `comfyui_run` | 提交已同步的 API prompt，返回 `prompt_id`。可选 `overrides` 仅对本次数值类控件做临时覆盖（不改画布；PNG 仍嵌入画布工作流）；在能读到 `/object_info` 时还会按类型检查范围和枚举，非法值返回 `INVALID_OVERRIDES`。`expectedRevision` 不匹配时返回 `WORKFLOW_CHANGED`。部分输出未通过校验时返回 `node_errors`。`wait=true` 最多附四张输出图，每张 20 MB，无法附图时返回文件名。 | 否 |
 | `comfyui_progress` | 查本会话的运行状态和输出。关面板后 Host 仍跟踪运行，逐节点进度和预览随面板关闭而停止。`comfyui_run` 返回 `submission_unknown` 时，可传该 `submissionId` 再查：精确匹配后返回 `recovered`，仍无法确认则保持 `submission_unknown`，过期或本会话无此记录则 `expired`。 | 否 |

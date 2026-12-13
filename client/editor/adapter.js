@@ -22,6 +22,7 @@ import {
   activeTabIdFromApp,
   EditBatchError,
   WorkflowChangedError,
+  AtomicSnapshotUnavailableError,
 } from './transaction.js'
 import { loadWorkflow, switchTab, closeTab, applyWorkflowGraph } from './tabs.js'
 import { captureEditorState } from './state.js'
@@ -194,6 +195,7 @@ export function editorAdapter(app, win) {
 export {
   EditBatchError,
   WorkflowChangedError,
+  AtomicSnapshotUnavailableError,
   applyEdits,
   restoreEditSnapshot,
   assertEditTarget,
