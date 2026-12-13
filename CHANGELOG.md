@@ -13,6 +13,8 @@ the version bump.
 
 ### Added
 
+- `comfyui_graph_read` accepts optional precise-query filters: `nodeIds`, `nodeTypes`, `search`, `upstreamDepth` / `downstreamDepth`, `includeWidgets`, `includeConnections`, `fullWidgets`, and `limit`. The response includes `revision`, `matched`, and `truncated`.
+- Plugin config `forwardAuthorization` (default `false`) forwards the browser `Authorization` header to ComfyUI when an authenticated remote upstream needs it.
 - `comfyui_edit` accepts optional `expectedRevision` and `atomic`. A mismatched revision returns `WORKFLOW_CHANGED` without applying the edit; `atomic: true` restores the pre-batch canvas when an operation fails.
 - Session mirrors keep `connectionId`, `activeTabId` and `graphSignature` so an edit can target the live panel connection, active tab and normalized UI workflow.
 - Command channel keeps a bounded receipt cache and exposes `GET /api/comfyui/commands/status` so a late panel result can still be recorded after the tool wait ends.
@@ -20,6 +22,8 @@ the version bump.
 
 ### Changed
 
+- The proxy no longer forwards `Authorization` to ComfyUI by default, so a DSH credential stays on the DSH origin. ComfyUI cookies are still forwarded. See SECURITY.md.
+- Workflow sync, command-result, and upload body caps are named separately and documented in SECURITY.md.
 - Only the panel connection that currently holds edit rights receives commands. A newly opened window of the same session takes those rights; a window that already lost them does not take them back by polling again. After the holder disconnects, another window can take over.
 - Edit commands carry the Host's tab identity and graph signature so the panel can refuse an edit when the live canvas moved before Host revision caught up.
 - When a panel has already claimed a command, a timeout, cancel, or unload returns `state: "unknown"` with `retryable: false` instead of telling the model to retry blindly.

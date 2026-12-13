@@ -181,6 +181,8 @@ const interruptedBodies = []
 const deletedQueueBodies = []
 /** Cookie headers the proxy forwarded, newest last. */
 const upstreamCookies = []
+/** Authorization headers the proxy forwarded, newest last. */
+const upstreamAuthorizations = []
 /** What the mock reports from /queue; the tracker test scripts a run here. */
 const mockQueue = { queue_running: [], queue_pending: [] }
 /** When false, a queue delete is acknowledged but the prompt stays queued. */
@@ -232,6 +234,7 @@ userdataFiles.set('workflows/b.txt', { body: 'not a workflow', modified: 1_700_0
 
 const upstream = http.createServer((req, res) => {
   upstreamCookies.push(req.headers.cookie ?? '')
+  upstreamAuthorizations.push(req.headers.authorization ?? '')
   const requestUrl = new URL(req.url, 'http://127.0.0.1')
   if (mockUserdata.handle(req, res, requestUrl)) return
   const requestPath = decodeURIComponent(requestUrl.pathname)
@@ -477,6 +480,28 @@ assert.deepEqual(
   redactRawHeaderPairs(['Cookie', 'dsh-auth-abc=secret', 'Origin', 'http://dsh', 'X-Trace', '1']),
   ['X-Trace', '1'],
 )
+assert.deepEqual(
+  redactRawHeaderPairs(['Authorization', 'Bearer dsh-secret', 'X-Trace', '1']),
+  ['X-Trace', '1'],
+  'Authorization is stripped by default',
+)
+assert.deepEqual(
+  redactRawHeaderPairs(['Authorization', 'Bearer keep', 'X-Trace', '1'], { forwardAuthorization: true }),
+  ['Authorization', 'Bearer keep', 'X-Trace', '1'],
+  'forwardAuthorization keeps Authorization',
+)
+assert.deepEqual(
+  redactRawHeaderPairs(['Proxy-Authorization', 'Basic proxy-secret', 'X-Trace', '1'], { forwardAuthorization: true }),
+  ['X-Trace', '1'],
+  'Proxy-Authorization is never forwarded',
+)
+
+upstreamAuthorizations.length = 0
+const authStripped = await fetch(`http://127.0.0.1:${PROXY_PORT}/comfyui/`, {
+  headers: { authorization: 'Bearer dsh-secret' },
+})
+assert.equal(authStripped.status, 200)
+assert.equal(upstreamAuthorizations.at(-1), '', 'default Host does not forward Authorization')
 
 assert.throws(
   () => apply(createHost(createStorage()), { upstream: `http://127.0.0.1:${UPSTREAM_PORT}`, prefix: '/other' }),
@@ -781,6 +806,27 @@ const sampler = read.nodes.find(node => node.id === 7)
 assert.equal(sampler.title, 'Sampler')
 assert.equal(sampler.widgets.steps, 12)
 assert.equal(sampler.inputs.model, '4:0')
+assert.equal(read.matched, 2)
+assert.equal(read.truncated, false)
+assert.equal(read.revision, 1)
+
+const filtered = parse(await s1.tools.get('comfyui_graph_read').execute({
+  nodeTypes: ['KSampler'],
+  includeWidgets: true,
+  includeConnections: true,
+  fullWidgets: false,
+}, exec))
+assert.deepEqual(filtered.nodes.map(node => node.id), [7])
+assert.equal(filtered.matched, 1)
+assert.equal(filtered.nodes[0].widgets.steps, 12)
+assert.equal(filtered.nodes[0].inputs.model, '4:0')
+
+const withUpstream = parse(await s1.tools.get('comfyui_graph_read').execute({
+  nodeIds: [7],
+  upstreamDepth: 1,
+}, exec))
+assert.deepEqual(withUpstream.nodes.map(node => node.id), [4, 7])
+
 const readRaw = parse(await s1.tools.get('comfyui_graph_read').execute({ full: true }, exec))
 assert.equal(readRaw.workflow.nodes.length, 2)
 assert.equal(readRaw.revision, 1)

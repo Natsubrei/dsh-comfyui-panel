@@ -76,7 +76,7 @@ Civitai 搜索请求公开的非成人工作流。部分作者要求登录才能
 | 工具 | 用途 | 需要打开面板 |
 | --- | --- | --- |
 | `comfyui_status` | 查上游、编辑器连接、工作流、storage、进程和最近运行。`diagnostics` 提供各环节的详情和排障动作。 | 否 |
-| `comfyui_graph_read` | 读节点、控件和连接。`layout=true` 查节点位置和重叠，`full=true` 取原始工作流和 API prompt。 | 否 |
+| `comfyui_graph_read` | 读节点、控件和连接。`layout=true` 查节点位置和重叠，`full=true` 取原始工作流和 API prompt。可用 `nodeIds` / `nodeTypes` / `search`、上下游深度、`includeWidgets` / `includeConnections` / `fullWidgets` / `limit` 做精确查询；回执带 `revision`。 | 否 |
 | `comfyui_node_info` | 查节点类型及输入定义。 | 否 |
 | `comfyui_edit` | 顺序编辑节点、连线和控件，遇到首个失败即停。回执给出已完成数量、失败位置及原因，以及 Host 接受的 `revision` 或 `syncError`。 | 是 |
 | `comfyui_screenshot` | 保存画布 PNG，返回可用 `read_image` 打开的路径。 | 是 |

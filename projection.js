@@ -19,18 +19,27 @@ const MAX_ENTRIES = 64
 const MAX_STRING = 240
 const MAX_DEPTH = 2
 
-/** Bound one arbitrary widget value to JSON-safe data. */
-export function projectValue(value, depth = 0) {
+/** Bound for untruncated widget strings on a precise read (`fullWidgets`). */
+const FULL_WIDGET_STRING = 100_000
+
+/**
+ * Bound one arbitrary widget value to JSON-safe data.
+ * @param {unknown} value - a widget value.
+ * @param {number} [depth] - nesting depth.
+ * @param {{ maxString?: number }} [options] - `maxString` raises the string cap (precise read).
+ */
+export function projectValue(value, depth = 0, options = {}) {
+  const maxString = Number.isFinite(options.maxString) ? options.maxString : MAX_STRING
   if (value === null || typeof value === 'boolean') return value
   if (typeof value === 'number') return Number.isFinite(value) ? value : String(value)
-  if (typeof value === 'string') return value.length > MAX_STRING ? `${value.slice(0, MAX_STRING)}…` : value
+  if (typeof value === 'string') return value.length > maxString ? `${value.slice(0, maxString)}…` : value
   if (depth >= MAX_DEPTH) return '…'
-  if (Array.isArray(value)) return value.slice(0, MAX_ENTRIES).map(item => projectValue(item, depth + 1))
+  if (Array.isArray(value)) return value.slice(0, MAX_ENTRIES).map(item => projectValue(item, depth + 1, options))
   if (typeof value === 'object') {
     const out = {}
     for (const [key, item] of Object.entries(value).slice(0, MAX_ENTRIES)) {
       if (key === '__proto__') continue
-      out[key] = projectValue(item, depth + 1)
+      out[key] = projectValue(item, depth + 1, options)
     }
     return out
   }
@@ -285,3 +294,243 @@ export function layoutReport(nodes, { gap = 16 } = {}) {
   }
   return { overlaps, tight, missing }
 }
+
+/**
+ * @typedef {{
+ *   nodeIds?: Iterable<unknown>,
+ *   nodeTypes?: Iterable<unknown>,
+ *   search?: unknown,
+ *   upstreamDepth?: unknown,
+ *   downstreamDepth?: unknown,
+ *   fullWidgets?: unknown,
+ *   limit?: unknown,
+ *   includeWidgets?: unknown,
+ *   includeConnections?: unknown,
+ * }} GraphQuery
+ */
+
+/**
+ * Filter a projection for a precise `comfyui_graph_read`.
+ *
+ * Builds a temporary id→node Map and adjacency lists for BFS; nothing is
+ * indexed across calls. Seed filters (`nodeIds`, `nodeTypes`, `search`) pick
+ * starting nodes; `upstreamDepth` / `downstreamDepth` expand along links.
+ * `includeWidgets` / `includeConnections` shape each returned node;
+ * `fullWidgets` raises the string cap and attaches raw `widgetsValues` from
+ * the UI workflow when present.
+ *
+ * @param {{ nodes?: any[], linkCount?: number | null, selection?: number[] } | null | undefined} semantic
+ * @param {any} [workflow] - the UI workflow, used only for untruncated widgetsValues.
+ * @param {GraphQuery} [query]
+ * @returns {{ nodes: any[], matched: number, truncated: boolean, linkCount: number | null, selection: number[] }}
+ */
+export function queryProjection(semantic, workflow = null, query = {}) {
+  const source = Array.isArray(semantic?.nodes) ? semantic.nodes : []
+  /** @type {Map<number, any>} */
+  const byId = new Map()
+  for (const node of source) {
+    const id = coerceId(node?.id)
+    if (id === null) continue
+    byId.set(id, node)
+  }
+
+  /** @type {Map<number, Set<number>>} */
+  const upstreamOf = new Map()
+  /** @type {Map<number, Set<number>>} */
+  const downstreamOf = new Map()
+  const link = (from, to) => {
+    if (!byId.has(from) || !byId.has(to)) return
+    if (!upstreamOf.has(to)) upstreamOf.set(to, new Set())
+    upstreamOf.get(to).add(from)
+    if (!downstreamOf.has(from)) downstreamOf.set(from, new Set())
+    downstreamOf.get(from).add(to)
+  }
+  for (const node of byId.values()) {
+    const inputs = node?.inputs
+    if (inputs === null || typeof inputs !== 'object' || Array.isArray(inputs)) continue
+    for (const source of Object.values(inputs)) {
+      if (typeof source !== 'string') continue
+      const match = /^(\d+):(\d+)$/.exec(source)
+      if (match === null) continue
+      link(Number(match[1]), node.id)
+    }
+  }
+  // UI link rows fill gaps when a projection omitted an input name.
+  const rows = Array.isArray(workflow?.links) ? workflow.links : []
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length < 5) continue
+    const originId = coerceId(row[1])
+    const targetId = coerceId(row[3])
+    if (originId === null || targetId === null) continue
+    link(originId, targetId)
+  }
+
+  const nodeIdFilter = parseIdSet(query.nodeIds)
+  const typeFilter = parseStringSet(query.nodeTypes)
+  const search = typeof query.search === 'string' ? query.search.trim().toLowerCase() : ''
+  const hasSeedFilter = nodeIdFilter !== null || typeFilter !== null || search.length > 0
+
+  /** @type {number[]} */
+  let seeds = []
+  for (const node of byId.values()) {
+    if (nodeIdFilter !== null && !nodeIdFilter.has(node.id)) continue
+    if (typeFilter !== null && !typeFilter.has(node.type)) continue
+    if (search.length > 0 && !nodeMatchesSearch(node, search)) continue
+    seeds.push(node.id)
+  }
+  if (!hasSeedFilter) seeds = [...byId.keys()]
+
+  const upstreamDepth = parseDepth(query.upstreamDepth)
+  const downstreamDepth = parseDepth(query.downstreamDepth)
+  /** @type {Set<number>} */
+  const selected = new Set(seeds)
+  if (upstreamDepth > 0) expandBfs(selected, seeds, upstreamOf, upstreamDepth)
+  if (downstreamDepth > 0) expandBfs(selected, seeds, downstreamOf, downstreamDepth)
+
+  const matched = selected.size
+  const limit = parseLimit(query.limit, matched)
+  const ordered = [...selected].sort((a, b) => a - b).slice(0, limit)
+  const includeWidgets = query.includeWidgets !== false
+  const includeConnections = query.includeConnections !== false
+  const fullWidgets = query.fullWidgets === true
+  const valueOptions = fullWidgets ? { maxString: FULL_WIDGET_STRING } : {}
+  /** @type {Map<number, any>} */
+  const workflowById = new Map()
+  if (fullWidgets && Array.isArray(workflow?.nodes)) {
+    for (const node of workflow.nodes) {
+      const id = coerceId(node?.id)
+      if (id !== null) workflowById.set(id, node)
+    }
+  }
+
+  const nodes = ordered.map(id => {
+    const node = byId.get(id)
+    /** @type {Record<string, unknown>} */
+    const out = { id: node.id, type: node.type }
+    if (typeof node.title === 'string' && node.title.length > 0) out.title = node.title
+    if (node.mode === 'mute' || node.mode === 'bypass') out.mode = node.mode
+    if (includeWidgets) {
+      const named = node.widgets !== null && typeof node.widgets === 'object' && !Array.isArray(node.widgets)
+        ? node.widgets
+        : null
+      // Workflow projections keep an empty widgets map beside positional
+      // widgetsValues; prefer the positional array so a legacy read still sees it.
+      if (Array.isArray(node.widgetsValues)) {
+        out.widgetsValues = projectValue(node.widgetsValues, 0, valueOptions)
+      }
+      // Keep an empty widgets map when the projection had one, so a default
+      // read without filters stays the same shape as before precise query.
+      if (named !== null) {
+        out.widgets = projectValue(named, 0, valueOptions)
+      }
+      if (fullWidgets) {
+        const raw = workflowById.get(id)
+        if (Array.isArray(raw?.widgets_values)) {
+          out.widgetsValues = projectValue(raw.widgets_values, 0, valueOptions)
+        }
+      }
+    }
+    if (includeConnections && node.inputs !== null && typeof node.inputs === 'object' && !Array.isArray(node.inputs)) {
+      out.inputs = { ...node.inputs }
+    }
+    return out
+  })
+
+  return {
+    nodes,
+    matched,
+    truncated: matched > nodes.length,
+    linkCount: Number.isInteger(semantic?.linkCount) ? semantic.linkCount : null,
+    selection: Array.isArray(semantic?.selection) ? semantic.selection : [],
+  }
+}
+
+/** @param {unknown} value */
+function parseIdSet(value) {
+  if (value === undefined || value === null) return null
+  // A provided nodeIds list is a filter even when every entry is unusable.
+  // Treating that as "no filter" would return the whole graph.
+  if (!Array.isArray(value)) return new Set()
+  const ids = new Set()
+  for (const entry of value) {
+    const id = coerceId(entry)
+    if (id !== null) ids.add(id)
+  }
+  return ids
+}
+
+/** @param {unknown} value */
+function parseStringSet(value) {
+  if (!Array.isArray(value) || value.length === 0) return null
+  const names = new Set()
+  for (const entry of value) {
+    if (typeof entry === 'string' && entry.length > 0) names.add(entry)
+  }
+  return names.size > 0 ? names : null
+}
+
+/** @param {unknown} value */
+function parseDepth(value) {
+  const number = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(number) || number <= 0) return 0
+  return Math.min(32, Math.floor(number))
+}
+
+/** @param {unknown} value @param {number} matched */
+function parseLimit(value, matched) {
+  if (value === undefined || value === null) return Math.min(matched, MAX_NODES)
+  const number = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(number) || number < 1) return Math.min(matched, MAX_NODES)
+  return Math.min(MAX_NODES, Math.floor(number), matched)
+}
+
+/**
+ * @param {Set<number>} selected
+ * @param {number[]} seeds
+ * @param {Map<number, Set<number>>} adjacency
+ * @param {number} maxDepth
+ */
+function expandBfs(selected, seeds, adjacency, maxDepth) {
+  /** @type {{ id: number, depth: number }[]} */
+  const queue = seeds.map(id => ({ id, depth: 0 }))
+  const seen = new Set(seeds)
+  while (queue.length > 0) {
+    const { id, depth } = queue.shift()
+    if (depth >= maxDepth) continue
+    for (const next of adjacency.get(id) ?? []) {
+      if (seen.has(next)) continue
+      seen.add(next)
+      selected.add(next)
+      queue.push({ id: next, depth: depth + 1 })
+    }
+  }
+}
+
+/** @param {any} node @param {string} search */
+function nodeMatchesSearch(node, search) {
+  if (typeof node.type === 'string' && node.type.toLowerCase().includes(search)) return true
+  if (typeof node.title === 'string' && node.title.toLowerCase().includes(search)) return true
+  const widgets = node.widgets
+  if (widgets !== null && typeof widgets === 'object' && !Array.isArray(widgets)) {
+    for (const [name, value] of Object.entries(widgets)) {
+      if (name.toLowerCase().includes(search)) return true
+      if (valueMatchesSearch(value, search)) return true
+    }
+  }
+  if (Array.isArray(node.widgetsValues) && valueMatchesSearch(node.widgetsValues, search)) return true
+  return false
+}
+
+/** @param {unknown} value @param {string} search */
+function valueMatchesSearch(value, search) {
+  if (typeof value === 'string') return value.toLowerCase().includes(search)
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value).toLowerCase().includes(search)
+  if (Array.isArray(value)) return value.some(item => valueMatchesSearch(item, search))
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value).some(([key, item]) => (
+      key.toLowerCase().includes(search) || valueMatchesSearch(item, search)
+    ))
+  }
+  return false
+}
+
