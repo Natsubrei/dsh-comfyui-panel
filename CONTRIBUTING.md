@@ -16,9 +16,29 @@ CI runs these checks on Linux and Windows with Node 22 and 24. `npm test` includ
 - Add one bullet per user-visible change under the appropriate [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) category in [Unreleased](CHANGELOG.md#unreleased). Omit empty categories.
 - For a new editor dependency, record how to verify it after an upgrade in the [ComfyUI integration notes](dev/comfyui-bridge.md). In the PR, say which frontend version you tested.
 
-## Enable the local hook
+## Write commit messages
 
-Run `git config core.hooksPath .githooks` from a fresh clone to enable the pre-commit hook. It runs `npm test` and, when dependencies are installed, `npm run typecheck`.
+New commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
+
+```text
+<type>[optional scope][!]: <description>
+```
+
+The type is one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`. The scope is optional and names the area, for example `feat(graph):`. Add `!` before the colon for a breaking change, and describe it in a `BREAKING CHANGE:` footer. Examples:
+
+- `feat(graph): add node search to comfyui_graph_read`
+- `fix: keep the default graph read stable`
+- `chore(release): release 0.17.0`
+
+Merge commits written by git or GitHub (`Merge pull request ...`, `Merge branch ...`) and `git revert` subjects (`Revert "..."`) are accepted as they are. Existing history is not rewritten: the rule applies to new commits only.
+
+The `commit-msg` hook rejects a message that does not follow the rule, and pull request CI checks the commits the pull request introduces. If a pull request is merged with **Squash and merge**, edit the squash message so it follows the rule too.
+
+The changelog keeps the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format described above; commit types do not replace the changelog categories.
+
+## Enable the local hooks
+
+Run `git config core.hooksPath .githooks` from a fresh clone to enable the hooks in `.githooks`. The `commit-msg` hook checks the message as described above. The pre-commit hook runs `npm test` and, when dependencies are installed, `npm run typecheck`.
 
 The standard hygiene check rejects home-directory paths in the tree and commit history. The hook also sets `DSH_HYGIENE_STRICT=1`, which checks for the local account name and hostname as bare words. CI uses the standard check.
 

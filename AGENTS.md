@@ -8,6 +8,7 @@ The ComfyUI UI workflow is canonical. Keep plugin state in the Host’s `dsh_com
 2. Put regression coverage in the layer described in [test/README.md](test/README.md). A new route or tool needs Host smoke coverage. An integration point the fake Host cannot validate also needs the real DSH contract.
 3. Run `npm run typecheck` and `npm test`. A built Harness checkout at `../deepseek-harness` or `DSH_ROOT` enables the contract in `npm test`.
 4. Update both user READMEs and the `Unreleased` changelog for user-visible changes. Follow the [documentation and hook rules](CONTRIBUTING.md).
+5. Write commit messages as [Conventional Commits](CONTRIBUTING.md#write-commit-messages): `<type>[optional scope][!]: <description>`, for example `fix(proxy): drop credentials`. The changelog stays in Keep a Changelog format.
 
 ## Source map
 

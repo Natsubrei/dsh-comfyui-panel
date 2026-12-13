@@ -225,6 +225,27 @@ function newer(left, right) {
   return false
 }
 
+/**
+ * The release commit message. It follows Conventional Commits, so the
+ * commit-msg hook and the pull request check accept it. The commit itself
+ * still uses `--no-verify`, because the pre-commit market-index check expects
+ * the index to pin the commit that is being created.
+ * @param {string} label - release version, x.y.z.
+ * @returns {string} the commit subject.
+ */
+export function releaseCommitMessage(label) {
+  return `chore(release): release ${label}`
+}
+
+/**
+ * The market index commit message, also a Conventional Commit.
+ * @param {string} label - release version, x.y.z.
+ * @returns {string} the commit subject.
+ */
+export function marketIndexCommitMessage(label) {
+  return `chore(release): publish the ${label} market index`
+}
+
 /** Cut the release described by this process's arguments. */
 function main() {
   const args = process.argv.slice(2)
@@ -259,14 +280,14 @@ function main() {
   writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)
   writeFileSync(changelogPath, renamed)
   run('git', ['add', 'package.json', 'CHANGELOG.md'])
-  run('git', ['commit', '--no-verify', '-m', `Release ${label}`])
+  run('git', ['commit', '--no-verify', '-m', releaseCommitMessage(label)])
   const releaseCommit = output('git', ['rev-parse', 'HEAD'])
 
   // The index commit: generated against the release commit, then validated.
   run('node', ['scripts/market-index.mjs'])
   run('node', ['test/market-index.mjs'])
   run('git', ['add', 'market/index.json'])
-  run('git', ['commit', '--no-verify', '-m', `Publish the ${label} market index`])
+  run('git', ['commit', '--no-verify', '-m', marketIndexCommitMessage(label)])
   const indexCommit = output('git', ['rev-parse', 'HEAD'])
 
   // The tag names the commit that carries both, so its CI can pass.

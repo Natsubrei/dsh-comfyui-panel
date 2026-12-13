@@ -43,3 +43,13 @@ jobs:
         run: npm run typecheck
       - name: Checks, host smoke, editor ops, repository hygiene
         run: npm test
+      # Only the commits this pull request introduces are checked. Older
+      # commits are prose and stay as they are, so `npm test` and pushes to
+      # main do not scan the whole log.
+      - name: Conventional Commits in this pull request
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/commit-message.mjs --range "$BASE_SHA..$HEAD_SHA"
