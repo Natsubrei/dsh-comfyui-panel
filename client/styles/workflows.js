@@ -6,7 +6,6 @@ export const workflowStyles = `
   .dsh-comfyui-flow-sort { border-top: 1px solid var(--line); padding-top: 12px; }
   .dsh-comfyui-flow-sort > [role=status] { flex: 1 1 120px; min-width: 0; font-variant-numeric: tabular-nums; }
   .dsh-comfyui-flow-sort select { min-width: 0; max-width: min(100%, 22em); text-overflow: ellipsis; }
-  .dsh-comfyui-flow-sort .dsh-comfyui-button { padding-inline: 9px; }
   .dsh-comfyui-flow-note { flex-basis: 100%; }
   .dsh-comfyui-flow-list .dsh-comfyui-library-item {
     position: relative; border-radius: var(--radius); background: var(--card);
@@ -30,8 +29,6 @@ export const workflowStyles = `
   }
   .dsh-comfyui-flow-list[data-kind=local] strong, .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-sheet-hint,
   .dsh-comfyui-flow-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-button { background: transparent; border-color: transparent; color: var(--ink2); }
-  .dsh-comfyui-flow-list[data-kind=local] article:is(:hover, :focus-within) .dsh-comfyui-button { color: var(--ink); }
   .dsh-comfyui-library-list.dsh-comfyui-flow-list[data-kind=search] { align-items: start; grid-auto-rows: max-content; }
   .dsh-comfyui-library-list.dsh-comfyui-flow-list[data-kind=search] article {
     display: flex; flex-direction: column; align-items: stretch; height: auto; gap: 0; padding: 0;

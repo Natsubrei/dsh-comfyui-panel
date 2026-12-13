@@ -1854,30 +1854,7 @@
   object-fit: cover; border-radius: 5px;
   border: 1px solid var(--line);
 }
-.dsh-comfyui-button {
-  height: 32px; padding: 0 12px; border-radius: var(--r-md, 12px); cursor: pointer;
-  flex: 0 0 auto;
-  border: 0;
-  background: transparent; color: var(--ink2, var(--dsw-alias-label-secondary));
-  font: inherit;
-}
-.dsh-comfyui-button:hover:not(:disabled) {
-  background: var(--hover, var(--dsw-alias-bg-layer-2));
-  color: var(--ink, var(--dsw-alias-label-primary));
-}
-.dsh-comfyui-button:disabled { opacity: .45; cursor: default; }
-.dsh-comfyui-button[data-variant="primary"] {
-  background: var(--primary, var(--dsw-alias-button-primary-fill));
-  color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
-}
-.dsh-comfyui-button[data-variant="primary"]:hover:not(:disabled) {
-  background: var(--primary-hover, var(--dsw-alias-button-primary-hover));
-  color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
-}
-.dsh-comfyui-button:focus-visible {
-  outline: 1px solid var(--dsw-alias-brand-primary);
-  outline-offset: 2px;
-}
+/* Button paint lives in workbench.js so the four variants share one cascade. */
 .dsh-comfyui-stage, .dsh-comfyui-page { grid-area: 2 / 1; min-width: 0; min-height: 0; }
 .dsh-comfyui-stage[inert] { visibility: hidden; }
 .dsh-comfyui-stage {
@@ -1983,21 +1960,13 @@
 .dsh-comfyui-page-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .dsh-comfyui-page-head h2 { margin: 0; font-size: var(--title); font-weight: var(--semibold); line-height: 28px; letter-spacing: -.025em; }
 .dsh-comfyui-page-head p { margin: 4px 0 0; color: var(--ink2); font-size: 13px; }
-.dsh-comfyui-page .dsh-comfyui-button { font-size: 13px; color: var(--ink); background: var(--hover); min-height: var(--control); }
-.dsh-comfyui-page .dsh-comfyui-button:hover:not(:disabled) { background: var(--active); }
-.dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]:enabled) {
-  background: var(--primary); color: var(--on-primary);
-}
-.dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]):hover:enabled {
-  background: var(--primary-hover); color: var(--on-primary);
-}
 .dsh-comfyui-settings-sheet > * { width: min(100%, 780px); margin-inline: auto; box-sizing: border-box; }
 .dsh-comfyui-server-card {
   display: grid; gap: 12px; padding: 18px 0; grid-template-columns: minmax(0, 1fr);
   border-top: 1px solid var(--line);
 }
 .dsh-comfyui-server-card strong { font-size: 16px; font-weight: 600; }
-.dsh-comfyui-server-card .dsh-comfyui-input { height: var(--major); font-size: var(--body); }
+.dsh-comfyui-server-card .dsh-comfyui-input { height: var(--control); font-size: var(--body); }
 .dsh-comfyui-server-card .dsh-comfyui-library-row { gap: 8px; }
 .dsh-comfyui-server-card .dsh-comfyui-callout {
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--surface));
@@ -2007,7 +1976,6 @@
 }
 .dsh-comfyui-server-card .dsh-comfyui-library-row > .dsh-comfyui-field { flex: 1 1 200px; min-width: 0; }
 .dsh-comfyui-server-card .dsh-comfyui-path-row { align-items: end; }
-.dsh-comfyui-server-card .dsh-comfyui-path-row button { height: var(--major); }
 .dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; }
 .dsh-comfyui-server-mode { color: var(--ink2); margin-inline-start: auto; font-size: var(--small); }
 .dsh-comfyui-server-card details { border-top: 1px solid var(--line); padding-top: 14px; }
@@ -2022,11 +1990,10 @@
 .dsh-comfyui-library-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; min-width: 0; }
 form.dsh-comfyui-library-row { padding-block: 4px 16px; border-bottom: 1px solid var(--line); }
 .dsh-comfyui-library-row > :is(input, strong) { min-width: 100px; flex: 1 1 150px; }
-.dsh-comfyui-library select, .dsh-comfyui-library input {
-  height: var(--control); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); font: inherit;
-  color: var(--ink); background: var(--surface); max-width: 100%; box-sizing: border-box;
+.dsh-comfyui-library select, .dsh-comfyui-library input:not([type="checkbox"]):not([type="file"]) {
+  height: var(--control); padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius); font: inherit;
+  color: var(--ink); background: var(--field-background); max-width: 100%; box-sizing: border-box;
 }
-.dsh-comfyui-library :focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
 .dsh-comfyui-filter { position: relative; flex: 1 1 180px; min-width: 0; }
 .dsh-comfyui-filter input { width: 100%; padding-inline-end: 36px; }
 .dsh-comfyui-filter input::-webkit-search-cancel-button { display: none; }
@@ -2081,7 +2048,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 }
 .dsh-comfyui-library-list[data-kind="search"] img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
 .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-library-row { min-height: var(--control); margin-top: auto; padding-top: 10px; justify-content: space-between; }
-.dsh-comfyui-library-result .dsh-comfyui-button { margin-top: 8px; background: var(--surface); }
+.dsh-comfyui-library-result .dsh-comfyui-button { margin-top: 8px; }
 .dsh-comfyui-library-result { padding: 20px; border-radius: 10px; background: var(--hover); }
 .dsh-comfyui-library-result[data-status="clear"] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, var(--surface)); }
 .dsh-comfyui-library-result[data-status="missing"] { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--surface)); }
@@ -2152,13 +2119,12 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-field { display: flex; flex-direction: column; gap: 6px; }
 .dsh-comfyui-field > span { color: var(--ink); font-size: 12px; line-height: 16px; font-weight: 500; }
 .dsh-comfyui-input {
-  height: 36px; min-width: 0; padding: 0 10px;
-  border-radius: 8px; border: 1px solid var(--line);
-  background: var(--dsw-alias-bg-base);
+  height: var(--control); min-width: 0; padding: 0 10px;
+  border-radius: var(--radius); border: 1px solid var(--field-border);
+  background: var(--field-background);
   color: var(--ink);
-  font: inherit; font-size: 12px;
+  font: inherit; font-size: var(--body);
 }
-.dsh-comfyui-input:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .dsh-comfyui-check {
   display: flex; align-items: center; gap: 8px; cursor: pointer;
   color: var(--ink2);
@@ -2167,7 +2133,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-sheet-foot {
   display: flex; align-items: center; flex-wrap: wrap; gap: 16px;
 }
-.dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: auto; height: 36px; padding: 0 14px; border-radius: 8px; }
+.dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: auto; }
 .dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; overflow-wrap: anywhere; }
 .dsh-comfyui-sheet-hint { font-size: 12px; line-height: 17px; }
 .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; font-size: 13px; line-height: 20px; font-weight: 500; }
@@ -2187,7 +2153,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 }
 .dsh-comfyui-dock-new {
   flex: 0 0 auto; margin-left: auto;
-  border: 1px solid var(--line); border-radius: 8px;
   font-size: 13px;
 }
 .dsh-comfyui-dock-log {
@@ -2485,7 +2450,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   width: 100%; text-align: left; cursor: pointer;
   padding: 7px 8px; border-radius: 8px;
-  border: .5px solid var(--line); background: transparent;
   color: var(--ink); font: inherit;
 }
 .dsh-comfyui-question-option[aria-checked="true"] {
@@ -2501,15 +2465,12 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   width: 100%; box-sizing: border-box; margin-top: 8px;
   min-height: 36px; max-height: 96px; resize: vertical;
   padding: 6px 8px; border-radius: 8px;
-  border: .5px solid var(--line); background: var(--dsw-alias-bg-base, transparent);
   color: var(--ink); font: inherit; font-size: 13px;
 }
 .dsh-comfyui-question-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 8px; }
 .dsh-comfyui-question-skip, .dsh-comfyui-question-submit {
   border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer;
 }
-.dsh-comfyui-question-skip { border: .5px solid var(--line); background: transparent; color: var(--ink2); }
-.dsh-comfyui-question-submit { border: 0; background: var(--primary); color: var(--on-primary); }
 .dsh-comfyui-question-skip:disabled, .dsh-comfyui-question-submit:disabled { opacity: .5; cursor: default; }
 .dsh-comfyui-question-fault { margin: 8px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .dsh-comfyui-question-note { margin: 6px 0 0; color: var(--ink3); font-size: 12px; }
@@ -2536,6 +2497,31 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   --success: var(--dsw-alias-state-success-primary);
   --warn: var(--dsw-alias-state-warn-primary);
   --error: var(--dsw-alias-state-error-primary);
+  /* border-l1 is ~4% black / ~6% white, so a control that uses it disappears.
+     Mix the theme ink instead: the same formula stays visible in both themes. */
+  --button-border: color-mix(in srgb, var(--ink) 22%, transparent);
+  --button-border-hover: color-mix(in srgb, var(--ink) 38%, transparent);
+  --button-background: color-mix(in srgb, var(--ink) 4.5%, var(--dsw-alias-button-elevated-fill, var(--card)));
+  --button-hover-background: color-mix(in srgb, var(--ink) 8%, var(--button-background));
+  --button-active-background: color-mix(in srgb, var(--ink) 13%, var(--button-background));
+  --button-foreground: var(--ink);
+  --button-primary-background: var(--dsw-alias-button-primary-fill, var(--ink));
+  --button-primary-foreground: var(--dsw-alias-label-primary-foreground, var(--base));
+  --button-primary-hover: var(--dsw-alias-button-primary-hover, var(--button-primary-background));
+  --button-primary-active: color-mix(in srgb, var(--ink) 16%, var(--button-primary-hover));
+  --button-primary-border: var(--button-primary-background);
+  --button-ghost-foreground: var(--ink2);
+  --button-ghost-hover: var(--hover);
+  --button-ghost-active: var(--active);
+  --button-destructive-foreground: color-mix(in srgb, var(--error) 78%, var(--ink));
+  --button-destructive-border: color-mix(in srgb, var(--button-destructive-foreground) 55%, transparent);
+  --button-destructive-background: color-mix(in srgb, var(--error) 8%, var(--field-background));
+  --button-destructive-hover: color-mix(in srgb, var(--error) 15%, var(--field-background));
+  --button-destructive-active: color-mix(in srgb, var(--error) 21%, var(--field-background));
+  --field-border: var(--button-border);
+  --field-background: var(--dsw-alias-bg-base, var(--base));
+  --field-hover-border: var(--button-border-hover);
+  --control-focus: color-mix(in srgb, var(--accent) 55%, transparent);
   --small: 12px; --body: 13px; --section: 15px; --title: 21px; --leading: 20px; --semibold: 600;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
   --radius: 6px; --r-md: 8px; --r-lg: 11px; --control: 32px; --major: 36px; --icon: 16px;
@@ -2546,7 +2532,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   transition: color var(--ease), background-color var(--ease), border-color var(--ease);
 }
 .dsh-comfyui-desk :is(button, input, select, summary, textarea, a, [tabindex]):focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 1px;
+  outline: 2px solid var(--control-focus); outline-offset: 1px;
 }
 .dsh-comfyui-desk :where(button, select):disabled { opacity: .5; cursor: default; }
 .dsh-comfyui-bar {
@@ -2557,12 +2543,12 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-bar::before { content: ''; position: absolute; inset: auto 0 0; height: 1px; background: var(--line); }
 .dsh-comfyui-bar { position: relative; z-index: 7; background: var(--base); }
 .dsh-comfyui-bar-title { min-width: 0; justify-self: start; max-width: 100%; }
-.dsh-comfyui-bar-title summary, .dsh-comfyui-nav button, .dsh-comfyui-bar button:not(.dsh-comfyui-preview-link),
-.dsh-comfyui-page .dsh-comfyui-button {
+.dsh-comfyui-bar-title summary, .dsh-comfyui-nav button, .dsh-comfyui-bar .dsh-comfyui-state-chip,
+.dsh-comfyui-bar .dsh-comfyui-assistant-toggle {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   box-sizing: border-box; cursor: pointer; border-radius: var(--radius); font: inherit; font-weight: 500;
 }
-.dsh-comfyui-bar button:not(.dsh-comfyui-preview-link), .dsh-comfyui-bar-title summary {
+.dsh-comfyui-bar :is(summary, .dsh-comfyui-nav button, .dsh-comfyui-state-chip, .dsh-comfyui-assistant-toggle) {
   background: transparent; color: var(--ink2); height: var(--control); border: 0; padding-inline: 8px; white-space: nowrap;
 }
 .dsh-comfyui-bar-title summary { display: flex; list-style: none; max-width: 100%; justify-content: flex-start; }
@@ -2580,7 +2566,9 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-graph-info strong { color: var(--ink); font-size: var(--body); }
 .dsh-comfyui-nav { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .dsh-comfyui-bar .dsh-comfyui-nav button { position: relative; padding-inline: 10px; }
-.dsh-comfyui-bar :is(summary, button:not(:disabled)):hover { color: var(--ink); background: var(--hover); }
+.dsh-comfyui-bar :is(summary, .dsh-comfyui-nav button, .dsh-comfyui-state-chip, .dsh-comfyui-assistant-toggle):hover:not(:disabled) {
+  color: var(--ink); background: var(--hover);
+}
 .dsh-comfyui-bar .dsh-comfyui-nav button[aria-current], .dsh-comfyui-bar .dsh-comfyui-assistant-toggle[aria-expanded=true] {
   color: var(--ink); background: var(--active); font-weight: var(--semibold);
 }
@@ -2593,8 +2581,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-state { font-weight: 500; }
 .dsh-comfyui-status:has(.dsh-comfyui-run) .dsh-comfyui-state-chip { flex: none; }
 .dsh-comfyui-status:has(.dsh-comfyui-run) .dsh-comfyui-state-chip[data-tone=ok] .dsh-comfyui-state { position: absolute; clip-path: inset(50%); }
-.dsh-comfyui-bar .dsh-comfyui-button[data-action=cancel] { color: var(--error); }
-.dsh-comfyui-bar .dsh-comfyui-assistant-toggle { width: var(--control); }
+.dsh-comfyui-bar .dsh-comfyui-assistant-toggle { width: var(--control); padding-inline: 0; }
 @container (max-width: 1140px) {
   .dsh-comfyui-bar .dsh-comfyui-nav button { padding-inline: 7px; }
   .dsh-comfyui-nav svg { display: none; }
@@ -2616,15 +2603,11 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   .dsh-comfyui-bar .dsh-comfyui-status:has(.dsh-comfyui-run) .dsh-comfyui-state-chip[data-tone=ok] { display: none; }
   .dsh-comfyui-bar .dsh-comfyui-run { max-width: 100%; font-size: var(--small); }
 }
-.dsh-comfyui-page .dsh-comfyui-button { max-width: 100%; height: auto; min-height: var(--control); padding: 5px 11px; font-size: var(--body); }
-.dsh-comfyui-page .dsh-comfyui-button:is([data-primary=true],[data-variant=primary]) { min-height: var(--major); }
-.dsh-comfyui-page .dsh-comfyui-button:disabled { cursor: default; }
-.dsh-comfyui-page .dsh-comfyui-button:active:enabled:not([data-primary=true],[data-variant=primary]) { background: var(--active); }
-.dsh-comfyui-page :is(input:not([type=checkbox]), select) { min-width: 0; border-radius: var(--radius); border-color: var(--edge); }
-.dsh-comfyui-page :is(input,select):hover:enabled { border-color: var(--ink3); }
 .dsh-comfyui-page .dsh-comfyui-filter { min-width: min(160px,100%); }
 .dsh-comfyui-filter > svg { position: absolute; top: 50%; translate: 0 -50%; inset-inline-start: 10px; color: var(--ink2); pointer-events: none; }
-.dsh-comfyui-filter input[type=search] { padding-inline: 32px; }
+/* Outranks the shared .dsh-comfyui-library input padding so the icon and the
+   clear button keep their gutters. */
+.dsh-comfyui-desk .dsh-comfyui-filter input[type=search] { padding-inline: 32px; }
 .dsh-comfyui-filter button { top: 50%; translate: 0 -50%; inset-inline-end: 2px; }
 .dsh-comfyui-page .dsh-comfyui-sheet-hint { font-size: var(--small); line-height: 18px; }
 .dsh-comfyui-settings-sheet { gap: var(--space-2); }
@@ -2633,12 +2616,134 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-server-card summary { padding: 4px 0; }
 .dsh-comfyui-server-card .dsh-comfyui-sheet-foot { padding-block: 12px; background: var(--surface); }
 .dsh-comfyui-settings-sheet input[aria-invalid=true] { border-color: var(--error); }
-.dsh-comfyui-settings-sheet [data-action=stop]:enabled { color: var(--error); }
 .dsh-comfyui-settings-sheet .dsh-comfyui-field { gap: 6px; }
 .dsh-comfyui-settings-sheet .dsh-comfyui-sheet-message { overflow-wrap: anywhere; }
 .dsh-comfyui-settings-sheet .dsh-comfyui-diagnostic { font-size: var(--small); color: var(--ink2); user-select: text; }
 .dsh-comfyui-settings-sheet .dsh-comfyui-diagnostic summary { color: var(--ink); }
 .dsh-comfyui-settings-sheet .dsh-comfyui-unsaved { color: var(--ink2); font-size: var(--small); border-inline-start: 2px solid var(--warn); padding-inline-start: 8px; }
+.dsh-comfyui-desk .dsh-comfyui-button {
+  --btn-bg: var(--button-background);
+  --btn-fg: var(--button-foreground);
+  --btn-bd: var(--button-border);
+  --btn-bg-hover: var(--button-hover-background);
+  --btn-bg-active: var(--button-active-background);
+  --btn-bd-hover: var(--button-border-hover);
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  flex: 0 0 auto; max-width: 100%;
+  min-height: var(--control); height: auto; padding: 0 12px;
+  border: 1px solid var(--btn-bd); border-radius: var(--radius);
+  background: var(--btn-bg); color: var(--btn-fg);
+  font: inherit; font-size: var(--body); font-weight: 500; line-height: 20px;
+  white-space: nowrap; cursor: pointer;
+}
+.dsh-comfyui-desk .dsh-comfyui-button svg { width: var(--icon); height: var(--icon); flex: none; display: block; }
+.dsh-comfyui-desk .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]) {
+  --btn-bg: var(--button-primary-background);
+  --btn-fg: var(--button-primary-foreground);
+  --btn-bd: var(--button-primary-border);
+  --btn-bg-hover: var(--button-primary-hover);
+  --btn-bg-active: var(--button-primary-active);
+  --btn-bd-hover: var(--button-primary-hover);
+}
+.dsh-comfyui-desk .dsh-comfyui-button:is([data-action="stop"], [data-action="cancel"]) {
+  --btn-bg: var(--button-destructive-background);
+  --btn-fg: var(--button-destructive-foreground);
+  --btn-bd: var(--button-destructive-border);
+  --btn-bg-hover: var(--button-destructive-hover);
+  --btn-bg-active: var(--button-destructive-active);
+  --btn-bd-hover: var(--button-destructive-border);
+}
+.dsh-comfyui-desk :is(.dsh-comfyui-assistant-toggle, .dsh-comfyui-dock-new, .dsh-comfyui-button[data-media-close]) {
+  --btn-bg: transparent;
+  --btn-fg: var(--button-ghost-foreground);
+  --btn-bd: transparent;
+  --btn-bg-hover: var(--button-ghost-hover);
+  --btn-bg-active: var(--button-ghost-active);
+  --btn-bd-hover: transparent;
+}
+.dsh-comfyui-desk .dsh-comfyui-button:hover:not(:disabled) {
+  background: var(--btn-bg-hover); border-color: var(--btn-bd-hover);
+}
+.dsh-comfyui-desk .dsh-comfyui-button:active:not(:disabled) { background: var(--btn-bg-active); }
+.dsh-comfyui-desk .dsh-comfyui-button:focus-visible {
+  outline: 2px solid var(--control-focus); outline-offset: 2px;
+}
+.dsh-comfyui-desk .dsh-comfyui-button:disabled { opacity: .48; cursor: default; }
+.dsh-comfyui-desk .dsh-comfyui-button[aria-busy="true"] { cursor: progress; }
+.dsh-comfyui-desk .dsh-comfyui-button[aria-busy="true"]::before {
+  content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  animation: dsh-comfyui-spin .7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-comfyui-desk .dsh-comfyui-button[aria-busy="true"]::before { animation: none; opacity: .7; }
+}
+.dsh-comfyui-desk .dsh-comfyui-assistant-toggle,
+.dsh-comfyui-desk .dsh-comfyui-button[data-media-close] { width: var(--control); padding: 0; }
+.dsh-comfyui-desk :is(
+  .dsh-comfyui-page input:not([type="checkbox"]):not([type="file"]):not([type="radio"]),
+  .dsh-comfyui-page select,
+  textarea.dsh-comfyui-question-custom
+) {
+  box-sizing: border-box; min-width: 0; min-height: var(--control);
+  border: 1px solid var(--field-border); border-radius: var(--radius);
+  background: var(--field-background); color: var(--ink);
+}
+.dsh-comfyui-desk :is(
+  .dsh-comfyui-page input:not([type="checkbox"]):not([type="file"]):not([type="radio"]),
+  .dsh-comfyui-page select
+):hover:enabled { border-color: var(--field-hover-border); }
+.dsh-comfyui-desk :is(
+  .dsh-comfyui-page input:not([type="checkbox"]):not([type="file"]):not([type="radio"]),
+  .dsh-comfyui-page select,
+  textarea.dsh-comfyui-question-custom
+):focus-visible {
+  outline: 2px solid var(--control-focus); outline-offset: 1px;
+  border-color: var(--field-hover-border);
+}
+.dsh-comfyui-desk .dsh-comfyui-page :is(input, select)[aria-invalid="true"],
+.dsh-comfyui-desk .dsh-comfyui-page :is(input, select)[aria-invalid="true"]:hover { border-color: var(--error); }
+.dsh-comfyui-desk .dsh-comfyui-dock-form {
+  border-color: var(--field-border); background: var(--field-background);
+}
+.dsh-comfyui-desk .dsh-comfyui-dock-form:focus-within { border-color: var(--field-border); }
+.dsh-comfyui-desk .dsh-comfyui-send:not(:disabled) {
+  background: var(--button-primary-background); color: var(--button-primary-foreground);
+}
+.dsh-comfyui-desk .dsh-comfyui-send:not(:disabled):hover { background: var(--button-primary-hover); }
+.dsh-comfyui-desk .dsh-comfyui-send:not(:disabled):active { background: var(--button-primary-active); }
+.dsh-comfyui-desk :is(.dsh-comfyui-question-skip, .dsh-comfyui-question-submit) {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 28px; padding: 0 12px; border-radius: var(--radius);
+  font: inherit; font-size: var(--small); font-weight: 500; line-height: 18px;
+}
+.dsh-comfyui-desk .dsh-comfyui-question-submit[aria-busy="true"]::before {
+  content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor;
+  animation: dsh-comfyui-spin .7s linear infinite;
+}
+.dsh-comfyui-desk .dsh-comfyui-question-skip {
+  border: 1px solid var(--button-border); background: var(--button-background); color: var(--button-foreground);
+}
+.dsh-comfyui-desk .dsh-comfyui-question-skip:hover:not(:disabled) {
+  background: var(--button-hover-background); border-color: var(--button-border-hover);
+}
+.dsh-comfyui-desk .dsh-comfyui-question-submit {
+  border: 1px solid var(--button-primary-border);
+  background: var(--button-primary-background); color: var(--button-primary-foreground);
+}
+.dsh-comfyui-desk .dsh-comfyui-question-submit:hover:not(:disabled) { background: var(--button-primary-hover); }
+.dsh-comfyui-desk .dsh-comfyui-question-submit:active:not(:disabled) { background: var(--button-primary-active); }
+.dsh-comfyui-desk .dsh-comfyui-question-option {
+  border: 1px solid var(--field-border); background: var(--field-background);
+}
+.dsh-comfyui-desk .dsh-comfyui-question-option:hover:not(:disabled, [aria-checked="true"]) { border-color: var(--field-hover-border); }
+.dsh-comfyui-desk .dsh-comfyui-question-option[aria-checked="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
 `;
 
   // client/styles/media.js
@@ -2662,7 +2767,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-page .dsh-comfyui-gallery .dsh-comfyui-media-card:is(:focus-within, [data-recent]) {
   border-color: var(--accent); background: var(--active);
 }
-.dsh-comfyui-media-card > .dsh-comfyui-button { width: 100%; margin: 0; font-size: var(--small); justify-content: center; }
+.dsh-comfyui-media-card > .dsh-comfyui-button { width: 100%; margin: 0; justify-content: center; }
 .dsh-comfyui-media-tile { position: relative; min-width: 0; }
 .dsh-comfyui-media-tile[data-size]:is(:hover, :focus-within)::after {
   content: attr(data-size); position: absolute; inset: 7px auto auto 7px; pointer-events: none;
@@ -2738,7 +2843,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   .dsh-comfyui-flow-sort { border-top: 1px solid var(--line); padding-top: 12px; }
   .dsh-comfyui-flow-sort > [role=status] { flex: 1 1 120px; min-width: 0; font-variant-numeric: tabular-nums; }
   .dsh-comfyui-flow-sort select { min-width: 0; max-width: min(100%, 22em); text-overflow: ellipsis; }
-  .dsh-comfyui-flow-sort .dsh-comfyui-button { padding-inline: 9px; }
   .dsh-comfyui-flow-note { flex-basis: 100%; }
   .dsh-comfyui-flow-list .dsh-comfyui-library-item {
     position: relative; border-radius: var(--radius); background: var(--card);
@@ -2762,8 +2866,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   }
   .dsh-comfyui-flow-list[data-kind=local] strong, .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-sheet-hint,
   .dsh-comfyui-flow-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-button { background: transparent; border-color: transparent; color: var(--ink2); }
-  .dsh-comfyui-flow-list[data-kind=local] article:is(:hover, :focus-within) .dsh-comfyui-button { color: var(--ink); }
   .dsh-comfyui-library-list.dsh-comfyui-flow-list[data-kind=search] { align-items: start; grid-auto-rows: max-content; }
   .dsh-comfyui-library-list.dsh-comfyui-flow-list[data-kind=search] article {
     display: flex; flex-direction: column; align-items: stretch; height: auto; gap: 0; padding: 0;
@@ -2823,7 +2925,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-dock-head { margin: 0 12px; padding: 10px 0; }
 .dsh-comfyui-dock-head strong { font-size: var(--body); font-weight: 600; }
 .dsh-comfyui-dock-badge { flex: 0 0 auto; max-width: 52%; }
-.dsh-comfyui-dock-head .dsh-comfyui-dock-new { font-size: var(--small); border-color: transparent; color: var(--ink2); }
+.dsh-comfyui-dock-head .dsh-comfyui-dock-new { color: var(--ink2); }
 .dsh-comfyui-dock-log { overscroll-behavior: contain; padding: 14px 12px; }
 .dsh-comfyui-dock-content { display: flex; flex: none; min-width: 0; flex-direction: column; gap: 14px; }
 .dsh-comfyui-dock-empty { text-align: center; margin: 16px 8px; color: var(--ink3); font-size: var(--body); line-height: 1.65; }
@@ -2860,14 +2962,16 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-dock .dsh-comfyui-md-pre, .dsh-comfyui-dock .dsh-comfyui-md-table-wrap { max-width: 100%; max-height: 40vh; overflow: auto; box-sizing: border-box; }
 .dsh-comfyui-dock .dsh-comfyui-md-pre { font-size: var(--small); line-height: 1.6; white-space: pre; tab-size: 2; background: var(--card); }
 .dsh-comfyui-dock .dsh-comfyui-md-inline-code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.dsh-comfyui-dock-chip { font-size: var(--small); background: transparent; border-color: transparent; padding: 2px 5px; }
-.dsh-comfyui-dock-chip::after { content: '\u2304'; margin-left: 5px; color: var(--ink3); }
-.dsh-comfyui-dock-form { padding: 6px; border-radius: 12px; background: var(--base); }
-.dsh-comfyui-dock-form:focus-within { border-color: var(--primary); }
-.dsh-comfyui-dock-input { font-size: var(--body); }
-.dsh-comfyui-dock-attach { display: grid; place-items: center; color: var(--ink2); flex: none; background: transparent; border: 0; padding: 6px; cursor: pointer; border-radius: var(--radius); }
-.dsh-comfyui-dock-attach:hover { background: var(--hover); }
-.dsh-comfyui-dock-attach:disabled { opacity: .5; cursor: default; }
+.dsh-comfyui-dock-chip {
+  font-size: var(--small); padding: 2px 8px;
+  border-color: var(--field-border); background: var(--field-background);
+}
+.dsh-comfyui-dock-chip:hover { border-color: var(--field-hover-border); }
+.dsh-comfyui-dock-form { padding: 6px; border-radius: 12px; background: var(--field-background); }
+.dsh-comfyui-desk .dsh-comfyui-dock-form:focus-within { border-color: var(--field-border); }
+.dsh-comfyui-dock-input { font-size: var(--body); border: 0; }
+.dsh-comfyui-desk .dsh-comfyui-dock-input:focus,
+.dsh-comfyui-desk .dsh-comfyui-dock-input:focus-visible { outline: none; box-shadow: none; }
 .dsh-comfyui-dock-file { display: flex; align-items: center; align-self: start; gap: 6px; margin: 0 12px 6px; padding: 4px 8px; border-radius: var(--radius); max-width: calc(100% - 40px); background: var(--active); font-size: var(--small); }
 .dsh-comfyui-dock-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-comfyui-dock-file button { display: inline-flex; }
@@ -3175,9 +3279,8 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         dockDismiss: "Dismiss",
         dockPreview: "Preview image",
         dockImageError: "Image unavailable",
-        dockAttach: "Attach text, Markdown or JSON \xB7 upload images in Inputs",
         dockRemove: "Remove attachment",
-        dockAttachmentError: "Choose a non-empty UTF-8 text, Markdown or JSON file. Upload images in Inputs.",
+        dockAttachmentError: "Paste a non-empty UTF-8 text, Markdown or JSON file. Upload images in Inputs.",
         dockLimit: "Message and attachments must fit within 4,000 characters.",
         dockCommandFile: "Remove attachments before running a command.",
         dockTool: "Tool",
@@ -3569,9 +3672,8 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         dockDismiss: "\u5173\u95ED\u63D0\u793A",
         dockPreview: "\u9884\u89C8\u56FE\u7247",
         dockImageError: "\u56FE\u7247\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D",
-        dockAttach: "\u6DFB\u52A0\u6587\u672C\u3001Markdown \u6216 JSON\uFF0C\u56FE\u7247\u8BF7\u5230\u8F93\u5165\u9875\u4E0A\u4F20",
         dockRemove: "\u79FB\u9664\u9644\u4EF6",
-        dockAttachmentError: "\u8BF7\u9009\u62E9\u975E\u7A7A UTF-8 \u6587\u672C\u3001Markdown \u6216 JSON \u6587\u4EF6\u3002\u56FE\u7247\u8BF7\u5230\u8F93\u5165\u9875\u4E0A\u4F20\u3002",
+        dockAttachmentError: "\u8BF7\u7C98\u8D34\u975E\u7A7A UTF-8 \u6587\u672C\u3001Markdown \u6216 JSON \u6587\u4EF6\u3002\u56FE\u7247\u8BF7\u5230\u8F93\u5165\u9875\u4E0A\u4F20\u3002",
         dockLimit: "\u6D88\u606F\u4E0E\u9644\u4EF6\u5408\u8BA1\u4E0D\u80FD\u8D85\u8FC7 4000 \u4E2A\u5B57\u7B26\u3002",
         dockCommandFile: "\u6267\u884C\u547D\u4EE4\u524D\u8BF7\u79FB\u9664\u9644\u4EF6\u3002",
         dockTool: "\u5DE5\u5177",
@@ -4207,8 +4309,16 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
           value && h("button", { type: "button", title: t("clearFilter"), "aria-label": t("clearFilter"), onClick: clear }, icon("clear", 15))
         );
       }
-      function libraryButton(label, onClick, disabled = false, primary = false) {
-        return h("button", { type: "button", className: "dsh-comfyui-button", disabled, "data-primary": primary, onClick }, label);
+      function libraryButton(label, onClick, disabled = false, primary = false, loading = void 0) {
+        const busy = loading === void 0 ? !!disabled : !!loading;
+        return h("button", {
+          type: "button",
+          className: "dsh-comfyui-button",
+          disabled,
+          "data-primary": primary ? "true" : void 0,
+          "aria-busy": busy ? "true" : void 0,
+          onClick
+        }, label);
       }
       function FilePicker({ label, images, onFile, busy, primary = true }) {
         const ref = useRef(null);
@@ -4229,9 +4339,10 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
           h("button", {
             type: "button",
             className: "dsh-comfyui-button",
-            "data-primary": primary,
+            "data-primary": primary ? "true" : void 0,
             onClick: () => ref.current?.click(),
-            disabled: busy
+            disabled: busy,
+            "aria-busy": busy ? "true" : void 0
           }, icon("upload"), label)
         );
       }
@@ -4559,16 +4670,18 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                   type: "button",
                   "data-check-canvas": true,
                   disabled: busy,
+                  "aria-busy": busy ? "true" : void 0,
                   onClick: () => choose(() => [{ name: canvasName || t("title"), workflow: readCanvas() }], true)
                 }, icon("canvas"), t("checkCanvas")),
                 h(FilePicker, { label: t("selectFile"), images: false, onFile: pick, busy, primary: false }),
                 !online && h("button", {
                   type: "button",
                   className: "dsh-comfyui-button",
-                  "data-primary": true,
+                  "data-primary": "true",
                   "data-save-canvas": true,
                   ref: saveButton,
                   disabled: busy,
+                  "aria-busy": busy ? "true" : void 0,
                   onClick: startSave
                 }, icon("save"), t("saveCanvas"))
               ),
@@ -4606,6 +4719,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                     "aria-label": t("flowRefresh"),
                     title: t("flowRefresh"),
                     disabled: busy,
+                    "aria-busy": busy ? "true" : void 0,
                     onClick: () => {
                       setFilter("");
                       setSavedName("");
@@ -4650,6 +4764,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                     className: "dsh-comfyui-button",
                     "aria-label": `${t("checkFlow")} ${item.name}`,
                     disabled: busy,
+                    "aria-busy": busy ? "true" : void 0,
                     onClick: () => choose(() => [item])
                   }, t("checkFlow"), icon("right", 14))
                 );
@@ -4684,6 +4799,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                         className: "dsh-comfyui-button",
                         "aria-label": `${t("checkFlow")} ${item.name}`,
                         disabled: busy,
+                        "aria-busy": busy ? "true" : void 0,
                         onClick: () => choose(async (signal) => (await request({ action: "download", versionId: item.versionId }, signal)).files.map((file) => ({ ...file, versionId: item.versionId })), false, item)
                       }, t("checkFlow")) : h("span", { className: "dsh-comfyui-sheet-hint" }, t(item.format ? "tooLarge" : "sourceOnly")),
                       h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, t("sourcePage"), icon("external", 14))
@@ -4691,7 +4807,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                   )
                 );
               }),
-              result?.nextCursor ? libraryButton(t("moreResults"), () => search(true), busy || query.trim() !== result.query) : null
+              result?.nextCursor ? libraryButton(t("moreResults"), () => search(true), busy || query.trim() !== result.query, false, !!busy) : null
             )
           ),
           selection ? h(WorkflowPreview, {
@@ -4885,7 +5001,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               setQuery(value.slice(0, 120));
               if (!value && !uploading && data?.query) clear();
             } }),
-            h("button", { className: "dsh-comfyui-button", type: "submit", disabled: busy, "data-primary": !images }, icon("search"), t("search")),
+            h("button", { className: "dsh-comfyui-button", type: "submit", disabled: busy, "aria-busy": busy ? "true" : void 0, "data-primary": !images ? "true" : void 0 }, icon("search"), t("search")),
             images ? h(FilePicker, { images, busy, label: t("uploadInput"), onFile: upload }) : null
           ),
           uploading ? h(
@@ -5137,6 +5253,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 className: "dsh-comfyui-button dsh-comfyui-reuse",
                 type: "button",
                 disabled: props.busy,
+                "aria-busy": props.busy ? "true" : void 0,
                 onClick: () => props.onReuse(item.id)
               }, t("copyInput")) : null
             );
@@ -6198,7 +6315,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               pathField("cwd", "serverDir", "serverDirHint"),
               libraryButton(t("serverCheck"), () => {
                 void serviceAction("check");
-              }, serviceBusy || !dir)
+              }, serviceBusy || !dir, false, !!serviceBusy)
             ),
             !dir && settingsDirty && h("div", { role: "alert", id: "dsh-comfyui-dir-error", className: "dsh-comfyui-sheet-message" }, t("serverRequired")),
             checkedPath?.cwd === form.cwd && h(
@@ -7547,7 +7664,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           locked ? null : h(
             "div",
             { className: "dsh-comfyui-question-actions" },
-            h("button", { type: "submit", className: "dsh-comfyui-question-submit", "data-action": "submit", disabled: busy }, t("questionSubmit"))
+            h("button", { type: "submit", className: "dsh-comfyui-question-submit", "data-action": "submit", disabled: busy, "aria-busy": busy ? "true" : void 0 }, t("questionSubmit"))
           ),
           fault === "" ? null : h("p", { className: "dsh-comfyui-question-fault", role: "alert" }, fault)
         );
@@ -7665,7 +7782,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const [draft, setDraft] = useState(carry?.text ?? "");
         const [attachment, setAttachment] = useState(null);
         const [attaching, setAttaching] = useState(false);
-        const fileRef = useRef(null);
         const [stopping, setStopping] = useState(false);
         const [canStop, setCanStop] = useState(false);
         const contentRef = useRef(null);
@@ -8451,18 +8567,6 @@ ${fence}`;
           open ? h(
             "form",
             { className: "dsh-comfyui-dock-form", onSubmit: send },
-            h("input", { type: "file", hidden: true, ref: fileRef, accept: ".txt,.md,.json", onChange: (event) => {
-              void attach(event.target.files?.[0]);
-              event.target.value = "";
-            } }),
-            h("button", {
-              type: "button",
-              className: "dsh-comfyui-dock-attach",
-              "aria-label": t("dockAttach"),
-              title: t("dockAttach"),
-              disabled: attaching || busy || !!attachment,
-              onClick: () => fileRef.current?.click()
-            }, icon("upload", 16)),
             h("textarea", {
               ref: inputRef,
               title: t("dockSendHint"),
@@ -8471,6 +8575,12 @@ ${fence}`;
               value: draft,
               placeholder: t("assistantPlaceholder"),
               "aria-label": t("assistantPlaceholder"),
+              onPaste: (event) => {
+                const pasted = event.clipboardData?.files?.[0] ?? [...event.clipboardData?.items ?? []].find((item) => item.kind === "file")?.getAsFile();
+                if (!pasted) return;
+                event.preventDefault();
+                void attach(pasted);
+              },
               onChange: (event) => {
                 setDraft(event.target.value);
                 setSlashIndex(0);

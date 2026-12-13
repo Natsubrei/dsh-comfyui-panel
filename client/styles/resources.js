@@ -8,21 +8,13 @@ export const resourcesStyles = `
 .dsh-comfyui-page-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .dsh-comfyui-page-head h2 { margin: 0; font-size: var(--title); font-weight: var(--semibold); line-height: 28px; letter-spacing: -.025em; }
 .dsh-comfyui-page-head p { margin: 4px 0 0; color: var(--ink2); font-size: 13px; }
-.dsh-comfyui-page .dsh-comfyui-button { font-size: 13px; color: var(--ink); background: var(--hover); min-height: var(--control); }
-.dsh-comfyui-page .dsh-comfyui-button:hover:not(:disabled) { background: var(--active); }
-.dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]:enabled) {
-  background: var(--primary); color: var(--on-primary);
-}
-.dsh-comfyui-page .dsh-comfyui-button:is([data-primary="true"], [data-variant="primary"], [data-action="start"]):hover:enabled {
-  background: var(--primary-hover); color: var(--on-primary);
-}
 .dsh-comfyui-settings-sheet > * { width: min(100%, 780px); margin-inline: auto; box-sizing: border-box; }
 .dsh-comfyui-server-card {
   display: grid; gap: 12px; padding: 18px 0; grid-template-columns: minmax(0, 1fr);
   border-top: 1px solid var(--line);
 }
 .dsh-comfyui-server-card strong { font-size: 16px; font-weight: 600; }
-.dsh-comfyui-server-card .dsh-comfyui-input { height: var(--major); font-size: var(--body); }
+.dsh-comfyui-server-card .dsh-comfyui-input { height: var(--control); font-size: var(--body); }
 .dsh-comfyui-server-card .dsh-comfyui-library-row { gap: 8px; }
 .dsh-comfyui-server-card .dsh-comfyui-callout {
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--surface));
@@ -32,7 +24,6 @@ export const resourcesStyles = `
 }
 .dsh-comfyui-server-card .dsh-comfyui-library-row > .dsh-comfyui-field { flex: 1 1 200px; min-width: 0; }
 .dsh-comfyui-server-card .dsh-comfyui-path-row { align-items: end; }
-.dsh-comfyui-server-card .dsh-comfyui-path-row button { height: var(--major); }
 .dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; }
 .dsh-comfyui-server-mode { color: var(--ink2); margin-inline-start: auto; font-size: var(--small); }
 .dsh-comfyui-server-card details { border-top: 1px solid var(--line); padding-top: 14px; }
@@ -47,11 +38,10 @@ export const resourcesStyles = `
 .dsh-comfyui-library-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; min-width: 0; }
 form.dsh-comfyui-library-row { padding-block: 4px 16px; border-bottom: 1px solid var(--line); }
 .dsh-comfyui-library-row > :is(input, strong) { min-width: 100px; flex: 1 1 150px; }
-.dsh-comfyui-library select, .dsh-comfyui-library input {
-  height: var(--control); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); font: inherit;
-  color: var(--ink); background: var(--surface); max-width: 100%; box-sizing: border-box;
+.dsh-comfyui-library select, .dsh-comfyui-library input:not([type="checkbox"]):not([type="file"]) {
+  height: var(--control); padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius); font: inherit;
+  color: var(--ink); background: var(--field-background); max-width: 100%; box-sizing: border-box;
 }
-.dsh-comfyui-library :focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
 .dsh-comfyui-filter { position: relative; flex: 1 1 180px; min-width: 0; }
 .dsh-comfyui-filter input { width: 100%; padding-inline-end: 36px; }
 .dsh-comfyui-filter input::-webkit-search-cancel-button { display: none; }
@@ -106,7 +96,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 }
 .dsh-comfyui-library-list[data-kind="search"] img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
 .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-library-row { min-height: var(--control); margin-top: auto; padding-top: 10px; justify-content: space-between; }
-.dsh-comfyui-library-result .dsh-comfyui-button { margin-top: 8px; background: var(--surface); }
+.dsh-comfyui-library-result .dsh-comfyui-button { margin-top: 8px; }
 .dsh-comfyui-library-result { padding: 20px; border-radius: 10px; background: var(--hover); }
 .dsh-comfyui-library-result[data-status="clear"] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, var(--surface)); }
 .dsh-comfyui-library-result[data-status="missing"] { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--surface)); }
@@ -177,13 +167,12 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-field { display: flex; flex-direction: column; gap: 6px; }
 .dsh-comfyui-field > span { color: var(--ink); font-size: 12px; line-height: 16px; font-weight: 500; }
 .dsh-comfyui-input {
-  height: 36px; min-width: 0; padding: 0 10px;
-  border-radius: 8px; border: 1px solid var(--line);
-  background: var(--dsw-alias-bg-base);
+  height: var(--control); min-width: 0; padding: 0 10px;
+  border-radius: var(--radius); border: 1px solid var(--field-border);
+  background: var(--field-background);
   color: var(--ink);
-  font: inherit; font-size: 12px;
+  font: inherit; font-size: var(--body);
 }
-.dsh-comfyui-input:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .dsh-comfyui-check {
   display: flex; align-items: center; gap: 8px; cursor: pointer;
   color: var(--ink2);
@@ -192,7 +181,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-sheet-foot {
   display: flex; align-items: center; flex-wrap: wrap; gap: 16px;
 }
-.dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: auto; height: 36px; padding: 0 14px; border-radius: 8px; }
+.dsh-comfyui-sheet-foot .dsh-comfyui-button { margin-inline-start: auto; }
 .dsh-comfyui-sheet-message, .dsh-comfyui-sheet-hint { margin: 0; overflow-wrap: anywhere; }
 .dsh-comfyui-sheet-hint { font-size: 12px; line-height: 17px; }
 .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; font-size: 13px; line-height: 20px; font-weight: 500; }

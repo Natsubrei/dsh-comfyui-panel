@@ -83,30 +83,7 @@ export const layoutStyles = (DOCK_DEFAULT_WIDTH) => `
   object-fit: cover; border-radius: 5px;
   border: 1px solid var(--line);
 }
-.dsh-comfyui-button {
-  height: 32px; padding: 0 12px; border-radius: var(--r-md, 12px); cursor: pointer;
-  flex: 0 0 auto;
-  border: 0;
-  background: transparent; color: var(--ink2, var(--dsw-alias-label-secondary));
-  font: inherit;
-}
-.dsh-comfyui-button:hover:not(:disabled) {
-  background: var(--hover, var(--dsw-alias-bg-layer-2));
-  color: var(--ink, var(--dsw-alias-label-primary));
-}
-.dsh-comfyui-button:disabled { opacity: .45; cursor: default; }
-.dsh-comfyui-button[data-variant="primary"] {
-  background: var(--primary, var(--dsw-alias-button-primary-fill));
-  color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
-}
-.dsh-comfyui-button[data-variant="primary"]:hover:not(:disabled) {
-  background: var(--primary-hover, var(--dsw-alias-button-primary-hover));
-  color: var(--on-primary, var(--dsw-alias-label-primary-foreground));
-}
-.dsh-comfyui-button:focus-visible {
-  outline: 1px solid var(--dsw-alias-brand-primary);
-  outline-offset: 2px;
-}
+/* Button paint lives in workbench.js so the four variants share one cascade. */
 .dsh-comfyui-stage, .dsh-comfyui-page { grid-area: 2 / 1; min-width: 0; min-height: 0; }
 .dsh-comfyui-stage[inert] { visibility: hidden; }
 .dsh-comfyui-stage {

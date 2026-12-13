@@ -10,7 +10,6 @@ export const conversationStyles = `
 }
 .dsh-comfyui-dock-new {
   flex: 0 0 auto; margin-left: auto;
-  border: 1px solid var(--line); border-radius: 8px;
   font-size: 13px;
 }
 .dsh-comfyui-dock-log {
@@ -308,7 +307,6 @@ export const conversationStyles = `
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   width: 100%; text-align: left; cursor: pointer;
   padding: 7px 8px; border-radius: 8px;
-  border: .5px solid var(--line); background: transparent;
   color: var(--ink); font: inherit;
 }
 .dsh-comfyui-question-option[aria-checked="true"] {
@@ -324,15 +322,12 @@ export const conversationStyles = `
   width: 100%; box-sizing: border-box; margin-top: 8px;
   min-height: 36px; max-height: 96px; resize: vertical;
   padding: 6px 8px; border-radius: 8px;
-  border: .5px solid var(--line); background: var(--dsw-alias-bg-base, transparent);
   color: var(--ink); font: inherit; font-size: 13px;
 }
 .dsh-comfyui-question-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 8px; }
 .dsh-comfyui-question-skip, .dsh-comfyui-question-submit {
   border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer;
 }
-.dsh-comfyui-question-skip { border: .5px solid var(--line); background: transparent; color: var(--ink2); }
-.dsh-comfyui-question-submit { border: 0; background: var(--primary); color: var(--on-primary); }
 .dsh-comfyui-question-skip:disabled, .dsh-comfyui-question-submit:disabled { opacity: .5; cursor: default; }
 .dsh-comfyui-question-fault { margin: 8px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .dsh-comfyui-question-note { margin: 6px 0 0; color: var(--ink3); font-size: 12px; }

@@ -18,7 +18,7 @@ export const mediaStyles = `
 .dsh-comfyui-page .dsh-comfyui-gallery .dsh-comfyui-media-card:is(:focus-within, [data-recent]) {
   border-color: var(--accent); background: var(--active);
 }
-.dsh-comfyui-media-card > .dsh-comfyui-button { width: 100%; margin: 0; font-size: var(--small); justify-content: center; }
+.dsh-comfyui-media-card > .dsh-comfyui-button { width: 100%; margin: 0; justify-content: center; }
 .dsh-comfyui-media-tile { position: relative; min-width: 0; }
 .dsh-comfyui-media-tile[data-size]:is(:hover, :focus-within)::after {
   content: attr(data-size); position: absolute; inset: 7px auto auto 7px; pointer-events: none;

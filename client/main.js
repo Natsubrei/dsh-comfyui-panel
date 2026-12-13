@@ -241,7 +241,7 @@ window.__ModuleLoader__.load({
       assistantNew: 'New session',
       dockStop: 'Stop assistant response', dockStopFailed: 'Could not stop the response. Try again.',
       dockDismiss: 'Dismiss', dockPreview: 'Preview image', dockImageError: 'Image unavailable',
-      dockAttach: 'Attach text, Markdown or JSON · upload images in Inputs', dockRemove: 'Remove attachment', dockAttachmentError: 'Choose a non-empty UTF-8 text, Markdown or JSON file. Upload images in Inputs.',
+      dockRemove: 'Remove attachment', dockAttachmentError: 'Paste a non-empty UTF-8 text, Markdown or JSON file. Upload images in Inputs.',
       dockLimit: 'Message and attachments must fit within 4,000 characters.', dockCommandFile: 'Remove attachments before running a command.',
       dockTool: 'Tool', dockOverrides: 'Temporary changes', dockError: 'Error', dockDetails: 'Details',
       dockEmpty: 'Ask about your workflow or describe a change.', dockSendHint: 'Enter to send · Shift+Enter for a new line',
@@ -494,7 +494,7 @@ window.__ModuleLoader__.load({
       assistantNew: '新建会话',
       dockStop: '停止助手回复', dockStopFailed: '未能停止回复，请重试。',
       dockDismiss: '关闭提示', dockPreview: '预览图片', dockImageError: '图片暂时无法加载',
-      dockAttach: '添加文本、Markdown 或 JSON，图片请到输入页上传', dockRemove: '移除附件', dockAttachmentError: '请选择非空 UTF-8 文本、Markdown 或 JSON 文件。图片请到输入页上传。',
+      dockRemove: '移除附件', dockAttachmentError: '请粘贴非空 UTF-8 文本、Markdown 或 JSON 文件。图片请到输入页上传。',
       dockLimit: '消息与附件合计不能超过 4000 个字符。', dockCommandFile: '执行命令前请移除附件。',
       dockTool: '工具', dockOverrides: '本次运行的临时调整', dockError: '错误', dockDetails: '详情',
       dockEmpty: '可以询问当前工作流，或描述想做的改动。', dockSendHint: 'Enter 发送 · Shift+Enter 换行',
@@ -1107,8 +1107,19 @@ window.__ModuleLoader__.load({
         value && h('button', { type: 'button', title: t('clearFilter'), 'aria-label': t('clearFilter'), onClick: clear }, icon('clear', 15)))
     }
 
-    function libraryButton(label, onClick, disabled = false, primary = false) {
-      return h('button', { type: 'button', className: 'dsh-comfyui-button', disabled, 'data-primary': primary, onClick }, label)
+    /**
+     * @param {string} label
+     * @param {() => void | Promise<void>} onClick
+     * @param {boolean} [disabled]
+     * @param {boolean} [primary]
+     * @param {boolean} [loading] In-flight spinner. Defaults to `disabled`; pass false when disabled is not a request.
+     */
+    function libraryButton(label, onClick, disabled = false, primary = false, loading = undefined) {
+      const busy = loading === undefined ? !!disabled : !!loading
+      return h('button', {
+        type: 'button', className: 'dsh-comfyui-button', disabled, 'data-primary': primary ? 'true' : undefined,
+        'aria-busy': busy ? 'true' : undefined, onClick,
+      }, label)
     }
 
     function FilePicker({ label, images, onFile, busy, primary = true }) {
@@ -1120,8 +1131,8 @@ window.__ModuleLoader__.load({
             event.target.value = ''
             if (file) onFile(file)
           },
-        }), h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-primary': primary,
-          onClick: () => ref.current?.click(), disabled: busy }, icon('upload'), label),
+        }), h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-primary': primary ? 'true' : undefined,
+          onClick: () => ref.current?.click(), disabled: busy, 'aria-busy': busy ? 'true' : undefined }, icon('upload'), label),
       )
     }
 
@@ -1371,12 +1382,12 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsh-comfyui-library-row' },
               h(SearchField, { value: query, onChange: updateQuery, placeholder: t(online ? 'findOnline' : 'findLocal'), t }),
               online ? h('button', { className: 'dsh-comfyui-button', type: 'submit', 'data-primary': true }, icon('search'), t('search'))
-                : h('button', { className: 'dsh-comfyui-button', type: 'button', 'data-check-canvas': true, disabled: busy,
+                : h('button', { className: 'dsh-comfyui-button', type: 'button', 'data-check-canvas': true, disabled: busy, 'aria-busy': busy ? 'true' : undefined,
                   onClick: () => choose(() => [{ name: canvasName || t('title'), workflow: readCanvas() }], true),
                 }, icon('canvas'), t('checkCanvas')),
               h(FilePicker, { label: t('selectFile'), images: false, onFile: pick, busy, primary: false }),
-              !online && h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-primary': true, 'data-save-canvas': true,
-                ref: saveButton, disabled: busy, onClick: startSave }, icon('save'), t('saveCanvas')),
+              !online && h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-primary': 'true', 'data-save-canvas': true,
+                ref: saveButton, disabled: busy, 'aria-busy': busy ? 'true' : undefined, onClick: startSave }, icon('save'), t('saveCanvas')),
             ),
             h('div', { className: 'dsh-comfyui-library-row dsh-comfyui-flow-sort' },
               h('span', { role: 'status', className: 'dsh-comfyui-sheet-hint' }, result && !result.warning && [
@@ -1395,6 +1406,7 @@ window.__ModuleLoader__.load({
               } }, (online ? [['Most Downloaded', 'byDownloads'], ['Highest Rated', 'byRating'], ['Newest', 'byDate']]
                 : [['name', 'flowNameAsc'], ['desc', 'flowNameDesc'], ['folder', 'flowPath']]).map(([value, label]) => h('option', { key: value, value }, t(label)))),
               !online && h('button', { type: 'button', className: 'dsh-comfyui-button', 'aria-label': t('flowRefresh'), title: t('flowRefresh'), disabled: busy,
+                'aria-busy': busy ? 'true' : undefined,
                 onClick: () => { setFilter(''); setSavedName(''); void search() } },
                 h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
                   h('path', { d: 'M20 5v6h-6M20 11a8 8 0 1 0-1.3 5.5' }))),
@@ -1416,6 +1428,7 @@ window.__ModuleLoader__.load({
                 h('div', null, h('strong', { title: item.name }, titleOf(item)),
                   h('span', { className: 'dsh-comfyui-sheet-hint', title: `workflows/${item.name}.json` }, `workflows/${folderOf(item)}`)),
                 h('button', { type: 'button', className: 'dsh-comfyui-button', 'aria-label': `${t('checkFlow')} ${item.name}`, disabled: busy,
+                  'aria-busy': busy ? 'true' : undefined,
                   onClick: () => choose(() => [item]) }, t('checkFlow'), icon('right', 14)),
               )
               const info = [item.author, item.base]
@@ -1429,6 +1442,7 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'dsh-comfyui-sheet-hint' }, `${item.downloads.toLocaleString()} ${t('downloads')}`),
                   h('div', { className: 'dsh-comfyui-library-row' },
                     supported(item) ? h('button', { type: 'button', className: 'dsh-comfyui-button', 'aria-label': `${t('checkFlow')} ${item.name}`, disabled: busy,
+                      'aria-busy': busy ? 'true' : undefined,
                       onClick: () => choose(async signal => (await request({ action: 'download', versionId: item.versionId }, signal)).files.map(file => ({ ...file, versionId: item.versionId })), false, item) }, t('checkFlow'))
                       : h('span', { className: 'dsh-comfyui-sheet-hint' }, t(item.format ? 'tooLarge' : 'sourceOnly')),
                     h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer' }, t('sourcePage'), icon('external', 14)),
@@ -1436,7 +1450,7 @@ window.__ModuleLoader__.load({
                 ),
               )
             }),
-            result?.nextCursor ? libraryButton(t('moreResults'), () => search(true), busy || query.trim() !== result.query) : null,
+            result?.nextCursor ? libraryButton(t('moreResults'), () => search(true), busy || query.trim() !== result.query, false, !!busy) : null,
           ),
         ),
         selection ? h(WorkflowPreview, { t, sessionId, selection, onBack: () => setSelection(null), onOpen, onDraft,
@@ -1566,7 +1580,7 @@ window.__ModuleLoader__.load({
             setQuery(value.slice(0, 120))
             if (!value && !uploading && data?.query) clear()
           } }),
-          h('button', { className: 'dsh-comfyui-button', type: 'submit', disabled: busy, 'data-primary': !images }, icon('search'), t('search')),
+          h('button', { className: 'dsh-comfyui-button', type: 'submit', disabled: busy, 'aria-busy': busy ? 'true' : undefined, 'data-primary': !images ? 'true' : undefined }, icon('search'), t('search')),
           images ? h(FilePicker, { images, busy, label: t('uploadInput'), onFile: upload }) : null,
         ),
         uploading ? h('div', { className: 'dsh-comfyui-media-upload', role: 'status' },
@@ -1816,6 +1830,7 @@ window.__ModuleLoader__.load({
             mediaTile({ name: item.filename, url, kind: item.kind, t, output: true, onPreview: props.onPreview }),
             props.onReuse && /\.(png|jpe?g|webp)$/i.test(item.filename) ? h('button', {
             className: 'dsh-comfyui-button dsh-comfyui-reuse', type: 'button', disabled: props.busy,
+            'aria-busy': props.busy ? 'true' : undefined,
             onClick: () => props.onReuse(item.id),
           }, t('copyInput')) : null)
         })) : (run.status === 'completed' && !run.offset ? h('span', { className: 'dsh-comfyui-sheet-hint' }, t('runNoImages')) : null),
@@ -3053,7 +3068,7 @@ window.__ModuleLoader__.load({
           h('strong', null, t('directories')),
           h('div', { className: 'dsh-comfyui-library-row dsh-comfyui-path-row' },
             pathField('cwd', 'serverDir', 'serverDirHint'),
-            libraryButton(t('serverCheck'), () => { void serviceAction('check') }, serviceBusy || !dir),
+            libraryButton(t('serverCheck'), () => { void serviceAction('check') }, serviceBusy || !dir, false, !!serviceBusy),
           ),
           !dir && settingsDirty && h('div', { role: 'alert', id: 'dsh-comfyui-dir-error', className: 'dsh-comfyui-sheet-message' }, t('serverRequired')),
           checkedPath?.cwd === form.cwd && h('div', { className: 'dsh-comfyui-sheet-saved', role: 'status' },
@@ -4623,7 +4638,7 @@ window.__ModuleLoader__.load({
             }, t('questionSkip'))))
       }),
       locked ? null : h('div', { className: 'dsh-comfyui-question-actions' },
-        h('button', { type: 'submit', className: 'dsh-comfyui-question-submit', 'data-action': 'submit', disabled: busy }, t('questionSubmit'))),
+        h('button', { type: 'submit', className: 'dsh-comfyui-question-submit', 'data-action': 'submit', disabled: busy, 'aria-busy': busy ? 'true' : undefined }, t('questionSubmit'))),
       fault === '' ? null : h('p', { className: 'dsh-comfyui-question-fault', role: 'alert' }, fault))
     }
 
@@ -4729,7 +4744,6 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = useState(carry?.text ?? '')
       const [attachment, setAttachment] = useState(null)
       const [attaching, setAttaching] = useState(false)
-      const fileRef = useRef(null)
       const [stopping, setStopping] = useState(false)
       const [canStop, setCanStop] = useState(false)
       const contentRef = useRef(null)
@@ -5507,11 +5521,6 @@ window.__ModuleLoader__.load({
         open && attachment ? h('div', { className: 'dsh-comfyui-dock-file' }, h('span', null, attachment.name),
           h('button', { type: 'button', 'aria-label': t('dockRemove'), className: 'dsh-comfyui-dock-action', onClick: () => setAttachment(null) }, icon('clear', 14))) : null,
         open ? h('form', { className: 'dsh-comfyui-dock-form', onSubmit: send },
-          h('input', { type: 'file', hidden: true, ref: fileRef, accept: '.txt,.md,.json', onChange: event => {
-            void attach(event.target.files?.[0]); event.target.value = ''
-          } }),
-          h('button', { type: 'button', className: 'dsh-comfyui-dock-attach', 'aria-label': t('dockAttach'), title: t('dockAttach'),
-            disabled: attaching || busy || !!attachment, onClick: () => fileRef.current?.click() }, icon('upload', 16)),
           h('textarea', {
             ref: inputRef,
             title: t('dockSendHint'),
@@ -5520,6 +5529,13 @@ window.__ModuleLoader__.load({
             value: draft,
             placeholder: t('assistantPlaceholder'),
             'aria-label': t('assistantPlaceholder'),
+            onPaste: event => {
+              const pasted = event.clipboardData?.files?.[0]
+                ?? [...(event.clipboardData?.items ?? [])].find(item => item.kind === 'file')?.getAsFile()
+              if (!pasted) return
+              event.preventDefault()
+              void attach(pasted)
+            },
             onChange: event => {
               setDraft(event.target.value)
               setSlashIndex(0)

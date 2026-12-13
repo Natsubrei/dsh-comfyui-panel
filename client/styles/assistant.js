@@ -2,7 +2,7 @@ export const assistantStyles = `
 .dsh-comfyui-dock-head { margin: 0 12px; padding: 10px 0; }
 .dsh-comfyui-dock-head strong { font-size: var(--body); font-weight: 600; }
 .dsh-comfyui-dock-badge { flex: 0 0 auto; max-width: 52%; }
-.dsh-comfyui-dock-head .dsh-comfyui-dock-new { font-size: var(--small); border-color: transparent; color: var(--ink2); }
+.dsh-comfyui-dock-head .dsh-comfyui-dock-new { color: var(--ink2); }
 .dsh-comfyui-dock-log { overscroll-behavior: contain; padding: 14px 12px; }
 .dsh-comfyui-dock-content { display: flex; flex: none; min-width: 0; flex-direction: column; gap: 14px; }
 .dsh-comfyui-dock-empty { text-align: center; margin: 16px 8px; color: var(--ink3); font-size: var(--body); line-height: 1.65; }
@@ -39,14 +39,16 @@ export const assistantStyles = `
 .dsh-comfyui-dock .dsh-comfyui-md-pre, .dsh-comfyui-dock .dsh-comfyui-md-table-wrap { max-width: 100%; max-height: 40vh; overflow: auto; box-sizing: border-box; }
 .dsh-comfyui-dock .dsh-comfyui-md-pre { font-size: var(--small); line-height: 1.6; white-space: pre; tab-size: 2; background: var(--card); }
 .dsh-comfyui-dock .dsh-comfyui-md-inline-code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.dsh-comfyui-dock-chip { font-size: var(--small); background: transparent; border-color: transparent; padding: 2px 5px; }
-.dsh-comfyui-dock-chip::after { content: '⌄'; margin-left: 5px; color: var(--ink3); }
-.dsh-comfyui-dock-form { padding: 6px; border-radius: 12px; background: var(--base); }
-.dsh-comfyui-dock-form:focus-within { border-color: var(--primary); }
-.dsh-comfyui-dock-input { font-size: var(--body); }
-.dsh-comfyui-dock-attach { display: grid; place-items: center; color: var(--ink2); flex: none; background: transparent; border: 0; padding: 6px; cursor: pointer; border-radius: var(--radius); }
-.dsh-comfyui-dock-attach:hover { background: var(--hover); }
-.dsh-comfyui-dock-attach:disabled { opacity: .5; cursor: default; }
+.dsh-comfyui-dock-chip {
+  font-size: var(--small); padding: 2px 8px;
+  border-color: var(--field-border); background: var(--field-background);
+}
+.dsh-comfyui-dock-chip:hover { border-color: var(--field-hover-border); }
+.dsh-comfyui-dock-form { padding: 6px; border-radius: 12px; background: var(--field-background); }
+.dsh-comfyui-desk .dsh-comfyui-dock-form:focus-within { border-color: var(--field-border); }
+.dsh-comfyui-dock-input { font-size: var(--body); border: 0; }
+.dsh-comfyui-desk .dsh-comfyui-dock-input:focus,
+.dsh-comfyui-desk .dsh-comfyui-dock-input:focus-visible { outline: none; box-shadow: none; }
 .dsh-comfyui-dock-file { display: flex; align-items: center; align-self: start; gap: 6px; margin: 0 12px 6px; padding: 4px 8px; border-radius: var(--radius); max-width: calc(100% - 40px); background: var(--active); font-size: var(--small); }
 .dsh-comfyui-dock-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-comfyui-dock-file button { display: inline-flex; }
