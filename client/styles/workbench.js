@@ -176,7 +176,7 @@ export const workbenchStyles = `
   --btn-bg-active: var(--button-destructive-active);
   --btn-bd-hover: var(--button-destructive-border);
 }
-.dsh-comfyui-desk :is(.dsh-comfyui-assistant-toggle, .dsh-comfyui-dock-new, .dsh-comfyui-button[data-media-close]) {
+.dsh-comfyui-desk :is(.dsh-comfyui-assistant-toggle, .dsh-comfyui-dock-new, .dsh-comfyui-dock-close, .dsh-comfyui-notes-close, .dsh-comfyui-button[data-media-close]) {
   --btn-bg: transparent;
   --btn-fg: var(--button-ghost-foreground);
   --btn-bd: transparent;
@@ -203,6 +203,8 @@ export const workbenchStyles = `
   .dsh-comfyui-desk .dsh-comfyui-button[aria-busy="true"]::before { animation: none; opacity: .7; }
 }
 .dsh-comfyui-desk .dsh-comfyui-assistant-toggle,
+.dsh-comfyui-desk .dsh-comfyui-dock-close,
+.dsh-comfyui-desk .dsh-comfyui-notes-close,
 .dsh-comfyui-desk .dsh-comfyui-button[data-media-close] { width: var(--control); padding: 0; }
 .dsh-comfyui-desk :is(
   .dsh-comfyui-page input:not([type="checkbox"]):not([type="file"]):not([type="radio"]),

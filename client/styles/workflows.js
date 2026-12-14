@@ -45,12 +45,37 @@ export const workflowStyles = `
   .dsh-comfyui-author-notes summary { cursor: pointer; }
   .dsh-comfyui-author-notes summary:hover { color: var(--ink); }
   .dsh-comfyui-author-notes p { max-height: 32vh; overflow: auto; white-space: pre-line; user-select: text; }
-  .dsh-comfyui-flow-list .dsh-comfyui-author-notes summary { display: flex; align-items: start; gap: 6px; padding-block: 4px; }
-  .dsh-comfyui-author-notes summary svg { flex: none; margin-top: 2px; }
-  .dsh-comfyui-author-notes[open] summary svg { transform: rotate(180deg); }
-  .dsh-comfyui-author-notes:not([open]) summary span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .dsh-comfyui-author-notes[open] summary span { white-space: pre-line; max-height: 28vh; overflow: auto; overscroll-behavior: contain; }
+  .dsh-comfyui-flow-notes {
+    position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 6px;
+    width: 100%; min-width: 0; padding: 4px 0; border: 0; border-radius: 4px;
+    background: transparent; color: var(--ink2); font: inherit; font-size: var(--small);
+    line-height: 18px; text-align: left; cursor: pointer;
+  }
+  .dsh-comfyui-flow-notes:hover { color: var(--ink); }
+  .dsh-comfyui-flow-notes > span {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .dsh-comfyui-flow-notes svg { flex: none; margin-top: 2px; }
   .dsh-comfyui-flow-list[data-kind=search] article .dsh-comfyui-library-row { padding-top: 6px; gap: 6px; }
+  .dsh-comfyui-notes-dialog {
+    box-sizing: border-box; width: min(92vw, 560px); max-height: 84dvh; margin: auto; padding: 0;
+    border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--surface); color: var(--ink);
+    font: inherit; font-size: var(--body); line-height: var(--leading); overflow: hidden;
+  }
+  .dsh-comfyui-notes-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  .dsh-comfyui-notes-dialog::backdrop { background: rgb(0 0 0 / 52%); }
+  .dsh-comfyui-notes-dialog > header {
+    display: flex; align-items: center; gap: 12px; min-width: 0;
+    padding: 12px 14px; border-bottom: 1px solid var(--line);
+  }
+  .dsh-comfyui-notes-heading { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+  .dsh-comfyui-notes-heading span { color: var(--ink2); font-size: var(--small); }
+  .dsh-comfyui-notes-heading strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dsh-comfyui-notes-body {
+    box-sizing: border-box; min-height: 0; overflow: auto; overscroll-behavior: contain;
+    padding: 16px; white-space: pre-line; overflow-wrap: anywhere; user-select: text; line-height: 21px;
+  }
+  .dsh-comfyui-notes-body:focus-visible { outline: 2px solid var(--control-focus); outline-offset: -2px; }
   .dsh-comfyui-flow-list[data-kind=search] > button { justify-self: center; min-width: 140px; }
   .dsh-comfyui-flow-empty {
     grid-column: 1 / -1; display: grid; justify-items: center; text-align: center;

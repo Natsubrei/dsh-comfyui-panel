@@ -25,8 +25,8 @@ import { Browser, sleep } from './browser.mjs'
 
 /**
  * Read-only browser checks in a disposable desk.
- * Library, models, and inputs are separate pages. The preview's back control
- * returns to the list; nothing here closes a dialog.
+ * Library, models, and inputs are separate pages. Discover is stubbed for its
+ * search request so the author-notes dialog can be checked without the network.
  * @param {Browser} browser
  * @param {() => Promise<void>} [capture]
  */
@@ -86,6 +86,68 @@ export async function checkLibrary(browser, capture) {
     } finally { window.fetch = original }
   })()`, { awaitPromise: true })
   if (!upload) throw new Error('Upload replaced the input list or filled the filter')
+
+  // Discover is otherwise never mounted because its search reaches Civitai.
+  // Answer that one action locally so the cards, notes dialog, and grid height
+  // can be checked without the network.
+  await browser.evaluate(`(() => {
+    window.__panelOriginalFetch = window.fetch
+    const rows = [
+      {
+        versionId: 9001, name: 'Panel check workflows', author: 'Tester', base: 'SDXL',
+        description: 'Panel check long description: ' + 'This sentence fills the card beyond the two-line preview so the dialog carries the rest. '.repeat(5) + 'There is more in the dialog.',
+        downloads: 4321, thumbnail: '', url: 'https://example.invalid/one', format: 'JSON', sizeKB: 4,
+      },
+      {
+        versionId: 9002, name: 'Panel check workflow two', author: 'Tester', base: 'SDXL',
+        description: 'A shorter note for the second card.', downloads: 321,
+        thumbnail: '', url: 'https://example.invalid/two', format: 'JSON', sizeKB: 4,
+      },
+      {
+        versionId: 9003, name: 'Panel check workflow three', author: 'Tester', base: 'SDXL',
+        description: 'Another short note for the third card.', downloads: 12,
+        thumbnail: '', url: 'https://example.invalid/three', format: 'JSON', sizeKB: 4,
+      },
+    ]
+    window.fetch = (url, init) => {
+      if (String(url).startsWith('/api/comfyui/library') && typeof init?.body === 'string') {
+        let body = null
+        try { body = JSON.parse(init.body) } catch {}
+        if (body?.action === 'search') {
+          return Promise.resolve(Response.json({ items: rows, nextCursor: null, query: body.query ?? '' }))
+        }
+      }
+      return window.__panelOriginalFetch(url, init)
+    }
+    return true
+  })()`)
+  await browser.click(navButton('civitai'))
+  await browser.waitFor(`document.querySelector('.dsh-comfyui-flow-notes') !== null`,
+    { label: 'the stubbed Discover results' })
+  const cardHeights = () => browser.evaluate(`[...document.querySelectorAll('.dsh-comfyui-flow-list article')]
+    .map(card => Math.round(card.getBoundingClientRect().height))`)
+  const heightsBefore = await cardHeights()
+  await browser.click('.dsh-comfyui-flow-notes')
+  await browser.waitFor(`document.querySelector('.dsh-comfyui-notes-dialog[open]') !== null`, { label: 'the author notes dialog' })
+  const notes = await browser.evaluate(`(() => {
+    const dialog = document.querySelector('.dsh-comfyui-notes-dialog')
+    return {
+      text: dialog?.innerText ?? '',
+      heights: [...document.querySelectorAll('.dsh-comfyui-flow-list article')]
+        .map(card => Math.round(card.getBoundingClientRect().height)),
+      page: document.querySelector('[data-tool][aria-current]')?.dataset.tool ?? '',
+    }
+  })()`)
+  await browser.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  const notesClosed = await browser.waitFor(`document.querySelector('.dsh-comfyui-notes-dialog') === null
+    && document.activeElement?.classList.contains('dsh-comfyui-flow-notes') === true`, { label: 'Escape to close the notes dialog' }).catch(() => false)
+  await browser.evaluate(`(() => { window.fetch = window.__panelOriginalFetch; delete window.__panelOriginalFetch; return true })()`)
+  const notesOk = notes.page === 'civitai' && notes.text.includes('There is more in the dialog.')
+    && heightsBefore.length === 3 && JSON.stringify(notes.heights) === JSON.stringify(heightsBefore)
+    && notesClosed === true
+  if (!notesOk) throw new Error('Discover notes dialog changed card heights or did not restore focus')
+
   await browser.click(navButton('canvas'))
   if (before !== await count()) throw new Error('Library preview changed the graph')
 }
@@ -1314,6 +1376,46 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   await openPage('server')
   const widePage = await readPages()
   const viewport = { width: browser.width, height: browser.height }
+  await browser.viewport(800, viewport.height)
+  await browser.waitFor(`document.querySelector('.dsh-comfyui-desk[data-compact] .dsh-comfyui-dock[hidden]') !== null`,
+    { label: 'the folded Assistant at a medium width' })
+  const medium = await readPages()
+  const mediumFills = await browser.evaluate(`(() => {
+    const desk = document.querySelector('.dsh-comfyui-desk')?.getBoundingClientRect()
+    const panel = document.querySelector('.dsh-comfyui-panel')?.getBoundingClientRect()
+    return desk && panel ? { desk: desk.width, panel: panel.width } : null
+  })()`)
+  record('a medium workbench folds the Assistant so the page keeps its width',
+    pageOpen(medium, 'server') && medium?.compact === true && medium?.dockHidden === true
+      && mediumFills !== null && mediumFills.panel >= mediumFills.desk - 1,
+    mediumFills === null ? 'no panel' : `panel ${mediumFills.panel}px of ${mediumFills.desk}px`)
+  await browser.click(assistantToggle)
+  await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-input') !== null`, { label: 'the compact Assistant at medium width' })
+  const mediumOpen = await readPages()
+  const mediumScrim = await browser.evaluate(`(() => {
+    const scrim = document.querySelector('.dsh-comfyui-scrim')
+    const dock = document.querySelector('.dsh-comfyui-dock:not([hidden])')
+    const panel = document.querySelector('.dsh-comfyui-panel')
+    if (!scrim || !dock || !panel) return null
+    const s = scrim.getBoundingClientRect()
+    const p = panel.getBoundingClientRect()
+    const d = dock.getBoundingClientRect()
+    return {
+      covers: Math.abs(s.width - p.width) <= 1 && Math.abs(s.height - p.height) <= 1,
+      scrimmed: getComputedStyle(scrim).backgroundColor !== 'rgba(0, 0, 0, 0)',
+      drawerNarrower: d.width > 0 && d.width < p.width - 1,
+    }
+  })()`)
+  record('the compact Assistant dims the covered page',
+    pageOpen(mediumOpen, 'server') && mediumOpen?.dockHidden === false
+      && mediumScrim?.covers === true && mediumScrim?.scrimmed === true && mediumScrim?.drawerNarrower === true)
+  await browser.click('.dsh-comfyui-dock-close')
+  await browser.waitFor(`document.querySelector('.dsh-comfyui-desk[data-compact] .dsh-comfyui-dock[hidden]') !== null`,
+    { label: 'the compact Assistant close button' })
+  const closeReturned = await browser.waitFor(`document.activeElement?.matches('${assistantToggle}') === true`,
+    { label: 'focus to return to the Assistant toggle' }).catch(() => false)
+  record('the compact Assistant closes from its own button and restores focus', closeReturned === true)
+  await browser.evaluate(`document.querySelector(${JSON.stringify(navButton('server'))})?.focus()`)
   await browser.viewport(440, viewport.height)
   try {
     await browser.waitFor(`document.querySelector('.dsh-comfyui-desk[data-compact] .dsh-comfyui-dock[hidden]') !== null`,
@@ -1358,6 +1460,14 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
         && compactClosed !== null && compactOpen?.reachable === true && compactOpen.expanded === 'true'
         && Math.abs(compactClosed.x - compactOpen.x) <= 1 && Math.abs(compactClosed.y - compactOpen.y) <= 1,
       pageDetail(floated))
+    const phoneDock = await browser.evaluate(`(() => {
+      const desk = document.querySelector('.dsh-comfyui-desk')?.getBoundingClientRect()
+      const dock = document.querySelector('.dsh-comfyui-dock:not([hidden])')?.getBoundingClientRect()
+      return desk && dock ? { desk: Math.round(desk.width), dock: Math.round(dock.width), left: Math.abs(desk.left - dock.left) } : null
+    })()`)
+    record('a phone-width Assistant fills the workbench instead of leaving a sliver',
+      phoneDock !== null && Math.abs(phoneDock.dock - phoneDock.desk) <= 1 && phoneDock.left <= 1,
+      phoneDock === null ? 'no dock' : `${phoneDock.dock}px of ${phoneDock.desk}px`)
     const libraryHit = await browser.evaluate(`(() => {
       const button = document.querySelector(${JSON.stringify(navButton('library'))})
       if (button === null) return false

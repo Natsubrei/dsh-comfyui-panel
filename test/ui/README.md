@@ -13,7 +13,7 @@ Use the full `dsh web:` launch address, or pass the signed browser cookie as `na
 
 | Layer | Checks |
 | --- | --- |
-| Page | Sidebar entry, composer layout, pointer and keyboard resizing, collapse and width restoration, model and permission labels, page navigation, Settings, and keyboard focus. |
+| Page | Sidebar entry, composer layout, pointer and keyboard resizing, collapse and width restoration, medium-width folding, compact drawer width and backdrop, model and permission labels, page navigation, Settings, and keyboard focus. A stubbed Discover result checks that the full notes open in a dialog, card heights stay fixed, and Escape restores focus. |
 | Editor | Editor startup, accepted sync, socket id, graph counts, tabs, iframe continuity across pages, viewport changes, widget revision, initial framing, and synthetic execution events reaching the toolbar. |
 | Desk | Current session id, transcript, and New switching to a different session with a blank canvas in the same editor. The check keeps references to every previous tab. |
 

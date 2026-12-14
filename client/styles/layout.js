@@ -54,6 +54,15 @@ export const layoutStyles = (DOCK_DEFAULT_WIDTH) => `
   width: min(${DOCK_DEFAULT_WIDTH}px, 100%);
   border-inline-start: 1px solid var(--line); box-shadow: var(--dsw-elevation-soft);
 }
+@container (max-width: 480px) {
+  .dsh-comfyui-desk[data-compact] > .dsh-comfyui-dock {
+    width: 100%; border-inline-start: 0; box-shadow: none;
+  }
+}
+.dsh-comfyui-scrim {
+  grid-area: 2 / 1; z-index: 5; min-width: 0; min-height: 0;
+  background: rgb(0 0 0 / 34%);
+}
 .dsh-comfyui-panel {
   grid-area: 2 / 1;
   display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0;
@@ -117,7 +126,7 @@ export const layoutStyles = (DOCK_DEFAULT_WIDTH) => `
   display: flex; flex-direction: column; align-items: center; gap: 8px;
   width: min(420px, 100%); max-height: 100%; overflow: auto;
   padding: 20px 16px;
-  border: 0;
+  border: 1px solid var(--line); border-radius: var(--r-lg);
   background: var(--surface);
   text-align: center;
 }

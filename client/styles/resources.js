@@ -186,4 +186,16 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-sheet-hint { font-size: 12px; line-height: 17px; }
 .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; font-size: 13px; line-height: 20px; font-weight: 500; }
 .dsh-comfyui-sheet-hint { color: var(--ink2); }
+.dsh-comfyui-state-banner {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+  padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--error) 28%, var(--line));
+  border-radius: var(--r-md); background: color-mix(in srgb, var(--error) 6%, var(--surface));
+}
+.dsh-comfyui-state-text {
+  flex: 1 1 220px; min-width: 0; color: color-mix(in srgb, var(--error) 76%, var(--ink));
+  font-size: var(--body); line-height: 20px; font-weight: 500; overflow-wrap: anywhere;
+}
+.dsh-comfyui-state-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto;
+}
 `

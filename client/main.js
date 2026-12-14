@@ -76,7 +76,9 @@ window.__ModuleLoader__.load({
     const DOCK_MIN_WIDTH = 280
     const DOCK_MAX_WIDTH = 720
     const CANVAS_MIN_WIDTH = 320
-    const DESK_SPLIT_MIN_WIDTH = CANVAS_MIN_WIDTH + DOCK_MIN_WIDTH + DOCK_HANDLE_WIDTH
+    // Below this width the default two-pane plan leaves ComfyUI's own toolbar
+    // clipped. Fold the Assistant over the page until the canvas has room.
+    const DESK_SPLIT_MIN_WIDTH = 900
     const DOCK_KEY_STEP = 16
 
     const en = {
@@ -122,7 +124,7 @@ window.__ModuleLoader__.load({
       imageFormat: 'Choose a PNG, JPEG or WebP image.',
       mediaPreview: 'Preview', mediaClose: 'Close preview', mediaFailed: 'Preview unavailable', mediaVideo: 'Video', mediaFile: 'File',
       mediaUploading: 'Uploading image…', mediaDetails: 'Run details', mediaSource: 'Run', mediaInstalled: 'Installed',
-      mediaUnavailable: 'Cannot read the model list.', mediaActual: 'Actual size', mediaFit: 'Fit to window',
+      mediaActual: 'Actual size', mediaFit: 'Fit to window',
       emptyModels: 'No models installed in this category.', emptyModelsPath: 'Expected under models/{{folder}} on the connected ComfyUI.',
       emptyLocal: 'No files in workflows/ yet. Save the current canvas or import a workflow.',
       saveCanvas: 'Save current canvas', clearFilter: 'Clear filter', uploaded: 'Uploaded', uploadKept: 'Existing image kept', uploadCopy: 'Saved as a copy', showInput: 'Show upload',
@@ -295,6 +297,7 @@ window.__ModuleLoader__.load({
       confirmFullBody: 'Full access lets the agent do more without asking, including sensitive actions, file changes, and commands. Use it only when you trust this task.',
       confirmFullEnable: 'Enable Full access',
       confirmCancel: 'Cancel',
+      close: 'Close',
       optionFailed: 'Could not change it',
       optionsFailed: 'The choices could not be read',
       optionsEmpty: 'Nothing to choose here',
@@ -377,7 +380,7 @@ window.__ModuleLoader__.load({
       imageFormat: '请选择 PNG、JPEG 或 WebP 图片。',
       mediaPreview: '预览', mediaClose: '关闭预览', mediaFailed: '无法预览', mediaVideo: '视频', mediaFile: '文件',
       mediaUploading: '正在上传图片…', mediaDetails: '运行详情', mediaSource: '来源任务', mediaInstalled: '已安装',
-      mediaUnavailable: '无法读取模型列表。', mediaActual: '原始尺寸', mediaFit: '适应窗口',
+      mediaActual: '原始尺寸', mediaFit: '适应窗口',
       emptyModels: '此分类下还没有安装模型。', emptyModelsPath: '可在已连接的 ComfyUI 的 models/{{folder}} 下查看。',
       emptyLocal: 'workflows/ 目录里还没有文件。可以保存当前画布，或导入工作流。',
       saveCanvas: '保存当前画布', clearFilter: '清除筛选', uploaded: '已上传', uploadKept: '未重复保存，沿用已有图片', uploadCopy: '已另存为副本', showInput: '查看新图',
@@ -548,6 +551,7 @@ window.__ModuleLoader__.load({
       confirmFullBody: '启用完全权限后，智能体将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任当前任务时使用。',
       confirmFullEnable: '启用完全权限',
       confirmCancel: '取消',
+      close: '关闭',
       optionFailed: '切换失败',
       optionsFailed: '读不到可选项',
       optionsEmpty: '没有可选项',
@@ -1122,6 +1126,33 @@ window.__ModuleLoader__.load({
       }, label)
     }
 
+    /**
+     * One compact row for a page that could not load, so recovery actions stay
+     * beside the message instead of stretching across the page.
+     * @param {string} message - the failure text.
+     * @param {any[]} actions - buttons, in display order.
+     * @returns {any} the banner.
+     */
+    function libraryStateBanner(message, actions = []) {
+      return h('div', { className: 'dsh-comfyui-state-banner', role: 'alert' },
+        h('span', { className: 'dsh-comfyui-state-text' }, message),
+        actions.length > 0 ? h('div', { className: 'dsh-comfyui-state-actions' }, ...actions) : null,
+      )
+    }
+
+    /**
+     * @param {{ disabled?: boolean, title?: string, onClick: () => void } | null | undefined} start - a stopped server's start control, when it can run.
+     * @param {(key: string) => string} t - locale.
+     * @returns {any} the button, or null.
+     */
+    function libraryStartButton(start, t) {
+      if (start === null || start === undefined) return null
+      return h('button', {
+        type: 'button', className: 'dsh-comfyui-button', 'data-action': 'start',
+        disabled: start.disabled === true, title: start.title, onClick: start.onClick,
+      }, icon('start', 15), t('serverStart'))
+    }
+
     function FilePicker({ label, images, onFile, busy, primary = true }) {
       const ref = useRef(null)
       return h(React.Fragment, null,
@@ -1242,7 +1273,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function WorkflowBrowser({ t, sessionId, online, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
+    function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
       const { run, busy, feedback, error, setError } = useLibraryTask(t)
       const invalid = error === t('duplicateWorkflow') || error === t('invalidName')
       // Retain public search results when comparing a workflow with installed models.
@@ -1252,6 +1283,7 @@ window.__ModuleLoader__.load({
       const [filter, setFilter] = useState(previous?.filter ?? '')
       const [result, setResult] = useState(previous?.result ?? null)
       const [selection, setSelection] = useState(null)
+      const [notes, setNotes] = useState(null)
       const [saveTarget, setSaveTarget] = useState(null)
       const [savedName, setSavedName] = useState('')
       useLayoutEffect(() => {
@@ -1362,6 +1394,16 @@ window.__ModuleLoader__.load({
         /Civitai HTTP 40[13]/.test(error) || (!result && error === t('loginDownload')) ? t('flowAccess')
           : /Civitai HTTP 429/.test(error) ? t('flowSlow')
             : error === t('offlineLibrary') || /Civitai HTTP 5|Invalid Civitai (response|results)/.test(error) ? t('flowOffline') : '')
+      const loadError = !result && error ? (onlineError || error) : ''
+      const loadBanner = loadError || (!online && result?.warning ? t('localWarning') : '')
+      const wasReady = useRef(serverReady)
+      useEffect(() => {
+        const was = wasReady.current
+        wasReady.current = serverReady
+        // Starting ComfyUI from the banner should reveal the list, not leave
+        // the error until the user presses Retry a second time.
+        if (!online && serverReady && !was && loadBanner && !busy) void search()
+      }, [serverReady])
       const pick = file => {
         if (file.size > 12_000_000) return setError(t('fileLimit'))
         choose(async signal => (await request({ action: 'file' }, signal, file)).files)
@@ -1412,10 +1454,13 @@ window.__ModuleLoader__.load({
                   h('path', { d: 'M20 5v6h-6M20 11a8 8 0 1 0-1.3 5.5' }))),
             ),
           ),
-          saveTarget && invalid ? null : onlineError ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'alert' }, onlineError) : feedback,
+          saveTarget && invalid ? null
+            : loadBanner && !busy ? libraryStateBanner(loadBanner, [
+              libraryButton(t('retry'), () => search()),
+              !online ? libraryStartButton(start, t) : null,
+            ].filter(Boolean))
+              : feedback,
           savedName && h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, `${t('savedWorkflow')} · workflows/${savedName}.json`),
-          result?.warning ? h('p', { className: 'dsh-comfyui-sheet-hint' }, t('localWarning')) : null,
-          (!result || result.warning) && !busy ? libraryButton(t('retry'), () => search()) : null,
           h('div', { ref: list, className: 'dsh-comfyui-library-list dsh-comfyui-flow-list', 'aria-busy': busy, 'data-kind': online ? 'search' : 'local', inert: saveTarget ? 'inert' : undefined },
             result && !result.warning && !rows.length && !busy ? h('div', { className: 'dsh-comfyui-flow-empty' },
               icon(items.length || online ? 'search' : 'library', 28),
@@ -1437,8 +1482,10 @@ window.__ModuleLoader__.load({
                   item.thumbnail ? h('img', { src: item.thumbnail, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', crossOrigin: 'anonymous', onError: e => { e.target.hidden = true } }) : null),
                 h('div', null, h('strong', { title: item.name }, item.name),
                   h('span', { className: 'dsh-comfyui-sheet-hint dsh-comfyui-flow-meta', title: info.filter(Boolean).join(' · ') }, info.filter(Boolean).join(' · ')),
-                  item.description && h('details', { className: 'dsh-comfyui-author-notes' },
-                    h('summary', { title: t('authorNotes') }, h('span', { dir: 'auto' }, item.description), icon('down', 14))),
+                  item.description && h('button', {
+                    type: 'button', className: 'dsh-comfyui-flow-notes', title: t('authorNotes'),
+                    'aria-haspopup': 'dialog', onClick: () => setNotes(item),
+                  }, h('span', { dir: 'auto' }, item.description), icon('right', 14)),
                   h('span', { className: 'dsh-comfyui-sheet-hint' }, `${item.downloads.toLocaleString()} ${t('downloads')}`),
                   h('div', { className: 'dsh-comfyui-library-row' },
                     supported(item) ? h('button', { type: 'button', className: 'dsh-comfyui-button', 'aria-label': `${t('checkFlow')} ${item.name}`, disabled: busy,
@@ -1456,6 +1503,46 @@ window.__ModuleLoader__.load({
         selection ? h(WorkflowPreview, { t, sessionId, selection, onBack: () => setSelection(null), onOpen, onDraft,
           onSaved: afterSave,
         }) : null,
+        notes !== null && selection === null ? h(AuthorNotesDialog, {
+          item: notes, onClose: () => setNotes(null), t,
+        }) : null,
+      )
+    }
+
+    /**
+     * The full author description in a modal, so opening it does not stretch
+     * one card and the rest of its Discover row.
+     * @param {{ item: { name: string, description: string }, onClose: () => void, t: (key: string) => string }} props - the result and close action.
+     * @returns {any} the dialog.
+     */
+    function AuthorNotesDialog({ item, onClose, t }) {
+      const ref = useRef(null)
+      useLayoutEffect(() => {
+        const dialog = ref.current
+        const trigger = document.activeElement
+        dialog.showModal()
+        dialog.querySelector('[data-notes-close]')?.focus({ preventScroll: true })
+        return () => {
+          dialog.close()
+          if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true })
+        }
+      }, [])
+      return h('dialog', {
+        ref, className: 'dsh-comfyui-notes-dialog', 'aria-label': `${t('authorNotes')} · ${item.name}`,
+        onCancel: event => { event.preventDefault(); onClose() },
+        onKeyDown: event => { if (event.key === 'Escape') event.stopPropagation() },
+        onClick: event => { if (event.target === event.currentTarget) onClose() },
+      },
+        h('header', null,
+          h('div', { className: 'dsh-comfyui-notes-heading' },
+            h('span', null, t('authorNotes')),
+            h('strong', { title: item.name }, item.name)),
+          h('button', {
+            type: 'button', className: 'dsh-comfyui-button dsh-comfyui-notes-close',
+            'data-notes-close': '', 'aria-label': t('close'), title: t('close'), onClick: onClose,
+          }, icon('clear', 16)),
+        ),
+        h('div', { className: 'dsh-comfyui-notes-body', dir: 'auto', tabIndex: 0 }, item.description),
       )
     }
 
@@ -1522,8 +1609,8 @@ window.__ModuleLoader__.load({
         output && image && onPreview ? h('button', { ...preview, className: 'dsh-comfyui-media-zoom' }, icon('search')) : null)
     }
 
-    function ResourceBrowser({ t, sessionId, images, addImage, onDraft }) {
-      const { run, busy, feedback, setError } = useLibraryTask(t)
+    function ResourceBrowser({ t, sessionId, images, start, serverReady, addImage, onDraft }) {
+      const { run, busy, feedback, error, setError } = useLibraryTask(t)
       const [query, setQuery] = useState('')
       const [folder, setFolder] = useState(undefined)
       const [categories, setCategories] = useState(null)
@@ -1554,6 +1641,13 @@ window.__ModuleLoader__.load({
       const clear = () => { setQuery(''); void search(folder, false, '', !!uploaded) }
       const pinned = data ? uploads.filter(name => name.toLowerCase().includes(data.query.trim().toLowerCase())) : []
       const rows = pinned.length ? [...new Set([...pinned, ...data.items])] : data?.items
+      const initialError = !data && error && !busy ? error : ''
+      const wasReady = useRef(serverReady)
+      useEffect(() => {
+        const was = wasReady.current
+        wasReady.current = serverReady
+        if (serverReady && !was && initialError && !busy) void search()
+      }, [serverReady])
       const upload = file => {
         setNotice('')
         if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return setError(t('imageFormat'))
@@ -1584,13 +1678,16 @@ window.__ModuleLoader__.load({
           images ? h(FilePicker, { images, busy, label: t('uploadInput'), onFile: upload }) : null,
         ),
         uploading ? h('div', { className: 'dsh-comfyui-media-upload', role: 'status' },
-          h('progress', { 'aria-label': t('mediaUploading') }), h('span', null, `${t('mediaUploading')} ${uploading}`)) : feedback,
+          h('progress', { 'aria-label': t('mediaUploading') }), h('span', null, `${t('mediaUploading')} ${uploading}`))
+          : initialError ? libraryStateBanner(initialError, [
+            libraryButton(t('retry'), () => search()),
+            libraryStartButton(start, t),
+          ].filter(Boolean))
+            : feedback,
         notice ? h('div', { role: 'status', className: 'dsh-comfyui-library-row' },
           h('span', { className: 'dsh-comfyui-sheet-saved' }, notice),
           data && uploaded && !pinned.includes(uploaded) ? h(React.Fragment, null,
             h('span', { className: 'dsh-comfyui-sheet-hint' }, t('hiddenInput')), libraryButton(t('showInput'), clear, busy)) : null) : null,
-        !busy && !data && feedback ? h('div', { className: 'dsh-comfyui-library-row' },
-          !images && h('span', null, t('mediaUnavailable')), libraryButton(t('retry'), () => search())) : null,
         data && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' },
           data.query.trim() ? t('noMatches')
             : images ? t('emptyInputs')
@@ -1630,7 +1727,7 @@ window.__ModuleLoader__.load({
         h('div', null, h('h2', null, title), subtitle ? h('p', null, subtitle) : null), actions)
     }
 
-    function LibraryPage({ page, t, sessionId, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
+    function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
       const [title, hint] = {
         inputs: ['inputTitle', 'inputHint'], models: ['modelTitle', 'modelHint'],
         civitai: ['findFlows', 'discoverIntro'], library: ['myFlows', 'localFolder'],
@@ -1640,8 +1737,8 @@ window.__ModuleLoader__.load({
       }, icon('civitai'), t('exploreCivitai')) : null)
       return h('section', { className: 'dsh-comfyui-page dsh-comfyui-library', 'aria-label': t(title) },
         ['inputs', 'models'].includes(page)
-          ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === 'inputs', addImage, onDraft }))
-          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading, previewRef }),
+          ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === 'inputs', start, serverReady, addImage, onDraft }))
+          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading, previewRef }),
       )
     }
 
@@ -2997,6 +3094,11 @@ window.__ModuleLoader__.load({
         if (serviceReadError || serviceNote?.launch) stage.hint = serviceReadError ? t('serverReadError') : failure
         else if (needsSave && !stage.needDir) stage.hint = t('serverPick')
       }
+      const startAction = plan.actions.find(action => action.action === 'start')
+      const libraryStart = stage.stage === 'stopped' && stage.canStart && startAction !== undefined
+        ? { disabled: startAction.disabled, title: startAction.title, onClick: () => { void serviceAction('start') } }
+        : null
+      const serverReady = service?.health === true
       const mode = service?.remote ? 'serverRemote' : service?.configured ? 'serverProfile'
         : service?.attached ? 'serverAttached' : plan.healthy && !plan.owned ? 'barExternal' : 'serverPanel'
       const cpuAdvice = cpuModeFix(service, t, 'serverCpuModeFixHere')
@@ -3155,7 +3257,7 @@ window.__ModuleLoader__.load({
           settingsPage,
           page === 'latest-run' ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate('canvas') }) : null,
           ['library', 'civitai', 'inputs', 'models'].includes(page) ? h(LibraryPage, {
-            key: page, page, sessionId, t, canvasName: stats.name, discovery, onDraft, previewRef,
+            key: page, page, sessionId, t, start: libraryStart, serverReady, canvasName: stats.name, discovery, onDraft, previewRef,
             onDiscover: () => navigate('civitai'),
             readCanvas: () => {
               const app = readApp()
@@ -4733,10 +4835,10 @@ window.__ModuleLoader__.load({
 
     /**
      * The session's composer. A line is admitted to the desk session, not answered here.
-     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, panelDirtyRef: { current: (() => boolean) | null }, panelSessionRef: { current: { prepareNew?: () => Promise<true | false | null>, abortNew?: () => Promise<void> } | null } | null, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void }} props - the dock's session and layout controls.
+     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, panelDirtyRef: { current: (() => boolean) | null }, panelSessionRef: { current: { prepareNew?: () => Promise<true | false | null>, abortNew?: () => Promise<void> } | null } | null, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void }} props - the dock's session and layout controls.
      * @returns {any} the column.
      */
-    function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, draftRef, panelDirtyRef, panelSessionRef, followRef }) {
+    function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, panelSessionRef, followRef }) {
       /** @type {[DockView, (view: DockView) => void]} */
       const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
       /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
@@ -5450,6 +5552,13 @@ window.__ModuleLoader__.load({
             disabled: busy || sessionId === null,
             onClick: startNew,
           }, t('assistantNew')),
+          floating && h('button', {
+            type: 'button',
+            className: 'dsh-comfyui-button dsh-comfyui-dock-close',
+            'aria-label': t('close'),
+            title: t('close'),
+            onClick: onClose,
+          }, icon('clear', 16)),
         ),
         open ? h('div', { className: 'dsh-comfyui-dock-log', ref: logRef, onScroll, tabIndex: 0, 'aria-label': t('assistant') },
           h('div', { ref: contentRef, className: 'dsh-comfyui-dock-content' },
@@ -5677,6 +5786,14 @@ window.__ModuleLoader__.load({
         if (compact) setCompactOpen(value => !value)
         else setWideOpen(value => !value)
       }
+      function closeCompactAssistant() {
+        setCompactOpen(false)
+        // Restore focus after React removes inert from the underlying page.
+        requestAnimationFrame(() => {
+          const target = opener.current?.isConnected ? opener.current : deskRef.current?.querySelector('.dsh-comfyui-assistant-toggle')
+          target?.focus({ preventScroll: true })
+        })
+      }
       /** @param {PointerEvent} event */
       function finishPointerResize(event) {
         if (drag.current?.id === event.pointerId) endResize()
@@ -5719,12 +5836,7 @@ window.__ModuleLoader__.load({
           if (!compact || !open || event.key !== 'Escape' || event.defaultPrevented || isComposingKey(event.nativeEvent)) return
           event.preventDefault()
           event.stopPropagation()
-          setCompactOpen(false)
-          // Restore focus after React removes inert from the underlying page.
-          requestAnimationFrame(() => {
-            const target = opener.current?.isConnected ? opener.current : deskRef.current?.querySelector('.dsh-comfyui-assistant-toggle')
-            target?.focus({ preventScroll: true })
-          })
+          closeCompactAssistant()
         },
         'data-compact': compact ? '' : undefined,
         'data-split': split ? '' : undefined,
@@ -5741,6 +5853,11 @@ window.__ModuleLoader__.load({
               draftRef.current?.(text)
             },
           }),
+        compact && open ? h('div', {
+          className: 'dsh-comfyui-scrim',
+          'aria-hidden': 'true',
+          onClick: closeCompactAssistant,
+        }) : null,
         split ? h('div', {
           className: 'dsh-comfyui-dock-resize',
           role: 'separator',
@@ -5768,6 +5885,7 @@ window.__ModuleLoader__.load({
           width: split ? width : undefined,
           carry,
           onSession,
+          onClose: closeCompactAssistant,
         }),
       )
     }

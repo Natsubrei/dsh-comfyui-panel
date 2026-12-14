@@ -1825,6 +1825,15 @@
   width: min(${DOCK_DEFAULT_WIDTH}px, 100%);
   border-inline-start: 1px solid var(--line); box-shadow: var(--dsw-elevation-soft);
 }
+@container (max-width: 480px) {
+  .dsh-comfyui-desk[data-compact] > .dsh-comfyui-dock {
+    width: 100%; border-inline-start: 0; box-shadow: none;
+  }
+}
+.dsh-comfyui-scrim {
+  grid-area: 2 / 1; z-index: 5; min-width: 0; min-height: 0;
+  background: rgb(0 0 0 / 34%);
+}
 .dsh-comfyui-panel {
   grid-area: 2 / 1;
   display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0;
@@ -1888,7 +1897,7 @@
   display: flex; flex-direction: column; align-items: center; gap: 8px;
   width: min(420px, 100%); max-height: 100%; overflow: auto;
   padding: 20px 16px;
-  border: 0;
+  border: 1px solid var(--line); border-radius: var(--r-lg);
   background: var(--surface);
   text-align: center;
 }
@@ -2138,6 +2147,18 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-sheet-hint { font-size: 12px; line-height: 17px; }
 .dsh-comfyui-sheet-message { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; font-size: 13px; line-height: 20px; font-weight: 500; }
 .dsh-comfyui-sheet-hint { color: var(--ink2); }
+.dsh-comfyui-state-banner {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+  padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--error) 28%, var(--line));
+  border-radius: var(--r-md); background: color-mix(in srgb, var(--error) 6%, var(--surface));
+}
+.dsh-comfyui-state-text {
+  flex: 1 1 220px; min-width: 0; color: color-mix(in srgb, var(--error) 76%, var(--ink));
+  font-size: var(--body); line-height: 20px; font-weight: 500; overflow-wrap: anywhere;
+}
+.dsh-comfyui-state-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto;
+}
 `;
 
   // client/styles/conversation.js
@@ -2654,7 +2675,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   --btn-bg-active: var(--button-destructive-active);
   --btn-bd-hover: var(--button-destructive-border);
 }
-.dsh-comfyui-desk :is(.dsh-comfyui-assistant-toggle, .dsh-comfyui-dock-new, .dsh-comfyui-button[data-media-close]) {
+.dsh-comfyui-desk :is(.dsh-comfyui-assistant-toggle, .dsh-comfyui-dock-new, .dsh-comfyui-dock-close, .dsh-comfyui-notes-close, .dsh-comfyui-button[data-media-close]) {
   --btn-bg: transparent;
   --btn-fg: var(--button-ghost-foreground);
   --btn-bd: transparent;
@@ -2681,6 +2702,8 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   .dsh-comfyui-desk .dsh-comfyui-button[aria-busy="true"]::before { animation: none; opacity: .7; }
 }
 .dsh-comfyui-desk .dsh-comfyui-assistant-toggle,
+.dsh-comfyui-desk .dsh-comfyui-dock-close,
+.dsh-comfyui-desk .dsh-comfyui-notes-close,
 .dsh-comfyui-desk .dsh-comfyui-button[data-media-close] { width: var(--control); padding: 0; }
 .dsh-comfyui-desk :is(
   .dsh-comfyui-page input:not([type="checkbox"]):not([type="file"]):not([type="radio"]),
@@ -2882,12 +2905,37 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   .dsh-comfyui-author-notes summary { cursor: pointer; }
   .dsh-comfyui-author-notes summary:hover { color: var(--ink); }
   .dsh-comfyui-author-notes p { max-height: 32vh; overflow: auto; white-space: pre-line; user-select: text; }
-  .dsh-comfyui-flow-list .dsh-comfyui-author-notes summary { display: flex; align-items: start; gap: 6px; padding-block: 4px; }
-  .dsh-comfyui-author-notes summary svg { flex: none; margin-top: 2px; }
-  .dsh-comfyui-author-notes[open] summary svg { transform: rotate(180deg); }
-  .dsh-comfyui-author-notes:not([open]) summary span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .dsh-comfyui-author-notes[open] summary span { white-space: pre-line; max-height: 28vh; overflow: auto; overscroll-behavior: contain; }
+  .dsh-comfyui-flow-notes {
+    position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 6px;
+    width: 100%; min-width: 0; padding: 4px 0; border: 0; border-radius: 4px;
+    background: transparent; color: var(--ink2); font: inherit; font-size: var(--small);
+    line-height: 18px; text-align: left; cursor: pointer;
+  }
+  .dsh-comfyui-flow-notes:hover { color: var(--ink); }
+  .dsh-comfyui-flow-notes > span {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .dsh-comfyui-flow-notes svg { flex: none; margin-top: 2px; }
   .dsh-comfyui-flow-list[data-kind=search] article .dsh-comfyui-library-row { padding-top: 6px; gap: 6px; }
+  .dsh-comfyui-notes-dialog {
+    box-sizing: border-box; width: min(92vw, 560px); max-height: 84dvh; margin: auto; padding: 0;
+    border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--surface); color: var(--ink);
+    font: inherit; font-size: var(--body); line-height: var(--leading); overflow: hidden;
+  }
+  .dsh-comfyui-notes-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  .dsh-comfyui-notes-dialog::backdrop { background: rgb(0 0 0 / 52%); }
+  .dsh-comfyui-notes-dialog > header {
+    display: flex; align-items: center; gap: 12px; min-width: 0;
+    padding: 12px 14px; border-bottom: 1px solid var(--line);
+  }
+  .dsh-comfyui-notes-heading { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+  .dsh-comfyui-notes-heading span { color: var(--ink2); font-size: var(--small); }
+  .dsh-comfyui-notes-heading strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dsh-comfyui-notes-body {
+    box-sizing: border-box; min-height: 0; overflow: auto; overscroll-behavior: contain;
+    padding: 16px; white-space: pre-line; overflow-wrap: anywhere; user-select: text; line-height: 21px;
+  }
+  .dsh-comfyui-notes-body:focus-visible { outline: 2px solid var(--control-focus); outline-offset: -2px; }
   .dsh-comfyui-flow-list[data-kind=search] > button { justify-self: center; min-width: 140px; }
   .dsh-comfyui-flow-empty {
     grid-column: 1 / -1; display: grid; justify-items: center; text-align: center;
@@ -3013,7 +3061,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
       const DOCK_MIN_WIDTH = 280;
       const DOCK_MAX_WIDTH = 720;
       const CANVAS_MIN_WIDTH = 320;
-      const DESK_SPLIT_MIN_WIDTH = CANVAS_MIN_WIDTH + DOCK_MIN_WIDTH + DOCK_HANDLE_WIDTH;
+      const DESK_SPLIT_MIN_WIDTH = 900;
       const DOCK_KEY_STEP = 16;
       const en = {
         askLibrary: "Ask Assistant",
@@ -3113,7 +3161,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         mediaDetails: "Run details",
         mediaSource: "Run",
         mediaInstalled: "Installed",
-        mediaUnavailable: "Cannot read the model list.",
         mediaActual: "Actual size",
         mediaFit: "Fit to window",
         emptyModels: "No models installed in this category.",
@@ -3369,6 +3416,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         confirmFullBody: "Full access lets the agent do more without asking, including sensitive actions, file changes, and commands. Use it only when you trust this task.",
         confirmFullEnable: "Enable Full access",
         confirmCancel: "Cancel",
+        close: "Close",
         optionFailed: "Could not change it",
         optionsFailed: "The choices could not be read",
         optionsEmpty: "Nothing to choose here",
@@ -3507,7 +3555,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         mediaDetails: "\u8FD0\u884C\u8BE6\u60C5",
         mediaSource: "\u6765\u6E90\u4EFB\u52A1",
         mediaInstalled: "\u5DF2\u5B89\u88C5",
-        mediaUnavailable: "\u65E0\u6CD5\u8BFB\u53D6\u6A21\u578B\u5217\u8868\u3002",
         mediaActual: "\u539F\u59CB\u5C3A\u5BF8",
         mediaFit: "\u9002\u5E94\u7A97\u53E3",
         emptyModels: "\u6B64\u5206\u7C7B\u4E0B\u8FD8\u6CA1\u6709\u5B89\u88C5\u6A21\u578B\u3002",
@@ -3761,6 +3808,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         confirmFullBody: "\u542F\u7528\u5B8C\u5168\u6743\u9650\u540E\uFF0C\u667A\u80FD\u4F53\u5C06\u51CF\u5C11\u786E\u8BA4\u6B65\u9AA4\uFF0C\u5E76\u4E14\u53EF\u4EE5\u76F4\u63A5\u6267\u884C\u66F4\u591A\u64CD\u4F5C\uFF0C\u5305\u62EC\u654F\u611F\u64CD\u4F5C\u3001\u6587\u4EF6\u4FEE\u6539\u6216\u5916\u90E8\u547D\u4EE4\u3002\u4EC5\u5EFA\u8BAE\u5728\u4F60\u4FE1\u4EFB\u5F53\u524D\u4EFB\u52A1\u65F6\u4F7F\u7528\u3002",
         confirmFullEnable: "\u542F\u7528\u5B8C\u5168\u6743\u9650",
         confirmCancel: "\u53D6\u6D88",
+        close: "\u5173\u95ED",
         optionFailed: "\u5207\u6362\u5931\u8D25",
         optionsFailed: "\u8BFB\u4E0D\u5230\u53EF\u9009\u9879",
         optionsEmpty: "\u6CA1\u6709\u53EF\u9009\u9879",
@@ -4318,6 +4366,25 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
           onClick
         }, label);
       }
+      function libraryStateBanner(message, actions2 = []) {
+        return h(
+          "div",
+          { className: "dsh-comfyui-state-banner", role: "alert" },
+          h("span", { className: "dsh-comfyui-state-text" }, message),
+          actions2.length > 0 ? h("div", { className: "dsh-comfyui-state-actions" }, ...actions2) : null
+        );
+      }
+      function libraryStartButton(start, t) {
+        if (start === null || start === void 0) return null;
+        return h("button", {
+          type: "button",
+          className: "dsh-comfyui-button",
+          "data-action": "start",
+          disabled: start.disabled === true,
+          title: start.title,
+          onClick: start.onClick
+        }, icon("start", 15), t("serverStart"));
+      }
       function FilePicker({ label, images, onFile, busy, primary = true }) {
         const ref = useRef(null);
         return h(
@@ -4505,7 +4572,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           )
         );
       }
-      function WorkflowBrowser({ t, sessionId, online, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
+      function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
         const { run, busy, feedback, error, setError } = useLibraryTask(t);
         const invalid = error === t("duplicateWorkflow") || error === t("invalidName");
         const previous = online ? discovery.current : null;
@@ -4514,6 +4581,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const [filter, setFilter] = useState(previous?.filter ?? "");
         const [result, setResult] = useState(previous?.result ?? null);
         const [selection, setSelection] = useState(null);
+        const [notes, setNotes] = useState(null);
         const [saveTarget, setSaveTarget] = useState(null);
         const [savedName, setSavedName] = useState("");
         useLayoutEffect(() => {
@@ -4620,6 +4688,14 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           top();
         };
         const onlineError = online && error && (/Civitai HTTP 40[13]/.test(error) || !result && error === t("loginDownload") ? t("flowAccess") : /Civitai HTTP 429/.test(error) ? t("flowSlow") : error === t("offlineLibrary") || /Civitai HTTP 5|Invalid Civitai (response|results)/.test(error) ? t("flowOffline") : "");
+        const loadError = !result && error ? onlineError || error : "";
+        const loadBanner = loadError || (!online && result?.warning ? t("localWarning") : "");
+        const wasReady = useRef(serverReady);
+        useEffect(() => {
+          const was = wasReady.current;
+          wasReady.current = serverReady;
+          if (!online && serverReady && !was && loadBanner && !busy) void search();
+        }, [serverReady]);
         const pick = (file) => {
           if (file.size > 12e6) return setError(t("fileLimit"));
           choose(async (signal) => (await request({ action: "file" }, signal, file)).files);
@@ -4732,10 +4808,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 )
               )
             ),
-            saveTarget && invalid ? null : onlineError ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, onlineError) : feedback,
+            saveTarget && invalid ? null : loadBanner && !busy ? libraryStateBanner(loadBanner, [
+              libraryButton(t("retry"), () => search()),
+              !online ? libraryStartButton(start, t) : null
+            ].filter(Boolean)) : feedback,
             savedName && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, `${t("savedWorkflow")} \xB7 workflows/${savedName}.json`),
-            result?.warning ? h("p", { className: "dsh-comfyui-sheet-hint" }, t("localWarning")) : null,
-            (!result || result.warning) && !busy ? libraryButton(t("retry"), () => search()) : null,
             h(
               "div",
               { ref: list, className: "dsh-comfyui-library-list dsh-comfyui-flow-list", "aria-busy": busy, "data-kind": online ? "search" : "local", inert: saveTarget ? "inert" : void 0 },
@@ -4783,11 +4860,13 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                     null,
                     h("strong", { title: item.name }, item.name),
                     h("span", { className: "dsh-comfyui-sheet-hint dsh-comfyui-flow-meta", title: info.filter(Boolean).join(" \xB7 ") }, info.filter(Boolean).join(" \xB7 ")),
-                    item.description && h(
-                      "details",
-                      { className: "dsh-comfyui-author-notes" },
-                      h("summary", { title: t("authorNotes") }, h("span", { dir: "auto" }, item.description), icon("down", 14))
-                    ),
+                    item.description && h("button", {
+                      type: "button",
+                      className: "dsh-comfyui-flow-notes",
+                      title: t("authorNotes"),
+                      "aria-haspopup": "dialog",
+                      onClick: () => setNotes(item)
+                    }, h("span", { dir: "auto" }, item.description), icon("right", 14)),
                     h("span", { className: "dsh-comfyui-sheet-hint" }, `${item.downloads.toLocaleString()} ${t("downloads")}`),
                     h(
                       "div",
@@ -4816,7 +4895,62 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             onOpen,
             onDraft,
             onSaved: afterSave
+          }) : null,
+          notes !== null && selection === null ? h(AuthorNotesDialog, {
+            item: notes,
+            onClose: () => setNotes(null),
+            t
           }) : null
+        );
+      }
+      function AuthorNotesDialog({ item, onClose, t }) {
+        const ref = useRef(null);
+        useLayoutEffect(() => {
+          const dialog = ref.current;
+          const trigger = document.activeElement;
+          dialog.showModal();
+          dialog.querySelector("[data-notes-close]")?.focus({ preventScroll: true });
+          return () => {
+            dialog.close();
+            if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+          };
+        }, []);
+        return h(
+          "dialog",
+          {
+            ref,
+            className: "dsh-comfyui-notes-dialog",
+            "aria-label": `${t("authorNotes")} \xB7 ${item.name}`,
+            onCancel: (event) => {
+              event.preventDefault();
+              onClose();
+            },
+            onKeyDown: (event) => {
+              if (event.key === "Escape") event.stopPropagation();
+            },
+            onClick: (event) => {
+              if (event.target === event.currentTarget) onClose();
+            }
+          },
+          h(
+            "header",
+            null,
+            h(
+              "div",
+              { className: "dsh-comfyui-notes-heading" },
+              h("span", null, t("authorNotes")),
+              h("strong", { title: item.name }, item.name)
+            ),
+            h("button", {
+              type: "button",
+              className: "dsh-comfyui-button dsh-comfyui-notes-close",
+              "data-notes-close": "",
+              "aria-label": t("close"),
+              title: t("close"),
+              onClick: onClose
+            }, icon("clear", 16))
+          ),
+          h("div", { className: "dsh-comfyui-notes-body", dir: "auto", tabIndex: 0 }, item.description)
         );
       }
       function MediaPreview({ src, name, onClose, t, run }) {
@@ -4927,8 +5061,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           output && image && onPreview ? h("button", { ...preview, className: "dsh-comfyui-media-zoom" }, icon("search")) : null
         );
       }
-      function ResourceBrowser({ t, sessionId, images, addImage, onDraft }) {
-        const { run, busy, feedback, setError } = useLibraryTask(t);
+      function ResourceBrowser({ t, sessionId, images, start, serverReady, addImage, onDraft }) {
+        const { run, busy, feedback, error, setError } = useLibraryTask(t);
         const [query, setQuery] = useState("");
         const [folder, setFolder] = useState(void 0);
         const [categories, setCategories] = useState(null);
@@ -4964,6 +5098,13 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         };
         const pinned = data ? uploads.filter((name) => name.toLowerCase().includes(data.query.trim().toLowerCase())) : [];
         const rows = pinned.length ? [.../* @__PURE__ */ new Set([...pinned, ...data.items])] : data?.items;
+        const initialError = !data && error && !busy ? error : "";
+        const wasReady = useRef(serverReady);
+        useEffect(() => {
+          const was = wasReady.current;
+          wasReady.current = serverReady;
+          if (serverReady && !was && initialError && !busy) void search();
+        }, [serverReady]);
         const upload = (file) => {
           setNotice("");
           if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return setError(t("imageFormat"));
@@ -5007,7 +5148,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             { className: "dsh-comfyui-media-upload", role: "status" },
             h("progress", { "aria-label": t("mediaUploading") }),
             h("span", null, `${t("mediaUploading")} ${uploading}`)
-          ) : feedback,
+          ) : initialError ? libraryStateBanner(initialError, [
+            libraryButton(t("retry"), () => search()),
+            libraryStartButton(start, t)
+          ].filter(Boolean)) : feedback,
           notice ? h(
             "div",
             { role: "status", className: "dsh-comfyui-library-row" },
@@ -5018,12 +5162,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               h("span", { className: "dsh-comfyui-sheet-hint" }, t("hiddenInput")),
               libraryButton(t("showInput"), clear, busy)
             ) : null
-          ) : null,
-          !busy && !data && feedback ? h(
-            "div",
-            { className: "dsh-comfyui-library-row" },
-            !images && h("span", null, t("mediaUnavailable")),
-            libraryButton(t("retry"), () => search())
           ) : null,
           data && !rows.length && !busy ? h(
             "p",
@@ -5082,7 +5220,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           actions2
         );
       }
-      function LibraryPage({ page, t, sessionId, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
+      function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
         const [title, hint] = {
           inputs: ["inputTitle", "inputHint"],
           models: ["modelTitle", "modelHint"],
@@ -5097,7 +5235,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         return h(
           "section",
           { className: "dsh-comfyui-page dsh-comfyui-library", "aria-label": t(title) },
-          ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", addImage, onDraft })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading, previewRef })
+          ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addImage, onDraft })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading, previewRef })
         );
       }
       function workflowKey(name) {
@@ -6182,6 +6320,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           if (serviceReadError || serviceNote?.launch) stage.hint = serviceReadError ? t("serverReadError") : failure;
           else if (needsSave && !stage.needDir) stage.hint = t("serverPick");
         }
+        const startAction = plan.actions.find((action) => action.action === "start");
+        const libraryStart = stage.stage === "stopped" && stage.canStart && startAction !== void 0 ? { disabled: startAction.disabled, title: startAction.title, onClick: () => {
+          void serviceAction("start");
+        } } : null;
+        const serverReady = service?.health === true;
         const mode = service?.remote ? "serverRemote" : service?.configured ? "serverProfile" : service?.attached ? "serverAttached" : plan.healthy && !plan.owned ? "barExternal" : "serverPanel";
         const cpuAdvice = cpuModeFix(service, t, "serverCpuModeFixHere");
         const navigate = (next) => {
@@ -6435,6 +6578,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               page,
               sessionId,
               t,
+              start: libraryStart,
+              serverReady,
               canvasName: stats.name,
               discovery,
               onDraft,
@@ -7774,7 +7919,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       function isComposingKey(event) {
         return event.isComposing === true || event.keyCode === 229;
       }
-      function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, draftRef, panelDirtyRef, panelSessionRef, followRef }) {
+      function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, panelSessionRef, followRef }) {
         const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false));
         const [pending, setPending] = useState([]);
         const [draft, setDraft] = useState(carry?.text ?? "");
@@ -8458,7 +8603,14 @@ ${fence}`;
               className: "dsh-comfyui-button dsh-comfyui-dock-new",
               disabled: busy || sessionId === null,
               onClick: startNew
-            }, t("assistantNew"))
+            }, t("assistantNew")),
+            floating && h("button", {
+              type: "button",
+              className: "dsh-comfyui-button dsh-comfyui-dock-close",
+              "aria-label": t("close"),
+              title: t("close"),
+              onClick: onClose
+            }, icon("clear", 16))
           ),
           open ? h(
             "div",
@@ -8726,6 +8878,13 @@ ${fence}`;
           if (compact) setCompactOpen((value) => !value);
           else setWideOpen((value) => !value);
         }
+        function closeCompactAssistant() {
+          setCompactOpen(false);
+          requestAnimationFrame(() => {
+            const target = opener.current?.isConnected ? opener.current : deskRef.current?.querySelector(".dsh-comfyui-assistant-toggle");
+            target?.focus({ preventScroll: true });
+          });
+        }
         function finishPointerResize(event) {
           if (drag.current?.id === event.pointerId) endResize();
         }
@@ -8776,11 +8935,7 @@ ${fence}`;
               if (!compact || !open || event.key !== "Escape" || event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
               event.preventDefault();
               event.stopPropagation();
-              setCompactOpen(false);
-              requestAnimationFrame(() => {
-                const target = opener.current?.isConnected ? opener.current : deskRef.current?.querySelector(".dsh-comfyui-assistant-toggle");
-                target?.focus({ preventScroll: true });
-              });
+              closeCompactAssistant();
             },
             "data-compact": compact ? "" : void 0,
             "data-split": split ? "" : void 0,
@@ -8805,6 +8960,11 @@ ${fence}`;
               draftRef.current?.(text);
             }
           }),
+          compact && open ? h("div", {
+            className: "dsh-comfyui-scrim",
+            "aria-hidden": "true",
+            onClick: closeCompactAssistant
+          }) : null,
           split ? h("div", {
             className: "dsh-comfyui-dock-resize",
             role: "separator",
@@ -8834,7 +8994,8 @@ ${fence}`;
             floating: compact && open,
             width: split ? width : void 0,
             carry,
-            onSession
+            onSession,
+            onClose: closeCompactAssistant
           })
         );
       }

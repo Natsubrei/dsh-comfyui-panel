@@ -11,6 +11,17 @@ the version bump.
 
 ## [Unreleased]
 
+### Changed
+
+- The Assistant now starts folded below 900 pixels of workbench width and opens over the page with a dimmed backdrop. It fills the workbench on phone widths and gains a Close button.
+- **Discover** author notes open in a dialog from their two-line preview instead of stretching the grid row.
+- **Workflows**, **Inputs**, and **Models** share one compact error banner with **Retry** and, when available, **Start**. A successful start reloads the list.
+
+### Fixed
+
+- The **Models** page no longer repeats its load error above the list.
+- The stopped-canvas card keeps its border and rounded corners in both themes.
+
 ## [0.17.1] - 2026-12-14
 
 ### Changed
