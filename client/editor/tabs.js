@@ -6,6 +6,9 @@ import { frameLoadedGraph } from './layout.js'
 /** Host state route used when adopting a session canvas. */
 const STATE_URL = '/api/comfyui/state'
 
+/** A live edit prevented a load before ComfyUI touched the canvas. */
+class DraftChangedError extends Error {}
+
 /** Refresh files saved through userdata without reloading the editor or its tabs.
  * @param {any} app */
 export async function refreshWorkflowFiles(app) {
@@ -64,16 +67,30 @@ export async function refreshNodeDefs(app, timeoutMs = 5000) {
  * @param {any} app - the editor's `comfyAPI.app.app`.
  * @param {any} workflow - a serialized UI workflow.
  * @param {any | null} [target] - the store's workflow for the file being loaded.
+ * @param {AbortSignal} [signal] - cancelled when the requesting session leaves.
  * @returns {Promise<{nodes: number, links: number}>} the loaded graph's size.
  */
-export async function applyWorkflowGraph(app, workflow, target = null) {
+export async function applyWorkflowGraph(app, workflow, target = null, signal) {
+  signal?.throwIfAborted()
   if (workflow === null || typeof workflow !== 'object' || Array.isArray(workflow) || !Array.isArray(workflow.nodes)) {
     throw new Error('The saved workflow is not a ComfyUI UI workflow')
   }
   if (typeof app?.loadGraphData !== 'function') {
     throw new Error('This ComfyUI frontend cannot load a workflow; reload the panel')
   }
+  const manager = app?.extensionManager?.workflow
+  const previous = manager?.activeWorkflow
+  const wasBlank = isUntouchedBlank(app, previous)
   await refreshNodeDefs(app)
+  signal?.throwIfAborted()
+  // An edit made while definitions were loading may still be on the canvas
+  // only. Never overwrite it or leave an empty tracker snapshot behind.
+  if (wasBlank && manager.activeWorkflow === previous && !isUntouchedBlank(app, previous)) {
+    captureEditorState(app)
+    if (target === previous || !previous.activeState || emptyGraph(previous.activeState)) {
+      throw new DraftChangedError('The draft changed while loading the workflow. Check the canvas before retrying.')
+    }
+  }
   await app.loadGraphData(workflow, true, false, target)
   const graph = app.rootGraphOrUndefined ?? app.rootGraph ?? app.graph
   graph?.setDirtyCanvas?.(true, true)
@@ -109,40 +126,34 @@ export function isDraftTab(workflow) {
   const label = tabLabel(workflow)
   return label !== null && UNSAVED_WORKFLOW.test(label)
 }
+/** @param {any} graph - a live graph or a stored UI workflow. @returns {boolean} */
+function emptyGraph(graph) {
+  const nodes = graph?._nodes ?? graph?.nodes
+  const groups = graph?._groups ?? graph?.groups
+  return Array.isArray(nodes) && nodes.length === 0
+    && (groups == null || (Array.isArray(groups) && groups.length === 0))
+}
+
 /**
- * Whether `tab` is a draft tab whose graph has 0 nodes and 0 groups.
+ * Whether the draft's current graph is verifiably empty.
  *
- * Ignores `isModified`: ComfyUI can mark a fresh blank draft modified on
- * initialization, so relying on actual empty content keeps untouched blank
- * tabs from piling up when a workflow is loaded.
+ * ComfyUI can mark a fresh blank draft modified on initialization. Its
+ * initialState cannot prove that the user left it empty.
  * @param {any} app - the editor's `comfyAPI.app.app`.
  * @param {any} tab - one entry of the store's `openWorkflows`.
  * @returns {boolean}
  */
 export function isUntouchedBlank(app, tab) {
   if (!isDraftTab(tab)) return false
-  let verifiedEmpty = false
-  const state = tab.activeState ?? tab.initialState
-  if (state !== null && state !== undefined) {
-    if (typeof state !== 'object' || Array.isArray(state)) return false
-    if (!Array.isArray(state.nodes) || state.nodes.length !== 0) return false
-    if (state.groups != null && (!Array.isArray(state.groups) || state.groups.length !== 0)) return false
-    verifiedEmpty = true
-  }
+  // Clearing a populated draft is an edit the user may want to undo.
+  if (tab.initialState != null && !emptyGraph(tab.initialState)) return false
+  const state = tab.activeState
+  if (state != null && !emptyGraph(state)) return false
   const manager = app?.extensionManager?.workflow
   const active = manager?.activeWorkflow === tab
     || (typeof manager?.isActive === 'function' && manager.isActive(tab) === true)
-  if (active) {
-    const graph = app?.rootGraphOrUndefined ?? app?.rootGraph ?? app?.graph
-    if (graph !== null && graph !== undefined) {
-      const liveNodes = graph._nodes ?? graph.nodes
-      if (!Array.isArray(liveNodes) || liveNodes.length !== 0) return false
-      const liveGroups = graph._groups ?? graph.groups
-      if (liveGroups != null && (!Array.isArray(liveGroups) || liveGroups.length !== 0)) return false
-      verifiedEmpty = true
-    }
-  }
-  return verifiedEmpty
+  if (active) return emptyGraph(app?.rootGraphOrUndefined ?? app?.rootGraph ?? app?.graph)
+  return state != null && (tab.graph == null || emptyGraph(tab.graph))
 }
 export function hasUnsavedWorkflow(app) {
   const active = app?.extensionManager?.workflow?.activeWorkflow
@@ -287,7 +298,7 @@ export async function openBlankTab(app, graph) {
     try { backup = JSON.parse(JSON.stringify(live.serialize())) } catch { backup = null }
   }
   if (backup == null) {
-    const state = previous?.activeState ?? previous?.initialState ?? null
+    const state = previous?.activeState ?? (previous?.isModified === true ? null : previous?.initialState)
     if (state !== null && typeof state === 'object') {
       try { backup = JSON.parse(JSON.stringify(state)) } catch { backup = null }
     }
@@ -307,7 +318,7 @@ export async function openBlankTab(app, graph) {
     const target = typeof managerCreate === 'function' ? managerCreate.call(manager, undefined, workflow) : null
     loaded = await applyWorkflowGraph(app, workflow, target ?? null)
   } catch (error) {
-    await restore()
+    if (!(error instanceof DraftChangedError)) await restore()
     throw error
   }
   const nodes = liveNodeCount(app)
@@ -391,24 +402,21 @@ export function loadTarget(app, name) {
 /**
  * Close a draft that a load just left, when it has no edits to keep.
  *
- * Opening a file's own tab used to leave the previous "Unsaved Workflow"
- * beside it. A modified draft stays: that work is not the graph this load
- * replaced, and only the user can discard it. The store removes a tab by
- * path, so a draft whose path was rewritten onto the file just opened is
- * left in place: closing it would remove that file too.
+ * The workflow store removes a tab by path. Check that the original object
+ * still owns that path and that the draft stayed empty across the load.
  * @param {any} app - the editor's `comfyAPI.app.app`.
  * @param {any} previous - the tab that was active before the load.
  * @param {any} target - the workflow the load landed in.
+ * @param {boolean} wasUntouchedBlank - checked on the live canvas before the load.
  * @returns {Promise<void>}
  */
-export async function closeReplacedDraft(app, previous, target, wasUntouchedBlank = false) {
-  if (previous === null || previous === undefined || previous === target) return
-  if (!isDraftTab(previous)) return
-  if (previous.isModified === true && wasUntouchedBlank !== true) return
-  if (typeof previous.path === 'string' && previous.path === target?.path) return
+export async function closeReplacedDraft(app, previous, target, wasUntouchedBlank) {
+  if (!wasUntouchedBlank || previous == null || previous === target || previous.path === target?.path) return
   const manager = app?.extensionManager?.workflow
-  if (typeof manager?.isActive === 'function' && manager.isActive(previous) === true) return
-  if (typeof manager?.closeWorkflow !== 'function') return
+  if (typeof manager?.closeWorkflow !== 'function' || manager.activeWorkflow === previous) return
+  if (typeof manager.isActive === 'function' ? manager.isActive(previous) !== false : manager.activeWorkflow == null) return
+  const matches = openTabEntries(app).filter(tab => tab.path === previous.path)
+  if (matches.length !== 1 || matches[0] !== previous || !isUntouchedBlank(app, previous)) return
   try {
     await manager.closeWorkflow(previous, { warnIfUnsaved: false })
   } catch {
@@ -455,13 +463,16 @@ export async function loadWorkflow(app, workflow, { fit, sync, name = null }) {
  * file's older copy.
  * @param {any} app - the editor's `comfyAPI.app.app`.
  * @param {any} workflow - the store's workflow for that tab.
+ * @param {AbortSignal} [signal] - cancelled when the requesting session leaves.
  * @returns {Promise<{nodes: number, links: number}>} the loaded graph's size.
  */
-export async function activateTab(app, workflow) {
+export async function activateTab(app, workflow, signal) {
+  signal?.throwIfAborted()
   if (workflow?.isLoaded !== true && typeof workflow?.load === 'function') await workflow.load()
-  const state = workflow?.activeState ?? workflow?.initialState
+  signal?.throwIfAborted()
+  const state = workflow?.activeState ?? (workflow?.isModified === true ? null : workflow?.initialState)
   if (state === null || state === undefined) throw new Error('That tab has no graph to load')
-  return applyWorkflowGraph(app, JSON.parse(JSON.stringify(state)), workflow)
+  return applyWorkflowGraph(app, JSON.parse(JSON.stringify(state)), workflow, signal)
 }
 /**
  * Switch the editor to a tab that is already open.

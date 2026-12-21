@@ -723,9 +723,6 @@ export function createExecution(deps) {
   /** Per-session chain: seed calc → /prompt → cursor commit. GPU wait is outside. */
   /** @type {Map<string, Promise<void>>} */
   const sessionSubmitGates = new Map()
-  /** Prompts explicitly interrupted by the model's comfyui_cancel tool. */
-  /** @type {Set<string>} */
-  const modelInterrupted = new Set()
 
   /**
    * Best-effort `/object_info` for override schema checks. Shares the Host
@@ -1123,13 +1120,13 @@ export function createExecution(deps) {
             // outcome; waiting for an entry that will not appear just times out.
             if (record?.status === 'cancelled' || await store.runCancelled(promptId)) return cancelledReply()
             if (record?.status === 'interrupted') {
-              if (modelInterrupted.delete(promptId)) return cancelledReply()
+              // ComfyUI confirms the interruption without identifying who requested it.
               return {
                 text: JSON.stringify({
                   prompt_id: promptId,
                   cancelled: true,
-                  interruptedByUser: true,
-                  note: 'The user interrupted this run from the ComfyUI top bar. Do not re-submit automatically; ask the user how they want to proceed.',
+                  interrupted: true,
+                  note: 'This run was interrupted. Do not resubmit automatically. Ask the user how to proceed.',
                   seeds,
                   ...submissionNotes,
                 }, null, 2),
@@ -1435,14 +1432,12 @@ export function createExecution(deps) {
         if (!queueHas(queue.data?.queue_running, promptId)) {
           return cancelReply({ cancelled: false, promptId, action: 'absent' })
         }
-        modelInterrupted.add(promptId)
         const response = await fetchJson('/interrupt', 10000, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ prompt_id: promptId }),
         })
         if (response.ok !== true) {
-          modelInterrupted.delete(promptId)
           throw new Error(`ComfyUI did not accept the interrupt (HTTP ${response.status}): ${JSON.stringify(response.data)}`)
         }
         const record = await refreshRun(sessionId, promptId).catch(() => null)

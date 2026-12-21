@@ -1183,10 +1183,16 @@ const stage = (service, extra = {}) => overlayPlan({
   const copy = { path: 'copy', isModified: false }
   const message = mod.__ops.dependencyDraft(key => key, { name: 'test', versionId: 43 }, {
     missingNodes: [{ type: 'Custom' }, { type: 'Custom' }], missingModels: [{ value: 'q.safetensors' }], unverified: [],
+    missingInputs: [{ value: 'background.png' }, { value: 'background.png' }],
   })
   assert.deepEqual(JSON.parse(message.split('\n')[1]), {
-    workflow: 'test', versionId: 43, missingNodes: ['Custom'], missingModels: ['q.safetensors'], unverified: 0,
+    workflow: 'test', versionId: 43, missingNodes: ['Custom'], missingModels: ['q.safetensors'], missingInputs: ['background.png'], unverified: 0,
   })
+  const { starterGuidance } = mod.__ops
+  assert.equal(starterGuidance(key => en[key], { dependencies: { status: 'clear' } }), '')
+  assert.equal(starterGuidance(key => en[key], { missingInput: true, missingCheckpoint: true }),
+    `${en.starterMissingCheckpoint} ${en.starterMissingInput}`)
+  assert.equal(starterGuidance(key => en[key], { dependencies: { missingInputs: [{}] } }), en.starterMissingInput)
   const openWorkflows = [draft]
   const workflow = { nodes: [] }
   const app = {
@@ -1254,6 +1260,13 @@ const stage = (service, extra = {}) => overlayPlan({
     },
   }
   const sync = async () => true
+  const cancelled = new AbortController()
+  await assert.rejects(mod.__ops.openCheckedWorkflow({ ...app, reloadNodeDefs: async () => cancelled.abort() }, workflow, {
+    label: 'Text to Image', signal: cancelled.signal, sync: async () => assert.fail('stale sync'), failure: 'tab missing',
+  }), { name: 'AbortError' })
+  assert.equal(calls.length, 0, 'a template from a departed session must not reach loadGraphData')
+  assert.equal(open.length, 1)
+  assert.equal(open[0], draft)
   const opened = await openCheckedWorkflow(app, workflow, { name: 'album/portrait', sync, failure: 'tab missing' })
   assert.equal(indexed, true, 'a missing index is refreshed before the file tab is chosen')
   assert.equal(calls.at(-1).target, file, 'a closed file owns the loaded graph')
@@ -1487,6 +1500,7 @@ const stage = (service, extra = {}) => overlayPlan({
       const closed = []
       const app = {
         isGraphReady: true,
+        rootGraphOrUndefined: { _nodes: [] },
         extensionManager: {
           workflow: {
             activeWorkflow: active,
@@ -1497,13 +1511,14 @@ const stage = (service, extra = {}) => overlayPlan({
         },
         async loadGraphData(workflow, clean, restore, owner) {
           owners.push(owner)
+          app.extensionManager.workflow.activeWorkflow = owner
           app.rootGraphOrUndefined = graph
         },
       }
       return { app, closed }
     }
     const hooks = { fit: async () => true, sync: async () => true }
-    const draft = { path: 'workflows/Unsaved Workflow.json', filename: 'Unsaved Workflow', isTemporary: true, isModified: false }
+    const draft = { path: 'workflows/Unsaved Workflow.json', filename: 'Unsaved Workflow', isTemporary: true, isModified: false, activeState: { nodes: [], groups: [] } }
     const replaced = make(draft, [draft])
     await loadWorkflow(replaced.app, { nodes: [1], links: [] }, { ...hooks, name: 'unindexed' })
     assert.equal(owners.at(-1), draft, 'an unindexed file reuses the open draft')
@@ -3687,6 +3702,14 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(shouldOfferStopAssistant(true, false), false)
   assert.equal(shouldOfferStopAssistant(false, true), false)
   assert.equal(shouldOfferStopAssistant(false, false), false)
+  const { confirmedInterrupt, applyRunEvent } = mod.__ops
+  const running = applyRunEvent(null, { kind: 'execution_start', promptId: 'p1' })
+  const cancelling = applyRunEvent(running, { kind: 'cancel', state: 'busy' })
+  const interrupted = applyRunEvent(cancelling, { kind: 'execution_interrupted', promptId: 'p1' })
+  assert.equal(confirmedInterrupt(cancelling, interrupted), true)
+  assert.equal(confirmedInterrupt(running, interrupted), false)
+  assert.equal(confirmedInterrupt(cancelling, { ...interrupted, promptId: 'p2' }), false)
+  assert.equal(confirmedInterrupt(cancelling, applyRunEvent(cancelling, { kind: 'execution_success' })), false)
 }
 
 // --- ApprovalCard stateful rendering, double-click guard, error recovery, displayReason ---
@@ -3756,6 +3779,9 @@ const stage = (service, extra = {}) => overlayPlan({
     }
     const harness = renderStateful('ApprovalCard', { approval, t })
     const { nodes } = harness.render()
+    assert.ok(nodes.some(n => n.children?.[0] === en.approvalNoArgs))
+    const longArgs = 'x'.repeat(2200) + ' end of command'
+    assert.ok(harness.render({ approval, t, args: longArgs }).nodes.some(n => n.type === 'pre' && n.children[0] === longArgs))
     const allowBtn = nodes.find(n => n.props?.['data-action'] === 'allow')
     assert.ok(allowBtn)
     allowBtn.props.onClick()
@@ -3876,6 +3902,11 @@ const stage = (service, extra = {}) => overlayPlan({
   await applyWorkflowGraph(app, { nodes: [{ id: 1, type: 'Test' }], links: [] }, null)
   assert.deepEqual(order, ['reloadNodeDefs', 'loadGraphData'])
 
+  const controller = new AbortController()
+  app.reloadNodeDefs = async () => { controller.abort() }
+  await assert.rejects(applyWorkflowGraph(app, { nodes: [] }, null, controller.signal), { name: 'AbortError' })
+  assert.deepEqual(order, ['reloadNodeDefs', 'loadGraphData'], 'an aborted refresh must never load a graph')
+
   // Tolerates missing method.
   await refreshNodeDefs({})
 
@@ -3928,6 +3959,81 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(isUntouchedBlank(blankApp, blankModifiedDraft), true)
   assert.equal(isUntouchedBlank(blankApp, nonEmptyDraft), false)
   assert.equal(isUntouchedBlank(blankApp, namedTab), false)
+  assert.equal(isUntouchedBlank(blankApp, {
+    ...blankModifiedDraft, activeState: undefined, initialState: { nodes: [], groups: [] },
+  }), false, 'a background draft with only its initial state is unverified')
+  assert.equal(isUntouchedBlank(blankApp, {
+    ...blankModifiedDraft, initialState: nonEmptyDraft.activeState,
+  }), false, 'clearing a populated draft is an edit')
+
+  // Opening a modified tab must honor cancellation while its state loads.
+  {
+    const controller = new AbortController()
+    const tab = {
+      ...namedTab, isModified: true, initialState: namedTab.activeState, activeState: undefined,
+      async load() { controller.abort() },
+    }
+    const app = {
+      extensionManager: { workflow: {
+        openWorkflows: [blankModifiedDraft, tab], activeWorkflow: blankModifiedDraft,
+        isActive: item => item === blankModifiedDraft, getWorkflowByPath: () => tab,
+      } },
+      async loadGraphData() { assert.fail('the modified tab must not be overwritten') },
+    }
+    const options = { name: 'demo', failure: 'tab missing', sync: async () => true }
+    await assert.rejects(mod.__ops.openCheckedWorkflow(app, { nodes: [] }, {
+      ...options, signal: controller.signal,
+    }), { name: 'AbortError' })
+    await assert.rejects(mod.__ops.openCheckedWorkflow(app, { nodes: [] }, options), /no graph to load/)
+  }
+
+  // Edits during refresh can reach the tracker before or after loadGraphData.
+  // Both the tool and the preview must recheck the old draft before closing it.
+  for (const viaPreview of [false, true]) {
+    const draft = structuredClone(blankModifiedDraft)
+    const target = { ...namedTab }
+    const closed = []
+    const manager = {
+      activeWorkflow: draft,
+      openWorkflows: [draft, target],
+      isActive(tab) { return tab === this.activeWorkflow },
+      getWorkflowByPath: () => target,
+      async closeWorkflow(tab) { closed.push(tab) },
+    }
+    const app = {
+      extensionManager: { workflow: manager },
+      graph: { _nodes: [], _groups: [] },
+      async reloadNodeDefs() {
+        await Promise.resolve()
+        if (!viaPreview) {
+          app.graph._nodes.push({ id: 1, type: 'SaveImage' })
+          draft.activeState.nodes = app.graph._nodes
+        }
+      },
+      async loadGraphData(data) {
+        if (viaPreview) draft.activeState.groups.push({ title: 'Keep me' })
+        manager.activeWorkflow = target
+        app.graph._nodes = data.nodes
+      },
+    }
+    const hooks = { name: 'demo', sync: async () => true, fit: async () => {}, failure: 'tab missing' }
+    const load = viaPreview ? mod.__ops.openCheckedWorkflow : loadWorkflow
+    await load(app, { nodes: [] }, hooks)
+    assert.equal(manager.activeWorkflow, target)
+    assert.deepEqual(closed, [], 'the previous draft acquired content during the load')
+  }
+
+  // A live-only edit must survive even if the change tracker is unavailable.
+  {
+    const app = {
+      ...blankApp,
+      graph: { _nodes: [], _groups: [] },
+      async reloadNodeDefs() { app.graph._nodes.push({ id: 7 }) },
+      async loadGraphData() { assert.fail('unrecorded changes must stay on the canvas') },
+    }
+    await assert.rejects(mod.__ops.applyWorkflowGraph(app, { nodes: [] }, namedTab), /draft changed/)
+    assert.deepEqual(app.graph._nodes, [{ id: 7 }])
+  }
 
   // loadWorkflow closes untouched blank draft even when isModified: true.
   {
@@ -3997,7 +4103,6 @@ const stage = (service, extra = {}) => overlayPlan({
       this.pos = [0, 0]
       this.size = [100, 100]
       this.color = '#3f789e'
-      this.font_size = 24
       this.resizeCalls = []
     }
     resizeTo(nodes, padding) {
@@ -4050,7 +4155,6 @@ const stage = (service, extra = {}) => overlayPlan({
             title: g.title,
             bounding: [g.pos[0], g.pos[1], g.size[0], g.size[1]],
             color: g.color,
-            font_size: g.font_size,
           })),
         }
       },
@@ -4076,7 +4180,6 @@ const stage = (service, extra = {}) => overlayPlan({
           group.pos = [g.bounding[0], g.bounding[1]]
           group.size = [g.bounding[2], g.bounding[3]]
           group.color = g.color
-          group.font_size = g.font_size
           groups.push(group)
         }
       },
@@ -4145,7 +4248,7 @@ const stage = (service, extra = {}) => overlayPlan({
     graph,
     LiteGraph,
     app: {},
-    operation: { op: 'add_group', title: 'Stage 1', pos: [0, 0], size: [500, 350], color: '#3f789e', fontSize: 28 },
+    operation: { op: 'add_group', title: 'Stage 1', pos: [0, 0], size: [500, 350], color: '#3f789e' },
   })
   assert.equal(g1.title, 'Stage 1')
   assert.deepEqual(g1.bounding, [0, 0, 500, 350])
@@ -4167,10 +4270,25 @@ const stage = (service, extra = {}) => overlayPlan({
     graph,
     LiteGraph,
     app: {},
-    operation: { op: 'update_group', group: g1.group, title: 'Stage 1 Renamed', color: '#44aa66', fontSize: 30 },
+    operation: { op: 'update_group', group: g1.group, title: 'Stage 1 Renamed', color: '#44aa66' },
   })
   assert.equal(updatedGroup.title, 'Stage 1 Renamed')
   assert.equal(describeOperation({ op: 'update_group', group: g1.group }, updatedGroup), `~group #${g1.group}`)
+
+  for (const operation of [
+    { op: 'add_group', title: 'Invalid', nodes: [10] },
+    { op: 'update_group', group: g1.group, title: 'Invalid' },
+  ]) {
+    const before = graph.serialize()
+    const edit = extra => applyOperation({ graph, LiteGraph, app: {}, operation: { ...operation, ...extra } })
+    assert.throws(() => edit({ fontSize: 30 }), /fontSize/)
+    for (const color of ['red', '#12345', '#1234567', '#12zzzz']) assert.throws(() => edit({ color }), /Invalid group color/)
+    assert.deepEqual(graph.serialize(), before, 'invalid style must not partially change the group')
+  }
+  for (const color of ['#F00', '#abcD', '#44aa66', '#44aa66ff']) {
+    applyOperation({ graph, LiteGraph, app: {}, operation: { op: 'update_group', group: g1.group, color } })
+    assert.equal(groups.find(group => group.id === g1.group).color, color)
+  }
 
   // remove_group leaves nodes intact
   const removedGroup = applyOperation({

@@ -90,7 +90,7 @@ const mediaPresent = await checkWorkflowDependencies({
     nodes: [
       { id: 10, type: 'LoadImage', inputs: [], widgets_values: ['photo.png'] },
       { id: 11, type: 'LoadImage', inputs: [], widgets_values: ['photo.png [input]'] },
-      { id: 12, type: 'LoadImage', inputs: [], widgets_values_named: { image: 'other.jpg [output]' } },
+      { id: 12, type: 'LoadImage', inputs: [], widgets_values_named: { image: 'other.jpg' } },
       { id: 13, type: 'LoadImageMask', inputs: [], widgets_values: ['mask.png', 'alpha'] },
     ],
   },
@@ -98,6 +98,21 @@ const mediaPresent = await checkWorkflowDependencies({
 })
 assert.equal(mediaPresent.status, 'clear')
 assert.deepEqual(mediaPresent.missingInputs, [])
+
+// A top-level input listing proves neither presence nor absence in other directories.
+const otherPaths = await checkWorkflowDependencies({
+  workflow: { nodes: [
+    { id: 14, type: 'LoadImage', widgets_values_named: { image: 'other.jpg [output]' } },
+    { id: 15, type: 'LoadImageMask', widgets_values: ['missing.png [temp]', 'alpha'] },
+    { id: 16, type: 'LoadImage', widgets_values: ['sub/photo.png [input]'] },
+  ] },
+  prompt: { 17: { class_type: 'LoadImage', inputs: { image: 'sub\\photo.png' } } },
+  fetchNodeInfo: lookup({ LoadImage: loadImage, LoadImageMask: loadImageMask }),
+})
+assert.equal(otherPaths.status, 'unverified')
+assert.deepEqual(otherPaths.missingInputs, [])
+assert.deepEqual(otherPaths.unverified.map(item => item.nodeId), ['14', '15', '16', '17'])
+assert.ok(otherPaths.unverified.every(item => item.reason === 'media_path_unverified'))
 
 const mediaMissing = await checkWorkflowDependencies({
   workflow: {

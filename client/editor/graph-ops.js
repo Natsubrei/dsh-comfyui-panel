@@ -21,7 +21,7 @@ export const MAX_VALUE_STRING = 240
 export const MAX_PROJECTED_ENTRIES = 64
 
 const NODE_MODES = { always: 0, mute: 2, bypass: 4 }
-const GROUP_COLOR = /^#[0-9a-f]{3,8}$/i
+const GROUP_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 
 function parsePos(value) {
   if (!Array.isArray(value) || value.length < 2) return null
@@ -126,14 +126,6 @@ function parseGroupColor(value) {
     throw new Error(`Invalid group color "${value}"; expected hex color like #3f789e`)
   }
   return value.trim()
-}
-
-function parseGroupFontSize(value) {
-  const fontSize = Number(value)
-  if (!Number.isFinite(fontSize) || fontSize <= 0) {
-    throw new Error(`Invalid group fontSize "${value}"`)
-  }
-  return fontSize
 }
 
 /** Bound one widget value to JSON-safe data the Host can store and a model can read. */
@@ -273,6 +265,9 @@ export function applyOperation({ graph, LiteGraph, app, operation }) {
     graph.setDirtyCanvas?.(true, true)
     return { op, id: node.id, type: node.type, title: node.title }
   }
+  if ((op === 'add_group' || op === 'update_group') && operation.fontSize !== undefined) {
+    throw new Error('ComfyUI does not support per-group fontSize')
+  }
   if (op === 'add_group') {
     if (typeof LiteGraph?.LGraphGroup !== 'function') {
       throw new Error('This ComfyUI frontend does not support LiteGraph.LGraphGroup')
@@ -293,7 +288,6 @@ export function applyOperation({ graph, LiteGraph, app, operation }) {
       }
     }
     const color = operation.color !== undefined ? parseGroupColor(operation.color) : null
-    const fontSize = operation.fontSize !== undefined ? parseGroupFontSize(operation.fontSize) : null
     const group = new LiteGraph.LGraphGroup(title)
     if (nodeObjs !== null) {
       fitGroupToNodes(group, nodeObjs, operation.padding ?? 20)
@@ -302,7 +296,6 @@ export function applyOperation({ graph, LiteGraph, app, operation }) {
       group.size = parsedSize
     }
     if (color !== null) group.color = color
-    if (fontSize !== null) group.font_size = fontSize
     graph.add(group)
     if (!graphGroups(graph).includes(group)) {
       throw new Error(`ComfyUI did not add group "${group.title}"`)
@@ -340,13 +333,11 @@ export function applyOperation({ graph, LiteGraph, app, operation }) {
       if (parsedSize === null) throw new Error(`Group ${group.id} needs "size": [width, height] with positive numbers`)
     }
     const color = operation.color !== undefined ? parseGroupColor(operation.color) : null
-    const fontSize = operation.fontSize !== undefined ? parseGroupFontSize(operation.fontSize) : null
     if (nextTitle !== null) group.title = nextTitle
     if (nodeObjs !== null) fitGroupToNodes(group, nodeObjs, operation.padding ?? 20)
     if (parsedPos !== null) group.pos = parsedPos
     if (parsedSize !== null) group.size = parsedSize
     if (color !== null) group.color = color
-    if (fontSize !== null) group.font_size = fontSize
     graph.setDirtyCanvas?.(true, true)
     return {
       op: 'update_group',

@@ -89,6 +89,7 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
       case 'search': return searchCivitai(args, signal)
       case 'templates': return { templates: TEMPLATES }
       case 'template': {
+        if (args.id === undefined) return { templates: TEMPLATES }
         const meta = TEMPLATES.find(item => item.id === args.id)
         if (!meta) throw new Error(`Unknown starter template: ${String(args.id)}`)
         const checkpoint = typeof args.checkpoint === 'string' && args.checkpoint.trim()

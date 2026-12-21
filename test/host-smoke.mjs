@@ -3155,6 +3155,16 @@ assert.equal(viewRequests.length, earlierDownloads)
     method: 'POST', body: JSON.stringify({ ...args, sessionId }),
   }))
   const tool = s1Again.tools.get('comfyui_library')
+  const starters = parse(await tool.execute({ action: 'template' }, exec))
+  assert.deepEqual(starters.templates.map(item => item.id), ['txt2img', 'img2img', 'hires'])
+  assert.deepEqual(parse(await tool.execute({ action: 'templates' }, exec)), starters)
+  assert.deepEqual(await (await request({ action: 'template' })).json(), starters)
+  const build = { action: 'template', id: 'img2img' }
+  const built = parse(await tool.execute(build, exec))
+  assert.equal(built.template.id, build.id)
+  assert.equal(built.workflow.nodes.find(node => node.type === 'LoadImage').widgets_values[0], 'one.png')
+  assert.deepEqual(await (await request(build)).json(), built)
+  await assert.rejects(tool.execute({ action: 'template', id: 'unknown' }, exec), /Unknown starter template/)
   const inputs = parse(await tool.execute({ action: 'inputs' }, exec))
   assert.deepEqual(inputs.items, ['one.png', 'two.jpg'])
   assert.deepEqual(await (await request({ action: 'inputs' })).json(), inputs)
@@ -3958,7 +3968,7 @@ assert.throws(() => finiteSetting(Number.NaN, 5, 0, 50, 'maxRestarts'), /finite 
 {
   // Worker B smoke coverage: FRONTEND_NODE_INFO, complex comfyui_edit schema,
   // groups & node titles in comfyui_graph_read, objectInfoCache invalidation,
-  // comfyui_library template enum, and user-interrupted run note.
+  // comfyui_library template enum, and interrupted run note.
   const bSession = 's-worker-b'
   const bScope = addAgent(host, bSession)
   assert.equal((await host.fetches.get('/api/comfyui/state').fetch(new Request(
@@ -3999,13 +4009,14 @@ assert.throws(() => finiteSetting(Number.NaN, 5, 0, 50, 'maxRestarts'), /finite 
   for (const op of ['set_title', 'set_mode', 'add_group', 'update_group', 'remove_group']) {
     assert.ok(editOps.properties.op.enum.includes(op), `comfyui_edit missing op ${op}`)
   }
-  for (const prop of ['title', 'size', 'color', 'group', 'nodes', 'padding', 'fontSize', 'mode']) {
+  for (const prop of ['title', 'size', 'color', 'group', 'nodes', 'padding', 'mode']) {
     assert.ok(prop in editOps.properties, `comfyui_edit missing property ${prop}`)
   }
-  assert.ok(
-    bScope.tools.get('comfyui_library').parameters.properties.action.enum.includes('template'),
-    'comfyui_library action enum should include template',
-  )
+  assert.equal('fontSize' in editOps.properties, false)
+  const librarySchema = bScope.tools.get('comfyui_library').parameters
+  assert.ok(librarySchema.properties.action.enum.includes('template'))
+  assert.ok(librarySchema.properties.action.enum.includes('templates'))
+  assert.ok(!librarySchema.required.includes('id'))
 
   // 3. groups in comfyui_graph_read (semantic & layout) and node title in layout
   const semRead = parse(await bScope.tools.get('comfyui_graph_read').execute({}, execOf(bSession)))
@@ -4028,18 +4039,20 @@ assert.throws(() => finiteSetting(Number.NaN, 5, 0, 50, 'maxRestarts'), /finite 
   assert.equal(uploadRes.status, 200)
   assert.equal(host.__comfyuiObjectInfoCache.at, 0, 'library upload should invalidate objectInfoCache')
 
-  // 5. User-interrupted run (without comfyui_cancel) returns interruptedByUser: true
-  promptIdToReturn = 'p-user-interrupt'
-  mockHistory['p-user-interrupt'] = {
+  // 5. The history confirms an interruption but does not identify the caller.
+  promptIdToReturn = 'p-interrupted'
+  mockHistory['p-interrupted'] = {
     status: { status_str: 'error', messages: [['execution_interrupted', { node_id: '1' }]] },
     outputs: {},
   }
   const interruptedRun = parse(await bScope.tools.get('comfyui_run').execute({ wait: true, timeoutMs: 5000 }, execOf(bSession)))
-  assert.equal(interruptedRun.prompt_id, 'p-user-interrupt')
+  assert.equal(interruptedRun.prompt_id, 'p-interrupted')
   assert.equal(interruptedRun.cancelled, true)
-  assert.equal(interruptedRun.interruptedByUser, true)
-  assert.match(interruptedRun.note, /top bar/i)
-  delete mockHistory['p-user-interrupt']
+  assert.equal(interruptedRun.interrupted, true)
+  assert.equal('interruptedByUser' in interruptedRun, false)
+  assert.doesNotMatch(interruptedRun.note, /top bar|user interrupted/i)
+  assert.match(interruptedRun.note, /do not resubmit automatically/i)
+  delete mockHistory['p-interrupted']
   promptIdToReturn = 'p1'
 }
 

@@ -50,7 +50,7 @@ const LOADERS = new Map([
   ['UpscaleModelLoader', { models: ['model_name'], widgets: ['model_name'] }],
 ])
 
-// Built-in media/input loaders whose selected file must exist in ComfyUI's input directory.
+// Built-in image loaders. Only static input-directory listings can prove a missing input.
 const MEDIA_LOADERS = new Map([
   ['LoadImage', { inputs: ['image'] }],
   ['LoadImageMask', { inputs: ['image'] }],
@@ -315,9 +315,13 @@ export async function checkWorkflowDependencies({ workflow, prompt, fetchNodeInf
         } else if (!isName(rawValue)) {
           report.unverified.push({ ...detail, reason: 'media_value_unavailable' })
         } else {
-          const stripped = rawValue.replace(/\s+\[(?:input|output|temp)\]$/i, '')
-          if (!choices.includes(rawValue) && !choices.includes(stripped)) {
-            report.missingInputs.push({ ...detail, value: stripped, candidates: choices.slice(0, MAX_CANDIDATES) })
+          // LoadImage lists only files directly in input/. Other directories
+          // can contain a different file with the same name.
+          const value = rawValue.replace(/ \[input\]$/, '')
+          if (type === 'LoadImageOutput' || /[\\/]|\[(?:input|output|temp)\]$/i.test(value)) {
+            report.unverified.push({ ...detail, reason: 'media_path_unverified' })
+          } else if (!choices.includes(value)) {
+            report.missingInputs.push({ ...detail, value, candidates: choices.slice(0, MAX_CANDIDATES) })
           }
         }
       }
