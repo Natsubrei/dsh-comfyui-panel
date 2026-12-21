@@ -1188,11 +1188,6 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.deepEqual(JSON.parse(message.split('\n')[1]), {
     workflow: 'test', versionId: 43, missingNodes: ['Custom'], missingModels: ['q.safetensors'], missingInputs: ['background.png'], unverified: 0,
   })
-  const { starterGuidance } = mod.__ops
-  assert.equal(starterGuidance(key => en[key], { dependencies: { status: 'clear' } }), '')
-  assert.equal(starterGuidance(key => en[key], { missingInput: true, missingCheckpoint: true }),
-    `${en.starterMissingCheckpoint} ${en.starterMissingInput}`)
-  assert.equal(starterGuidance(key => en[key], { dependencies: { missingInputs: [{}] } }), en.starterMissingInput)
   const openWorkflows = [draft]
   const workflow = { nodes: [] }
   const app = {
@@ -1262,9 +1257,9 @@ const stage = (service, extra = {}) => overlayPlan({
   const sync = async () => true
   const cancelled = new AbortController()
   await assert.rejects(mod.__ops.openCheckedWorkflow({ ...app, reloadNodeDefs: async () => cancelled.abort() }, workflow, {
-    label: 'Text to Image', signal: cancelled.signal, sync: async () => assert.fail('stale sync'), failure: 'tab missing',
+    label: 'Portrait', signal: cancelled.signal, sync: async () => assert.fail('stale sync'), failure: 'tab missing',
   }), { name: 'AbortError' })
-  assert.equal(calls.length, 0, 'a template from a departed session must not reach loadGraphData')
+  assert.equal(calls.length, 0, 'a workflow from a departed session must not reach loadGraphData')
   assert.equal(open.length, 1)
   assert.equal(open[0], draft)
   const opened = await openCheckedWorkflow(app, workflow, { name: 'album/portrait', sync, failure: 'tab missing' })

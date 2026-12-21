@@ -47,7 +47,7 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 ## 工作流与发现
 
-**工作流** 在顶部提供 **文生图**、**图生图**、**高清修复** 三套插件内置模板。它们由本插件用 ComfyUI 自带节点在本地生成，不是 Civitai 上的作者作品；空画布上的引导卡片也会标明这一点。打开模板只创建草稿，不会自动运行。页面同时列出所连接的 ComfyUI 用户目录中 `workflows/` 下的文件。点 **保存当前画布**，输入文件名，再点 **保存为新文件**。支持子目录，例如 `表情/收到`。遇到同名文件时，面板会提示换名，原文件保持不变。点 **预检** 查看文件依赖，或点 **检查当前画布** 查看正在编辑的图。按 Escape 先退出预检或文件命名，再按一次回到画布。
+**工作流** 列出所连接的 ComfyUI 用户目录中 `workflows/` 下的文件。点 **保存当前画布**，输入文件名，再点 **保存为新文件**。支持子目录，例如 `表情/收到`。遇到同名文件时，面板会提示换名，原文件保持不变。点 **预检** 查看文件依赖，或点 **检查当前画布** 查看正在编辑的图。按 Escape 先退出预检或文件命名，再按一次回到画布。
 
 ![工作流页中的画布依赖检查结果和保存副本入口](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/library.png)
 
@@ -80,7 +80,7 @@ Civitai 搜索默认启用严格的非成人（SFW）过滤，隐藏可能含成
 | `comfyui_run` | 提交已同步的 API prompt，返回 `prompt_id`。可选 `overrides` 仅对本次数值类控件做临时覆盖（不改画布；PNG 仍嵌入画布工作流）；在能读到 `/object_info` 时还会按类型检查范围和枚举，非法值返回 `INVALID_OVERRIDES`。`expectedRevision` 不匹配时返回 `WORKFLOW_CHANGED`。部分输出未通过校验时返回 `node_errors`。`wait=true` 最多附四张输出图，每张 20 MB，无法附图时返回文件名。 | 否 |
 | `comfyui_progress` | 查本会话的运行状态和输出。关面板后 Host 仍跟踪运行，逐节点进度和预览随面板关闭而停止。`comfyui_run` 返回 `submission_unknown` 时，可传该 `submissionId` 再查：精确匹配后返回 `recovered`，仍无法确认则保持 `submission_unknown`，过期或本会话无此记录则 `expired`。 | 否 |
 | `comfyui_cancel` | 取消本会话的运行。`deleted` 表示已删除排队任务，`interrupt_requested` 表示已请求中断，`interrupted` 表示已确认中断。`durable: false` 表示目前仅在内存中记录。 | 否 |
-| `comfyui_library` | 搜索 Civitai 工作流、预检依赖、另存为新文件，列出或生成本插件内置模板，查询输入和模型，或把本会话输出图复制到输入。 | 否 |
+| `comfyui_library` | 搜索 Civitai 工作流、预检依赖、另存为新文件，查询输入和模型，或把本会话输出图复制到输入。 | 否 |
 | `comfyui_outputs` | 列出本会话最近十次运行，或按 `prompt_id` 取产物。`metadata` 返回产物 ID，`attach` 附最多四张 PNG、JPEG 或 WebP，`save` 按 ID 保存图片或视频。 | 否 |
 | `comfyui_workflow_check` | 检查当前画布或指定工作流文件是否缺少节点类型、模型和输入目录中的图片。 | 否 |
 | `comfyui_workflow_save` | 把当前画布保存到 ComfyUI。仅在明确指定 `overwrite: true` 时覆盖同名文件。 | 否 |

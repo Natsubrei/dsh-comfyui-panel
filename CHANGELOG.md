@@ -15,7 +15,6 @@ the version bump.
 
 - **Assistant sidebar**: Show pending DSH tool approvals in the ComfyUI assistant, inline on the matching tool row or as a standalone card, with **Allow once** and **Reject**. A folded assistant shows a pending dot on its button.
 - **Assistant sidebar**: After ComfyUI confirms that the prompt cancelled from the top bar was interrupted, and the assistant is still running, show a dismissible banner with **Stop assistant**.
-- **Starter templates**: Add **Text to Image**, **Image to Image**, and **Hi-Res Fix** on a dismissible empty-canvas card and at the top of **Workflows**. The plugin builds them locally from built-in ComfyUI nodes; they are not downloaded workflows. The card says so, and opening one creates a draft without running it. Templates pick an installed SD 1.5 or SDXL checkpoint when one is available.
 - `comfyui_edit` can set node titles (`set_title`), set execution mode (`set_mode`: active, mute, or bypass), and add, update, or remove canvas groups. `add_node` accepts an optional title and size, and can add `Note` and `MarkdownNote`.
 - `comfyui_node_info` describes the frontend-only `Note` and `MarkdownNote` nodes. `comfyui_graph_read` includes canvas groups.
 - Dependency checks report a missing `LoadImage` or `LoadImageMask` file when it is absent from the input directory. Output, temporary, subdirectory, and `LoadImageOutput` paths stay unverified instead of being treated as present or missing.

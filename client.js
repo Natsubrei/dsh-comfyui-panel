@@ -2258,88 +2258,6 @@
   border-color: var(--dsw-alias-state-error-primary);
 }
 
-.dsh-comfyui-toast[data-interactive="true"] {
-  pointer-events: auto; top: auto; bottom: 18px;
-  width: max-content; max-height: 45%; overflow: auto; box-sizing: border-box;
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px;
-  white-space: normal; overflow-wrap: anywhere; background: var(--overlay);
-  border-color: var(--edge); border-radius: var(--r-lg);
-  box-shadow: var(--dsw-elevation-soft);
-}
-.dsh-comfyui-toast[data-interactive="true"] > span { flex: 1 1 260px; max-width: 40ch; }
-.dsh-comfyui-toast[data-interactive="true"] .dsh-comfyui-button:last-child,
-.dsh-comfyui-starter-head .dsh-comfyui-button { width: var(--control); padding: 0; }
-.dsh-comfyui-starter {
-  position: absolute; inset: 0; z-index: 1;
-  display: flex; align-items: center; justify-content: center;
-  padding: 12px;
-  pointer-events: none;
-}
-.dsh-comfyui-starter-card {
-  pointer-events: auto;
-  box-sizing: border-box;
-  width: min(600px, 100%); max-height: 100%; overflow: auto; overscroll-behavior: contain;
-  padding: clamp(14px, 3cqw, 22px); padding-bottom: 12px;
-  border: 1px solid var(--edge); border-radius: 16px; overflow-wrap: anywhere;
-  background: var(--overlay);
-  box-shadow: var(--dsw-elevation-soft);
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
-}
-.dsh-comfyui-starter-head {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
-}
-.dsh-comfyui-starter-source {
-  display: flex; align-items: center; gap: 6px;
-  color: var(--ink2); font-size: var(--small); line-height: 18px; font-weight: 500;
-}
-.dsh-comfyui-starter-source svg { color: var(--accent); flex: none; }
-.dsh-comfyui-starter-head h3 {
-  margin: 8px 0 0; font-size: var(--title); line-height: 28px; letter-spacing: -.02em; font-weight: 650; color: var(--ink);
-}
-.dsh-comfyui-starter-head p {
-  margin: 4px 0 0; font-size: var(--body); line-height: var(--leading); color: var(--ink2);
-}
-.dsh-comfyui-starter-grid {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
-}
-.dsh-comfyui-starter-tile {
-  --tile-color: var(--accent);
-  display: grid; align-content: start; justify-items: start; gap: 4px;
-  padding: 14px; text-align: start; min-width: 0; overflow-wrap: anywhere;
-  border: 1px solid var(--edge); border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--tile-color) 3%, var(--surface)); color: var(--ink);
-  cursor: pointer; font: inherit; line-height: 20px;
-}
-.dsh-comfyui-starter-tile[data-template="img2img"] { --tile-color: color-mix(in srgb, var(--success) 76%, var(--ink)); }
-.dsh-comfyui-starter-tile[data-template="hires"] { --tile-color: color-mix(in srgb, var(--warn) 72%, var(--ink)); }
-.dsh-comfyui-starter-tile:is(:hover, :focus-visible):not(:disabled),
-.dsh-comfyui-starter-tile[aria-busy="true"] {
-  border-color: color-mix(in srgb, var(--tile-color) 65%, var(--edge));
-  background: color-mix(in srgb, var(--tile-color) 8%, var(--surface));
-}
-.dsh-comfyui-desk .dsh-comfyui-starter-tile[aria-busy="true"] { opacity: 1; cursor: progress; }
-.dsh-comfyui-starter-icon {
-  display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px;
-  color: var(--tile-color); background: color-mix(in srgb, currentColor 11%, transparent); border-radius: 10px;
-}
-.dsh-comfyui-starter-tile strong { font-size: 14px; font-weight: var(--semibold); }
-.dsh-comfyui-starter-desc { font-size: var(--small); line-height: 18px; color: var(--ink2); }
-.dsh-comfyui-starter-foot {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px;
-  padding-top: 10px; border-top: 1px solid var(--line);
-}
-.dsh-comfyui-starter-foot .dsh-comfyui-button { padding-inline: 6px; }
-.dsh-comfyui-starter-row { flex: none; }
-.dsh-comfyui-starter-row summary {
-  width: fit-content; cursor: pointer; color: var(--ink2); font-size: var(--small); font-weight: 500;
-}
-.dsh-comfyui-starter-row summary:hover { color: var(--ink); }
-.dsh-comfyui-starter-row .dsh-comfyui-starter-grid { margin-top: 8px; }
-.dsh-comfyui-starter-row .dsh-comfyui-starter-tile { padding: 10px 12px; }
-@container (min-width: 700px) {
-  .dsh-comfyui-starter-row .dsh-comfyui-starter-tile { grid-template-columns: auto 1fr; gap: 2px 10px; align-content: center; }
-  .dsh-comfyui-starter-row .dsh-comfyui-starter-icon { grid-row: span 2; align-self: center; margin: 0; }
-}
 .dsh-comfyui-civitai-access {
   display: flex; flex-direction: column; gap: 8px;
   padding: 12px 14px; margin: 4px 0 8px;
@@ -2361,15 +2279,6 @@
 }
 .dsh-comfyui-civitai-access details p {
   margin: 6px 0 0; line-height: 18px; color: var(--ink2);
-}
-@container (max-width: 540px) {
-  .dsh-comfyui-starter-grid { grid-template-columns: 1fr; gap: 7px; }
-  .dsh-comfyui-starter-grid .dsh-comfyui-starter-tile { grid-template-columns: auto minmax(0, 1fr); gap: 1px 10px; padding: 9px 11px; }
-  .dsh-comfyui-starter-icon { grid-row: span 2; align-self: center; margin: 0; }
-  .dsh-comfyui-starter-card { gap: 12px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .dsh-comfyui-starter-icon .dsh-comfyui-spinner { animation: none; }
 }
 `;
 
@@ -3947,24 +3856,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         civitaiKeySummary: "How to enable direct preflight with CIVITAI_API_KEY",
         civitaiKeyHelp: "Set CIVITAI_API_KEY in your DSH environment before starting DSH to download login-gated Civitai workflows directly.",
         flowHiddenAdult: "Hidden {{n}} potentially adult results",
-        starterTitle: "Start a workflow",
-        starterSubtitle: "Open a draft built from standard ComfyUI nodes. Nothing runs until you choose Run.",
-        starterRowTitle: "Built into this plugin \xB7 Generated locally",
-        starterOpening: "Opening draft\u2026",
-        starterOffline: "Connect to ComfyUI to open a template.",
-        starterTxt2img: "Text to Image",
-        starterTxt2imgDesc: "Generate an image from a prompt",
-        starterImg2img: "Image to Image",
-        starterImg2imgDesc: "Restyle an input image",
-        starterHires: "Hi-Res Fix",
-        starterHiresDesc: "Upscale and refine in two passes",
-        starterAskAssistant: "Ask the assistant",
-        starterAskPrompt: "Help me build a beginner-friendly ComfyUI workflow based on the models I have installed.",
-        starterGoDiscover: "Browse Civitai",
-        starterMissingCheckpoint: "Choose an SD 1.5 or SDXL checkpoint in the loader.",
-        starterMissingInput: "Select or upload an image in the LoadImage node.",
-        starterCheckPrompt: "Help me check the models and input images for my current workflow. Suggest what to select before making changes.",
-        starterLoadFailed: "Could not open starter template",
         tokens: "{{count}} tokens",
         truncated: "Showing the latest 40 turns; earlier ones live in the session.",
         assistantThinking: "Thinking\u2026",
@@ -4375,24 +4266,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         civitaiKeySummary: "\u5982\u4F55\u914D\u7F6E CIVITAI_API_KEY \u76F4\u63A5\u9884\u68C0",
         civitaiKeyHelp: "\u5728\u542F\u52A8 DSH \u524D\u8BBE\u7F6E CIVITAI_API_KEY \u73AF\u5883\u53D8\u91CF\uFF0C\u5373\u53EF\u76F4\u63A5\u4E0B\u8F7D\u9700\u8981\u767B\u5F55\u7684 Civitai \u5DE5\u4F5C\u6D41\u8FDB\u884C\u9884\u68C0\u3002",
         flowHiddenAdult: "\u5DF2\u9690\u85CF {{n}} \u4E2A\u53EF\u80FD\u542B\u6210\u4EBA\u5185\u5BB9\u7684\u7ED3\u679C",
-        starterTitle: "\u4ECE\u6A21\u677F\u5F00\u59CB",
-        starterSubtitle: "\u7528 ComfyUI \u81EA\u5E26\u8282\u70B9\u521B\u5EFA\u8349\u7A3F\uFF0C\u70B9\u51FB\u300C\u8FD0\u884C\u300D\u540E\u624D\u4F1A\u751F\u56FE\u3002",
-        starterRowTitle: "\u63D2\u4EF6\u5185\u7F6E\u6A21\u677F \xB7 \u672C\u5730\u751F\u6210",
-        starterOpening: "\u6B63\u5728\u6253\u5F00\u8349\u7A3F\u2026",
-        starterOffline: "\u8FDE\u63A5 ComfyUI \u540E\u5373\u53EF\u6253\u5F00\u6A21\u677F\u3002",
-        starterTxt2img: "\u6587\u751F\u56FE",
-        starterTxt2imgDesc: "\u7528\u63D0\u793A\u8BCD\u751F\u6210\u7B2C\u4E00\u5F20\u56FE",
-        starterImg2img: "\u56FE\u751F\u56FE",
-        starterImg2imgDesc: "\u7528\u8F93\u5165\u56FE\u7247\u91CD\u7ED8\u6216\u6362\u98CE\u683C",
-        starterHires: "\u9AD8\u6E05\u4FEE\u590D",
-        starterHiresDesc: "\u4E24\u8F6E\u91C7\u6837\uFF0C\u653E\u5927\u5E76\u7CBE\u4FEE\u7EC6\u8282",
-        starterAskAssistant: "\u8BF7\u52A9\u624B\u642D\u5EFA",
-        starterAskPrompt: "\u8BF7\u6839\u636E\u6211\u5DF2\u5B89\u88C5\u7684\u6A21\u578B\uFF0C\u5E2E\u6211\u642D\u4E00\u4E2A\u9002\u5408\u65B0\u624B\u7684 ComfyUI \u5DE5\u4F5C\u6D41\u3002",
-        starterGoDiscover: "\u6D4F\u89C8 Civitai",
-        starterMissingCheckpoint: "\u8BF7\u5728\u6A21\u578B\u52A0\u8F7D\u5668\u4E2D\u9009\u62E9 SD 1.5 \u6216 SDXL \u4E3B\u6A21\u578B\u3002",
-        starterMissingInput: "\u8BF7\u5728 LoadImage \u8282\u70B9\u4E2D\u9009\u62E9\u6216\u4E0A\u4F20\u56FE\u7247\u3002",
-        starterCheckPrompt: "\u8BF7\u5E2E\u6211\u6838\u5BF9\u5F53\u524D\u5DE5\u4F5C\u6D41\u7684\u4E3B\u6A21\u578B\u548C\u8F93\u5165\u56FE\u7247\uFF0C\u5148\u544A\u8BC9\u6211\u9700\u8981\u9009\u62E9\u54EA\u4E9B\u8D44\u6E90\u3002",
-        starterLoadFailed: "\u65E0\u6CD5\u6253\u5F00\u65B0\u624B\u6A21\u677F",
         tokens: "{{count}} token",
         truncated: "\u53EA\u663E\u793A\u6700\u8FD1 40 \u6761\uFF0C\u66F4\u65E9\u7684\u8BB0\u5F55\u5728\u4F1A\u8BDD\u91CC\u3002",
         assistantThinking: "\u6B63\u5728\u601D\u8003\u2026",
@@ -4675,8 +4548,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         server: "settings"
       };
       const symbols = {
-        prompt: "M4 5h16M4 10h9M4 15h5M17 10l1.7 4.3L23 16l-4.3 1.7L17 22l-1.7-4.3L11 16l4.3-1.7Z",
-        upscale: "M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6M9 15l6-6m-5 0h5v5",
         canvas: "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1ZM10 6.5h4a3.5 3.5 0 0 1 3.5 3.5v4",
         library: "M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18",
         civitai: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM16 8l-2.3 5.7L8 16l2.3-5.7Z",
@@ -4855,56 +4726,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
             "data-synced": String(syncAt)
           })
         );
-      }
-      const STARTER_TEMPLATES = (
-        /** @type {const} */
-        [
-          { id: "txt2img", symbol: "prompt", titleKey: "starterTxt2img", descKey: "starterTxt2imgDesc" },
-          { id: "img2img", symbol: "inputs", titleKey: "starterImg2img", descKey: "starterImg2imgDesc" },
-          { id: "hires", symbol: "upscale", titleKey: "starterHires", descKey: "starterHiresDesc" }
-        ]
-      );
-      const STARTER_DISMISS_KEY = "dsh-comfyui-starter-dismissed";
-      function StarterTiles({ t, onOpen, disabled = false }) {
-        const [pending, setPending] = useState(null);
-        return h("div", { className: "dsh-comfyui-starter-grid" }, STARTER_TEMPLATES.map(({ id, symbol, titleKey, descKey }) => {
-          const loading = pending === id;
-          return h(
-            "button",
-            {
-              key: id,
-              type: "button",
-              className: "dsh-comfyui-starter-tile",
-              "data-template": id,
-              disabled: disabled || pending !== null,
-              "aria-busy": loading || void 0,
-              onClick: async () => {
-                setPending(id);
-                try {
-                  await onOpen(id, t(titleKey));
-                } finally {
-                  setPending(null);
-                }
-              }
-            },
-            h(
-              "span",
-              { className: "dsh-comfyui-starter-icon", "aria-hidden": true },
-              loading ? h("span", { className: "dsh-comfyui-spinner" }) : icon(symbol, 19)
-            ),
-            h("strong", null, t(titleKey)),
-            h("span", { className: "dsh-comfyui-starter-desc", "aria-live": "polite" }, t(loading ? "starterOpening" : descKey))
-          );
-        }));
-      }
-      function starterGuidance(t, data) {
-        const deps = data.dependencies;
-        return [
-          (data.missingCheckpoint || deps?.missingModels?.length) && t("starterMissingCheckpoint"),
-          (data.missingInput || deps?.missingInputs?.length) && t("starterMissingInput"),
-          deps?.missingNodes?.length && `${t("missingTypes")} \xB7 ${[...new Set(deps.missingNodes.map((node) => node.type))].join(", ")}`,
-          deps?.unverified?.length && t("checkUnknown")
-        ].filter(Boolean).join(" ");
       }
       function useLibraryTask(t) {
         const pending = useRef(null);
@@ -5202,7 +5023,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           )
         );
       }
-      function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onOpenTemplate, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
+      function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
         const { run, busy, feedback, error, errorCode, setError } = useLibraryTask(t);
         const [blockedItem, setBlockedItem] = useState(null);
         const fileInputRef = useRef(null);
@@ -5349,16 +5170,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             "div",
             { style: { display: selection ? "none" : "contents" } },
             heading,
-            !online && !saveTarget && !query && !filter && typeof onOpenTemplate === "function" ? h(
-              "details",
-              { className: "dsh-comfyui-starter-row", open: true },
-              h("summary", null, t("starterRowTitle")),
-              serverReady ? h(StarterTiles, {
-                t,
-                disabled: busy,
-                onOpen: (id, title) => run((signal) => onOpenTemplate(id, title, signal), "openingLibrary")
-              }) : h("p", { className: "dsh-comfyui-sheet-hint" }, t("starterOffline"))
-            ) : null,
             saveTarget ? h(
               "form",
               { key: "save", className: "dsh-comfyui-library-row dsh-comfyui-callout", onSubmit: saveFile },
@@ -5889,7 +5700,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           actions2
         );
       }
-      function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onOpenTemplate, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
+      function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
         const [title, hint] = {
           inputs: ["inputTitle", "inputHint"],
           models: ["modelTitle", "modelHint"],
@@ -5904,7 +5715,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         return h(
           "section",
           { className: "dsh-comfyui-page dsh-comfyui-library", "aria-label": t(title) },
-          ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addImage, onDraft })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onOpenTemplate, onSaved, canvasName, onDraft, discovery, heading, previewRef })
+          ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addImage, onDraft })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading, previewRef })
         );
       }
       function workflowKey(name) {
@@ -6203,23 +6014,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const [previewUrl, setPreviewUrl] = useState("");
         const [lastSyncAt, setLastSyncAt] = useState(0);
         const [notice, setNotice] = useState(null);
-        const [starterDismissed, setStarterDismissed] = useState(() => {
-          try {
-            return window.localStorage?.getItem(STARTER_DISMISS_KEY) === "1";
-          } catch {
-            return false;
-          }
-        });
-        const templateRequest = useRef(null);
-        const [starterError, setStarterError] = useState("");
-        const dismissStarter = () => {
-          templateRequest.current?.abort();
-          setStarterDismissed(true);
-          try {
-            window.localStorage?.setItem(STARTER_DISMISS_KEY, "1");
-          } catch {
-          }
-        };
         const [editingWindow, setEditingWindow] = useState(true);
         const eventRef = useRef({ pending: null, timer: null, sentAt: 0 });
         const servicePoll = useRef(null);
@@ -6227,10 +6021,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const previousService = useRef(null);
         const [service, setService] = useState(null);
         const [page, setPage] = useState("canvas");
-        useLayoutEffect(() => {
-          setStarterError("");
-          return () => templateRequest.current?.abort();
-        }, [sessionId, frameKey, page]);
         useLayoutEffect(() => {
           setNotice(null);
         }, [sessionId, frameKey]);
@@ -6458,7 +6248,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const sessionCanvasRef = useRef({ pushNow, readApp, onSession });
         sessionCanvasRef.current = { pushNow, readApp, onSession };
         const prepareNew = useCallback(async () => {
-          templateRequest.current?.abort();
           const box = canvasBox.current;
           const app = readApp();
           if (app === null) {
@@ -7000,7 +6789,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           return () => clearInterval(timer);
         }, [serverStarting, serverStopped, status]);
         useEffect(() => {
-          if (notice === null || notice.action) return void 0;
+          if (notice === null) return void 0;
           const timer = setTimeout(() => setNotice(null), 4500);
           return () => clearTimeout(timer);
         }, [notice]);
@@ -7039,39 +6828,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           if (compact && assistantOpen) onToggleAssistant();
           setPage(next);
           if (next === "canvas") canvasButton.current?.focus();
-        };
-        const openTemplate = async (id, label, parentSignal) => {
-          templateRequest.current?.abort();
-          const request = new AbortController();
-          templateRequest.current = request;
-          const signal = parentSignal ? AbortSignal.any([parentSignal, request.signal]) : request.signal;
-          setStarterError("");
-          setNotice(null);
-          try {
-            const app = readApp();
-            if (!app || canvasBox.current.hold || canvasBox.current.ready !== sessionId) throw new Error(t("editorNeeded"));
-            const data = await libraryRequest(sessionId, { action: "template", id }, signal);
-            if (app !== readApp() || canvasBox.current.hold || canvasBox.current.ready !== sessionId) throw new Error(t("editorNeeded"));
-            await openCheckedWorkflow(app, data.workflow, {
-              label,
-              signal,
-              failure: t("tabFailed"),
-              sync: async () => (await pushNow(true)).hostRevision != null
-            });
-            signal.throwIfAborted();
-            const text = starterGuidance(t, data);
-            if (text) setNotice({ text, action: { label: t("askLibrary"), onClick: () => {
-              setNotice(null);
-              onDraft(t("starterCheckPrompt"));
-            } } });
-            setPage("canvas");
-          } catch (error) {
-            if (signal.aborted) return;
-            if (parentSignal) throw error;
-            setStarterError(error instanceof Error && error.message ? error.message : t("starterLoadFailed"));
-          } finally {
-            if (templateRequest.current === request) templateRequest.current = null;
-          }
         };
         const launchEdited = settingsDirty && Object.keys(serviceEdits).some((key) => key !== "autoStart");
         const nextStart = plan.healthy && launchEdited ? plan.owned ? "serverNext" : "serverNextExternal" : service?.restartRequired && service.durable !== false ? "serverPending" : null;
@@ -7289,7 +7045,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 src: PANEL_URL,
                 allow: "clipboard-read; clipboard-write; fullscreen",
                 onLoad: () => {
-                  templateRequest.current?.abort();
                   const box = canvasBox.current;
                   box.tabs.clear();
                   box.pending = null;
@@ -7312,72 +7067,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 startDisabled: plan.actions[0].disabled,
                 onRecover: () => stage.canStart ? void serviceAction("start") : navigate("server")
               }),
-              page === "canvas" && stage.stage === "none" && editingWindow && serverReady && stats.nodes === 0 && !starterDismissed ? h(
-                "div",
-                { className: "dsh-comfyui-starter" },
-                h(
-                  "div",
-                  { className: "dsh-comfyui-starter-card", role: "region", "aria-label": t("starterTitle") },
-                  h(
-                    "div",
-                    { className: "dsh-comfyui-starter-head" },
-                    h(
-                      "div",
-                      null,
-                      h("span", { className: "dsh-comfyui-starter-source" }, icon("canvas", 14), t("starterRowTitle")),
-                      h("h3", null, t("starterTitle")),
-                      h("p", null, t("starterSubtitle"))
-                    ),
-                    h("button", {
-                      type: "button",
-                      className: "dsh-comfyui-button",
-                      "aria-label": t("close"),
-                      "data-variant": "ghost",
-                      title: t("close"),
-                      onClick: dismissStarter
-                    }, icon("clear", 16))
-                  ),
-                  h(StarterTiles, { t, onOpen: openTemplate }),
-                  starterError && h("div", { role: "alert", className: "dsh-comfyui-sheet-message" }, starterError),
-                  h(
-                    "div",
-                    { className: "dsh-comfyui-starter-foot" },
-                    h("button", {
-                      type: "button",
-                      className: "dsh-comfyui-button",
-                      "data-variant": "ghost",
-                      onClick: () => onDraft(t("starterAskPrompt"))
-                    }, icon("chat", 16), t("starterAskAssistant")),
-                    h("button", {
-                      type: "button",
-                      className: "dsh-comfyui-button",
-                      "data-variant": "ghost",
-                      onClick: () => navigate("civitai")
-                    }, icon("civitai"), t("starterGoDiscover"))
-                  )
-                )
-              ) : null,
-              notice === null ? null : h(
-                "div",
-                {
-                  className: "dsh-comfyui-toast",
-                  "data-interactive": notice.action ? "true" : void 0,
-                  role: notice.action ? "status" : void 0
-                },
-                h("span", null, notice.text),
-                notice.action ? h("button", {
-                  type: "button",
-                  className: "dsh-comfyui-button",
-                  "data-primary": "true",
-                  onClick: notice.action.onClick
-                }, notice.action.label) : null,
-                notice.action ? h("button", {
-                  type: "button",
-                  className: "dsh-comfyui-button",
-                  "aria-label": t("dockDismiss"),
-                  onClick: () => setNotice(null)
-                }, icon("clear", 14)) : null
-              )
+              notice === null ? null : h("div", { className: "dsh-comfyui-toast" }, notice.text)
             ),
             settingsPage,
             page === "latest-run" ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate("canvas") }) : null,
@@ -7417,7 +7107,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 if (opened.preserved) setNotice({ text: t("draftKept") });
                 setPage((current) => current === page ? "canvas" : current);
               },
-              onOpenTemplate: openTemplate,
               addImage: async (name) => {
                 const app = readApp();
                 if (!app) throw new Error(t("editorNeeded"));
@@ -9990,7 +9679,7 @@ ${fence}`;
         },
         // Editor operations, dictionaries, and the bar/stage rules, exposed for
         // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-        __ops: { starterGuidance, confirmedInterrupt, createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction, approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank },
+        __ops: { confirmedInterrupt, createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction, approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank },
         apply(ctx) {
           const t = ctx.locale.bind(NS);
           deskCtx = ctx;

@@ -3155,16 +3155,6 @@ assert.equal(viewRequests.length, earlierDownloads)
     method: 'POST', body: JSON.stringify({ ...args, sessionId }),
   }))
   const tool = s1Again.tools.get('comfyui_library')
-  const starters = parse(await tool.execute({ action: 'template' }, exec))
-  assert.deepEqual(starters.templates.map(item => item.id), ['txt2img', 'img2img', 'hires'])
-  assert.deepEqual(parse(await tool.execute({ action: 'templates' }, exec)), starters)
-  assert.deepEqual(await (await request({ action: 'template' })).json(), starters)
-  const build = { action: 'template', id: 'img2img' }
-  const built = parse(await tool.execute(build, exec))
-  assert.equal(built.template.id, build.id)
-  assert.equal(built.workflow.nodes.find(node => node.type === 'LoadImage').widgets_values[0], 'one.png')
-  assert.deepEqual(await (await request(build)).json(), built)
-  await assert.rejects(tool.execute({ action: 'template', id: 'unknown' }, exec), /Unknown starter template/)
   const inputs = parse(await tool.execute({ action: 'inputs' }, exec))
   assert.deepEqual(inputs.items, ['one.png', 'two.jpg'])
   assert.deepEqual(await (await request({ action: 'inputs' })).json(), inputs)
@@ -3968,7 +3958,7 @@ assert.throws(() => finiteSetting(Number.NaN, 5, 0, 50, 'maxRestarts'), /finite 
 {
   // Worker B smoke coverage: FRONTEND_NODE_INFO, complex comfyui_edit schema,
   // groups & node titles in comfyui_graph_read, objectInfoCache invalidation,
-  // comfyui_library template enum, and interrupted run note.
+  // and interrupted run note.
   const bSession = 's-worker-b'
   const bScope = addAgent(host, bSession)
   assert.equal((await host.fetches.get('/api/comfyui/state').fetch(new Request(
@@ -4004,7 +3994,7 @@ assert.throws(() => finiteSetting(Number.NaN, 5, 0, 50, 'maxRestarts'), /finite 
   assert.ok(noteSearch.matches.includes('Note'))
   assert.ok(noteSearch.matches.includes('MarkdownNote'))
 
-  // 2. comfyui_edit schema ops & properties + comfyui_library template enum
+  // 2. comfyui_edit schema ops & properties
   const editOps = bScope.tools.get('comfyui_edit').parameters.properties.operations.items
   for (const op of ['set_title', 'set_mode', 'add_group', 'update_group', 'remove_group']) {
     assert.ok(editOps.properties.op.enum.includes(op), `comfyui_edit missing op ${op}`)
@@ -4013,10 +4003,6 @@ assert.throws(() => finiteSetting(Number.NaN, 5, 0, 50, 'maxRestarts'), /finite 
     assert.ok(prop in editOps.properties, `comfyui_edit missing property ${prop}`)
   }
   assert.equal('fontSize' in editOps.properties, false)
-  const librarySchema = bScope.tools.get('comfyui_library').parameters
-  assert.ok(librarySchema.properties.action.enum.includes('template'))
-  assert.ok(librarySchema.properties.action.enum.includes('templates'))
-  assert.ok(!librarySchema.required.includes('id'))
 
   // 3. groups in comfyui_graph_read (semantic & layout) and node title in layout
   const semRead = parse(await bScope.tools.get('comfyui_graph_read').execute({}, execOf(bSession)))
