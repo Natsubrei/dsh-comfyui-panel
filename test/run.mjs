@@ -30,6 +30,7 @@ const LAYERS = [
     'test/client-bundle.mjs',
     'test/dependencies.mjs',
     'test/civitai.mjs',
+    'test/templates.mjs',
     'test/outputs.mjs',
   ]],
   ['system', [

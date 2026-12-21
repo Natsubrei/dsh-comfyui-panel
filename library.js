@@ -1,6 +1,7 @@
 import { downloadCivitai, searchCivitai } from './civitai.js'
 import { MAX_WORKFLOW_BYTES, readWorkflows, validateWorkflow } from './workflow-file.js'
 import { listRunOutputs } from './outputs.js'
+import { TEMPLATES, buildTemplate, pickCheckpoint } from './templates.js'
 
 // ComfyUI's /models lists every folder_paths key. These three are not model
 // categories. Names added by custom nodes stay available.
@@ -9,6 +10,13 @@ const NON_MODEL_FOLDERS = new Set(['configs', 'custom_nodes', 'datasets'])
 /** @param {string} name */
 function inputName(name) {
   return typeof name === 'string' && !/[\\/\u0000-\u001f]/u.test(name) && /\.(png|jpe?g|webp)$/iu.test(name)
+}
+
+/** @param {unknown} spec */
+function comboList(spec) {
+  if (!Array.isArray(spec)) return []
+  const names = spec[0] === 'COMBO' ? spec[1]?.options : spec[0]
+  return Array.isArray(names) ? names.filter(name => typeof name === 'string') : []
 }
 
 /** @param {string[]} names @param {{query?: string, offset?: number}} options */
@@ -39,6 +47,30 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
     return response.data
   }
 
+  /** @param {AbortSignal} signal @returns {Promise<string[]>} */
+  async function listCheckpoints(signal) {
+    try {
+      const models = await upstream('/models/checkpoints', signal)
+      if (Array.isArray(models)) return models.filter(name => typeof name === 'string')
+    } catch { /* Fall back to CheckpointLoaderSimple node metadata. */ }
+    try {
+      const data = await upstream('/object_info/CheckpointLoaderSimple', signal)
+      return comboList(data?.CheckpointLoaderSimple?.input?.required?.ckpt_name)
+    } catch {
+      return []
+    }
+  }
+
+  /** @param {AbortSignal} signal @returns {Promise<string[]>} */
+  async function listInputs(signal) {
+    try {
+      const data = await upstream('/object_info/LoadImage', signal)
+      return comboList(data?.LoadImage?.input?.required?.image).filter(inputName)
+    } catch {
+      return []
+    }
+  }
+
   /** @param {string} name @param {Blob} file @param {AbortSignal} signal */
   async function upload(name, file, signal) {
     if (!inputName(name) || file.size > 20 * 1024 * 1024) throw new Error('Choose a PNG, JPEG or WebP up to 20 MB')
@@ -55,6 +87,27 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
   async function execute(sessionId, args, signal) {
     switch (args.action) {
       case 'search': return searchCivitai(args, signal)
+      case 'templates': return { templates: TEMPLATES }
+      case 'template': {
+        const meta = TEMPLATES.find(item => item.id === args.id)
+        if (!meta) throw new Error(`Unknown starter template: ${String(args.id)}`)
+        const checkpoint = typeof args.checkpoint === 'string' && args.checkpoint.trim()
+          ? args.checkpoint.trim()
+          : pickCheckpoint(await listCheckpoints(signal))
+        const image = meta.needsImage
+          ? (typeof args.image === 'string' && args.image.trim() ? args.image.trim() : (await listInputs(signal))[0] ?? null)
+          : null
+        const built = buildTemplate(meta.id, { checkpoint, image, cpu: Boolean(args.cpu) })
+        const checked = await preview(built.workflow, signal)
+        return {
+          template: meta,
+          workflow: built.workflow,
+          dependencies: checked.dependencies,
+          missingCheckpoint: built.missingCheckpoint,
+          missingInput: built.missingInput,
+          cpuAdjusted: built.cpuAdjusted,
+        }
+      }
       case 'inputs': {
         const data = await upstream('/object_info/LoadImage', signal)
         const spec = data?.LoadImage?.input?.required?.image

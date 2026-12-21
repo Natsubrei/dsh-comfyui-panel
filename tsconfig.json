@@ -29,6 +29,7 @@
     "civitai.js",
     "workflow-file.js",
     "library.js",
+    "templates.js",
     "outputs.js",
     "commands.js",
     "session-store.js",
