@@ -2,7 +2,7 @@
  * Dependency decisions from workflow JSON and one upstream node lookup.
  */
 import assert from 'node:assert/strict'
-import { checkWorkflowDependencies } from '../dependencies.js'
+import { checkWorkflowDependencies, FRONTEND_NODE_INFO } from '../dependencies.js'
 
 const checkpoint = {
   python_module: 'nodes',
@@ -62,5 +62,87 @@ const subgraph = await checkWorkflowDependencies({
 })
 assert.equal(subgraph.unverified[0].reason, 'subgraph_unexpanded')
 assert.equal(subgraph.missingNodes.length, 0)
+
+// FRONTEND_NODE_INFO covers Note and MarkdownNote
+assert.equal(FRONTEND_NODE_INFO.Note.frontendOnly, true)
+assert.equal(FRONTEND_NODE_INFO.MarkdownNote.frontendOnly, true)
+assert.equal(FRONTEND_NODE_INFO.Note.input.required.text[0], 'STRING')
+assert.equal(FRONTEND_NODE_INFO.MarkdownNote.input.required.text[0], 'STRING')
+
+// Media loaders: LoadImage present, missing, suffix stripping, widgets_values_named, linked, LoadImageMask, LoadImageOutput remote
+const loadImage = {
+  python_module: 'nodes',
+  input: { required: { image: [['photo.png', 'other.jpg'], { image_upload: true }] } },
+  input_order: { required: ['image'] },
+}
+const loadImageMask = {
+  python_module: 'nodes',
+  input: { required: { image: [['mask.png'], { image_upload: true }], channel: [['alpha', 'red'], {}] } },
+  input_order: { required: ['image', 'channel'] },
+}
+const loadImageOutput = {
+  python_module: 'comfy_extras.nodes_load_3d',
+  input: { required: { image: ['COMBO', { remote: { route: '/internal/files/output' } }] } },
+}
+
+const mediaPresent = await checkWorkflowDependencies({
+  workflow: {
+    nodes: [
+      { id: 10, type: 'LoadImage', inputs: [], widgets_values: ['photo.png'] },
+      { id: 11, type: 'LoadImage', inputs: [], widgets_values: ['photo.png [input]'] },
+      { id: 12, type: 'LoadImage', inputs: [], widgets_values_named: { image: 'other.jpg [output]' } },
+      { id: 13, type: 'LoadImageMask', inputs: [], widgets_values: ['mask.png', 'alpha'] },
+    ],
+  },
+  fetchNodeInfo: lookup({ LoadImage: loadImage, LoadImageMask: loadImageMask }),
+})
+assert.equal(mediaPresent.status, 'clear')
+assert.deepEqual(mediaPresent.missingInputs, [])
+
+const mediaMissing = await checkWorkflowDependencies({
+  workflow: {
+    nodes: [
+      { id: 20, type: 'LoadImage', inputs: [], widgets_values: ['missing.png [input]'] },
+    ],
+  },
+  fetchNodeInfo: lookup({ LoadImage: loadImage }),
+})
+assert.equal(mediaMissing.status, 'missing')
+assert.deepEqual(mediaMissing.missingInputs, [{
+  nodeId: '20',
+  type: 'LoadImage',
+  input: 'image',
+  value: 'missing.png',
+  candidates: ['photo.png', 'other.jpg'],
+}])
+
+const mediaLinkedUi = await checkWorkflowDependencies({
+  workflow: {
+    nodes: [
+      { id: 21, type: 'LoadImage', inputs: [{ name: 'image', link: 99 }], widgets_values: ['missing.png'] },
+    ],
+  },
+  fetchNodeInfo: lookup({ LoadImage: loadImage }),
+})
+assert.equal(mediaLinkedUi.status, 'unverified')
+assert.deepEqual(mediaLinkedUi.missingInputs, [])
+assert.equal(mediaLinkedUi.unverified[0].reason, 'media_input_linked')
+
+const mediaLinkedPrompt = await checkWorkflowDependencies({
+  prompt: { 22: { class_type: 'LoadImage', inputs: { image: ['1', 0] } } },
+  fetchNodeInfo: lookup({ LoadImage: loadImage }),
+})
+assert.equal(mediaLinkedPrompt.status, 'unverified')
+assert.equal(mediaLinkedPrompt.unverified[0].reason, 'media_input_linked')
+
+const mediaRemote = await checkWorkflowDependencies({
+  workflow: {
+    nodes: [{ id: 23, type: 'LoadImageOutput', inputs: [], widgets_values: ['out.png [output]'] }],
+  },
+  fetchNodeInfo: lookup({ LoadImageOutput: loadImageOutput }),
+})
+assert.equal(mediaRemote.status, 'unverified')
+assert.deepEqual(mediaRemote.missingInputs, [])
+assert.equal(mediaRemote.unverified[0].reason, 'media_options_unavailable')
 
 console.log('dependency test passed')

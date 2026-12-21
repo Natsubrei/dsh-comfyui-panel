@@ -1,7 +1,8 @@
 /**
  * Workflow agent tools: read, edit, load, save, tabs, and node info.
  */
-import { digestLine, layoutReport, projectFromWorkflow, queryProjection } from './projection.js'
+import { digestLine, layoutReport, projectFromWorkflow, projectGroups, queryProjection } from './projection.js'
+import { FRONTEND_NODE_INFO } from './dependencies.js'
 import { validWorkflowName } from './session-store.js'
 import { MAX_WORKFLOW_BYTES, validateWorkflow } from './workflow-file.js'
 import { mkdir, mkdtemp, readFile, writeFile, stat } from 'node:fs/promises'
@@ -95,6 +96,7 @@ export function createWorkflowTools(deps) {
           const projected = nodes.map(node => ({
             id: node?.id,
             type: node?.type,
+            ...(typeof node?.title === 'string' && node.title.length > 0 ? { title: node.title.slice(0, 120) } : {}),
             pos: node?.pos,
             size: node?.size,
           }))
@@ -107,6 +109,7 @@ export function createWorkflowTools(deps) {
               revision: state.revision,
               name: state.name ?? null,
               nodes: projected,
+              groups: projectGroups(state.workflow),
               overlaps,
               tight,
               ...(missing.length > 0 ? { missing } : {}),
@@ -148,6 +151,7 @@ export function createWorkflowTools(deps) {
               ? { note: 'Widget names are unavailable without the panel; widgetsValues is positional.' }
               : {}),
             nodes: queried.nodes,
+            groups: projectGroups(state.workflow),
             matched: queried.matched,
             truncated: queried.truncated,
             linkCount: queried.linkCount ?? state.links,
@@ -165,7 +169,7 @@ export function createWorkflowTools(deps) {
   function editTool(sessionId) {
     return {
       name: 'comfyui_edit',
-      description: 'Edit this session\'s synced workflow with its ComfyUI panel open. Call comfyui_graph_read first and pass the revision you read as expectedRevision so a concurrent change is rejected instead of applied on top of a stale plan. Call comfyui_node_info for class types and input names. Edits run in order and stop at the first failure. With atomic true, the panel snapshots first and restores the pre-edit canvas if any operation fails; if a snapshot cannot be taken, it returns ATOMIC_SNAPSHOT_UNAVAILABLE without changing the canvas. The default keeps partial applies. The panel syncs the resulting graph. A WORKFLOW_CHANGED result means the active graph moved after the read — re-read before planning another edit.',
+      description: 'Edit this session\'s synced workflow with its ComfyUI panel open. Supports node creation/removal/movement, widgets, connections, titles (set_title), execution modes (set_mode: always/mute/bypass), canvas groups (add_group/update_group/remove_group), and annotation nodes (Note/MarkdownNote via add_node). Call comfyui_graph_read first and pass the revision you read as expectedRevision so a concurrent change is rejected instead of applied on top of a stale plan. Call comfyui_node_info for class types and input names. Edits run in order and stop at the first failure. With atomic true, the panel snapshots first and restores the pre-edit canvas if any operation fails; if a snapshot cannot be taken, it returns ATOMIC_SNAPSHOT_UNAVAILABLE without changing the canvas. The default keeps partial applies. The panel syncs the resulting graph. A WORKFLOW_CHANGED result means the active graph moved after the read — re-read before planning another edit.',
       parameters: {
         type: 'object',
         properties: {
@@ -185,10 +189,18 @@ export function createWorkflowTools(deps) {
             items: {
               type: 'object',
               properties: {
-                op: { type: 'string', enum: ['add_node', 'remove_node', 'move_node', 'set_widget', 'connect', 'disconnect'] },
-                type: { type: 'string', description: 'Node class for add_node, e.g. KSampler.' },
-                id: { type: 'integer', description: 'Node id: the target of remove_node, move_node, set_widget, connect and disconnect (connect/disconnect also accept to.id), and the id to assign on add_node.' },
-                pos: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'Canvas position: the new placement for move_node, or the initial one for add_node. Positions come from comfyui_graph_read layout=true.' },
+                op: { type: 'string', enum: ['add_node', 'remove_node', 'move_node', 'set_widget', 'connect', 'disconnect', 'set_title', 'set_mode', 'add_group', 'update_group', 'remove_group'] },
+                type: { type: 'string', description: 'Node class for add_node, e.g. KSampler, Note, or MarkdownNote.' },
+                id: { type: 'integer', description: 'Node id: the target of remove_node, move_node, set_widget, set_title, set_mode, connect and disconnect (connect/disconnect also accept to.id), and the id to assign on add_node.' },
+                pos: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'Canvas position: the new placement for move_node, or the initial one for add_node / add_group / update_group. Positions come from comfyui_graph_read layout=true.' },
+                size: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'Canvas size [width, height] for add_node (e.g. Note/MarkdownNote) or add_group / update_group.' },
+                title: { type: 'string', maxLength: 200, description: 'Title for set_title, add_node, add_group, or update_group.' },
+                color: { type: 'string', maxLength: 64, description: 'Optional color (hex or CSS string) for add_group or update_group.' },
+                group: { type: 'integer', description: 'Group id for update_group and remove_group (from comfyui_graph_read groups).' },
+                nodes: { type: 'array', items: { type: 'integer' }, maxItems: 128, description: 'Node ids to wrap in add_group or update_group (auto-computes bounding box with padding).' },
+                padding: { type: 'number', description: 'Padding in pixels around wrapped nodes for add_group or update_group.' },
+                fontSize: { type: 'number', description: 'Font size in pixels for add_group or update_group.' },
+                mode: { type: 'string', enum: ['always', 'mute', 'bypass'], description: 'Node execution mode for set_mode.' },
                 widgets: { type: 'object', additionalProperties: { description: 'Initial widget value.' }, description: 'Widget values for add_node, keyed by widget name.' },
                 name: { type: 'string', description: 'Widget name for set_widget.' },
                 value: { description: 'New widget value for set_widget; coerced to the widget type.' },
@@ -358,7 +370,7 @@ export function createWorkflowTools(deps) {
   }
 
   async function objectInfo() {
-    if (objectInfoCache.data !== null && Date.now() - objectInfoCache.at < 600_000) return objectInfoCache.data
+    if (objectInfoCache.data !== null && Date.now() - objectInfoCache.at < 15_000) return objectInfoCache.data
     const response = await fetchJson('/object_info', 30000)
     if (response.ok !== true) throw new Error(`Could not load /object_info: ${response.error ?? `HTTP ${response.status}`}`)
     objectInfoCache.at = Date.now()
@@ -381,8 +393,22 @@ export function createWorkflowTools(deps) {
       },
       output: textOutput(),
       async execute(args) {
-        const data = await objectInfo()
         const wanted = typeof args?.type === 'string' ? args.type : ''
+        if (wanted !== '' && Object.hasOwn(FRONTEND_NODE_INFO, wanted)) {
+          const entry = FRONTEND_NODE_INFO[wanted]
+          return {
+            text: JSON.stringify({
+              type: wanted,
+              frontendOnly: entry.frontendOnly,
+              category: entry.category,
+              description: entry.description,
+              input: entry.input,
+              output: entry.output,
+              output_name: entry.output_name,
+            }, null, 2),
+          }
+        }
+        const data = await objectInfo()
         if (wanted !== '') {
           const entry = data[wanted]
           if (entry === undefined) throw new Error(`Unknown node type "${wanted}". Use search to find the right class_type.`)
@@ -398,10 +424,11 @@ export function createWorkflowTools(deps) {
           }
         }
         const needle = typeof args?.search === 'string' ? args.search.toLowerCase() : ''
-        const names = Object.keys(data)
+        const allNames = [...new Set([...Object.keys(data), ...Object.keys(FRONTEND_NODE_INFO)])]
+        const names = allNames
           .filter(name => needle === '' || name.toLowerCase().includes(needle))
           .slice(0, clamp(args?.limit ?? 20, 1, 100))
-        return { text: JSON.stringify({ total: Object.keys(data).length, matches: names }, null, 2) }
+        return { text: JSON.stringify({ total: allNames.length, matches: names }, null, 2) }
       },
     }
   }

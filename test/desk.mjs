@@ -140,7 +140,7 @@ import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows,
   ]
   assert.deepEqual(transcriptRows(records), [{
     id: '5', role: 'tool', name: 'comfyui_run', text: 'comfyui_run',
-    status: 'done', at: 1000, args: '{"wait":true}', result: 'prompt_id p1', durationMs: 1600,
+    status: 'done', callId: 'call-1', at: 1000, args: '{"wait":true}', result: 'prompt_id p1', durationMs: 1600,
   }])
 }
 
@@ -286,5 +286,6 @@ import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows,
     } } },
   ])
   assert.equal(approval[0].questions, undefined)
+  assert.equal(approval[0].callId, 'a1', 'callId is preserved on non-question and approval tool rows too')
 }
 console.log('desk test passed')

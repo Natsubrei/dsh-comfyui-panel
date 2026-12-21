@@ -3955,6 +3955,94 @@ assert.throws(() => finiteSetting(Number.NaN, 5, 0, 50, 'maxRestarts'), /finite 
 
 
 
+{
+  // Worker B smoke coverage: FRONTEND_NODE_INFO, complex comfyui_edit schema,
+  // groups & node titles in comfyui_graph_read, objectInfoCache invalidation,
+  // comfyui_library template enum, and user-interrupted run note.
+  const bSession = 's-worker-b'
+  const bScope = addAgent(host, bSession)
+  assert.equal((await host.fetches.get('/api/comfyui/state').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/state',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: bSession,
+        revision: 1,
+        workflow: {
+          nodes: [
+            { id: 1, type: 'EmptyImage', title: 'Base Canvas', pos: [10, 20], size: [200, 120] },
+          ],
+          links: [],
+          groups: [
+            { id: 5, title: 'Stage 1', bounding: [0, 0, 260, 180], color: '#3f789e' },
+          ],
+        },
+        prompt: { 1: { class_type: 'EmptyImage', inputs: { width: 8, height: 8, batch_size: 1, color: 0 } } },
+        clientId: 'worker-b-client',
+      }),
+    },
+  ))).status, 200)
+
+  // 1. FRONTEND_NODE_INFO via comfyui_node_info (exact + search)
+  const noteInfo = parse(await bScope.tools.get('comfyui_node_info').execute({ type: 'Note' }, execOf(bSession)))
+  assert.equal(noteInfo.frontendOnly, true)
+  assert.equal(noteInfo.input.required.text[0], 'STRING')
+  const mdNoteInfo = parse(await bScope.tools.get('comfyui_node_info').execute({ type: 'MarkdownNote' }, execOf(bSession)))
+  assert.equal(mdNoteInfo.frontendOnly, true)
+  const noteSearch = parse(await bScope.tools.get('comfyui_node_info').execute({ search: 'note' }, execOf(bSession)))
+  assert.ok(noteSearch.matches.includes('Note'))
+  assert.ok(noteSearch.matches.includes('MarkdownNote'))
+
+  // 2. comfyui_edit schema ops & properties + comfyui_library template enum
+  const editOps = bScope.tools.get('comfyui_edit').parameters.properties.operations.items
+  for (const op of ['set_title', 'set_mode', 'add_group', 'update_group', 'remove_group']) {
+    assert.ok(editOps.properties.op.enum.includes(op), `comfyui_edit missing op ${op}`)
+  }
+  for (const prop of ['title', 'size', 'color', 'group', 'nodes', 'padding', 'fontSize', 'mode']) {
+    assert.ok(prop in editOps.properties, `comfyui_edit missing property ${prop}`)
+  }
+  assert.ok(
+    bScope.tools.get('comfyui_library').parameters.properties.action.enum.includes('template'),
+    'comfyui_library action enum should include template',
+  )
+
+  // 3. groups in comfyui_graph_read (semantic & layout) and node title in layout
+  const semRead = parse(await bScope.tools.get('comfyui_graph_read').execute({}, execOf(bSession)))
+  assert.deepEqual(semRead.groups, [{ id: 5, title: 'Stage 1', bounding: [0, 0, 260, 180], color: '#3f789e' }])
+  const layRead = parse(await bScope.tools.get('comfyui_graph_read').execute({ layout: true }, execOf(bSession)))
+  assert.equal(layRead.nodes[0].title, 'Base Canvas')
+  assert.deepEqual(layRead.groups, [{ id: 5, title: 'Stage 1', bounding: [0, 0, 260, 180], color: '#3f789e' }])
+
+  // 4. objectInfoCache invalidation on checkDependencies and upload
+  host.__comfyuiObjectInfoCache.at = Date.now()
+  host.__comfyuiObjectInfoCache.data = { EmptyImage: {} }
+  await bScope.tools.get('comfyui_workflow_check').execute({}, execOf(bSession))
+  assert.equal(host.__comfyuiObjectInfoCache.at, 0, 'checkDependencies should invalidate objectInfoCache')
+
+  host.__comfyuiObjectInfoCache.at = Date.now()
+  const uploadRes = await host.fetches.get('/api/comfyui/library').fetch(new Request(
+    'http://127.0.0.1/api/comfyui/library?action=upload&file=sample.png',
+    { method: 'POST', body: new Uint8Array([137, 80, 78, 71]) },
+  ))
+  assert.equal(uploadRes.status, 200)
+  assert.equal(host.__comfyuiObjectInfoCache.at, 0, 'library upload should invalidate objectInfoCache')
+
+  // 5. User-interrupted run (without comfyui_cancel) returns interruptedByUser: true
+  promptIdToReturn = 'p-user-interrupt'
+  mockHistory['p-user-interrupt'] = {
+    status: { status_str: 'error', messages: [['execution_interrupted', { node_id: '1' }]] },
+    outputs: {},
+  }
+  const interruptedRun = parse(await bScope.tools.get('comfyui_run').execute({ wait: true, timeoutMs: 5000 }, execOf(bSession)))
+  assert.equal(interruptedRun.prompt_id, 'p-user-interrupt')
+  assert.equal(interruptedRun.cancelled, true)
+  assert.equal(interruptedRun.interruptedByUser, true)
+  assert.match(interruptedRun.note, /top bar/i)
+  delete mockHistory['p-user-interrupt']
+  promptIdToReturn = 'p1'
+}
+
 await new Promise(resolve => upstream.close(resolve))
 const offline = parse(await s1Again.tools.get('comfyui_status').execute({}, execOf('s1')))
 const offlineUpstream = diagnosticRow(offline, 'upstream')
