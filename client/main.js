@@ -3378,7 +3378,7 @@ window.__ModuleLoader__.load({
             addImage: async name => {
               const app = readApp()
               if (!app) throw new Error(t('editorNeeded'))
-              await refreshNodeDefs(app).catch(() => {})
+              await refreshNodeDefs(app)
               const bounds = nodeBounds(app.rootGraph ?? app.graph)
               const pos = bounds ? [bounds.maxX + 80, bounds.minY] : [0, 0]
               await applyEdits(app, [{ op: 'add_node', type: 'LoadImage', widgets: { image: name }, pos }], {

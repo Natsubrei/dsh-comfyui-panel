@@ -32,12 +32,12 @@ export function createWorkflowTools(deps) {
   function graphReadTool(sessionId) {
     return {
       name: 'comfyui_graph_read',
-      description: 'Read the ComfyUI workflow synced in this session: each node\'s id, class type, widget values, and inputs. An input maps to "<sourceNodeId>:<outputSlot>". Pass layout=true for node ids and canvas boxes only, or full=true for the raw UI workflow and API prompt. Optional filters narrow the projection: nodeIds, nodeTypes, search, upstreamDepth/downstreamDepth (BFS along links), includeWidgets, includeConnections, fullWidgets, and limit. Always returns revision for a later expectedRevision on comfyui_edit.',
+      description: 'Read the ComfyUI workflow synced in this session: each node\'s id, class type, custom title, widget values, and inputs, plus the canvas groups. An input maps to "<sourceNodeId>:<outputSlot>". Pass layout=true for node ids, custom titles, canvas boxes, and groups only, or full=true for the raw UI workflow and API prompt. Optional filters narrow the projection: nodeIds, nodeTypes, search, upstreamDepth/downstreamDepth (BFS along links), includeWidgets, includeConnections, fullWidgets, and limit. Always returns revision for a later expectedRevision on comfyui_edit.',
       parameters: {
         type: 'object',
         properties: {
           full: { type: 'boolean', description: 'Return the raw UI workflow and API prompt instead of the projection.' },
-          layout: { type: 'boolean', description: 'Return only node ids, types, and canvas pos/size — the cheap read before placing a node.' },
+          layout: { type: 'boolean', description: 'Return only node ids, types, custom titles, canvas pos/size, and groups — the cheap read before placing a node.' },
           nodeIds: {
             type: 'array',
             items: { type: 'integer' },
@@ -151,7 +151,7 @@ export function createWorkflowTools(deps) {
               ? { note: 'Widget names are unavailable without the panel; widgetsValues is positional.' }
               : {}),
             nodes: queried.nodes,
-            groups: projectGroups(state.workflow),
+            groups: queried.groups,
             matched: queried.matched,
             truncated: queried.truncated,
             linkCount: queried.linkCount ?? state.links,
@@ -380,7 +380,7 @@ export function createWorkflowTools(deps) {
   function nodeInfoTool() {
     return {
       name: 'comfyui_node_info',
-      description: 'Look up ComfyUI node classes: pass `type` for the exact class input/output schema, or `search` for matching class names. Use it before comfyui_edit add_node to get the class_type and input names right.',
+      description: 'Look up ComfyUI node classes: pass `type` for the exact class input/output schema, or `search` for matching class names. Also describes the frontend-only `Note` and `MarkdownNote` annotation nodes. Use it before comfyui_edit add_node to get the class_type and input names right.',
       parameters: {
         type: 'object',
         properties: {
@@ -1053,7 +1053,7 @@ export function createWorkflowTools(deps) {
   function workflowCheckTool(sessionId) {
     return {
       name: 'comfyui_workflow_check',
-      description: 'Check the current or saved workflow for missing node types and model inputs on the configured ComfyUI server. Reports checks that could not be verified.',
+      description: 'Check the current or saved workflow for missing node types, model inputs, and input images in the input directory on the configured ComfyUI server. Reports checks that could not be verified.',
       parameters: {
         type: 'object',
         properties: { name: { type: 'string', description: 'Name from comfyui_workflow_list. Omit to check the synced canvas.' } },

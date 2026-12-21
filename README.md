@@ -73,8 +73,8 @@ Civitai 搜索默认启用严格的非成人（SFW）过滤，隐藏可能含成
 | 工具 | 用途 | 需要打开面板 |
 | --- | --- | --- |
 | `comfyui_status` | 查上游、编辑器连接、工作流、storage、进程和最近运行。`diagnostics` 提供各环节的详情和排障动作。 | 否 |
-| `comfyui_graph_read` | 读节点、控件和连接。`layout=true` 查节点位置和重叠，`full=true` 取原始工作流和 API prompt。可用 `nodeIds` / `nodeTypes` / `search`、上下游深度、`includeWidgets` / `includeConnections` / `fullWidgets` / `limit` 做精确查询；回执带 `revision`。 | 否 |
-| `comfyui_node_info` | 查节点类型及输入定义。 | 否 |
+| `comfyui_graph_read` | 读节点（含自定义标题）、控件、连接和画布分组。`layout=true` 查节点位置和重叠，`full=true` 取原始工作流和 API prompt。可用 `nodeIds` / `nodeTypes` / `search`、上下游深度、`includeWidgets` / `includeConnections` / `fullWidgets` / `limit` 做精确查询；回执带 `revision`。 | 否 |
+| `comfyui_node_info` | 查节点类型及输入定义，包括仅前端存在的 `Note` 和 `MarkdownNote` 注释节点。 | 否 |
 | `comfyui_edit` | 顺序编辑节点（含节点标题 `title` 与 `Note`/`MarkdownNote` 注释节点）、连线、控件、分组（`add_group`/`update_group`/`remove_group`）和节点模式（`set_mode`：正常/静音/旁路），遇到首个失败即停。`atomic: true` 会先快照再编辑，失败则回滚；无法快照时返回 `ATOMIC_SNAPSHOT_UNAVAILABLE` 且不改画布。回执给出已完成数量、失败位置及原因，以及 Host 接受的 `revision` 或 `syncError`。 | 是 |
 | `comfyui_screenshot` | 保存画布 PNG，返回可用 `read_image` 打开的路径。 | 是 |
 | `comfyui_run` | 提交已同步的 API prompt，返回 `prompt_id`。可选 `overrides` 仅对本次数值类控件做临时覆盖（不改画布；PNG 仍嵌入画布工作流）；在能读到 `/object_info` 时还会按类型检查范围和枚举，非法值返回 `INVALID_OVERRIDES`。`expectedRevision` 不匹配时返回 `WORKFLOW_CHANGED`。部分输出未通过校验时返回 `node_errors`。`wait=true` 最多附四张输出图，每张 20 MB，无法附图时返回文件名。 | 否 |
