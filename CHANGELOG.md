@@ -11,6 +11,26 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- **Assistant sidebar**: Show pending DSH tool approvals in the ComfyUI assistant, inline on the matching tool row or as a standalone card, with **Allow once** and **Reject**.
+- **Assistant sidebar**: When a run is cancelled from the top bar while the assistant is still running, show a dismissible banner with **Stop assistant**.
+- **Starter templates**: Add built-in **Text to Image**, **Image to Image**, and **Hi-Res Fix** templates on a dismissible empty-canvas card and at the top of **Workflows**. Templates pick an installed checkpoint when one is available.
+- `comfyui_edit` can set node titles (`set_title`), set execution mode (`set_mode`: active, mute, or bypass), and add, update, or remove canvas groups. `add_node` accepts an optional title and size, and can add `Note` and `MarkdownNote`.
+- `comfyui_node_info` describes the frontend-only `Note` and `MarkdownNote` nodes. `comfyui_graph_read` includes canvas groups.
+- Dependency checks report missing `LoadImage`, `LoadImageMask`, and `LoadImageOutput` input files.
+- On a CPU-only ComfyUI, the model context notes that generation is slow so the assistant can warn before a long run.
+
+### Fixed
+
+- **Discover** hides results whose Civitai `nsfwLevel` marks them as adult, even when the `nsfw` flag is false, and shows how many results were hidden.
+- Downloads that redirect to Civitai's Cloudflare R2 delivery host are no longer rejected as an unsupported host.
+- A login-required Civitai download shows **Open source page**, **Import local file**, and collapsed `CIVITAI_API_KEY` guidance instead of a raw error.
+- Opening a workflow refreshes ComfyUI node definitions first, so models and input images added after the editor loaded no longer stay marked missing.
+- Opening or importing a workflow closes an untouched blank draft tab.
+- The `/object_info` cache expires after 15 seconds and is cleared after uploads, reuse, and dependency checks, so newly added models are not rejected as invalid overrides.
+- A run interrupted from the top bar tells the model that the user stopped it and not to resubmit automatically.
+
 ## [0.18.0] - 2026-12-14
 
 ### Changed

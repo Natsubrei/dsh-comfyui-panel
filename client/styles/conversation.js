@@ -331,4 +331,91 @@ export const conversationStyles = `
 .dsh-comfyui-question-skip:disabled, .dsh-comfyui-question-submit:disabled { opacity: .5; cursor: default; }
 .dsh-comfyui-question-fault { margin: 8px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .dsh-comfyui-question-note { margin: 6px 0 0; color: var(--ink3); font-size: 12px; }
+
+.dsh-comfyui-approval {
+  width: 100%; box-sizing: border-box;
+  margin-top: 6px;
+  border: 1px solid var(--dsw-alias-state-warning-primary, #d97706);
+  border-left-width: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dsw-alias-state-warning-primary, #d97706) 8%, var(--card));
+  padding: 10px 10px 8px;
+  transition: opacity .15s ease;
+}
+.dsh-comfyui-approval[data-state="sent"] {
+  opacity: .68;
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--card) 85%, transparent);
+}
+.dsh-comfyui-approval[data-state="error"] {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+.dsh-comfyui-approval-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 6px; font-size: 11px; line-height: 16px; color: var(--ink3);
+}
+.dsh-comfyui-approval-head strong {
+  color: var(--dsw-alias-state-warning-primary, #d97706);
+  font-weight: 600;
+}
+.dsh-comfyui-approval[data-state="sent"] .dsh-comfyui-approval-head strong {
+  color: var(--ink2);
+}
+.dsh-comfyui-approval-tool {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; padding: 1px 5px; border-radius: 4px;
+  background: color-mix(in srgb, var(--line) 45%, transparent);
+  color: var(--ink2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%;
+}
+.dsh-comfyui-approval-title {
+  margin: 0; color: var(--ink); font-size: 13px; line-height: 19px; font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.dsh-comfyui-approval-args {
+  margin-top: 6px; font-size: 11.5px; color: var(--ink2);
+}
+.dsh-comfyui-approval-args summary {
+  cursor: pointer; user-select: none; color: var(--ink3);
+}
+.dsh-comfyui-approval-args pre {
+  margin: 4px 0 0; padding: 6px 8px; border-radius: 6px;
+  max-height: 160px; overflow: auto;
+  background: var(--dsw-alias-bg-base); border: .5px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: var(--ink2);
+}
+.dsh-comfyui-approval-actions {
+  display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 8px;
+}
+.dsh-comfyui-approval-btn {
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 5px 12px; font: inherit; font-size: 12px; font-weight: 500;
+  cursor: pointer; background: var(--surface); color: var(--ink);
+}
+.dsh-comfyui-approval-btn:hover:not(:disabled) { background: var(--hover); }
+.dsh-comfyui-approval-btn[data-action="allow"] {
+  border-color: var(--primary); background: var(--primary); color: var(--on-primary);
+}
+.dsh-comfyui-approval-btn[data-action="allow"]:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+.dsh-comfyui-approval-btn:disabled { opacity: .5; cursor: default; }
+.dsh-comfyui-approval-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px;
+}
+.dsh-comfyui-approval-hint {
+  margin: 6px 0 0; color: var(--ink3); font-size: 11px; line-height: 15px;
+}
+.dsh-comfyui-approval-fault {
+  margin: 6px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 17px;
+}
+.dsh-comfyui-dock-interrupt {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  border: 1px solid var(--dsw-alias-state-warning-primary, #d97706);
+}
+.dsh-comfyui-dock-interrupt-actions {
+  display: flex; align-items: center; gap: 6px; margin-left: auto;
+}
 `

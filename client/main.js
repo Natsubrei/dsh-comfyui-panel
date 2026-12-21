@@ -21,6 +21,7 @@ import {
   offerRelayEvent, mapApiEvent, relayEditorEvents,
   createEditorAdapter, refreshWorkflowFiles,
 } from './editor/index.js'
+import { refreshNodeDefs, isUntouchedBlank } from './editor/tabs.js'
 import {
   createSync,
   unacceptedReceipts,
@@ -320,6 +321,38 @@ window.__ModuleLoader__.load({
       questionSubmit: 'Submit',
       questionRecommended: 'Recommended',
       questionMulti: 'Choose any that apply',
+      approvalTitle: 'Approval required',
+      approvalOpen: 'Waiting for approval',
+      approvalEscalation: 'Allow {{tool}} to run?',
+      approvalAllow: 'Allow once',
+      approvalReject: 'Reject',
+      approvalSent: 'Decision sent',
+      approvalUnavailable: 'Could not send the decision. Try again.',
+      approvalHint: 'Review the tool and arguments before allowing.',
+      runInterruptedAssistantRunning: 'Run interrupted — assistant is still running',
+      stopAssistantToo: 'Stop assistant',
+      civitaiLoginTitle: 'Sign in to Civitai to download this workflow',
+      openSourcePage: 'Open source page',
+      importLocalFile: 'Import local file',
+      civitaiKeySummary: 'How to enable direct preflight with CIVITAI_API_KEY',
+      civitaiKeyHelp: 'Set CIVITAI_API_KEY in your DSH environment before starting DSH to download login-gated Civitai workflows directly.',
+      flowHiddenAdult: 'Hidden {{n}} potentially adult results',
+      starterTitle: 'Start with a template',
+      starterSubtitle: 'Pick a ready-made workflow, or ask the assistant to build one for you.',
+      starterRowTitle: 'Starter templates',
+      starterTxt2img: 'Text to Image',
+      starterTxt2imgDesc: 'Generate an image from a prompt',
+      starterImg2img: 'Image to Image',
+      starterImg2imgDesc: 'Restyle or refine an existing image',
+      starterHires: 'Hi-Res Fix',
+      starterHiresDesc: 'Generate and upscale for sharper detail',
+      starterAskAssistant: 'Ask assistant to build one',
+      starterAskPrompt: 'Help me build a beginner-friendly ComfyUI workflow based on the models I have installed.',
+      starterGoDiscover: 'Browse Discover',
+      starterMissingCheckpoint: 'Template opened, but no checkpoint model was found locally.',
+      starterDownloadCheckpoint: 'Ask assistant to download one',
+      starterDownloadPrompt: 'My starter workflow needs a checkpoint model, but none is installed. Please help me download a lightweight checkpoint.',
+      starterLoadFailed: 'Could not open starter template',
       tokens: '{{count}} tokens',
       truncated: 'Showing the latest 40 turns; earlier ones live in the session.',
       assistantThinking: 'Thinking…',
@@ -574,6 +607,38 @@ window.__ModuleLoader__.load({
       questionSubmit: '提交',
       questionRecommended: '推荐',
       questionMulti: '可多选',
+      approvalTitle: '需要审批',
+      approvalOpen: '等待审批',
+      approvalEscalation: '允许运行 {{tool}} 吗？',
+      approvalAllow: '允许本次',
+      approvalReject: '拒绝',
+      approvalSent: '已提交决定',
+      approvalUnavailable: '决定没有送出，请再试一次。',
+      approvalHint: '允许前请核对工具名称和参数。',
+      runInterruptedAssistantRunning: '已中断生图，助手仍在运行',
+      stopAssistantToo: '同时停止助手',
+      civitaiLoginTitle: '这个工作流要先登录 Civitai 才能下载',
+      openSourcePage: '打开原页',
+      importLocalFile: '导入本地文件',
+      civitaiKeySummary: '如何配置 CIVITAI_API_KEY 直接预检',
+      civitaiKeyHelp: '在启动 DSH 前设置 CIVITAI_API_KEY 环境变量，即可直接下载需要登录的 Civitai 工作流进行预检。',
+      flowHiddenAdult: '已隐藏 {{n}} 个可能含成人内容的结果',
+      starterTitle: '从新手模板开始',
+      starterSubtitle: '选一个常用基础工作流，或让助手直接帮你搭。',
+      starterRowTitle: '新手模板',
+      starterTxt2img: '文生图',
+      starterTxt2imgDesc: '输入提示词直接生成图片',
+      starterImg2img: '图生图',
+      starterImg2imgDesc: '基于已有图片重绘或微调',
+      starterHires: '高清修复',
+      starterHiresDesc: '生成后再放大提升画面细节',
+      starterAskAssistant: '让助手帮我搭',
+      starterAskPrompt: '请根据我已安装的模型，帮我搭一个适合新手的 ComfyUI 工作流。',
+      starterGoDiscover: '去发现页看看',
+      starterMissingCheckpoint: '模板已打开，但本地暂未检测到可用的主模型（Checkpoint）。',
+      starterDownloadCheckpoint: '让助手帮我下一个',
+      starterDownloadPrompt: '我刚打开了新手模板，但本地没有可用的 Checkpoint 主模型，请帮我下载一个适合入门的轻量模型。',
+      starterLoadFailed: '无法打开新手模板',
       tokens: '{{count}} token',
       truncated: '只显示最近 40 条，更早的记录在会话里。',
       assistantThinking: '正在思考…',
@@ -1054,34 +1119,49 @@ window.__ModuleLoader__.load({
     }
 
     /** One request at a time per mounted browser. A newer query supersedes the previous response. */
+    const STARTER_TEMPLATES = [
+      { id: 'txt2img', titleKey: 'starterTxt2img', descKey: 'starterTxt2imgDesc' },
+      { id: 'img2img', titleKey: 'starterImg2img', descKey: 'starterImg2imgDesc' },
+      { id: 'hires', titleKey: 'starterHires', descKey: 'starterHiresDesc' },
+    ]
+    const STARTER_DISMISS_KEY = 'dsh-comfyui-starter-dismissed'
+
     function useLibraryTask(t) {
       const pending = useRef(null)
       const [busy, setBusy] = useState('')
-      const [error, setError] = useState('')
+      const [error, setErrorState] = useState('')
+      const [errorCode, setErrorCode] = useState('')
+      const setError = value => {
+        setErrorState(value)
+        if (!value) setErrorCode('')
+      }
       useEffect(() => () => pending.current?.abort(), [])
       const run = async (operation, label = 'waitingLibrary') => {
         pending.current?.abort()
         const controller = new AbortController()
         pending.current = controller
         setBusy(label)
-        setError('')
+        setErrorState('')
+        setErrorCode('')
         try { await operation(controller.signal) } catch (failure) {
           if (controller.signal.aborted) return
+          const code = typeof failure?.code === 'string' ? failure.code : ''
+          setErrorCode(code)
           const message = failure instanceof Error ? failure.message : String(failure)
-          const key = /CIVITAI_API_KEY/.test(message) ? 'loginDownload'
+          const key = code === 'civitai_access' || /CIVITAI_API_KEY/.test(message) ? 'loginDownload'
             : /Workflow already exists/.test(message) ? 'duplicateWorkflow'
               : /^(Invalid workflow filename|name (must|is required))/.test(message) ? 'invalidName'
                 : /12 MB|20 MB/.test(message) ? 'fileLimit'
                   : /workflow JSON|end of central directory/i.test(message) ? 'invalidGraph'
                     : /fetch failed|Failed to fetch|timed out|^(?:ComfyUI )?HTTP 50[234]$/i.test(message) ? 'offlineLibrary' : null
-          setError(key ? t(key) : message)
+          setErrorState(key ? t(key) : message)
         } finally {
           if (!controller.signal.aborted) setBusy('')
         }
       }
       const feedback = error ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'alert' }, error)
         : busy ? h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t(busy)) : null
-      return { run, busy: !!busy, feedback, error, setError }
+      return { run, busy: !!busy, feedback, error, errorCode, setError }
     }
 
     /** @param {string} sessionId @param {Record<string, any>} args @param {AbortSignal} signal @param {File} [file] */
@@ -1094,7 +1174,11 @@ window.__ModuleLoader__.load({
       })
       const data = await response.json().catch(() => null)
       signal.throwIfAborted()
-      if (!response.ok || !data) throw new Error(data?.error ?? `HTTP ${response.status}`)
+      if (!response.ok || !data) {
+        const err = new Error(data?.error ?? `HTTP ${response.status}`)
+        if (typeof data?.code === 'string' && data.code !== '') /** @type {any} */ (err).code = data.code
+        throw err
+      }
       return data
     }
 
@@ -1153,8 +1237,9 @@ window.__ModuleLoader__.load({
       }, icon('start', 15), t('serverStart'))
     }
 
-    function FilePicker({ label, images, onFile, busy, primary = true }) {
-      const ref = useRef(null)
+    function FilePicker({ label, images, onFile, busy, primary = true, inputRef = null }) {
+      const localRef = useRef(null)
+      const ref = inputRef ?? localRef
       return h(React.Fragment, null,
         h('input', { type: 'file', hidden: true, ref, accept: images ? '.png,.jpg,.jpeg,.webp' : '.json,.zip',
           onChange: event => {
@@ -1273,8 +1358,10 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
-      const { run, busy, feedback, error, setError } = useLibraryTask(t)
+    function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onOpenTemplate, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
+      const { run, busy, feedback, error, errorCode, setError } = useLibraryTask(t)
+      const [blockedItem, setBlockedItem] = useState(null)
+      const fileInputRef = useRef(null)
       const invalid = error === t('duplicateWorkflow') || error === t('invalidName')
       // Retain public search results when comparing a workflow with installed models.
       const previous = online ? discovery.current : null
@@ -1336,6 +1423,7 @@ window.__ModuleLoader__.load({
         }, 'savingWorkflow')
       }
       const search = (next = false, order = sort, input = query) => run(async signal => {
+        setBlockedItem(null)
         // A cursor belongs to one successful search. A failed replacement
         // leaves the new filters in place with a retry, never stale cards.
         if (online && !next) setResult(null)
@@ -1343,7 +1431,8 @@ window.__ModuleLoader__.load({
         const data = await request(online ? { action: 'search', query: term, sort: order, cursor: next ? result.nextCursor : '' } : { action: 'local' }, signal)
         const combined = next ? [...result.items, ...data.items] : data.items
         const items = online ? [...new Map(combined.map(item => [item.versionId, item])).values()] : combined
-        setResult({ ...data, query: term, items })
+        const hidden = (next ? (typeof result?.hidden === 'number' ? result.hidden : 0) : 0) + (typeof data.hidden === 'number' ? data.hidden : 0)
+        setResult({ ...data, query: term, items, hidden })
         if (!next && list.current) list.current.scrollTop = 0
       })
       // Disable the preview actions before the first paint while the list loads.
@@ -1351,11 +1440,19 @@ window.__ModuleLoader__.load({
       const choose = (loadFiles, canvas = false, source = null) => {
         trigger.current = document.activeElement
         setSavedName('')
+        setBlockedItem(null)
         void run(async signal => {
-          const files = await loadFiles(signal)
-          signal.throwIfAborted()
-          scroll.current = list.current?.scrollTop ?? 0
-          setSelection({ files, canvas, named: !!canvasName, source })
+          try {
+            const files = await loadFiles(signal)
+            signal.throwIfAborted()
+            scroll.current = list.current?.scrollTop ?? 0
+            setSelection({ files, canvas, named: !!canvasName, source })
+          } catch (failure) {
+            if (!signal.aborted && source && failure?.code === 'civitai_access') {
+              setBlockedItem(source)
+            }
+            throw failure
+          }
         })
       }
       useLayoutEffect(() => {
@@ -1427,7 +1524,7 @@ window.__ModuleLoader__.load({
                 : h('button', { className: 'dsh-comfyui-button', type: 'button', 'data-check-canvas': true, disabled: busy, 'aria-busy': busy ? 'true' : undefined,
                   onClick: () => choose(() => [{ name: canvasName || t('title'), workflow: readCanvas() }], true),
                 }, icon('canvas'), t('checkCanvas')),
-              h(FilePicker, { label: t('selectFile'), images: false, onFile: pick, busy, primary: false }),
+              h(FilePicker, { label: t('selectFile'), images: false, onFile: pick, busy, primary: false, inputRef: fileInputRef }),
               !online && h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-primary': 'true', 'data-save-canvas': true,
                 ref: saveButton, disabled: busy, 'aria-busy': busy ? 'true' : undefined, onClick: startSave }, icon('save'), t('saveCanvas')),
             ),
@@ -1435,6 +1532,9 @@ window.__ModuleLoader__.load({
               h('span', { role: 'status', className: 'dsh-comfyui-sheet-hint' }, result && !result.warning && [
                 online && result.query ? t('flowResults').replace('{{query}}', () => result.query) : '',
                 `${t(online ? 'flowLoaded' : 'local')} ${rows.length === items.length ? items.length : `${rows.length} / ${items.length}`}`,
+                online && typeof result.hidden === 'number' && result.hidden > 0
+                  ? t('flowHiddenAdult').replace('{{n}}', () => String(result.hidden))
+                  : '',
               ].filter(Boolean).join(' · ')),
               (online || folders.length > 1 || filter) && h('select', { 'aria-label': t(online ? 'flowFilter' : 'flowFolders'), value: filter,
                 onChange: e => { setFilter(e.target.value); top() } },
@@ -1455,12 +1555,38 @@ window.__ModuleLoader__.load({
             ),
           ),
           saveTarget && invalid ? null
+            : online && blockedItem && errorCode === 'civitai_access' && !busy ? h('div', { className: 'dsh-comfyui-civitai-access', role: 'alert' },
+              h('p', { className: 'dsh-comfyui-civitai-access-title' }, t('civitaiLoginTitle')),
+              h('div', { className: 'dsh-comfyui-civitai-access-actions' },
+                h('a', { className: 'dsh-comfyui-button', 'data-primary': 'true', href: blockedItem.url, target: '_blank', rel: 'noopener noreferrer' }, t('openSourcePage'), icon('external', 14)),
+                h('button', { type: 'button', className: 'dsh-comfyui-button', onClick: () => fileInputRef.current?.click() }, icon('upload'), t('importLocalFile')),
+              ),
+              h('details', null,
+                h('summary', null, t('civitaiKeySummary')),
+                h('p', null, t('civitaiKeyHelp')),
+              ),
+            )
             : loadBanner && !busy ? libraryStateBanner(loadBanner, [
               libraryButton(t('retry'), () => search()),
               !online ? libraryStartButton(start, t) : null,
             ].filter(Boolean))
               : feedback,
           savedName && h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, `${t('savedWorkflow')} · workflows/${savedName}.json`),
+          !online && typeof onOpenTemplate === 'function' ? h('div', { className: 'dsh-comfyui-starter-row' },
+            h('span', { className: 'dsh-comfyui-starter-row-title' }, t('starterRowTitle')),
+            h('div', { className: 'dsh-comfyui-starter-grid' },
+              STARTER_TEMPLATES.map(tpl => h('button', {
+                key: tpl.id,
+                type: 'button',
+                className: 'dsh-comfyui-starter-tile',
+                disabled: busy || !serverReady,
+                onClick: () => void run(signal => onOpenTemplate(tpl.id, t(tpl.titleKey), signal), 'waitingLibrary'),
+              },
+                h('strong', null, t(tpl.titleKey)),
+                h('span', null, t(tpl.descKey)),
+              )),
+            ),
+          ) : null,
           h('div', { ref: list, className: 'dsh-comfyui-library-list dsh-comfyui-flow-list', 'aria-busy': busy, 'data-kind': online ? 'search' : 'local', inert: saveTarget ? 'inert' : undefined },
             result && !result.warning && !rows.length && !busy ? h('div', { className: 'dsh-comfyui-flow-empty' },
               icon(items.length || online ? 'search' : 'library', 28),
@@ -1727,7 +1853,7 @@ window.__ModuleLoader__.load({
         h('div', null, h('h2', null, title), subtitle ? h('p', null, subtitle) : null), actions)
     }
 
-    function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
+    function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onOpenTemplate, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
       const [title, hint] = {
         inputs: ['inputTitle', 'inputHint'], models: ['modelTitle', 'modelHint'],
         civitai: ['findFlows', 'discoverIntro'], library: ['myFlows', 'localFolder'],
@@ -1738,7 +1864,7 @@ window.__ModuleLoader__.load({
       return h('section', { className: 'dsh-comfyui-page dsh-comfyui-library', 'aria-label': t(title) },
         ['inputs', 'models'].includes(page)
           ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === 'inputs', start, serverReady, addImage, onDraft }))
-          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading, previewRef }),
+          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', start, serverReady, readCanvas, onOpen, onOpenTemplate, onSaved, canvasName, onDraft, discovery, heading, previewRef }),
       )
     }
 
@@ -1817,6 +1943,8 @@ window.__ModuleLoader__.load({
       if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles(app)
       // An edit the change tracker has not seen yet still counts as a draft.
       captureEditorState(app)
+      const previousTab = openTabEntries(app).find(tab => manager.isActive(tab) === true) ?? null
+      const previousBlank = previousTab !== null && isUntouchedBlank(app, previousTab)
       const before = readTabs(app)
       const wanted = fileName === null ? null : `workflows/${fileName}.json`
       const open = wanted === null ? null : openTabEntries(app).find(tab => tab.path === wanted) ?? null
@@ -1852,6 +1980,9 @@ window.__ModuleLoader__.load({
         throw new Error(failure)
       } else if (target != null && active.path !== target.path) {
         throw new Error(failure)
+      }
+      if (previousBlank && previousTab !== null && manager.isActive(previousTab) !== true && typeof manager.closeWorkflow === 'function') {
+        await manager.closeWorkflow(previousTab, { warnIfUnsaved: false }).catch(() => {})
       }
       await frameLoadedGraph(app).catch(() => {})
       if (!await sync()) throw new Error('The workflow opened, but the Host did not confirm the graph. Check the canvas before retrying.')
@@ -2094,7 +2225,7 @@ window.__ModuleLoader__.load({
 
 
 
-    function ComfyPanel({ sessionId, t, compact, assistantOpen, onToggleAssistant, onDraft, panelDirtyRef, panelSessionRef, onSession }) {
+    function ComfyPanel({ sessionId, t, compact, assistantOpen, onToggleAssistant, onDraft, onRunCancelled, panelDirtyRef, panelSessionRef, onSession }) {
       const iframeRef = useRef(null)
       /** Tabs this document has shown, keyed by the session that was mirroring them. */
       const canvasBox = useRef({
@@ -2126,6 +2257,14 @@ window.__ModuleLoader__.load({
       const [previewUrl, setPreviewUrl] = useState('')
       const [lastSyncAt, setLastSyncAt] = useState(0)
       const [notice, setNotice] = useState(null)
+      const [starterDismissed, setStarterDismissed] = useState(() => {
+        try { return window.localStorage?.getItem(STARTER_DISMISS_KEY) === '1' } catch { return false }
+      })
+      const [templateBusy, setTemplateBusy] = useState(false)
+      const dismissStarter = () => {
+        setStarterDismissed(true)
+        try { window.localStorage?.setItem(STARTER_DISMISS_KEY, '1') } catch {}
+      }
       const [editingWindow, setEditingWindow] = useState(true)
       // connectionIdRef is created with the panel so sync can name this window.
       const eventRef = useRef({ pending: null, timer: null, sentAt: 0 })
@@ -2859,6 +2998,7 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({ prompt_id: promptId }),
           })
           if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          onRunCancelled?.()
           cancelTimerRef.current = setTimeout(() => {
             cancelTimerRef.current = null
             setRun(value => (value !== null && value.promptId === promptId && value.status === 'running' && value.cancel === 'busy')
@@ -3051,7 +3191,7 @@ window.__ModuleLoader__.load({
 
       // A model edit is announced once and fades; it is a glance, not a log.
       useEffect(() => {
-        if (notice === null) return undefined
+        if (notice === null || notice.action) return undefined
         const timer = setTimeout(() => setNotice(null), 4500)
         return () => clearTimeout(timer)
       }, [notice])
@@ -3252,7 +3392,101 @@ window.__ModuleLoader__.load({
               onReload: reload, startDisabled: plan.actions[0].disabled,
               onRecover: () => stage.canStart ? void serviceAction('start') : navigate('server'),
             }),
-            notice === null ? null : h('div', { className: 'dsh-comfyui-toast' }, notice.text),
+            page === 'canvas' && stage.stage === 'none' && serverReady && stats.nodes === 0 && !starterDismissed ? h('div', { className: 'dsh-comfyui-starter' },
+              h('div', { className: 'dsh-comfyui-starter-card', role: 'region', 'aria-label': t('starterTitle') },
+                h('div', { className: 'dsh-comfyui-starter-head' },
+                  h('div', null,
+                    h('h3', null, t('starterTitle')),
+                    h('p', null, t('starterSubtitle')),
+                  ),
+                  h('button', {
+                    type: 'button',
+                    className: 'dsh-comfyui-button',
+                    'aria-label': t('close'),
+                    title: t('close'),
+                    onClick: dismissStarter,
+                  }, icon('clear', 16)),
+                ),
+                h('div', { className: 'dsh-comfyui-starter-grid' },
+                  STARTER_TEMPLATES.map(tpl => h('button', {
+                    key: tpl.id,
+                    type: 'button',
+                    className: 'dsh-comfyui-starter-tile',
+                    disabled: templateBusy,
+                    'aria-busy': templateBusy ? 'true' : undefined,
+                    onClick: () => {
+                      const title = t(tpl.titleKey)
+                      setTemplateBusy(true)
+                      const controller = new AbortController()
+                      void (async () => {
+                        try {
+                          const data = await libraryRequest(sessionId, { action: 'template', id: tpl.id }, controller.signal)
+                          const app = readApp()
+                          if (!app) throw new Error(t('editorNeeded'))
+                          const opened = await openCheckedWorkflow(app, data.workflow, {
+                            name: null,
+                            label: title,
+                            copy: false,
+                            sync: async () => (await pushNow(true)).hostRevision != null,
+                            failure: t('tabFailed'),
+                          })
+                          if (data.missingCheckpoint) {
+                            setNotice({
+                              text: t('starterMissingCheckpoint'),
+                              action: {
+                                label: t('starterDownloadCheckpoint'),
+                                onClick: () => { setNotice(null); onDraft(t('starterDownloadPrompt')) },
+                              },
+                            })
+                          } else if (opened.preserved) {
+                            setNotice({ text: t('draftKept') })
+                          }
+                        } catch (err) {
+                          setNotice({ text: err instanceof Error && err.message ? err.message : t('starterLoadFailed') })
+                        } finally {
+                          setTemplateBusy(false)
+                        }
+                      })()
+                    },
+                  },
+                    h('strong', null, t(tpl.titleKey)),
+                    h('span', null, t(tpl.descKey)),
+                  )),
+                ),
+                h('div', { className: 'dsh-comfyui-starter-foot' },
+                  h('button', {
+                    type: 'button',
+                    className: 'dsh-comfyui-button',
+                    'data-primary': 'true',
+                    onClick: () => onDraft(t('starterAskPrompt')),
+                  }, t('starterAskAssistant')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dsh-comfyui-button',
+                    onClick: () => navigate('civitai'),
+                  }, icon('civitai'), t('starterGoDiscover')),
+                ),
+              ),
+            ) : null,
+            notice === null ? null : h('div', {
+              className: 'dsh-comfyui-toast',
+              'data-interactive': notice.action ? 'true' : undefined,
+              role: notice.action ? 'status' : undefined,
+            },
+              h('span', null, notice.text),
+              notice.action ? h('button', {
+                type: 'button',
+                className: 'dsh-comfyui-button',
+                'data-primary': 'true',
+                onClick: notice.action.onClick,
+              }, notice.action.label) : null,
+              notice.action ? h('button', {
+                type: 'button',
+                className: 'dsh-comfyui-button',
+                'aria-label': t('dockDismiss'),
+                onClick: () => setNotice(null),
+              }, icon('clear', 14)) : null,
+            ),
           ),
           settingsPage,
           page === 'latest-run' ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate('canvas') }) : null,
@@ -3279,9 +3513,34 @@ window.__ModuleLoader__.load({
               if (opened.preserved) setNotice({ text: t('draftKept') })
               setPage(current => current === page ? 'canvas' : current)
             },
+            onOpenTemplate: async (id, title, signal) => {
+              const data = await libraryRequest(sessionId, { action: 'template', id }, signal ?? new AbortController().signal)
+              const app = readApp()
+              if (!app) throw new Error(t('editorNeeded'))
+              const opened = await openCheckedWorkflow(app, data.workflow, {
+                name: null,
+                label: title,
+                copy: false,
+                sync: async () => (await pushNow(true)).hostRevision != null,
+                failure: t('tabFailed'),
+              })
+              if (data.missingCheckpoint) {
+                setNotice({
+                  text: t('starterMissingCheckpoint'),
+                  action: {
+                    label: t('starterDownloadCheckpoint'),
+                    onClick: () => { setNotice(null); onDraft(t('starterDownloadPrompt')) },
+                  },
+                })
+              } else if (opened.preserved) {
+                setNotice({ text: t('draftKept') })
+              }
+              setPage(current => current === page ? 'canvas' : current)
+            },
             addImage: async name => {
               const app = readApp()
               if (!app) throw new Error(t('editorNeeded'))
+              await refreshNodeDefs(app).catch(() => {})
               const bounds = nodeBounds(app.rootGraph ?? app.graph)
               const pos = bounds ? [bounds.maxX + 80, bounds.minY] : [0, 0]
               await applyEdits(app, [{ op: 'add_node', type: 'LoadImage', widgets: { image: name }, pos }], {
@@ -4136,6 +4395,44 @@ window.__ModuleLoader__.load({
      * @param {any} live - the published question card.
      * @returns {any} the row, or null when the card has no row yet.
      */
+    /**
+     * One pending DSH approval interaction for this desk session.
+     * Does not call delegate().
+     * @param {any} interaction - one pending interaction from uiSession.
+     * @param {string | null} sessionId - the desk session on screen.
+     * @returns {any} the approval interaction, or null.
+     */
+    function approvalInteraction(interaction, sessionId) {
+      if (!questionRecord(interaction) || sessionId === null || interaction.sessionId !== sessionId) return null
+      if (interaction.kind !== 'approval') return null
+      if (typeof interaction.answer !== 'function') return null
+      if (interaction.answerable === false) return null
+      if (typeof interaction.toolName !== 'string' || interaction.toolName === '') return null
+      return interaction
+    }
+
+    /**
+     * The tool row a live approval card belongs on.
+     * @param {readonly any[]} rows - the rows on screen.
+     * @param {any} approval - the published approval interaction.
+     * @returns {any} the matching tool row, or null.
+     */
+    function approvalRowFor(rows, approval) {
+      if (!Array.isArray(rows) || approval == null) return null
+      if (typeof approval.callId !== 'string' || approval.callId === '') return null
+      return rows.find(row => row?.role === 'tool' && typeof row.callId === 'string' && row.callId !== '' && row.callId === approval.callId) ?? null
+    }
+
+    /**
+     * Whether cancelling a ComfyUI run should offer to stop a still-running assistant.
+     * @param {boolean} cancelled
+     * @param {boolean} assistantRunning
+     * @returns {boolean}
+     */
+    function shouldOfferStopAssistant(cancelled, assistantRunning) {
+      return cancelled === true && assistantRunning === true
+    }
+
     function questionRowFor(rows, live) {
       if (!Array.isArray(rows) || live == null || !Array.isArray(live.questions)) return null
       if (typeof live.callId === 'string' && live.callId !== '') {
@@ -4285,6 +4582,7 @@ window.__ModuleLoader__.load({
         } else if (event.type === 'tool/call') {
           const name = typeof data.name === 'string' && data.name.length > 0 ? data.name : 'tool'
           row = { id: String(seq), role: 'tool', name, text: name, status: 'running' }
+          if (typeof data.callId === 'string' && data.callId !== '') row.callId = data.callId
           const args = toolDetail(data.arguments)
           if (args !== '' && !/^\{\s*\}$/u.test(args)) row.args = args
           if (name === 'ask_user_question') {
@@ -4292,7 +4590,6 @@ window.__ModuleLoader__.load({
             if (questions !== null) {
               row.questions = questions
               row.questionState = 'open'
-              if (typeof data.callId === 'string' && data.callId !== '') row.callId = data.callId
               delete row.args
             }
           }
@@ -4749,7 +5046,102 @@ window.__ModuleLoader__.load({
      * @param {{ row: DockTranscriptRow, t: (key: string) => string, sessionId?: string | null, asked?: any }} props - the row, the locale, the session, and the live question card when it is this call.
      * @returns {any} the row.
      */
-    function DockRow({ row, t, sessionId = null, asked = null }) {
+    /**
+     * Inline or standalone approval card for a pending DSH tool approval.
+     * @param {{ approval: any, args?: any, t: (key: string, params?: any) => string, resolveText?: (value: any) => string }} props
+     * @returns {any}
+     */
+    function ApprovalCard({ approval, args = null, t, resolveText }) {
+      const [state, setState] = useState('open')
+      const [busy, setBusy] = useState(false)
+      const [fault, setFault] = useState('')
+      const lockRef = useRef(false)
+      useEffect(() => {
+        lockRef.current = false
+        setState('open')
+        setBusy(false)
+        setFault('')
+      }, [approval])
+      if (approval == null) return null
+      const resolveTitle = () => {
+        const display = approval.displayReason
+        if (typeof display === 'string' && display.trim() !== '') return display.trim()
+        if (display != null && typeof display === 'object') {
+          if (typeof resolveText === 'function') {
+            try {
+              const resolved = resolveText(display)
+              if (typeof resolved === 'string' && resolved.trim() !== '') return resolved.trim()
+            } catch {}
+          }
+          const fallback = display.zh ?? display.en
+          if (typeof fallback === 'string' && fallback.trim() !== '') return fallback.trim()
+        }
+        if (typeof approval.reason === 'string' && approval.reason.trim() !== '') return approval.reason.trim()
+        return t('approvalEscalation', { tool: approval.toolName }).replace('{{tool}}', () => approval.toolName)
+      }
+      const rawArgs = typeof args === 'string'
+        ? args.trim()
+        : args != null ? toolDetail(args) : ''
+      const formattedArgs = rawArgs !== '' && !/^\{\s*\}$/u.test(rawArgs)
+        ? (prettyDetail(rawArgs).length > 2000 ? `${prettyDetail(rawArgs).slice(0, 2000)}…` : prettyDetail(rawArgs))
+        : ''
+      const answerable = approval.answerable !== false
+      const respond = async decision => {
+        if (lockRef.current || state === 'sent' || approval.answerable === false) return
+        lockRef.current = true
+        setBusy(true)
+        setFault('')
+        try {
+          await approval.answer(decision)
+          setState('sent')
+        } catch {
+          lockRef.current = false
+          setState('error')
+          setFault(t('approvalUnavailable'))
+        } finally {
+          setBusy(false)
+        }
+      }
+      return h('div', {
+        className: 'dsh-comfyui-approval',
+        role: 'group',
+        'aria-live': 'assertive',
+        'data-state': state,
+        'data-call-id': typeof approval.callId === 'string' && approval.callId !== '' ? approval.callId : undefined,
+      },
+        h('div', { className: 'dsh-comfyui-approval-head' },
+          h('strong', null, state === 'sent' ? t('approvalSent') : t('approvalTitle')),
+          h('code', { className: 'dsh-comfyui-approval-tool', title: approval.toolName }, approval.toolName),
+        ),
+        h('p', { className: 'dsh-comfyui-approval-title' }, resolveTitle()),
+        formattedArgs !== '' ? h('details', { className: 'dsh-comfyui-approval-args' },
+          h('summary', null, t('toolArgs')),
+          h('pre', null, formattedArgs),
+        ) : null,
+        answerable && state !== 'sent' ? h('div', { className: 'dsh-comfyui-approval-actions' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-comfyui-approval-btn',
+            'data-action': 'reject',
+            disabled: busy,
+            'aria-busy': busy ? 'true' : undefined,
+            onClick: () => { void respond('rejected') },
+          }, t('approvalReject')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-comfyui-approval-btn',
+            'data-action': 'allow',
+            disabled: busy,
+            'aria-busy': busy ? 'true' : undefined,
+            onClick: () => { void respond('allowed-once') },
+          }, t('approvalAllow')),
+        ) : null,
+        fault !== '' ? h('p', { className: 'dsh-comfyui-approval-fault', role: 'alert' }, fault) : null,
+        h('p', { className: 'dsh-comfyui-approval-hint' }, t('approvalHint')),
+      )
+    }
+
+    function DockRow({ row, t, sessionId = null, asked = null, approval = null, resolveText = undefined }) {
       const [expanded, setExpanded] = useState(false)
       const [preview, setPreview] = useState(null)
       const images = row.images?.length ? h(DockImages, { images: row.images, sessionId, t }) : null
@@ -4805,7 +5197,10 @@ window.__ModuleLoader__.load({
                     h("pre", { className: "dsh-comfyui-dock-card-pre" }, prettyDetail(row.result)))
                   : null)
               : null,
-          ))
+          ),
+          approval && typeof row.callId === 'string' && row.callId === approval.callId
+            ? h(ApprovalCard, { approval, args: row.args ?? approval.args ?? approval.arguments ?? null, t, resolveText })
+            : null)
       }
       const stamp = typeof row.at === "number" ? formatClock(row.at) : ""
       const tokens = typeof row.tokens === "number" ? t("tokens").replace("{{count}}", String(row.tokens)) : ""
@@ -4835,10 +5230,10 @@ window.__ModuleLoader__.load({
 
     /**
      * The session's composer. A line is admitted to the desk session, not answered here.
-     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, panelDirtyRef: { current: (() => boolean) | null }, panelSessionRef: { current: { prepareNew?: () => Promise<true | false | null>, abortNew?: () => Promise<void> } | null } | null, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void }} props - the dock's session and layout controls.
+     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, panelDirtyRef: { current: (() => boolean) | null }, panelSessionRef: { current: { prepareNew?: () => Promise<true | false | null>, abortNew?: () => Promise<void> } | null } | null, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void, assistantRef?: { current: { running: boolean, stop: (() => Promise<void>) | null } | null } | null, interruptHint?: boolean, onDismissInterruptHint?: () => void }} props - the dock's session and layout controls.
      * @returns {any} the column.
      */
-    function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, panelSessionRef, followRef }) {
+    function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, panelSessionRef, followRef, assistantRef, interruptHint = false, onDismissInterruptHint }) {
       /** @type {[DockView, (view: DockView) => void]} */
       const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
       /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
@@ -4874,6 +5269,7 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer)
       }, [note])
       const [questionLive, setQuestionLive] = useState(null)
+      const [approvalLive, setApprovalLive] = useState(null)
       const [questionTick, setQuestionTick] = useState(0)
       useEffect(() => {
         if (sessionId === null) return undefined
@@ -4884,8 +5280,9 @@ window.__ModuleLoader__.load({
         const read = () => {
           let map = null
           try { map = source.getSnapshot() } catch { map = null }
-          const entry = typeof map?.get === 'function' ? map.get(sessionId) : null
-          setQuestionLive(questionInteraction(questionEntry(entry), sessionId))
+          const entry = questionEntry(typeof map?.get === 'function' ? map.get(sessionId) : null)
+          setQuestionLive(questionInteraction(entry, sessionId))
+          setApprovalLive(approvalInteraction(entry, sessionId))
         }
         read()
         return source.subscribe(read)
@@ -4953,6 +5350,7 @@ window.__ModuleLoader__.load({
         setOptions(null)
         setNote(null)
         setQuestionLive(null)
+        setApprovalLive(null)
         following.current = true
         if (previous !== null) {
           setAttachment(null)
@@ -5006,7 +5404,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         setPending(current => current.some(item => !pendingVisible(item)) ? current.filter(pendingVisible) : current)
       }, [view])
-      const thinking = !view.reconnecting && view.running && questionLive == null
+      const thinking = !view.reconnecting && view.running && questionLive == null && approvalLive == null
       const workingTool = view.rows.at(-1)?.status === 'running'
       useEffect(() => {
         if (view.running) setCanStop(typeof deskRemote('session')?.cancel === 'function')
@@ -5026,7 +5424,7 @@ window.__ModuleLoader__.load({
       useLayoutEffect(() => {
         const log = logRef.current
         if (log && following.current) log.scrollTop = log.scrollHeight
-      }, [view, pending, questionLive])
+      }, [view, pending, questionLive, approvalLive])
       const onScroll = event => {
         const log = event.currentTarget
         following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 24
@@ -5447,6 +5845,10 @@ window.__ModuleLoader__.load({
         if (reply?.ok !== true) setNote({ tone: 'error', text: reply?.error?.message || t('dockStopFailed') })
         void follow.current?.refresh()
       }
+      if (assistantRef) assistantRef.current = { running: view.running === true, stop: stopResponse }
+      useEffect(() => {
+        if (interruptHint && !view.running) onDismissInterruptHint?.()
+      }, [interruptHint, view.running, onDismissInterruptHint])
       const startNew = () => {
         if (busy) return
         if ((draft.trim() || attachment || attaching || panelDirtyRef.current?.()) && !window.confirm(t('assistantNewConfirm'))) return
@@ -5502,7 +5904,7 @@ window.__ModuleLoader__.load({
       }
       const displayedError = error?.requestId !== undefined && !pendingVisible({ id: error.requestId }) ? null : error
       const waiting = questionLive != null
-      const badge = view.reconnecting ? 'assistantReconnecting' : waiting ? 'questionOpen' : thinking ? 'assistantWorking' : view.queue.length > 0 ? 'assistantQueued' : null
+      const badge = view.reconnecting ? 'assistantReconnecting' : approvalLive != null ? 'approvalOpen' : waiting ? 'questionOpen' : thinking ? 'assistantWorking' : view.queue.length > 0 ? 'assistantQueued' : null
       // The `/` menu is a leading-token trigger, the way the native composer's
       // is: it belongs to the command name being typed and closes when the
       // reader types past it into the argument.
@@ -5511,6 +5913,10 @@ window.__ModuleLoader__.load({
       const slashOpen = slashQuery !== null && !slashDismissed && !attachment
       const title = (!view.truncated && view.rows.find(row => row.role === 'user' && row.text)?.text.split('\n')[0].slice(0, 100)) || t('assistant')
       const askedRow = questionRowFor(shown, questionLive)
+      const approvalRow = approvalRowFor(shown, approvalLive)
+      const resolveLocaleText = typeof deskCtx?.locale?.resolveText === 'function'
+        ? value => deskCtx.locale.resolveText(value)
+        : undefined
       const slashSections = slashOpen ? slashMenu(options?.commands, slashQuery, t) : []
       const slashRows = slashSections.flatMap(section => section.rows)
       const active = slashRows.length === 0 ? 0 : Math.min(slashIndex, slashRows.length - 1)
@@ -5569,6 +5975,8 @@ window.__ModuleLoader__.load({
           shown.map(row => h(TranscriptRow, {
             key: `${sessionId}:${row.id}`, row, t, sessionId,
             asked: askedRow?.id === row.id ? questionLive : null,
+            approval: approvalRow?.id === row.id ? approvalLive : null,
+            resolveText: approvalRow?.id === row.id ? resolveLocaleText : undefined,
             questionTick: askedRow?.id === row.id ? questionTick : 0,
           })),
           questionLive && askedRow == null
@@ -5578,6 +5986,15 @@ window.__ModuleLoader__.load({
               state: questionLive.snapshot?.().state === 'continued' ? 'continued' : 'open',
               callId: questionLive.callId ?? null,
               sessionId, asked: questionLive, t,
+            })
+            : null,
+          approvalLive && approvalRow == null
+            ? h(ApprovalCard, {
+              key: approvalLive.key ?? approvalLive.callId ?? 'live-approval',
+              approval: approvalLive,
+              args: approvalLive.args ?? approvalLive.arguments ?? null,
+              t,
+              resolveText: resolveLocaleText,
             })
             : null,
           thinking && !workingTool && view.live === '' ? h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'assistant', 'data-thinking': 'true' },
@@ -5593,6 +6010,13 @@ window.__ModuleLoader__.load({
           hidden: stick || shown.length === 0,
           onClick: jumpToLatest,
         }, t('assistantJump')) : null,
+        open && interruptHint ? h('div', { className: 'dsh-comfyui-dock-note dsh-comfyui-dock-interrupt', role: 'status' },
+          h('span', null, t('runInterruptedAssistantRunning')),
+          h('div', { className: 'dsh-comfyui-dock-interrupt-actions' },
+            canStop ? libraryButton(t('stopAssistantToo'), () => { onDismissInterruptHint?.(); void stopResponse() }, stopping) : null,
+            h('button', { type: 'button', className: 'dsh-comfyui-dock-action', 'aria-label': t('dockDismiss'), onClick: () => onDismissInterruptHint?.() }, icon('clear', 14)),
+          ),
+        ) : null,
         open && otherSession && h('div', { className: 'dsh-comfyui-dock-note', role: 'status' },
           t('assistantOtherSession'), ' ', libraryButton(t('assistantSwitch'), () => {
             if (window.confirm(t('assistantSwitchConfirm'))) onSession(otherSession)
@@ -5723,6 +6147,9 @@ window.__ModuleLoader__.load({
       const panelDirtyRef = useRef(null)
       const panelSessionRef = useRef(null)
       const followRef = useRef(null)
+      const assistantRef = useRef({ running: false, stop: null })
+      const [interruptHint, setInterruptHint] = useState(false)
+      const dismissInterruptHint = useCallback(() => setInterruptHint(false), [])
       const opener = useRef(/** @type {HTMLElement | null} */ (null))
       const [wideOpen, setWideOpen] = useState(true)
       const [compactOpen, setCompactOpen] = useState(false)
@@ -5810,6 +6237,7 @@ window.__ModuleLoader__.load({
         event.preventDefault()
       }
       const onSession = useCallback((id, draft = null) => {
+        setInterruptHint(false)
         setSession(current => current.sessionId === sessionId && id !== sessionId ? { sessionId: id, carry: draft } : current)
       }, [sessionId])
       useEffect(() => {
@@ -5848,6 +6276,9 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsh-comfyui-notice' }, failed ?? deskT('loading')),
           )
           : h(ComfyPanel, { sessionId, t: deskT, compact, assistantOpen: open, onToggleAssistant: toggleAssistant, panelDirtyRef, panelSessionRef, onSession,
+            onRunCancelled: () => {
+              if (shouldOfferStopAssistant(true, assistantRef.current?.running === true)) setInterruptHint(true)
+            },
             onDraft: text => {
               if (!open) toggleAssistant()
               draftRef.current?.(text)
@@ -5877,7 +6308,8 @@ window.__ModuleLoader__.load({
           onKeyDown: resizeWithKey,
         }) : null,
         h(AssistantDock, {
-          draftRef, panelDirtyRef, panelSessionRef, followRef,
+          draftRef, panelDirtyRef, panelSessionRef, followRef, assistantRef, interruptHint,
+          onDismissInterruptHint: dismissInterruptHint,
           t: deskT,
           sessionId,
           open,
@@ -5899,7 +6331,7 @@ window.__ModuleLoader__.load({
       },
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor },
+      __ops: { createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction, approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that
