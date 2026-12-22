@@ -19,6 +19,8 @@ the version bump.
 - `comfyui_node_info` describes the frontend-only `Note` and `MarkdownNote` nodes. `comfyui_graph_read` includes canvas groups.
 - Dependency checks report a missing `LoadImage` or `LoadImageMask` file when it is absent from the input directory. Output, temporary, subdirectory, and `LoadImageOutput` paths stay unverified instead of being treated as present or missing.
 - On a CPU-only ComfyUI, the model context notes that generation is slow so the assistant can warn before a long run.
+- Host smoke now verifies that every registered fetch route uses buffered requests and that the suite invokes every route and tool. The runner checks its own test list before starting.
+- `npm test` checks client initialization, translation dictionaries, the storage domain, and syntax-check coverage. With development dependencies installed, the TypeScript parser also checks storage references, tool labels, and panel commands. Production-only installs report the skipped source checks.
 
 ### Changed
 
@@ -26,8 +28,7 @@ the version bump.
 
 ### Removed
 
-- The contributor and agent docs (`CONTRIBUTING.md`, `CODING_STANDARDS.md`, `dev/panel-check.md`, `dev/release.md`, `dev/user-research.md`, `test/README.md`, and `test/ui/README.md`) are gone, and both READMEs drop their links to the contribution guide and the ComfyUI integration notes. `AGENTS.md` keeps the repository boundary, the verification commands, and a pointer to `dev/comfyui-bridge.md`, which stays as a concise reference for the ComfyUI frontend internals, draft protection, workflow switching, camera behavior, and upgrade checks that tests do not cover. Rules those docs stated that a check can enforce now live in `test/invariants.mjs`.
-- `npm test` runs `test/invariants.mjs`, which checks the rules those docs stated: buffered Host routes, no eager `remote.*` lookup in the client, Host smoke coverage for every route and tool, the `dsh_comfyui` storage domain, test wiring and syntax-check coverage, `en`/`zh` label parity, and panel commands routed through `askPanel`. The checks parse the source with a dependency-free, comment-aware parser, so they also run after `npm ci --omit=dev`. Host smoke coverage requires the exact route path, test wiring reads the `LAYERS` array, label coverage requires both running and completed labels, the `askPanel` check requires real `commands.connected()` calls and `unknown` checks, and a comment mentioning `storageDomain` is not a failure.
+- Removed the contributor, coding standards, panel check, release, user research, and test guides. `AGENTS.md` links to a shorter `dev/comfyui-bridge.md` for frontend internals and manual upgrade checks.
 
 ### Fixed
 
