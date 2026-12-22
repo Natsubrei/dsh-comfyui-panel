@@ -9,6 +9,7 @@
  * Release: the package, the docs, and the market index. Not a product layer.
  */
 import { spawnSync } from 'node:child_process'
+import { readdirSync } from 'node:fs'
 
 /** @type {readonly [string, readonly string[]][]} */
 const LAYERS = [
@@ -38,6 +39,7 @@ const LAYERS = [
   ]],
   ['release', [
     'test/packaging.mjs',
+    'test/invariants.mjs',
     'test/readme-tools.mjs',
     'test/readme-images.mjs',
     'test/changelog-release.mjs',
@@ -46,6 +48,15 @@ const LAYERS = [
     'test/market-index.mjs',
   ]],
 ]
+
+// Check the actual schedule before running it, including the invariant test itself.
+const helpers = new Set(['run.mjs', 'dsh-contract.mjs', 'mock-comfyui.mjs', 'userdata.mjs'])
+const scheduled = new Set(LAYERS.flatMap(([, files]) => files))
+for (const name of readdirSync(new URL('.', import.meta.url))) {
+  if (name.endsWith('.mjs') && !helpers.has(name) && !scheduled.has(`test/${name}`)) {
+    throw new Error(`Add test/${name} to LAYERS in test/run.mjs`)
+  }
+}
 
 for (const [name, files] of LAYERS) {
   console.log(`\n── ${name} ${'─'.repeat(Math.max(0, 60 - name.length))}`)

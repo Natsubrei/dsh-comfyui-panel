@@ -30,6 +30,13 @@ const SUPERVISOR_PORT = PORT_BASE + 3
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+// Hosts restart and tools are registered per session. One call in any instance
+// covers that handler, even if another instance registers it again later.
+/** @type {Set<string>} */
+const registered = new Set()
+/** @type {Set<string>} */
+const invoked = new Set()
+
 /** One Host stand-in: routes, tools, agents, and a shared storage medium. */
 function createHost(storage, services = new Map()) {
   const routes = new Map()
@@ -55,7 +62,22 @@ function createHost(storage, services = new Map()) {
     connection: {
       /** @returns {{ rejection: number } | { peer: typeof owner }} */
       admit() { return { rejection: 401 } },
-      fetch: { register(route) { fetches.set(route.path, route); return async () => {} } },
+      fetch: {
+        register(route) {
+          const { path } = route
+          assert.equal(route.requestBody, 'buffered', `${path} must set requestBody: 'buffered', including GET`)
+          registered.add(path)
+          fetches.set(path, {
+            ...route,
+            fetch(request, ...args) {
+              assert.equal(new URL(request.url).pathname, path)
+              invoked.add(path)
+              return route.fetch(request, ...args)
+            },
+          })
+          return async () => {}
+        },
+      },
     },
     on(event, handler) {
       const list = handlers.get(event) ?? []
@@ -87,7 +109,14 @@ function agentScope(sessionId) {
     tools: {
       register(tool) {
         if (tools.has(tool.name)) throw new Error(`tool "${tool.name}" is already registered`)
-        tools.set(tool.name, tool)
+        registered.add(tool.name)
+        tools.set(tool.name, {
+          ...tool,
+          execute(...args) {
+            invoked.add(tool.name)
+            return tool.execute(...args)
+          },
+        })
         return () => tools.delete(tool.name)
       },
     },
@@ -4054,7 +4083,8 @@ assert.equal(diagnosticRow(offline, 'supervisor').ok, false, 'nothing is serving
 host.dispose()
 host2.dispose()
 
-
-console.log('host smoke test passed')
-
 await new Promise(resolve => proxyServer.close(resolve))
+
+const missing = [...registered].filter(name => !invoked.has(name))
+assert.deepEqual(missing, [], `Host smoke must call each registered route and tool. Missing ${missing.join(', ')}`)
+console.log('host smoke test passed')

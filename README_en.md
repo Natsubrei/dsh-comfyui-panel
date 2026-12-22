@@ -121,8 +121,6 @@ Panel settings are saved in `dsh_comfyui`. For a custom launch command, health c
 
 ## Compatibility and trust
 
-- The panel was last verified with `comfyui-frontend-package` 1.61.13. `comfyui_status` reports a different or unreported version. See the [ComfyUI integration notes](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/dev/comfyui-bridge.md) for the checks to run after an update.
+- The panel was last verified with `comfyui-frontend-package` 1.61.13. `comfyui_status` reports a different or unreported version.
 - A workflow name is the relative path under `workflows/` without `.json`. Copy earlier DSH workflows to ComfyUI before asking the Assistant to load them by file name.
 - The ComfyUI frontend and custom node interfaces run in a same-origin DSH iframe. Use trusted node packs and a trusted `upstream`. See the [security policy](SECURITY.md) for proxy credentials and access boundaries.
-
-For development and testing, see the [contribution guide](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/CONTRIBUTING.md).

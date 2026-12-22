@@ -16,7 +16,7 @@
  *
  * `--url` is the address `dsh web` prints on start; its token is exchanged for
  * the same signed cookie the browser would get. When that URL is gone, paste
- * the cookie from the browser's devtools instead. See test/ui/README.md.
+ * the cookie from the browser's devtools instead.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -1692,10 +1692,12 @@ Flags
   --out DIR        screenshot directory (default .ui-out)
   --chrome PATH    browser binary (default CHROME_BIN, then PATH)
   --size WxH       viewport (default 1440x900)
-  --reuse-session  run in the session the GUI opens instead of a new draft
+  --reuse-session  run in the session the GUI opens instead of a new draft.
+                   Warning: this edits the existing canvas and session state;
+                   use a disposable session, not one you care about
 
 Environment: DSH_WEB_URL, DSH_WEB_COOKIE, CHROME_BIN. The browser needs no
-dependencies, but it must already be installed; see test/ui/README.md.`
+dependencies, but it must already be installed.`
 
 /**
  * CLI entry point.

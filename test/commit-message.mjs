@@ -19,6 +19,9 @@ import { marketIndexCommitMessage, releaseCommitMessage } from '../scripts/relea
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CHECKER = join(ROOT, 'scripts', 'commit-message.mjs')
+// A linked worktree's pre-commit hook exports GIT_DIR and GIT_INDEX_FILE.
+// Even git init can target the caller's repository if those reach the fixture.
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
 
 /** @param {string} message - a message expected to pass. */
 function accepts(message) {
@@ -98,7 +101,7 @@ assert.equal(marketIndexCommitMessage('0.17.0'), 'chore(release): publish the 0.
  * @returns {{status: number | null, output: string}} exit status and combined output.
  */
 function cli(args, cwd = ROOT) {
-  const result = spawnSync(process.execPath, [CHECKER, ...args], { cwd, encoding: 'utf8' })
+  const result = spawnSync(process.execPath, [CHECKER, ...args], { cwd, env, encoding: 'utf8' })
   return { status: result.status, output: `${result.stdout}${result.stderr}` }
 }
 
@@ -117,11 +120,13 @@ try {
   // A temporary repository: prose history, then a base, then new commits.
   const repo = join(scratch, 'repo')
   const git = (/** @type {string[]} */ args) => {
-    const result = spawnSync('git', args, { cwd: repo, encoding: 'utf8' })
+    const result = spawnSync('git', args, { cwd: repo, env, encoding: 'utf8' })
     assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`)
     return result.stdout.trim()
   }
-  spawnSync('git', ['init', '-q', '-b', 'main', repo], { encoding: 'utf8' })
+  const init = spawnSync('git', ['init', '-q', '-b', 'main', repo], { env, encoding: 'utf8' })
+  assert.equal(init.status, 0, init.stderr)
+  assert.equal(git(['rev-parse', '--git-dir']), '.git')
   git(['config', 'user.name', 'Test'])
   git(['config', 'user.email', 'test@example.invalid'])
   git(['config', 'commit.gpgsign', 'false'])

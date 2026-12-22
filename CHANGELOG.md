@@ -19,6 +19,16 @@ the version bump.
 - `comfyui_node_info` describes the frontend-only `Note` and `MarkdownNote` nodes. `comfyui_graph_read` includes canvas groups.
 - Dependency checks report a missing `LoadImage` or `LoadImageMask` file when it is absent from the input directory. Output, temporary, subdirectory, and `LoadImageOutput` paths stay unverified instead of being treated as present or missing.
 - On a CPU-only ComfyUI, the model context notes that generation is slow so the assistant can warn before a long run.
+- Host smoke now verifies that every registered fetch route uses buffered requests and that the suite invokes every route and tool. The runner checks its own test list before starting.
+- `npm test` checks client initialization, translation dictionaries, the storage domain, and syntax-check coverage. With development dependencies installed, the TypeScript parser also checks storage references, tool labels, and panel commands. Production-only installs report the skipped source checks.
+
+### Changed
+
+- `node test/ui/panel.mjs --help` warns that `--reuse-session` edits the existing canvas and session state.
+
+### Removed
+
+- Removed the contributor, coding standards, panel check, release, user research, and test guides. `AGENTS.md` links to a shorter `dev/comfyui-bridge.md` for frontend internals and manual upgrade checks.
 
 ### Fixed
 
