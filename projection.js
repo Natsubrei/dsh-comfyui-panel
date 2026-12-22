@@ -15,6 +15,7 @@
  */
 
 const MAX_NODES = 600
+const MAX_GROUPS = 100
 const MAX_ENTRIES = 64
 const MAX_STRING = 240
 const MAX_DEPTH = 2
@@ -131,6 +132,30 @@ export function sanitizeSemantic(raw) {
  * @param workflow - the UI workflow JSON.
  * @returns a projection with `projectedFrom: 'workflow'`.
  */
+/**
+ * Project canvas groups from a UI workflow JSON.
+ * @param {any} workflow - the UI workflow JSON.
+ * @returns {{ id: number, title: string, bounding: number[] | null, color: string | null }[]}
+ */
+export function projectGroups(workflow) {
+  const sourceGroups = Array.isArray(workflow?.groups) ? workflow.groups : []
+  const groups = []
+  for (let index = 0; index < Math.min(sourceGroups.length, MAX_GROUPS); index += 1) {
+    const group = sourceGroups[index]
+    if (group === null || typeof group !== 'object') continue
+    const id = coerceId(group.id) ?? index
+    const title = typeof group.title === 'string' ? group.title.slice(0, 120) : ''
+    const bounding = Array.isArray(group.bounding)
+      && group.bounding.length >= 4
+      && group.bounding.slice(0, 4).every(n => typeof n === 'number' && Number.isFinite(n))
+      ? group.bounding.slice(0, 4)
+      : null
+    const color = typeof group.color === 'string' && group.color.length > 0 ? group.color.slice(0, 64) : null
+    groups.push({ id, title, bounding, color })
+  }
+  return groups
+}
+
 export function projectFromWorkflow(workflow) {
   const sourceNodes = Array.isArray(workflow?.nodes) ? workflow.nodes : []
   const rows = Array.isArray(workflow?.links) ? workflow.links : []
@@ -161,16 +186,16 @@ export function projectFromWorkflow(workflow) {
     nodes.push(projected)
   }
   nodes.sort((left, right) => left.id - right.id)
-  return { nodes, linkCount: rows.length, selection: [] }
+  return { nodes, groups: projectGroups(workflow), linkCount: rows.length, selection: [] }
 }
 
 /**
  * The one-line runtime-context digest for a session desktop.
  * @param state - the session's stored state.
- * @param {{connected?: boolean, run?: any}} [options] - what the Host knows beyond the stored graph.
+ * @param {{connected?: boolean, run?: any, device?: string | null}} [options] - what the Host knows beyond the stored graph.
  * @returns one short line, or '' when there is nothing to say.
  */
-export function digestLine(state, { connected = false, run = null } = {}) {
+export function digestLine(state, { connected = false, run = null, device = null } = {}) {
   if (state === undefined || state === null) return ''
   const parts = [
     `rev ${state.revision}`,
@@ -199,6 +224,9 @@ export function digestLine(state, { connected = false, run = null } = {}) {
     parts.push('queued')
   } else if (run?.status === 'error') {
     parts.push('last run failed')
+  }
+  if (device === 'cpu') {
+    parts.push('device: cpu — generation is slow on CPU; warn the user of expected time before running heavy samplers')
   }
   parts.push(connected ? 'panel open' : 'panel closed')
   return `ComfyUI: ${parts.join(' · ')}.`
@@ -319,10 +347,10 @@ export function layoutReport(nodes, { gap = 16 } = {}) {
  * `fullWidgets` raises the string cap and attaches raw `widgetsValues` from
  * the UI workflow when present.
  *
- * @param {{ nodes?: any[], linkCount?: number | null, selection?: number[] } | null | undefined} semantic
+ * @param {{ nodes?: any[], groups?: any[], linkCount?: number | null, selection?: number[] } | null | undefined} semantic
  * @param {any} [workflow] - the UI workflow, used only for untruncated widgetsValues.
  * @param {GraphQuery} [query]
- * @returns {{ nodes: any[], matched: number, truncated: boolean, linkCount: number | null, selection: number[] }}
+ * @returns {{ nodes: any[], groups: { id: number, title: string, bounding: number[] | null, color: string | null }[], matched: number, truncated: boolean, linkCount: number | null, selection: number[] }}
  */
 export function queryProjection(semantic, workflow = null, query = {}) {
   const source = Array.isArray(semantic?.nodes) ? semantic.nodes : []
@@ -438,6 +466,7 @@ export function queryProjection(semantic, workflow = null, query = {}) {
 
   return {
     nodes,
+    groups: Array.isArray(semantic?.groups) ? semantic.groups : projectGroups(workflow),
     matched,
     truncated: matched > nodes.length,
     linkCount: Number.isInteger(semantic?.linkCount) ? semantic.linkCount : null,

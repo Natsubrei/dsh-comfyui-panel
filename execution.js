@@ -737,7 +737,7 @@ export function createExecution(deps) {
       objectInfoCache.testHoldMs = 0
       await delay(holdMs)
     }
-    if (objectInfoCache.data !== null && Date.now() - objectInfoCache.at < 600_000) {
+    if (objectInfoCache.data !== null && Date.now() - objectInfoCache.at < 15_000) {
       return objectInfoCache.data
     }
     try {
@@ -1119,6 +1119,19 @@ export function createExecution(deps) {
             // Queue deletion never writes history. A confirmed cancel is the
             // outcome; waiting for an entry that will not appear just times out.
             if (record?.status === 'cancelled' || await store.runCancelled(promptId)) return cancelledReply()
+            if (record?.status === 'interrupted') {
+              // ComfyUI confirms the interruption without identifying who requested it.
+              return {
+                text: JSON.stringify({
+                  prompt_id: promptId,
+                  cancelled: true,
+                  interrupted: true,
+                  note: 'This run was interrupted. Do not resubmit automatically. Ask the user how to proceed.',
+                  seeds,
+                  ...submissionNotes,
+                }, null, 2),
+              }
+            }
             if (record !== null && TERMINAL_RUN_STATUSES.has(record.status)) {
               // `lost` means the tracker stopped looking. Do not claim images for a
               // run it no longer follows.

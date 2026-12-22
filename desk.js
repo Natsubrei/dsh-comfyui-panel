@@ -303,6 +303,7 @@ export function transcriptRows(records) {
       const name = typeof data.name === 'string' && data.name.length > 0 ? data.name : 'tool'
       /** @type {DeskRow} */
       const row = { id, role: 'tool', name, text: name, status: 'running' }
+      if (typeof data.callId === 'string' && data.callId.length > 0) row.callId = data.callId
       if (at !== null) row.at = at
       const args = toolArguments(data.arguments)
       if (args !== null) row.args = args
@@ -311,7 +312,6 @@ export function transcriptRows(records) {
         if (questions !== null) {
           row.questions = questions
           row.questionState = 'open'
-          if (typeof data.callId === 'string' && data.callId.length > 0) row.callId = data.callId
           delete row.args
         }
       }

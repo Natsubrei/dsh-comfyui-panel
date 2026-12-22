@@ -53,10 +53,10 @@ dsh plugin --profile web add dsh-comfyui-panel
 
 在 **发现** 中搜索 Civitai。输入关键词（如 `upscale`），按下载量、评分或发布时间排序。切换排序失败时，点 **重试** 从第一页重新加载。卡片显示封面、名称、作者、基础模型和下载量，并默认展示两行作者介绍；点介绍会在对话框中打开全文。切到 **模型** 核对依赖后，再回到 **发现**，搜索结果和滚动位置会保留。也可以点 **导入 JSON / ZIP** 选择本地文件。
 
-1. 点 **预检**，压缩包里有多个工作流时可切换文件。预检检查节点类型和受支持的模型加载器，会列出缺失项、本机候选项和无法确认的项。检查通过仍可能受显存等条件限制。点 **询问助手** 把问题追加到输入框，留在当前页，检查后自行发送。
+1. 点 **预检**，压缩包里有多个工作流时可切换文件。预检检查节点类型、受支持的模型加载器和输入目录中的图片，会列出缺失项、本机候选项和无法确认的项。output、temp 及子目录中的图片只标为无法确认。检查通过仍可能受显存等条件限制。点 **询问助手** 把问题追加到输入框，留在当前页，检查后自行发送。
 2. 点 **打开工作流** 返回画布。相同路径的文件会复用已有标签，保留未保存的编辑。要单独编辑文件副本，请点 **打开副本**。如果文件在预检后发生变化，请核对更新后的预检结果，再点一次打开。点 **保存为新文件** 后，其他连接同一服务的会话也能使用该工作流。运行前请检查第三方工作流。这两页不会安装节点、下载模型或执行工作流。
 
-Civitai 搜索请求公开的非成人工作流。部分作者要求登录才能下载。可在启动 DSH 前设置 `CIVITAI_API_KEY` 环境变量，或从 **原页** 下载后导入。支持主文件为 ComfyUI 画布 JSON 或 ZIP 的版本，文件和解压后的 JSON 总量各限 12 MB。较大的包可在本地解压后单独导入 JSON。API prompt 无法还原画布。
+Civitai 搜索默认启用严格的非成人（SFW）过滤，隐藏可能含成人内容的结果并在状态栏显示已隐藏数量。部分作者要求登录才能下载，点击预检时会给出 **打开原页** 与 **导入本地文件** 快捷入口；也可在启动 DSH 前设置 `CIVITAI_API_KEY` 环境变量以直接下载预检。支持主文件为 ComfyUI 画布 JSON 或 ZIP 的版本，文件和解压后的 JSON 总量各限 12 MB。较大的包可在本地解压后单独导入 JSON。API prompt 无法还原画布。
 
 ## 输入、输出和模型
 
@@ -73,16 +73,16 @@ Civitai 搜索请求公开的非成人工作流。部分作者要求登录才能
 | 工具 | 用途 | 需要打开面板 |
 | --- | --- | --- |
 | `comfyui_status` | 查上游、编辑器连接、工作流、storage、进程和最近运行。`diagnostics` 提供各环节的详情和排障动作。 | 否 |
-| `comfyui_graph_read` | 读节点、控件和连接。`layout=true` 查节点位置和重叠，`full=true` 取原始工作流和 API prompt。可用 `nodeIds` / `nodeTypes` / `search`、上下游深度、`includeWidgets` / `includeConnections` / `fullWidgets` / `limit` 做精确查询；回执带 `revision`。 | 否 |
-| `comfyui_node_info` | 查节点类型及输入定义。 | 否 |
-| `comfyui_edit` | 顺序编辑节点、连线和控件，遇到首个失败即停。`atomic: true` 会先快照再编辑，失败则回滚；无法快照时返回 `ATOMIC_SNAPSHOT_UNAVAILABLE` 且不改画布。回执给出已完成数量、失败位置及原因，以及 Host 接受的 `revision` 或 `syncError`。 | 是 |
+| `comfyui_graph_read` | 读节点（含自定义标题）、控件、连接和画布分组。`layout=true` 查节点位置和重叠，`full=true` 取原始工作流和 API prompt。可用 `nodeIds` / `nodeTypes` / `search`、上下游深度、`includeWidgets` / `includeConnections` / `fullWidgets` / `limit` 做精确查询；回执带 `revision`。 | 否 |
+| `comfyui_node_info` | 查节点类型及输入定义，包括仅前端存在的 `Note` 和 `MarkdownNote` 注释节点。 | 否 |
+| `comfyui_edit` | 顺序编辑节点（含节点标题 `title` 与 `Note`/`MarkdownNote` 注释节点）、连线、控件、分组（`add_group`/`update_group`/`remove_group`）和节点模式（`set_mode`：正常/静音/旁路），遇到首个失败即停。`atomic: true` 会先快照再编辑，失败则回滚；无法快照时返回 `ATOMIC_SNAPSHOT_UNAVAILABLE` 且不改画布。回执给出已完成数量、失败位置及原因，以及 Host 接受的 `revision` 或 `syncError`。 | 是 |
 | `comfyui_screenshot` | 保存画布 PNG，返回可用 `read_image` 打开的路径。 | 是 |
 | `comfyui_run` | 提交已同步的 API prompt，返回 `prompt_id`。可选 `overrides` 仅对本次数值类控件做临时覆盖（不改画布；PNG 仍嵌入画布工作流）；在能读到 `/object_info` 时还会按类型检查范围和枚举，非法值返回 `INVALID_OVERRIDES`。`expectedRevision` 不匹配时返回 `WORKFLOW_CHANGED`。部分输出未通过校验时返回 `node_errors`。`wait=true` 最多附四张输出图，每张 20 MB，无法附图时返回文件名。 | 否 |
 | `comfyui_progress` | 查本会话的运行状态和输出。关面板后 Host 仍跟踪运行，逐节点进度和预览随面板关闭而停止。`comfyui_run` 返回 `submission_unknown` 时，可传该 `submissionId` 再查：精确匹配后返回 `recovered`，仍无法确认则保持 `submission_unknown`，过期或本会话无此记录则 `expired`。 | 否 |
 | `comfyui_cancel` | 取消本会话的运行。`deleted` 表示已删除排队任务，`interrupt_requested` 表示已请求中断，`interrupted` 表示已确认中断。`durable: false` 表示目前仅在内存中记录。 | 否 |
 | `comfyui_library` | 搜索 Civitai 工作流、预检依赖、另存为新文件，查询输入和模型，或把本会话输出图复制到输入。 | 否 |
 | `comfyui_outputs` | 列出本会话最近十次运行，或按 `prompt_id` 取产物。`metadata` 返回产物 ID，`attach` 附最多四张 PNG、JPEG 或 WebP，`save` 按 ID 保存图片或视频。 | 否 |
-| `comfyui_workflow_check` | 检查当前画布或指定工作流文件是否缺少节点类型和模型。 | 否 |
+| `comfyui_workflow_check` | 检查当前画布或指定工作流文件是否缺少节点类型、模型和输入目录中的图片。 | 否 |
 | `comfyui_workflow_save` | 把当前画布保存到 ComfyUI。仅在明确指定 `overwrite: true` 时覆盖同名文件。 | 否 |
 | `comfyui_workflow_list` | 列出最近修改的最多 100 个工作流文件，标出当前工作流。 | 否 |
 | `comfyui_workflow_load` | 按名称加载文件并同步，框住全部节点。会替换已打开的草稿标签。 | 是 |

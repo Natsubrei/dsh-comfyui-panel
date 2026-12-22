@@ -11,6 +11,25 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- **Assistant sidebar**: Show pending DSH tool approvals in the ComfyUI assistant, inline on the matching tool row or as a standalone card, with **Allow once** and **Reject**. A folded assistant shows a pending dot on its button.
+- **Assistant sidebar**: After ComfyUI confirms that the prompt cancelled from the top bar was interrupted, and the assistant is still running, show a dismissible banner with **Stop assistant**.
+- `comfyui_edit` can set node titles (`set_title`), set execution mode (`set_mode`: always, mute, or bypass), and add, update, or remove canvas groups. `add_node` accepts an optional title and size, and can add `Note` and `MarkdownNote`.
+- `comfyui_node_info` describes the frontend-only `Note` and `MarkdownNote` nodes. `comfyui_graph_read` includes canvas groups.
+- Dependency checks report a missing `LoadImage` or `LoadImageMask` file when it is absent from the input directory. Output, temporary, subdirectory, and `LoadImageOutput` paths stay unverified instead of being treated as present or missing.
+- On a CPU-only ComfyUI, the model context notes that generation is slow so the assistant can warn before a long run.
+
+### Fixed
+
+- **Discover** hides results whose Civitai `nsfwLevel` marks them as adult, even when the `nsfw` flag is false, and shows how many results were hidden.
+- Downloads that redirect to Civitai's Cloudflare R2 delivery host are no longer rejected as an unsupported host.
+- A login-required Civitai download shows **Open source page**, **Import local file**, and collapsed `CIVITAI_API_KEY` guidance instead of a raw error.
+- Opening a workflow refreshes ComfyUI node definitions first, so models and input images added after the editor loaded no longer stay marked missing.
+- Opening or importing a workflow closes an untouched blank draft tab, but keeps the tab if the user adds content while node definitions are refreshing.
+- The `/object_info` cache expires after 15 seconds and is cleared after uploads, reuse, and dependency checks, so newly added models are not rejected as invalid overrides.
+- An interrupted run tells the model that it was interrupted and not to resubmit automatically, without claiming who requested the interrupt.
+
 ## [0.18.0] - 2026-12-14
 
 ### Changed

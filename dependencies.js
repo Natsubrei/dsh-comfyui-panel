@@ -1,6 +1,29 @@
 /** Read-only dependency checks against one ComfyUI upstream. */
 
 const VIRTUAL_NODES = new Set(['Note', 'MarkdownNote', 'Reroute', 'PrimitiveNode'])
+
+/**
+ * Frontend-only annotation nodes that exist on the LiteGraph canvas but are
+ * not registered in ComfyUI's backend /object_info and do not enter the API prompt.
+ */
+export const FRONTEND_NODE_INFO = Object.freeze({
+  Note: Object.freeze({
+    frontendOnly: true,
+    category: 'utils',
+    description: 'Canvas-only plain text annotation note. Does not enter the API prompt. Add via comfyui_edit add_node with widgets: { text } and optional size: [width, height].',
+    input: { required: { text: ['STRING', { multiline: true }] } },
+    output: [],
+    output_name: [],
+  }),
+  MarkdownNote: Object.freeze({
+    frontendOnly: true,
+    category: 'utils',
+    description: 'Canvas-only Markdown annotation note. Does not enter the API prompt. Add via comfyui_edit add_node with widgets: { text } and optional size: [width, height].',
+    input: { required: { text: ['STRING', { multiline: true }] } },
+    output: [],
+    output_name: [],
+  }),
+})
 const SUBGRAPH_TYPE = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const MAX_CANDIDATES = 10
 const MAX_CONCURRENT_PROBES = 8
@@ -27,11 +50,19 @@ const LOADERS = new Map([
   ['UpscaleModelLoader', { models: ['model_name'], widgets: ['model_name'] }],
 ])
 
+// Built-in image loaders. Only static input-directory listings can prove a missing input.
+const MEDIA_LOADERS = new Map([
+  ['LoadImage', { inputs: ['image'] }],
+  ['LoadImageMask', { inputs: ['image'] }],
+  ['LoadImageOutput', { inputs: ['image'] }],
+])
+
 /** @typedef {{ nodeId: string, type: string }} NodeRef */
 /** @typedef {NodeRef & { input: string, value: string, candidates: string[] }} MissingModel */
+/** @typedef {NodeRef & { input: string, value: string, candidates: string[] }} MissingInput */
 /** @typedef {Partial<NodeRef> & { input?: string, reason: string, detail?: string, status?: number }} Unverified */
 /** @typedef {{ ok: boolean, status: number, data: unknown, error?: string }} NodeInfoResponse */
-/** @typedef {{ status: 'clear' | 'missing' | 'unverified', missingNodes: NodeRef[], missingModels: MissingModel[], unverified: Unverified[] }} DependencyReport */
+/** @typedef {{ status: 'clear' | 'missing' | 'unverified', missingNodes: NodeRef[], missingModels: MissingModel[], missingInputs: MissingInput[], unverified: Unverified[] }} DependencyReport */
 
 /** @param {unknown} value @returns {value is Record<string, any>} */
 function isRecord(value) {
@@ -176,7 +207,7 @@ async function probeNode(type, fetchNodeInfo) {
  * @returns {Promise<DependencyReport>}
  */
 export async function checkWorkflowDependencies({ workflow, prompt, fetchNodeInfo }) {
-  const report = /** @type {DependencyReport} */ ({ status: 'clear', missingNodes: [], missingModels: [], unverified: [] })
+  const report = /** @type {DependencyReport} */ ({ status: 'clear', missingNodes: [], missingModels: [], missingInputs: [], unverified: [] })
   const rawNodes = Array.isArray(workflow?.nodes) ? workflow.nodes : null
   if (rawNodes === null && !isRecord(prompt)) {
     report.status = 'unverified'
@@ -238,33 +269,65 @@ export async function checkWorkflowDependencies({ workflow, prompt, fetchNodeInf
     }
 
     const loader = LOADERS.get(type)
-    if (!loader) continue
+    const mediaLoader = loader ? undefined : MEDIA_LOADERS.get(type)
+    if (!loader && !mediaLoader) continue
     const { info } = probe
     const module = info.python_module
     const coreModule = module == null || module === 'nodes' || (typeof module === 'string' && module.startsWith('comfy_extras.'))
     const named = node?.widgets_values_named ?? (isRecord(node?.widgets_values) ? node.widgets_values : undefined)
-    const values = api ? api.inputs : isRecord(named) ? named : positionalWidgets(node, info, loader)
-    for (const input of loader.models) {
-      const detail = { ...ref, input }
-      const choices = coreModule ? comboChoices(info.input?.required?.[input] ?? info.input?.optional?.[input]) : undefined
-      const value = isRecord(values) && Object.hasOwn(values, input) ? values[input] : undefined
-      const slots = Array.isArray(node?.inputs) ? node.inputs : []
-      const linked = api
-        ? Array.isArray(value) && value.length === 2 && isNodeId(value[0]) && Number.isSafeInteger(value[1])
-        : slots.some(slot => slot?.link != null && (slot.name === input || slot.widget?.name === input))
-      if (linked) {
-        report.unverified.push({ ...detail, reason: 'model_input_linked' })
-      } else if (choices === undefined) {
-        report.unverified.push({ ...detail, reason: 'model_options_unavailable' })
-      } else if (!isName(value)) {
-        const reason = !api && values === undefined ? 'widget_layout_unverified' : 'model_value_unavailable'
-        report.unverified.push({ ...detail, reason })
-      } else if (!choices.includes(value)) {
-        report.missingModels.push({ ...detail, value, candidates: choices.slice(0, MAX_CANDIDATES) })
+    const slots = Array.isArray(node?.inputs) ? node.inputs : []
+    if (loader) {
+      const values = api ? api.inputs : isRecord(named) ? named : positionalWidgets(node, info, loader)
+      for (const input of loader.models) {
+        const detail = { ...ref, input }
+        const choices = coreModule ? comboChoices(info.input?.required?.[input] ?? info.input?.optional?.[input]) : undefined
+        const value = isRecord(values) && Object.hasOwn(values, input) ? values[input] : undefined
+        const linked = api
+          ? Array.isArray(value) && value.length === 2 && isNodeId(value[0]) && Number.isSafeInteger(value[1])
+          : slots.some(slot => slot?.link != null && (slot.name === input || slot.widget?.name === input))
+        if (linked) {
+          report.unverified.push({ ...detail, reason: 'model_input_linked' })
+        } else if (choices === undefined) {
+          report.unverified.push({ ...detail, reason: 'model_options_unavailable' })
+        } else if (!isName(value)) {
+          const reason = !api && values === undefined ? 'widget_layout_unverified' : 'model_value_unavailable'
+          report.unverified.push({ ...detail, reason })
+        } else if (!choices.includes(value)) {
+          report.missingModels.push({ ...detail, value, candidates: choices.slice(0, MAX_CANDIDATES) })
+        }
+      }
+    } else if (mediaLoader) {
+      for (const input of mediaLoader.inputs) {
+        const detail = { ...ref, input }
+        const choices = coreModule ? comboChoices(info.input?.required?.[input] ?? info.input?.optional?.[input]) : undefined
+        const rawValue = api
+          ? (isRecord(api.inputs) && Object.hasOwn(api.inputs, input) ? api.inputs[input] : undefined)
+          : isRecord(named) && Object.hasOwn(named, input)
+            ? named[input]
+            : (Array.isArray(node?.widgets_values) ? node.widgets_values[0] : undefined)
+        const linked = api
+          ? Array.isArray(rawValue) && rawValue.length === 2 && isNodeId(rawValue[0]) && Number.isSafeInteger(rawValue[1])
+          : slots.some(slot => slot?.link != null && (slot.name === input || slot.widget?.name === input))
+        if (linked) {
+          report.unverified.push({ ...detail, reason: 'media_input_linked' })
+        } else if (choices === undefined) {
+          report.unverified.push({ ...detail, reason: 'media_options_unavailable' })
+        } else if (!isName(rawValue)) {
+          report.unverified.push({ ...detail, reason: 'media_value_unavailable' })
+        } else {
+          // LoadImage lists only files directly in input/. Other directories
+          // can contain a different file with the same name.
+          const value = rawValue.replace(/ \[input\]$/, '')
+          if (type === 'LoadImageOutput' || /[\\/]|\[(?:input|output|temp)\]$/i.test(value)) {
+            report.unverified.push({ ...detail, reason: 'media_path_unverified' })
+          } else if (!choices.includes(value)) {
+            report.missingInputs.push({ ...detail, value, candidates: choices.slice(0, MAX_CANDIDATES) })
+          }
+        }
       }
     }
   }
-  if (report.missingNodes.length > 0 || report.missingModels.length > 0) report.status = 'missing'
+  if (report.missingNodes.length > 0 || report.missingModels.length > 0 || report.missingInputs.length > 0) report.status = 'missing'
   else if (report.unverified.length > 0) report.status = 'unverified'
   return report
 }

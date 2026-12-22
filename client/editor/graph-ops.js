@@ -20,6 +20,114 @@ export function coerceWidgetValue(widget, value) {
 export const MAX_VALUE_STRING = 240
 export const MAX_PROJECTED_ENTRIES = 64
 
+const NODE_MODES = { always: 0, mute: 2, bypass: 4 }
+const GROUP_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
+
+function parsePos(value) {
+  if (!Array.isArray(value) || value.length < 2) return null
+  const x = Number(value[0])
+  const y = Number(value[1])
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  return [x, y]
+}
+
+function parseSize(value) {
+  if (!Array.isArray(value) || value.length < 2) return null
+  const w = Number(value[0])
+  const h = Number(value[1])
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null
+  return [w, h]
+}
+
+function applyNodeSize(node, size) {
+  let [w, h] = size
+  if (typeof node.computeSize === 'function') {
+    const min = node.computeSize()
+    if (Array.isArray(min) && min.length >= 2) {
+      const minW = Number(min[0])
+      const minH = Number(min[1])
+      if (Number.isFinite(minW)) w = Math.max(w, minW)
+      if (Number.isFinite(minH)) h = Math.max(h, minH)
+    }
+  }
+  const next = [w, h]
+  if (typeof node.setSize === 'function') node.setSize(next)
+  else node.size = next
+  return Array.isArray(node.size) ? [Number(node.size[0]), Number(node.size[1])] : next
+}
+
+function graphGroups(graph) {
+  if (Array.isArray(graph?.groups)) return graph.groups
+  if (Array.isArray(graph?._groups)) return graph._groups
+  return []
+}
+
+function findGroup(graph, groupId) {
+  if (groupId === null || groupId === undefined) return undefined
+  const groups = graphGroups(graph)
+  const numeric = Number(groupId)
+  return groups.find(group =>
+    group != null && (group.id === groupId || (Number.isFinite(numeric) && Number(group.id) === numeric))
+  )
+}
+
+function groupBounding(group) {
+  const raw = group?.bounding ?? group?._bounding
+  if (raw != null && typeof raw.length === 'number' && raw.length >= 4) {
+    return [Number(raw[0]), Number(raw[1]), Number(raw[2]), Number(raw[3])]
+  }
+  const pos = Array.isArray(group?.pos) ? group.pos : [0, 0]
+  const size = Array.isArray(group?.size) ? group.size : [0, 0]
+  return [Number(pos[0]) || 0, Number(pos[1]) || 0, Number(size[0]) || 0, Number(size[1]) || 0]
+}
+
+function resolveGroupNodes(graph, ids) {
+  if (!Array.isArray(ids) || ids.length === 0) {
+    throw new Error('Group "nodes" must be a non-empty array of node ids')
+  }
+  const resolved = []
+  for (const id of ids) {
+    const node = findNode(graph, id)
+    if (node === undefined || node === null) {
+      throw new Error(`Group node ${id} not found`)
+    }
+    resolved.push(node)
+  }
+  return resolved
+}
+
+function fitGroupToNodes(group, nodeObjs, padding = 20) {
+  const pad = Number.isFinite(Number(padding)) && Number(padding) >= 0 ? Number(padding) : 20
+  if (typeof group.resizeTo === 'function') {
+    group.resizeTo(nodeObjs, pad)
+    return
+  }
+  const titleHeight = 30
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const node of nodeObjs) {
+    const x = Number(node.pos?.[0] ?? 0)
+    const y = Number(node.pos?.[1] ?? 0)
+    const w = Number(node.size?.[0] ?? 200)
+    const h = Number(node.size?.[1] ?? 100)
+    if (x < minX) minX = x
+    if (y < minY) minY = y
+    if (x + w > maxX) maxX = x + w
+    if (y + h > maxY) maxY = y + h
+  }
+  group.pos = [minX - pad, minY - pad - titleHeight]
+  group.size = [(maxX - minX) + pad * 2, (maxY - minY) + pad * 2 + titleHeight]
+}
+
+function parseGroupColor(value) {
+  if (typeof value !== 'string' || !GROUP_COLOR.test(value.trim())) {
+    throw new Error(`Invalid group color "${value}"; expected hex color like #3f789e`)
+  }
+  return value.trim()
+}
+
 /** Bound one widget value to JSON-safe data the Host can store and a model can read. */
 export function projectValue(value, depth = 0) {
   if (value === null || typeof value === 'boolean') return value
@@ -45,14 +153,27 @@ export function describeOperation(operation, result) {
       return `-${operation.id}`
     case 'set_widget':
       return `#${operation.id}.${operation.name}=${JSON.stringify(operation.value)}`
+    case 'set_title':
+      return `#${result?.id ?? operation.id} "${result?.title ?? operation.title ?? ''}"`
+    case 'set_mode':
+      return `#${result?.id ?? operation.id} ${result?.mode ?? operation.mode ?? '?'}`
     case 'connect':
       return `#${operation.from?.id}:${operation.from?.output}→#${operation.to?.id}.${operation.to?.input}`
     case 'disconnect':
       return `#${operation.to?.id}.${operation.to?.input} ×`
     case 'move_node': {
-      const [x, y] = Array.isArray(result?.pos) ? result.pos : []
-      return `#${operation.id} @${x},${y}`
+      const parts = []
+      if (Array.isArray(result?.pos)) parts.push(`@${result.pos[0]},${result.pos[1]}`)
+      if (Array.isArray(result?.size)) parts.push(`${result.size[0]}×${result.size[1]}`)
+      if (parts.length === 0) parts.push('@undefined,undefined')
+      return `#${operation.id} ${parts.join(' ')}`
     }
+    case 'add_group':
+      return `+group "${result?.title ?? operation.title ?? ''}" #${result?.group ?? '?'}`
+    case 'update_group':
+      return `~group #${result?.group ?? operation.group ?? '?'}`
+    case 'remove_group':
+      return `-group #${result?.group ?? operation.group ?? '?'}`
     default:
       return String(operation?.op ?? '?')
   }
@@ -116,6 +237,16 @@ export function applyOperation({ graph, LiteGraph, app, operation }) {
     if (node === undefined || node === null) throw new Error(`Unknown node type "${operation.type}"`)
     if (Array.isArray(operation.pos)) node.pos = operation.pos
     if (Number.isInteger(operation.id)) node.id = operation.id
+    let requestedSize = null
+    if (operation.size !== undefined) {
+      requestedSize = parseSize(operation.size)
+      if (requestedSize === null) {
+        throw new Error(`Node ${node.id} (${operation.type}) needs "size": [width, height] with positive numbers`)
+      }
+    }
+    if (typeof operation.title === 'string' && operation.title.trim().length > 0) {
+      node.title = operation.title.trim()
+    }
     const widgets = Object.entries(operation.widgets ?? {})
     const requireWidget = name => {
       const widget = node.widgets?.find(candidate => candidate.name === name)
@@ -130,8 +261,102 @@ export function applyOperation({ graph, LiteGraph, app, operation }) {
       widget.value = coerceWidgetValue(widget, value)
       widget.callback?.(widget.value, app?.canvas, node)
     }
+    if (requestedSize !== null) applyNodeSize(node, requestedSize)
     graph.setDirtyCanvas?.(true, true)
-    return { op, id: node.id, type: node.type }
+    return { op, id: node.id, type: node.type, title: node.title }
+  }
+  if ((op === 'add_group' || op === 'update_group') && operation.fontSize !== undefined) {
+    throw new Error('ComfyUI does not support per-group fontSize')
+  }
+  if (op === 'add_group') {
+    if (typeof LiteGraph?.LGraphGroup !== 'function') {
+      throw new Error('This ComfyUI frontend does not support LiteGraph.LGraphGroup')
+    }
+    const title = typeof operation.title === 'string' && operation.title.trim().length > 0
+      ? operation.title.trim()
+      : 'Group'
+    let nodeObjs = null
+    let parsedPos = null
+    let parsedSize = null
+    if (operation.nodes !== undefined) {
+      nodeObjs = resolveGroupNodes(graph, operation.nodes)
+    } else {
+      parsedPos = parsePos(operation.pos)
+      parsedSize = parseSize(operation.size)
+      if (parsedPos === null || parsedSize === null) {
+        throw new Error('add_group needs "nodes" or both "pos": [x, y] and "size": [width, height]')
+      }
+    }
+    const color = operation.color !== undefined ? parseGroupColor(operation.color) : null
+    const group = new LiteGraph.LGraphGroup(title)
+    if (nodeObjs !== null) {
+      fitGroupToNodes(group, nodeObjs, operation.padding ?? 20)
+    } else {
+      group.pos = parsedPos
+      group.size = parsedSize
+    }
+    if (color !== null) group.color = color
+    graph.add(group)
+    if (!graphGroups(graph).includes(group)) {
+      throw new Error(`ComfyUI did not add group "${group.title}"`)
+    }
+    graph.setDirtyCanvas?.(true, true)
+    return {
+      op: 'add_group',
+      group: group.id,
+      title: group.title,
+      bounding: groupBounding(group),
+      nodes: nodeObjs !== null ? nodeObjs.map(item => item.id) : [],
+    }
+  }
+  if (op === 'update_group') {
+    const group = findGroup(graph, operation.group)
+    if (group === undefined || group === null) {
+      throw new Error(`Group ${operation.group} not found`)
+    }
+    let nextTitle = null
+    if (operation.title !== undefined) {
+      if (typeof operation.title !== 'string' || operation.title.trim().length === 0) {
+        throw new Error(`Group ${group.id} needs a non-empty "title" string`)
+      }
+      nextTitle = operation.title.trim()
+    }
+    const nodeObjs = operation.nodes !== undefined ? resolveGroupNodes(graph, operation.nodes) : null
+    let parsedPos = null
+    if (operation.pos !== undefined) {
+      parsedPos = parsePos(operation.pos)
+      if (parsedPos === null) throw new Error(`Group ${group.id} needs "pos": [x, y]`)
+    }
+    let parsedSize = null
+    if (operation.size !== undefined) {
+      parsedSize = parseSize(operation.size)
+      if (parsedSize === null) throw new Error(`Group ${group.id} needs "size": [width, height] with positive numbers`)
+    }
+    const color = operation.color !== undefined ? parseGroupColor(operation.color) : null
+    if (nextTitle !== null) group.title = nextTitle
+    if (nodeObjs !== null) fitGroupToNodes(group, nodeObjs, operation.padding ?? 20)
+    if (parsedPos !== null) group.pos = parsedPos
+    if (parsedSize !== null) group.size = parsedSize
+    if (color !== null) group.color = color
+    graph.setDirtyCanvas?.(true, true)
+    return {
+      op: 'update_group',
+      group: group.id,
+      title: group.title,
+      bounding: groupBounding(group),
+    }
+  }
+  if (op === 'remove_group') {
+    const group = findGroup(graph, operation.group)
+    if (group === undefined || group === null) {
+      throw new Error(`Group ${operation.group} not found`)
+    }
+    graph.remove(group)
+    if (graphGroups(graph).includes(group)) {
+      throw new Error(`ComfyUI did not remove group ${operation.group}`)
+    }
+    graph.setDirtyCanvas?.(true, true)
+    return { op: 'remove_group', group: operation.group }
   }
   // connect/disconnect name their target either as `id` or as `to.id`; both
   // spellings reach the same node, so a caller that only reads the shape of
@@ -144,16 +369,52 @@ export function applyOperation({ graph, LiteGraph, app, operation }) {
       ? `Target node ${targetId ?? '(missing)'} not found; ${op} needs "id" or "to.id"`
       : `Node ${operation.id} not found`)
   }
-  if (op === 'move_node') {
-    // Repositioning is the one edit that changes nothing but `pos`: doing it
-    // with remove+add would drop every link and widget value the node holds.
-    const pos = operation.pos
-    if (!Array.isArray(pos) || pos.length < 2 || !Number.isFinite(Number(pos[0])) || !Number.isFinite(Number(pos[1]))) {
-      throw new Error(`Node ${operation.id} needs "pos": [x, y]`)
+  if (op === 'set_title') {
+    if (typeof operation.title !== 'string' || operation.title.trim().length === 0) {
+      throw new Error(`Node ${node.id} needs a non-empty "title" string`)
     }
-    node.pos = [Number(pos[0]), Number(pos[1])]
+    node.title = operation.title.trim()
     graph.setDirtyCanvas?.(true, true)
-    return { op, id: node.id, pos: node.pos }
+    return { op: 'set_title', id: node.id, title: node.title }
+  }
+  if (op === 'set_mode') {
+    if (typeof operation.mode !== 'string' || !Object.hasOwn(NODE_MODES, operation.mode)) {
+      throw new Error(`Node ${node.id} has invalid mode "${operation.mode}"; expected "always", "mute", or "bypass"`)
+    }
+    node.mode = NODE_MODES[operation.mode]
+    graph.setDirtyCanvas?.(true, true)
+    return { op: 'set_mode', id: node.id, mode: operation.mode }
+  }
+  if (op === 'move_node') {
+    // Repositioning/resizing changes only `pos` and/or `size`: doing it
+    // with remove+add would drop every link and widget value the node holds.
+    const hasPos = operation.pos !== undefined
+    const hasSize = operation.size !== undefined
+    if (!hasPos && !hasSize) {
+      throw new Error(`Node ${operation.id} needs "pos": [x, y] or "size": [width, height]`)
+    }
+    let parsedPos = null
+    if (hasPos) {
+      parsedPos = parsePos(operation.pos)
+      if (parsedPos === null) {
+        throw new Error(`Node ${operation.id} needs "pos": [x, y]`)
+      }
+    }
+    let parsedSize = null
+    if (hasSize) {
+      parsedSize = parseSize(operation.size)
+      if (parsedSize === null) {
+        throw new Error(`Node ${operation.id} needs "pos": [x, y] or valid "size": [width, height]`)
+      }
+    }
+    if (parsedPos !== null) node.pos = parsedPos
+    let appliedSize = null
+    if (parsedSize !== null) appliedSize = applyNodeSize(node, parsedSize)
+    graph.setDirtyCanvas?.(true, true)
+    const result = { op, id: node.id }
+    if (parsedPos !== null) result.pos = node.pos
+    if (appliedSize !== null) result.size = appliedSize
+    return result
   }
   if (op === 'remove_node') {
     graph.remove(node)

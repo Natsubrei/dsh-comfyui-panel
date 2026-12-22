@@ -185,4 +185,27 @@ export const layoutStyles = (DOCK_DEFAULT_WIDTH) => `
   color: var(--dsw-alias-state-error-primary);
   border-color: var(--dsw-alias-state-error-primary);
 }
+
+.dsh-comfyui-civitai-access {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px; margin: 4px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--warn) 7%, var(--surface));
+}
+.dsh-comfyui-civitai-access-title {
+  margin: 0; font-size: 13px; font-weight: 600; color: var(--ink);
+}
+.dsh-comfyui-civitai-access-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.dsh-comfyui-civitai-access details {
+  font-size: 12px; color: var(--ink2);
+}
+.dsh-comfyui-civitai-access summary {
+  cursor: pointer; user-select: none; color: var(--ink2);
+}
+.dsh-comfyui-civitai-access details p {
+  margin: 6px 0 0; line-height: 18px; color: var(--ink2);
+}
 `

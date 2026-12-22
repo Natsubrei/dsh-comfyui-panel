@@ -63,6 +63,11 @@ export function apply(ctx, rawConfig = {}) {
   const objectInfoCache = { at: 0, data: null, testHoldMs: 0 }
   // Test hook: host-smoke can pause override validation mid-flight.
   ctx.__comfyuiObjectInfoCache = objectInfoCache
+  function invalidateObjectInfo() {
+    objectInfoCache.at = 0
+  }
+  /** Last observed primary device type from /system_stats (e.g. 'cuda', 'cpu'). */
+  let cachedDeviceType = null
 
   let deskId = null
   const store = createWorkflowStore(ctx, ctx.logger, restoreWorkflows)
@@ -169,7 +174,9 @@ export function apply(ctx, rawConfig = {}) {
       },
       output: textOutput(),
       async execute(args, exec) {
-        return { text: JSON.stringify(await library.execute(sessionId, args, exec?.signal ?? AbortSignal.timeout(45_000))) }
+        const result = await library.execute(sessionId, args, exec?.signal ?? AbortSignal.timeout(45_000))
+        if (args?.action === 'reuse') invalidateObjectInfo()
+        return { text: JSON.stringify(result) }
       },
     }
   }
@@ -331,8 +338,15 @@ export function apply(ctx, rawConfig = {}) {
     const dispose = ctx.connection.fetch.register({
       path: '/api/comfyui/library', methods: ['POST'], requestBody: 'buffered',
       async fetch(request) {
-        try { return json(await library.panel(request)) }
-        catch (error) { return json({ error: error instanceof Error ? error.message : 'Library request failed' }, 400) }
+        try {
+          const result = await library.panel(request)
+          if (result && typeof result === 'object' && 'input' in result) invalidateObjectInfo()
+          return json(result)
+        }
+        catch (error) {
+          const code = typeof error?.code === 'string' && error.code.length > 0 ? error.code : undefined
+          return json({ error: error instanceof Error ? error.message : 'Library request failed', ...(code ? { code } : {}) }, 400)
+        }
       },
     })
     return () => { void dispose() }
@@ -455,6 +469,7 @@ export function apply(ctx, rawConfig = {}) {
    * @param {AbortSignal} [signal]
    */
   async function checkDependencies(graph, signal) {
+    invalidateObjectInfo()
     const deadline = AbortSignal.timeout(12_000)
     const budget = signal === undefined ? deadline : AbortSignal.any([deadline, signal])
     return checkWorkflowDependencies({
@@ -865,12 +880,19 @@ export function apply(ctx, rawConfig = {}) {
     if (upstream.username || upstream.password) {
       return { ok: false, status: 0, data: null, error: 'Health checks do not support credentials in the upstream URL.' }
     }
-    return fetchJson('/system_stats', 2500).catch(error => ({
+    const result = await fetchJson('/system_stats', 2500).catch(error => ({
       ok: false,
       status: 0,
       data: null,
       error: error instanceof Error ? error.message : String(error),
     }))
+    if (result.ok === true) {
+      const firstDevice = Array.isArray(result.data?.devices) ? result.data.devices[0] : null
+      if (typeof firstDevice?.type === 'string' && firstDevice.type.length > 0) {
+        cachedDeviceType = firstDevice.type.toLowerCase()
+      }
+    }
+    return result
   }
 
   /**
@@ -971,6 +993,7 @@ export function apply(ctx, rawConfig = {}) {
         text: () => digestLine(sessionStore.get(sessionId), {
           connected: commands.connected(sessionId),
           run: sessionStore.latestRun(sessionId).run,
+          device: cachedDeviceType,
         }),
       }))
     } catch (error) {

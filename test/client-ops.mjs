@@ -1183,9 +1183,10 @@ const stage = (service, extra = {}) => overlayPlan({
   const copy = { path: 'copy', isModified: false }
   const message = mod.__ops.dependencyDraft(key => key, { name: 'test', versionId: 43 }, {
     missingNodes: [{ type: 'Custom' }, { type: 'Custom' }], missingModels: [{ value: 'q.safetensors' }], unverified: [],
+    missingInputs: [{ value: 'background.png' }, { value: 'background.png' }],
   })
   assert.deepEqual(JSON.parse(message.split('\n')[1]), {
-    workflow: 'test', versionId: 43, missingNodes: ['Custom'], missingModels: ['q.safetensors'], unverified: 0,
+    workflow: 'test', versionId: 43, missingNodes: ['Custom'], missingModels: ['q.safetensors'], missingInputs: ['background.png'], unverified: 0,
   })
   const openWorkflows = [draft]
   const workflow = { nodes: [] }
@@ -1254,6 +1255,13 @@ const stage = (service, extra = {}) => overlayPlan({
     },
   }
   const sync = async () => true
+  const cancelled = new AbortController()
+  await assert.rejects(mod.__ops.openCheckedWorkflow({ ...app, reloadNodeDefs: async () => cancelled.abort() }, workflow, {
+    label: 'Portrait', signal: cancelled.signal, sync: async () => assert.fail('stale sync'), failure: 'tab missing',
+  }), { name: 'AbortError' })
+  assert.equal(calls.length, 0, 'a workflow from a departed session must not reach loadGraphData')
+  assert.equal(open.length, 1)
+  assert.equal(open[0], draft)
   const opened = await openCheckedWorkflow(app, workflow, { name: 'album/portrait', sync, failure: 'tab missing' })
   assert.equal(indexed, true, 'a missing index is refreshed before the file tab is chosen')
   assert.equal(calls.at(-1).target, file, 'a closed file owns the loaded graph')
@@ -1487,6 +1495,7 @@ const stage = (service, extra = {}) => overlayPlan({
       const closed = []
       const app = {
         isGraphReady: true,
+        rootGraphOrUndefined: { _nodes: [] },
         extensionManager: {
           workflow: {
             activeWorkflow: active,
@@ -1497,13 +1506,14 @@ const stage = (service, extra = {}) => overlayPlan({
         },
         async loadGraphData(workflow, clean, restore, owner) {
           owners.push(owner)
+          app.extensionManager.workflow.activeWorkflow = owner
           app.rootGraphOrUndefined = graph
         },
       }
       return { app, closed }
     }
     const hooks = { fit: async () => true, sync: async () => true }
-    const draft = { path: 'workflows/Unsaved Workflow.json', filename: 'Unsaved Workflow', isTemporary: true, isModified: false }
+    const draft = { path: 'workflows/Unsaved Workflow.json', filename: 'Unsaved Workflow', isTemporary: true, isModified: false, activeState: { nodes: [], groups: [] } }
     const replaced = make(draft, [draft])
     await loadWorkflow(replaced.app, { nodes: [1], links: [] }, { ...hooks, name: 'unindexed' })
     assert.equal(owners.at(-1), draft, 'an unindexed file reuses the open draft')
@@ -3627,6 +3637,691 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(debounced.held, true)
   await waiting
   assert.equal(calls.length, 1, 'a held canvas does not receive the debounced post')
+}
+
+
+// --- Approval interaction, ApprovalCard, dockRowsFromRecords, stop-assistant hint ---
+{
+  const {
+    approvalInteraction,
+    questionInteraction,
+    approvalRowFor,
+    dockRowsFromRecords,
+    shouldOfferStopAssistant,
+  } = mod.__ops
+
+  const validApproval = {
+    sessionId: 'sess-1',
+    kind: 'approval',
+    callId: 'call-bash-1',
+    toolName: 'bash',
+    reason: 'Run shell command',
+    answerable: true,
+    answer: async () => {},
+  }
+  assert.equal(approvalInteraction(validApproval, 'sess-1'), validApproval)
+  assert.equal(approvalInteraction(validApproval, 'sess-other'), null)
+  assert.equal(approvalInteraction(validApproval, null), null)
+  assert.equal(approvalInteraction({ ...validApproval, answerable: false }, 'sess-1'), null)
+  assert.equal(questionInteraction(validApproval, 'sess-1'), null, 'questionInteraction must reject approval kind')
+
+  const validQuestion = {
+    sessionId: 'sess-1',
+    kind: 'question',
+    questions: [{ id: 'q1', question: 'Continue?' }],
+    answer: async () => {},
+    subscribe: () => () => {},
+    snapshot: () => ({ closed: false }),
+  }
+  assert.equal(questionInteraction(validQuestion, 'sess-1'), validQuestion)
+
+  // dockRowsFromRecords attaches callId on regular tool calls and approvalRowFor matches it.
+  const rows = dockRowsFromRecords([
+    {
+      type: 'event',
+      event: {
+        type: 'tool/call',
+        seq: 10,
+        data: { callId: 'call-bash-1', name: 'bash', arguments: JSON.stringify({ command: 'ls -la' }) },
+      },
+    },
+  ])
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].role, 'tool')
+  assert.equal(rows[0].callId, 'call-bash-1')
+  assert.equal(approvalRowFor(rows, validApproval), rows[0])
+  assert.equal(approvalRowFor(rows, { ...validApproval, callId: 'call-other' }), null)
+
+  // shouldOfferStopAssistant
+  assert.equal(shouldOfferStopAssistant(true, true), true)
+  assert.equal(shouldOfferStopAssistant(true, false), false)
+  assert.equal(shouldOfferStopAssistant(false, true), false)
+  assert.equal(shouldOfferStopAssistant(false, false), false)
+  const { confirmedInterrupt, applyRunEvent } = mod.__ops
+  const running = applyRunEvent(null, { kind: 'execution_start', promptId: 'p1' })
+  const cancelling = applyRunEvent(running, { kind: 'cancel', state: 'busy' })
+  const interrupted = applyRunEvent(cancelling, { kind: 'execution_interrupted', promptId: 'p1' })
+  assert.equal(confirmedInterrupt(cancelling, interrupted), true)
+  assert.equal(confirmedInterrupt(running, interrupted), false)
+  assert.equal(confirmedInterrupt(cancelling, { ...interrupted, promptId: 'p2' }), false)
+  assert.equal(confirmedInterrupt(cancelling, applyRunEvent(cancelling, { kind: 'execution_success' })), false)
+}
+
+// --- ApprovalCard stateful rendering, double-click guard, error recovery, displayReason ---
+{
+  // Build a tiny stateful React harness so ApprovalCard state transitions and
+  // lockRef work across re-renders without adding external test dependencies.
+  function renderStateful(Component, initialProps) {
+    const states = []
+    const refs = []
+    let stateIdx = 0
+    let refIdx = 0
+    let props = initialProps
+    const hookReact = {
+      createElement: (type, p, ...children) => ({ type, props: p ?? {}, children }),
+      useCallback: fn => fn,
+      useEffect: () => {},
+      useRef: value => {
+        const i = refIdx++
+        if (refs.length <= i) refs.push({ current: value })
+        return refs[i]
+      },
+      useState: init => {
+        const i = stateIdx++
+        if (states.length <= i) states.push(typeof init === 'function' ? init() : init)
+        const setter = next => {
+          states[i] = typeof next === 'function' ? next(states[i]) : next
+        }
+        return [states[i], setter]
+      },
+    }
+    const localMod = registered.factory(dep => {
+      if (dep === 'react') return hookReact
+      throw new Error(`unexpected dependency "${dep}"`)
+    })
+    const Comp = localMod.__ops[Component]
+    const render = (nextProps = props) => {
+      props = nextProps
+      stateIdx = 0
+      refIdx = 0
+      const root = Comp(props)
+      const nodes = []
+      const walk = node => {
+        if (node == null || typeof node !== 'object') return
+        if (Array.isArray(node)) { node.forEach(walk); return }
+        nodes.push(node)
+        ;(node.children ?? []).forEach(walk)
+      }
+      walk(root)
+      return { root, nodes }
+    }
+    return { render }
+  }
+
+  const t = key => en[key] ?? key
+
+  // Double-click allow calls answer('allowed-once') only once.
+  {
+    const calls = []
+    /** @type {(value?: any) => void} */ let resolveAnswer = () => {}
+    const approval = {
+      sessionId: 's', kind: 'approval', callId: 'c-allow', toolName: 'bash',
+      reason: 'Run script', answerable: true,
+      answer(decision) {
+        calls.push(decision)
+        return new Promise(resolve => { resolveAnswer = resolve })
+      },
+    }
+    const harness = renderStateful('ApprovalCard', { approval, t })
+    const { nodes } = harness.render()
+    assert.ok(nodes.some(n => n.children?.[0] === en.approvalNoArgs))
+    const longArgs = 'x'.repeat(2200) + ' end of command'
+    assert.ok(harness.render({ approval, t, args: longArgs }).nodes.some(n => n.type === 'pre' && n.children[0] === longArgs))
+    const allowBtn = nodes.find(n => n.props?.['data-action'] === 'allow')
+    assert.ok(allowBtn)
+    allowBtn.props.onClick()
+    allowBtn.props.onClick()
+    assert.deepEqual(calls, ['allowed-once'])
+    resolveAnswer()
+    await Promise.resolve()
+    await Promise.resolve()
+    const after = harness.render()
+    assert.equal(after.root.props['data-state'], 'sent')
+    assert.equal(after.nodes.some(n => n.props?.['data-action'] === 'allow'), false)
+  }
+
+  // Reject calls answer('rejected').
+  {
+    const calls = []
+    const approval = {
+      sessionId: 's', kind: 'approval', callId: 'c-rej', toolName: 'bash',
+      reason: 'Delete file', answerable: true,
+      async answer(decision) { calls.push(decision) },
+    }
+    const harness = renderStateful('ApprovalCard', { approval, t })
+    const { nodes } = harness.render()
+    const rejectBtn = nodes.find(n => n.props?.['data-action'] === 'reject')
+    assert.ok(rejectBtn)
+    rejectBtn.props.onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+    assert.deepEqual(calls, ['rejected'])
+    assert.equal(harness.render().root.props['data-state'], 'sent')
+  }
+
+  // Error while answerable: true recovers with fault and allows retry.
+  {
+    let attempt = 0
+    const calls = []
+    const approval = {
+      sessionId: 's', kind: 'approval', callId: 'c-err', toolName: 'bash',
+      reason: 'Retryable op', answerable: true,
+      async answer(decision) {
+        attempt += 1
+        calls.push(decision)
+        if (attempt === 1) throw new Error('network hiccup')
+      },
+    }
+    const harness = renderStateful('ApprovalCard', { approval, t })
+    const first = harness.render()
+    first.nodes.find(n => n.props?.['data-action'] === 'allow').props.onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+    const errored = harness.render()
+    assert.equal(errored.root.props['data-state'], 'error')
+    const alert = errored.nodes.find(n => n.props?.role === 'alert')
+    assert.ok(alert, 'fault alert should render on error')
+    assert.equal(alert.children[0], en.approvalUnavailable)
+    // Retry succeeds because lockRef was released on error.
+    const retryAllow = errored.nodes.find(n => n.props?.['data-action'] === 'allow')
+    assert.ok(retryAllow)
+    retryAllow.props.onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+    assert.deepEqual(calls, ['allowed-once', 'allowed-once'])
+    assert.equal(harness.render().root.props['data-state'], 'sent')
+  }
+
+  // answerable: false renders no buttons.
+  {
+    const approval = {
+      sessionId: 's', kind: 'approval', callId: 'c-ro', toolName: 'bash',
+      reason: 'Read-only view', answerable: false,
+      async answer() {},
+    }
+    const harness = renderStateful('ApprovalCard', { approval, t })
+    const { nodes } = harness.render()
+    assert.equal(nodes.some(n => n.props?.['data-action'] === 'allow'), false)
+    assert.equal(nodes.some(n => n.props?.['data-action'] === 'reject'), false)
+  }
+
+  // displayReason precedence and fallback to reason.
+  {
+    const titleOf = (approval, resolveText) => {
+      const { nodes } = renderStateful('ApprovalCard', { approval, t, resolveText }).render()
+      return nodes.find(n => n.props?.className === 'dsh-comfyui-approval-title')?.children?.[0]
+    }
+    assert.equal(
+      titleOf({ toolName: 'bash', displayReason: 'Custom display reason', reason: 'Raw reason', answerable: true, answer: async () => {} }),
+      'Custom display reason',
+    )
+    assert.equal(
+      titleOf(
+        { toolName: 'bash', displayReason: { en: 'Localized EN', zh: '本地化 ZH' }, reason: 'Raw reason', answerable: true, answer: async () => {} },
+        val => val.en,
+      ),
+      'Localized EN',
+    )
+    assert.equal(
+      titleOf({ toolName: 'bash', displayReason: '   ', reason: 'Fallback reason', answerable: true, answer: async () => {} }),
+      'Fallback reason',
+    )
+    assert.equal(
+      titleOf({ toolName: 'bash', reason: '', answerable: true, answer: async () => {} }),
+      en.approvalEscalation.replace('{{tool}}', 'bash'),
+    )
+  }
+}
+
+// --- refreshNodeDefs ordering & resilience ---
+{
+  const { refreshNodeDefs, applyWorkflowGraph } = mod.__ops
+
+  // refreshNodeDefs runs before loadGraphData in applyWorkflowGraph.
+  const order = []
+  const app = {
+    graph: { _nodes: [{ id: 1 }], links: new Map(), setDirtyCanvas() {} },
+    async reloadNodeDefs() { order.push('reloadNodeDefs') },
+    async loadGraphData() { order.push('loadGraphData') },
+  }
+  await applyWorkflowGraph(app, { nodes: [{ id: 1, type: 'Test' }], links: [] }, null)
+  assert.deepEqual(order, ['reloadNodeDefs', 'loadGraphData'])
+
+  const controller = new AbortController()
+  app.reloadNodeDefs = async () => { controller.abort() }
+  await assert.rejects(applyWorkflowGraph(app, { nodes: [] }, null, controller.signal), { name: 'AbortError' })
+  assert.deepEqual(order, ['reloadNodeDefs', 'loadGraphData'], 'an aborted refresh must never load a graph')
+
+  // Tolerates missing method.
+  await refreshNodeDefs({})
+
+  // Tolerates error/rejection without throwing.
+  await refreshNodeDefs({
+    async reloadNodeDefs() { throw new Error('defs endpoint down') },
+  })
+
+  // Tolerates hanging reloadNodeDefs via timeout without blocking.
+  const start = Date.now()
+  await refreshNodeDefs({
+    reloadNodeDefs() { return new Promise(() => {}) },
+  }, 25)
+  assert.ok(Date.now() - start < 500, 'refreshNodeDefs should resolve after timeoutMs')
+}
+
+// --- isUntouchedBlank + loadWorkflow closing untouched blank drafts ---
+{
+  const { isUntouchedBlank, loadWorkflow } = mod.__ops
+
+  const blankModifiedDraft = {
+    filename: 'Unsaved Workflow',
+    path: 'workflows/Unsaved Workflow.json',
+    isTemporary: true,
+    isModified: true,
+    activeState: { nodes: [], groups: [] },
+  }
+  const nonEmptyDraft = {
+    filename: 'Unsaved Workflow (2)',
+    path: 'workflows/Unsaved Workflow (2).json',
+    isTemporary: true,
+    isModified: true,
+    activeState: { nodes: [{ id: 1, type: 'Test' }], groups: [] },
+  }
+  const namedTab = {
+    filename: 'demo',
+    path: 'workflows/demo.json',
+    isTemporary: false,
+    isModified: false,
+    activeState: { nodes: [], groups: [] },
+  }
+  const blankApp = {
+    graph: { _nodes: [], _groups: [], links: new Map(), setDirtyCanvas() {} },
+    extensionManager: {
+      workflow: {
+        activeWorkflow: blankModifiedDraft,
+      },
+    },
+  }
+  assert.equal(isUntouchedBlank(blankApp, blankModifiedDraft), true)
+  assert.equal(isUntouchedBlank(blankApp, nonEmptyDraft), false)
+  assert.equal(isUntouchedBlank(blankApp, namedTab), false)
+  assert.equal(isUntouchedBlank(blankApp, {
+    ...blankModifiedDraft, activeState: undefined, initialState: { nodes: [], groups: [] },
+  }), false, 'a background draft with only its initial state is unverified')
+  assert.equal(isUntouchedBlank(blankApp, {
+    ...blankModifiedDraft, initialState: nonEmptyDraft.activeState,
+  }), false, 'clearing a populated draft is an edit')
+
+  // Opening a modified tab must honor cancellation while its state loads.
+  {
+    const controller = new AbortController()
+    const tab = {
+      ...namedTab, isModified: true, initialState: namedTab.activeState, activeState: undefined,
+      async load() { controller.abort() },
+    }
+    const app = {
+      extensionManager: { workflow: {
+        openWorkflows: [blankModifiedDraft, tab], activeWorkflow: blankModifiedDraft,
+        isActive: item => item === blankModifiedDraft, getWorkflowByPath: () => tab,
+      } },
+      async loadGraphData() { assert.fail('the modified tab must not be overwritten') },
+    }
+    const options = { name: 'demo', failure: 'tab missing', sync: async () => true }
+    await assert.rejects(mod.__ops.openCheckedWorkflow(app, { nodes: [] }, {
+      ...options, signal: controller.signal,
+    }), { name: 'AbortError' })
+    await assert.rejects(mod.__ops.openCheckedWorkflow(app, { nodes: [] }, options), /no graph to load/)
+  }
+
+  // Edits during refresh can reach the tracker before or after loadGraphData.
+  // Both the tool and the preview must recheck the old draft before closing it.
+  for (const viaPreview of [false, true]) {
+    const draft = structuredClone(blankModifiedDraft)
+    const target = { ...namedTab }
+    const closed = []
+    const manager = {
+      activeWorkflow: draft,
+      openWorkflows: [draft, target],
+      isActive(tab) { return tab === this.activeWorkflow },
+      getWorkflowByPath: () => target,
+      async closeWorkflow(tab) { closed.push(tab) },
+    }
+    const app = {
+      extensionManager: { workflow: manager },
+      graph: { _nodes: [], _groups: [] },
+      async reloadNodeDefs() {
+        await Promise.resolve()
+        if (!viaPreview) {
+          app.graph._nodes.push({ id: 1, type: 'SaveImage' })
+          draft.activeState.nodes = app.graph._nodes
+        }
+      },
+      async loadGraphData(data) {
+        if (viaPreview) draft.activeState.groups.push({ title: 'Keep me' })
+        manager.activeWorkflow = target
+        app.graph._nodes = data.nodes
+      },
+    }
+    const hooks = { name: 'demo', sync: async () => true, fit: async () => {}, failure: 'tab missing' }
+    const load = viaPreview ? mod.__ops.openCheckedWorkflow : loadWorkflow
+    await load(app, { nodes: [] }, hooks)
+    assert.equal(manager.activeWorkflow, target)
+    assert.deepEqual(closed, [], 'the previous draft acquired content during the load')
+  }
+
+  // A live-only edit must survive even if the change tracker is unavailable.
+  {
+    const app = {
+      ...blankApp,
+      graph: { _nodes: [], _groups: [] },
+      async reloadNodeDefs() { app.graph._nodes.push({ id: 7 }) },
+      async loadGraphData() { assert.fail('unrecorded changes must stay on the canvas') },
+    }
+    await assert.rejects(mod.__ops.applyWorkflowGraph(app, { nodes: [] }, namedTab), /draft changed/)
+    assert.deepEqual(app.graph._nodes, [{ id: 7 }])
+  }
+
+  // loadWorkflow closes untouched blank draft even when isModified: true.
+  {
+    const closed = []
+    const targetTab = { filename: 'starter', path: 'workflows/starter.json', isTemporary: false, isModified: false }
+    const app = {
+      graph: { _nodes: [], _groups: [], links: new Map(), setDirtyCanvas() {} },
+      async loadGraphData(wf, _clean, _view, target) {
+        app.graph._nodes = wf.nodes
+        app.extensionManager.workflow.activeWorkflow = target ?? targetTab
+      },
+      extensionManager: {
+        workflow: {
+          activeWorkflow: blankModifiedDraft,
+          openWorkflows: [blankModifiedDraft, targetTab],
+          getWorkflowByPath: path => (path === 'workflows/starter.json' ? targetTab : null),
+          async closeWorkflow(tab, opts) { closed.push({ tab, opts }) },
+        },
+      },
+    }
+    await loadWorkflow(app, { nodes: [{ id: 1, type: 'KSampler' }], links: [] }, {
+      fit: async () => {},
+      sync: async () => true,
+      name: 'starter',
+    })
+    assert.equal(closed.length, 1)
+    assert.equal(closed[0].tab, blankModifiedDraft)
+  }
+
+  // loadWorkflow leaves non-empty draft intact.
+  {
+    const closed = []
+    const targetTab = { filename: 'starter', path: 'workflows/starter.json', isTemporary: false, isModified: false }
+    const app = {
+      graph: { _nodes: [{ id: 1, type: 'Test' }], _groups: [], links: new Map(), setDirtyCanvas() {} },
+      async loadGraphData(wf, _clean, _view, target) {
+        app.graph._nodes = wf.nodes
+        app.extensionManager.workflow.activeWorkflow = target ?? targetTab
+      },
+      extensionManager: {
+        workflow: {
+          activeWorkflow: nonEmptyDraft,
+          openWorkflows: [nonEmptyDraft, targetTab],
+          getWorkflowByPath: path => (path === 'workflows/starter.json' ? targetTab : null),
+          async closeWorkflow(tab, opts) { closed.push({ tab, opts }) },
+        },
+      },
+    }
+    await loadWorkflow(app, { nodes: [{ id: 2, type: 'KSampler' }], links: [] }, {
+      fit: async () => {},
+      sync: async () => true,
+      name: 'starter',
+    })
+    assert.equal(closed.length, 0, 'non-empty draft must not be closed')
+  }
+}
+
+// --- New applyOperation ops (title, size, mode, groups), describeOperation, and atomic rollback ---
+{
+  const { applyOperation, describeOperation, applyEdits, EditBatchError } = mod.__ops
+
+  let nextGroupId = 1
+  class FakeGroup {
+    constructor(title) {
+      this.id = nextGroupId++
+      this.title = title
+      this.pos = [0, 0]
+      this.size = [100, 100]
+      this.color = '#3f789e'
+      this.resizeCalls = []
+    }
+    resizeTo(nodes, padding) {
+      this.resizeCalls.push({ ids: nodes.map(n => n.id), padding })
+      this.pos = [10 - padding, 20 - padding]
+      this.size = [300 + padding * 2, 160 + padding * 2]
+    }
+  }
+
+  function makeRichGraph() {
+    const nodes = new Map()
+    const links = new Map()
+    const groups = []
+    const graph = {
+      links,
+      groups,
+      get _nodes() { return [...nodes.values()] },
+      get _groups() { return groups },
+      setDirtyCanvas() {},
+      getNodeById: id => nodes.get(id),
+      add(item) {
+        if (item instanceof FakeGroup) {
+          groups.push(item)
+        } else {
+          nodes.set(item.id, item)
+        }
+      },
+      remove(item) {
+        if (item instanceof FakeGroup) {
+          const idx = groups.indexOf(item)
+          if (idx !== -1) groups.splice(idx, 1)
+        } else {
+          nodes.delete(item.id)
+        }
+      },
+      serialize() {
+        return {
+          nodes: [...nodes.values()].map(n => ({
+            id: n.id,
+            type: n.type,
+            title: n.title,
+            mode: n.mode ?? 0,
+            pos: [...(n.pos ?? [0, 0])],
+            size: [...(n.size ?? [200, 100])],
+            widgets_values: (n.widgets ?? []).map(w => w.value),
+          })),
+          links: [...links.entries()].map(([id, l]) => [id, l.origin_id, l.origin_slot, l.target_id, l.target_slot]),
+          groups: groups.map(g => ({
+            id: g.id,
+            title: g.title,
+            bounding: [g.pos[0], g.pos[1], g.size[0], g.size[1]],
+            color: g.color,
+          })),
+        }
+      },
+      configure(data) {
+        nodes.clear()
+        links.clear()
+        groups.length = 0
+        for (const n of data.nodes ?? []) {
+          nodes.set(n.id, {
+            id: n.id,
+            type: n.type,
+            title: n.title,
+            mode: n.mode ?? 0,
+            pos: [...(n.pos ?? [0, 0])],
+            size: [...(n.size ?? [200, 100])],
+            inputs: [],
+            widgets: [],
+          })
+        }
+        for (const g of data.groups ?? []) {
+          const group = new FakeGroup(g.title)
+          group.id = g.id
+          group.pos = [g.bounding[0], g.bounding[1]]
+          group.size = [g.bounding[2], g.bounding[3]]
+          group.color = g.color
+          groups.push(group)
+        }
+      },
+    }
+    return { graph, nodes, groups }
+  }
+
+  const LiteGraph = {
+    LGraphGroup: FakeGroup,
+    createNode(type) {
+      return {
+        id: 100,
+        type,
+        title: type,
+        mode: 0,
+        pos: [0, 0],
+        size: [200, 100],
+        inputs: [],
+        widgets: [],
+        setSize(next) { this.size = [next[0], next[1]] },
+      }
+    },
+  }
+
+  const { graph, nodes, groups } = makeRichGraph()
+
+  // add_node with title and size
+  const added = applyOperation({
+    graph,
+    LiteGraph,
+    app: {},
+    operation: { op: 'add_node', id: 10, type: 'MarkdownNote', pos: [40, 60], size: [360, 220], title: 'Guide Note' },
+  })
+  assert.equal(added.title, 'Guide Note')
+  assert.equal(nodes.get(10).title, 'Guide Note')
+  assert.deepEqual(nodes.get(10).size, [360, 220])
+
+  // set_title
+  const titled = applyOperation({
+    graph,
+    LiteGraph,
+    app: {},
+    operation: { op: 'set_title', id: 10, title: 'Prompt Guide' },
+  })
+  assert.deepEqual(titled, { op: 'set_title', id: 10, title: 'Prompt Guide' })
+  assert.equal(nodes.get(10).title, 'Prompt Guide')
+  assert.equal(describeOperation({ op: 'set_title', id: 10, title: 'Prompt Guide' }, titled), '#10 "Prompt Guide"')
+
+  // set_mode
+  const muted = applyOperation({ graph, LiteGraph, app: {}, operation: { op: 'set_mode', id: 10, mode: 'mute' } })
+  assert.equal(nodes.get(10).mode, 2)
+  assert.equal(describeOperation({ op: 'set_mode', id: 10, mode: 'mute' }, muted), '#10 mute')
+  applyOperation({ graph, LiteGraph, app: {}, operation: { op: 'set_mode', id: 10, mode: 'bypass' } })
+  assert.equal(nodes.get(10).mode, 4)
+  applyOperation({ graph, LiteGraph, app: {}, operation: { op: 'set_mode', id: 10, mode: 'always' } })
+  assert.equal(nodes.get(10).mode, 0)
+
+  // move_node with size only
+  const resized = applyOperation({ graph, LiteGraph, app: {}, operation: { op: 'move_node', id: 10, size: [420, 260] } })
+  assert.deepEqual(nodes.get(10).pos, [40, 60], 'pos stays unchanged when only size is passed')
+  assert.deepEqual(nodes.get(10).size, [420, 260])
+  assert.equal(describeOperation({ op: 'move_node', id: 10, size: [420, 260] }, resized), '#10 420×260')
+
+  // add_group with pos + size
+  const g1 = applyOperation({
+    graph,
+    LiteGraph,
+    app: {},
+    operation: { op: 'add_group', title: 'Stage 1', pos: [0, 0], size: [500, 350], color: '#3f789e' },
+  })
+  assert.equal(g1.title, 'Stage 1')
+  assert.deepEqual(g1.bounding, [0, 0, 500, 350])
+  assert.equal(describeOperation({ op: 'add_group', title: 'Stage 1' }, g1), `+group "Stage 1" #${g1.group}`)
+
+  // add_group with nodes + resizeTo
+  const g2 = applyOperation({
+    graph,
+    LiteGraph,
+    app: {},
+    operation: { op: 'add_group', title: 'Notes', nodes: [10], padding: 25 },
+  })
+  assert.deepEqual(g2.nodes, [10])
+  const g2Obj = groups.find(g => g.id === g2.group)
+  assert.deepEqual(g2Obj.resizeCalls, [{ ids: [10], padding: 25 }])
+
+  // update_group
+  const updatedGroup = applyOperation({
+    graph,
+    LiteGraph,
+    app: {},
+    operation: { op: 'update_group', group: g1.group, title: 'Stage 1 Renamed', color: '#44aa66' },
+  })
+  assert.equal(updatedGroup.title, 'Stage 1 Renamed')
+  assert.equal(describeOperation({ op: 'update_group', group: g1.group }, updatedGroup), `~group #${g1.group}`)
+
+  for (const operation of [
+    { op: 'add_group', title: 'Invalid', nodes: [10] },
+    { op: 'update_group', group: g1.group, title: 'Invalid' },
+  ]) {
+    const before = graph.serialize()
+    const edit = extra => applyOperation({ graph, LiteGraph, app: {}, operation: { ...operation, ...extra } })
+    assert.throws(() => edit({ fontSize: 30 }), /fontSize/)
+    for (const color of ['red', '#12345', '#1234567', '#12zzzz']) assert.throws(() => edit({ color }), /Invalid group color/)
+    assert.deepEqual(graph.serialize(), before, 'invalid style must not partially change the group')
+  }
+  for (const color of ['#F00', '#abcD', '#44aa66', '#44aa66ff']) {
+    applyOperation({ graph, LiteGraph, app: {}, operation: { op: 'update_group', group: g1.group, color } })
+    assert.equal(groups.find(group => group.id === g1.group).color, color)
+  }
+
+  // remove_group leaves nodes intact
+  const removedGroup = applyOperation({
+    graph,
+    LiteGraph,
+    app: {},
+    operation: { op: 'remove_group', group: g2.group },
+  })
+  assert.equal(removedGroup.group, g2.group)
+  assert.equal(groups.some(g => g.id === g2.group), false)
+  assert.ok(nodes.has(10), 'removing a group must leave its nodes intact')
+  assert.equal(describeOperation({ op: 'remove_group', group: g2.group }, removedGroup), `-group #${g2.group}`)
+
+  // Atomic rollback of groups and titles via applyEdits
+  const appForAtomic = {
+    graph,
+    async loadGraphData(snapshot) { graph.configure(snapshot) },
+  }
+  const titleBefore = nodes.get(10).title
+  const groupCountBefore = groups.length
+  let atomicErr = null
+  try {
+    await applyEdits(appForAtomic, [
+      { op: 'set_title', id: 10, title: 'Transient Title' },
+      { op: 'add_group', title: 'Transient Group', pos: [10, 10], size: [200, 150] },
+      { op: 'set_title', id: 99999, title: 'Does Not Exist' },
+    ], {
+      liteGraph: LiteGraph,
+      sync: async () => 42,
+      atomic: true,
+    })
+  } catch (err) {
+    atomicErr = err
+  }
+  assert.ok(atomicErr instanceof EditBatchError, 'atomic failure should throw EditBatchError')
+  assert.equal(atomicErr.receipt.state, 'rolled_back')
+  assert.equal(nodes.get(10).title, titleBefore, 'node title should be rolled back')
+  assert.equal(groups.length, groupCountBefore, 'added group should be rolled back')
 }
 
 console.log('client ops test passed')

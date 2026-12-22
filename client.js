@@ -133,6 +133,104 @@
   }
   var MAX_VALUE_STRING = 240;
   var MAX_PROJECTED_ENTRIES = 64;
+  var NODE_MODES = { always: 0, mute: 2, bypass: 4 };
+  var GROUP_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+  function parsePos(value) {
+    if (!Array.isArray(value) || value.length < 2) return null;
+    const x = Number(value[0]);
+    const y = Number(value[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return [x, y];
+  }
+  function parseSize(value) {
+    if (!Array.isArray(value) || value.length < 2) return null;
+    const w = Number(value[0]);
+    const h = Number(value[1]);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+    return [w, h];
+  }
+  function applyNodeSize(node, size) {
+    let [w, h] = size;
+    if (typeof node.computeSize === "function") {
+      const min = node.computeSize();
+      if (Array.isArray(min) && min.length >= 2) {
+        const minW = Number(min[0]);
+        const minH = Number(min[1]);
+        if (Number.isFinite(minW)) w = Math.max(w, minW);
+        if (Number.isFinite(minH)) h = Math.max(h, minH);
+      }
+    }
+    const next = [w, h];
+    if (typeof node.setSize === "function") node.setSize(next);
+    else node.size = next;
+    return Array.isArray(node.size) ? [Number(node.size[0]), Number(node.size[1])] : next;
+  }
+  function graphGroups(graph) {
+    if (Array.isArray(graph?.groups)) return graph.groups;
+    if (Array.isArray(graph?._groups)) return graph._groups;
+    return [];
+  }
+  function findGroup(graph, groupId) {
+    if (groupId === null || groupId === void 0) return void 0;
+    const groups = graphGroups(graph);
+    const numeric = Number(groupId);
+    return groups.find(
+      (group) => group != null && (group.id === groupId || Number.isFinite(numeric) && Number(group.id) === numeric)
+    );
+  }
+  function groupBounding(group) {
+    const raw = group?.bounding ?? group?._bounding;
+    if (raw != null && typeof raw.length === "number" && raw.length >= 4) {
+      return [Number(raw[0]), Number(raw[1]), Number(raw[2]), Number(raw[3])];
+    }
+    const pos = Array.isArray(group?.pos) ? group.pos : [0, 0];
+    const size = Array.isArray(group?.size) ? group.size : [0, 0];
+    return [Number(pos[0]) || 0, Number(pos[1]) || 0, Number(size[0]) || 0, Number(size[1]) || 0];
+  }
+  function resolveGroupNodes(graph, ids) {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      throw new Error('Group "nodes" must be a non-empty array of node ids');
+    }
+    const resolved = [];
+    for (const id of ids) {
+      const node = findNode(graph, id);
+      if (node === void 0 || node === null) {
+        throw new Error(`Group node ${id} not found`);
+      }
+      resolved.push(node);
+    }
+    return resolved;
+  }
+  function fitGroupToNodes(group, nodeObjs, padding = 20) {
+    const pad = Number.isFinite(Number(padding)) && Number(padding) >= 0 ? Number(padding) : 20;
+    if (typeof group.resizeTo === "function") {
+      group.resizeTo(nodeObjs, pad);
+      return;
+    }
+    const titleHeight = 30;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const node of nodeObjs) {
+      const x = Number(node.pos?.[0] ?? 0);
+      const y = Number(node.pos?.[1] ?? 0);
+      const w = Number(node.size?.[0] ?? 200);
+      const h = Number(node.size?.[1] ?? 100);
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x + w > maxX) maxX = x + w;
+      if (y + h > maxY) maxY = y + h;
+    }
+    group.pos = [minX - pad, minY - pad - titleHeight];
+    group.size = [maxX - minX + pad * 2, maxY - minY + pad * 2 + titleHeight];
+  }
+  function parseGroupColor(value) {
+    if (typeof value !== "string" || !GROUP_COLOR.test(value.trim())) {
+      throw new Error(`Invalid group color "${value}"; expected hex color like #3f789e`);
+    }
+    return value.trim();
+  }
   function projectValue(value, depth = 0) {
     if (value === null || typeof value === "boolean") return value;
     if (typeof value === "number") return Number.isFinite(value) ? value : String(value);
@@ -157,14 +255,27 @@
         return `-${operation.id}`;
       case "set_widget":
         return `#${operation.id}.${operation.name}=${JSON.stringify(operation.value)}`;
+      case "set_title":
+        return `#${result?.id ?? operation.id} "${result?.title ?? operation.title ?? ""}"`;
+      case "set_mode":
+        return `#${result?.id ?? operation.id} ${result?.mode ?? operation.mode ?? "?"}`;
       case "connect":
         return `#${operation.from?.id}:${operation.from?.output}\u2192#${operation.to?.id}.${operation.to?.input}`;
       case "disconnect":
         return `#${operation.to?.id}.${operation.to?.input} \xD7`;
       case "move_node": {
-        const [x, y] = Array.isArray(result?.pos) ? result.pos : [];
-        return `#${operation.id} @${x},${y}`;
+        const parts = [];
+        if (Array.isArray(result?.pos)) parts.push(`@${result.pos[0]},${result.pos[1]}`);
+        if (Array.isArray(result?.size)) parts.push(`${result.size[0]}\xD7${result.size[1]}`);
+        if (parts.length === 0) parts.push("@undefined,undefined");
+        return `#${operation.id} ${parts.join(" ")}`;
       }
+      case "add_group":
+        return `+group "${result?.title ?? operation.title ?? ""}" #${result?.group ?? "?"}`;
+      case "update_group":
+        return `~group #${result?.group ?? operation.group ?? "?"}`;
+      case "remove_group":
+        return `-group #${result?.group ?? operation.group ?? "?"}`;
       default:
         return String(operation?.op ?? "?");
     }
@@ -218,6 +329,16 @@
       if (node2 === void 0 || node2 === null) throw new Error(`Unknown node type "${operation.type}"`);
       if (Array.isArray(operation.pos)) node2.pos = operation.pos;
       if (Number.isInteger(operation.id)) node2.id = operation.id;
+      let requestedSize = null;
+      if (operation.size !== void 0) {
+        requestedSize = parseSize(operation.size);
+        if (requestedSize === null) {
+          throw new Error(`Node ${node2.id} (${operation.type}) needs "size": [width, height] with positive numbers`);
+        }
+      }
+      if (typeof operation.title === "string" && operation.title.trim().length > 0) {
+        node2.title = operation.title.trim();
+      }
       const widgets = Object.entries(operation.widgets ?? {});
       const requireWidget = (name) => {
         const widget = node2.widgets?.find((candidate) => candidate.name === name);
@@ -232,8 +353,100 @@
         widget.value = coerceWidgetValue(widget, value);
         widget.callback?.(widget.value, app?.canvas, node2);
       }
+      if (requestedSize !== null) applyNodeSize(node2, requestedSize);
       graph.setDirtyCanvas?.(true, true);
-      return { op, id: node2.id, type: node2.type };
+      return { op, id: node2.id, type: node2.type, title: node2.title };
+    }
+    if ((op === "add_group" || op === "update_group") && operation.fontSize !== void 0) {
+      throw new Error("ComfyUI does not support per-group fontSize");
+    }
+    if (op === "add_group") {
+      if (typeof LiteGraph?.LGraphGroup !== "function") {
+        throw new Error("This ComfyUI frontend does not support LiteGraph.LGraphGroup");
+      }
+      const title = typeof operation.title === "string" && operation.title.trim().length > 0 ? operation.title.trim() : "Group";
+      let nodeObjs = null;
+      let parsedPos = null;
+      let parsedSize = null;
+      if (operation.nodes !== void 0) {
+        nodeObjs = resolveGroupNodes(graph, operation.nodes);
+      } else {
+        parsedPos = parsePos(operation.pos);
+        parsedSize = parseSize(operation.size);
+        if (parsedPos === null || parsedSize === null) {
+          throw new Error('add_group needs "nodes" or both "pos": [x, y] and "size": [width, height]');
+        }
+      }
+      const color = operation.color !== void 0 ? parseGroupColor(operation.color) : null;
+      const group = new LiteGraph.LGraphGroup(title);
+      if (nodeObjs !== null) {
+        fitGroupToNodes(group, nodeObjs, operation.padding ?? 20);
+      } else {
+        group.pos = parsedPos;
+        group.size = parsedSize;
+      }
+      if (color !== null) group.color = color;
+      graph.add(group);
+      if (!graphGroups(graph).includes(group)) {
+        throw new Error(`ComfyUI did not add group "${group.title}"`);
+      }
+      graph.setDirtyCanvas?.(true, true);
+      return {
+        op: "add_group",
+        group: group.id,
+        title: group.title,
+        bounding: groupBounding(group),
+        nodes: nodeObjs !== null ? nodeObjs.map((item) => item.id) : []
+      };
+    }
+    if (op === "update_group") {
+      const group = findGroup(graph, operation.group);
+      if (group === void 0 || group === null) {
+        throw new Error(`Group ${operation.group} not found`);
+      }
+      let nextTitle = null;
+      if (operation.title !== void 0) {
+        if (typeof operation.title !== "string" || operation.title.trim().length === 0) {
+          throw new Error(`Group ${group.id} needs a non-empty "title" string`);
+        }
+        nextTitle = operation.title.trim();
+      }
+      const nodeObjs = operation.nodes !== void 0 ? resolveGroupNodes(graph, operation.nodes) : null;
+      let parsedPos = null;
+      if (operation.pos !== void 0) {
+        parsedPos = parsePos(operation.pos);
+        if (parsedPos === null) throw new Error(`Group ${group.id} needs "pos": [x, y]`);
+      }
+      let parsedSize = null;
+      if (operation.size !== void 0) {
+        parsedSize = parseSize(operation.size);
+        if (parsedSize === null) throw new Error(`Group ${group.id} needs "size": [width, height] with positive numbers`);
+      }
+      const color = operation.color !== void 0 ? parseGroupColor(operation.color) : null;
+      if (nextTitle !== null) group.title = nextTitle;
+      if (nodeObjs !== null) fitGroupToNodes(group, nodeObjs, operation.padding ?? 20);
+      if (parsedPos !== null) group.pos = parsedPos;
+      if (parsedSize !== null) group.size = parsedSize;
+      if (color !== null) group.color = color;
+      graph.setDirtyCanvas?.(true, true);
+      return {
+        op: "update_group",
+        group: group.id,
+        title: group.title,
+        bounding: groupBounding(group)
+      };
+    }
+    if (op === "remove_group") {
+      const group = findGroup(graph, operation.group);
+      if (group === void 0 || group === null) {
+        throw new Error(`Group ${operation.group} not found`);
+      }
+      graph.remove(group);
+      if (graphGroups(graph).includes(group)) {
+        throw new Error(`ComfyUI did not remove group ${operation.group}`);
+      }
+      graph.setDirtyCanvas?.(true, true);
+      return { op: "remove_group", group: operation.group };
     }
     const linking = op === "connect" || op === "disconnect";
     const targetId = linking && !Number.isInteger(operation.id) ? operation.to?.id : operation.id;
@@ -241,14 +454,50 @@
     if (node === void 0 || node === null) {
       throw new Error(linking ? `Target node ${targetId ?? "(missing)"} not found; ${op} needs "id" or "to.id"` : `Node ${operation.id} not found`);
     }
-    if (op === "move_node") {
-      const pos = operation.pos;
-      if (!Array.isArray(pos) || pos.length < 2 || !Number.isFinite(Number(pos[0])) || !Number.isFinite(Number(pos[1]))) {
-        throw new Error(`Node ${operation.id} needs "pos": [x, y]`);
+    if (op === "set_title") {
+      if (typeof operation.title !== "string" || operation.title.trim().length === 0) {
+        throw new Error(`Node ${node.id} needs a non-empty "title" string`);
       }
-      node.pos = [Number(pos[0]), Number(pos[1])];
+      node.title = operation.title.trim();
       graph.setDirtyCanvas?.(true, true);
-      return { op, id: node.id, pos: node.pos };
+      return { op: "set_title", id: node.id, title: node.title };
+    }
+    if (op === "set_mode") {
+      if (typeof operation.mode !== "string" || !Object.hasOwn(NODE_MODES, operation.mode)) {
+        throw new Error(`Node ${node.id} has invalid mode "${operation.mode}"; expected "always", "mute", or "bypass"`);
+      }
+      node.mode = NODE_MODES[operation.mode];
+      graph.setDirtyCanvas?.(true, true);
+      return { op: "set_mode", id: node.id, mode: operation.mode };
+    }
+    if (op === "move_node") {
+      const hasPos = operation.pos !== void 0;
+      const hasSize = operation.size !== void 0;
+      if (!hasPos && !hasSize) {
+        throw new Error(`Node ${operation.id} needs "pos": [x, y] or "size": [width, height]`);
+      }
+      let parsedPos = null;
+      if (hasPos) {
+        parsedPos = parsePos(operation.pos);
+        if (parsedPos === null) {
+          throw new Error(`Node ${operation.id} needs "pos": [x, y]`);
+        }
+      }
+      let parsedSize = null;
+      if (hasSize) {
+        parsedSize = parseSize(operation.size);
+        if (parsedSize === null) {
+          throw new Error(`Node ${operation.id} needs "pos": [x, y] or valid "size": [width, height]`);
+        }
+      }
+      if (parsedPos !== null) node.pos = parsedPos;
+      let appliedSize = null;
+      if (parsedSize !== null) appliedSize = applyNodeSize(node, parsedSize);
+      graph.setDirtyCanvas?.(true, true);
+      const result = { op, id: node.id };
+      if (parsedPos !== null) result.pos = node.pos;
+      if (appliedSize !== null) result.size = appliedSize;
+      return result;
     }
     if (op === "remove_node") {
       graph.remove(node);
@@ -468,15 +717,49 @@
 
   // client/editor/tabs.js
   var STATE_URL = "/api/comfyui/state";
+  var DraftChangedError = class extends Error {
+  };
   async function refreshWorkflowFiles(app) {
     await app?.extensionManager?.workflow?.syncWorkflows?.();
   }
-  async function applyWorkflowGraph(app, workflow, target = null) {
+  async function refreshNodeDefs(app, timeoutMs = 5e3) {
+    const loader = typeof app?.reloadNodeDefs === "function" ? () => app.reloadNodeDefs() : typeof app?.refreshComboInNodes === "function" ? () => app.refreshComboInNodes() : null;
+    if (loader === null) return;
+    let timer = null;
+    try {
+      const task = Promise.resolve().then(loader);
+      task.catch(() => {
+      });
+      const limit = typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 5e3;
+      await Promise.race([
+        task,
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, limit);
+        })
+      ]);
+    } catch {
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  }
+  async function applyWorkflowGraph(app, workflow, target = null, signal) {
+    signal?.throwIfAborted();
     if (workflow === null || typeof workflow !== "object" || Array.isArray(workflow) || !Array.isArray(workflow.nodes)) {
       throw new Error("The saved workflow is not a ComfyUI UI workflow");
     }
     if (typeof app?.loadGraphData !== "function") {
       throw new Error("This ComfyUI frontend cannot load a workflow; reload the panel");
+    }
+    const manager = app?.extensionManager?.workflow;
+    const previous = manager?.activeWorkflow;
+    const wasBlank = isUntouchedBlank(app, previous);
+    await refreshNodeDefs(app);
+    signal?.throwIfAborted();
+    if (wasBlank && manager.activeWorkflow === previous && !isUntouchedBlank(app, previous)) {
+      captureEditorState(app);
+      if (target === previous || !previous.activeState || emptyGraph(previous.activeState)) {
+        throw new DraftChangedError("The draft changed while loading the workflow. Check the canvas before retrying.");
+      }
     }
     await app.loadGraphData(workflow, true, false, target);
     const graph = app.rootGraphOrUndefined ?? app.rootGraph ?? app.graph;
@@ -495,6 +778,21 @@
     if (workflow.isTemporary === true) return true;
     const label = tabLabel(workflow);
     return label !== null && UNSAVED_WORKFLOW.test(label);
+  }
+  function emptyGraph(graph) {
+    const nodes = graph?._nodes ?? graph?.nodes;
+    const groups = graph?._groups ?? graph?.groups;
+    return Array.isArray(nodes) && nodes.length === 0 && (groups == null || Array.isArray(groups) && groups.length === 0);
+  }
+  function isUntouchedBlank(app, tab) {
+    if (!isDraftTab(tab)) return false;
+    if (tab.initialState != null && !emptyGraph(tab.initialState)) return false;
+    const state = tab.activeState;
+    if (state != null && !emptyGraph(state)) return false;
+    const manager = app?.extensionManager?.workflow;
+    const active = manager?.activeWorkflow === tab || typeof manager?.isActive === "function" && manager.isActive(tab) === true;
+    if (active) return emptyGraph(app?.rootGraphOrUndefined ?? app?.rootGraph ?? app?.graph);
+    return state != null && (tab.graph == null || emptyGraph(tab.graph));
   }
   function hasUnsavedWorkflow(app) {
     const active = app?.extensionManager?.workflow?.activeWorkflow;
@@ -585,7 +883,7 @@
       }
     }
     if (backup == null) {
-      const state = previous?.activeState ?? previous?.initialState ?? null;
+      const state = previous?.activeState ?? (previous?.isModified === true ? null : previous?.initialState);
       if (state !== null && typeof state === "object") {
         try {
           backup = JSON.parse(JSON.stringify(state));
@@ -608,7 +906,7 @@
       const target = typeof managerCreate === "function" ? managerCreate.call(manager, void 0, workflow) : null;
       loaded = await applyWorkflowGraph(app, workflow, target ?? null);
     } catch (error) {
-      await restore();
+      if (!(error instanceof DraftChangedError)) await restore();
       throw error;
     }
     const nodes = liveNodeCount(app);
@@ -655,24 +953,25 @@
     if (isDraftTab(active)) return active;
     return null;
   }
-  async function closeReplacedDraft(app, previous, target) {
-    if (previous === null || previous === void 0 || previous === target) return;
-    if (!isDraftTab(previous) || previous.isModified === true) return;
-    if (typeof previous.path === "string" && previous.path === target?.path) return;
+  async function closeReplacedDraft(app, previous, target, wasUntouchedBlank) {
+    if (!wasUntouchedBlank || previous == null || previous === target || previous.path === target?.path) return;
     const manager = app?.extensionManager?.workflow;
-    if (typeof manager?.isActive === "function" && manager.isActive(previous) === true) return;
-    if (typeof manager?.closeWorkflow !== "function") return;
+    if (typeof manager?.closeWorkflow !== "function" || manager.activeWorkflow === previous) return;
+    if (typeof manager.isActive === "function" ? manager.isActive(previous) !== false : manager.activeWorkflow == null) return;
+    const matches = openTabEntries(app).filter((tab) => tab.path === previous.path);
+    if (matches.length !== 1 || matches[0] !== previous || !isUntouchedBlank(app, previous)) return;
     try {
-      await manager.closeWorkflow(previous);
+      await manager.closeWorkflow(previous, { warnIfUnsaved: false });
     } catch {
     }
   }
   async function loadWorkflow(app, workflow, { fit, sync, name = null }) {
     if (name && !fileWorkflow(app, name)) await refreshWorkflowFiles(app);
     const previous = app?.extensionManager?.workflow?.activeWorkflow ?? null;
+    const wasUntouchedBlank = isUntouchedBlank(app, previous);
     const target = loadTarget(app, name);
     const value = await applyWorkflowGraph(app, workflow, target);
-    await closeReplacedDraft(app, previous, target);
+    await closeReplacedDraft(app, previous, target, wasUntouchedBlank);
     await fit(app).catch(() => {
     });
     if (!await sync()) {
@@ -680,11 +979,13 @@
     }
     return { applied: 1, nodes: value.nodes, links: value.links, operations: [{ op: "load_workflow" }] };
   }
-  async function activateTab(app, workflow) {
+  async function activateTab(app, workflow, signal) {
+    signal?.throwIfAborted();
     if (workflow?.isLoaded !== true && typeof workflow?.load === "function") await workflow.load();
-    const state = workflow?.activeState ?? workflow?.initialState;
+    signal?.throwIfAborted();
+    const state = workflow?.activeState ?? (workflow?.isModified === true ? null : workflow?.initialState);
     if (state === null || state === void 0) throw new Error("That tab has no graph to load");
-    return applyWorkflowGraph(app, JSON.parse(JSON.stringify(state)), workflow);
+    return applyWorkflowGraph(app, JSON.parse(JSON.stringify(state)), workflow, signal);
   }
   async function switchTab(app, target, { fit, sync }) {
     const workflow = findTab(app, target);
@@ -1956,6 +2257,29 @@
   color: var(--dsw-alias-state-error-primary);
   border-color: var(--dsw-alias-state-error-primary);
 }
+
+.dsh-comfyui-civitai-access {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px; margin: 4px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--warn) 7%, var(--surface));
+}
+.dsh-comfyui-civitai-access-title {
+  margin: 0; font-size: 13px; font-weight: 600; color: var(--ink);
+}
+.dsh-comfyui-civitai-access-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.dsh-comfyui-civitai-access details {
+  font-size: 12px; color: var(--ink2);
+}
+.dsh-comfyui-civitai-access summary {
+  cursor: pointer; user-select: none; color: var(--ink2);
+}
+.dsh-comfyui-civitai-access details p {
+  margin: 6px 0 0; line-height: 18px; color: var(--ink2);
+}
 `;
 
   // client/styles/resources.js
@@ -2495,6 +2819,81 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-question-skip:disabled, .dsh-comfyui-question-submit:disabled { opacity: .5; cursor: default; }
 .dsh-comfyui-question-fault { margin: 8px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .dsh-comfyui-question-note { margin: 6px 0 0; color: var(--ink3); font-size: 12px; }
+
+.dsh-comfyui-assistant-toggle[data-approval="pending"] { position: relative; }
+.dsh-comfyui-assistant-toggle[data-approval="pending"]::after {
+  content: ''; position: absolute; top: 3px; inset-inline-end: 3px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--base);
+}
+.dsh-comfyui-approval {
+  width: 100%; box-sizing: border-box;
+  margin-top: 6px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--warn) 7%, var(--surface));
+  padding: 12px; min-width: 0; overflow-wrap: anywhere;
+  transition: opacity var(--ease);
+}
+.dsh-comfyui-approval[data-state="sent"] {
+  opacity: .68;
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--card) 85%, transparent);
+}
+.dsh-comfyui-approval[data-state="error"] {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+.dsh-comfyui-approval-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
+  margin-bottom: 6px; font-size: var(--small); line-height: 18px; color: var(--ink2);
+}
+.dsh-comfyui-approval-head strong {
+  color: color-mix(in srgb, var(--warn) 45%, var(--ink));
+  font-weight: 600;
+}
+.dsh-comfyui-approval[data-state="sent"] .dsh-comfyui-approval-head strong {
+  color: var(--ink2);
+}
+.dsh-comfyui-approval-tool {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; padding: 1px 5px; border-radius: 4px;
+  background: color-mix(in srgb, var(--line) 45%, transparent);
+  color: var(--ink2);
+  max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere;
+}
+.dsh-comfyui-approval-title {
+  margin: 0; color: var(--ink); font-size: 13px; line-height: 19px; font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.dsh-comfyui-approval-args {
+  margin-top: 8px; font-size: var(--small); color: var(--ink2);
+}
+.dsh-comfyui-approval-args summary {
+  cursor: pointer; user-select: none; color: var(--ink2);
+}
+.dsh-comfyui-approval-args pre {
+  margin: 4px 0 0; padding: 6px 8px; border-radius: 6px;
+  max-height: 160px; overflow: auto;
+  background: var(--dsw-alias-bg-base); border: .5px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--small); line-height: 17px; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: var(--ink); user-select: text;
+}
+.dsh-comfyui-approval-actions {
+  display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 8px;
+}
+.dsh-comfyui-approval-hint {
+  margin: 8px 0 0; color: var(--ink2); font-size: var(--small); line-height: 17px;
+}
+.dsh-comfyui-approval-fault {
+  margin: 6px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 17px;
+}
+.dsh-comfyui-dock-interrupt {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
+}
+.dsh-comfyui-dock-interrupt-actions {
+  display: flex; align-items: center; gap: 6px; margin-left: auto;
+}
 `;
 
   // client/styles/workbench.js
@@ -3134,7 +3533,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         serverRefreshed: "Status refreshed",
         serverCheckFailed: "Could not verify the startup settings",
         exploreCivitai: "Explore Civitai",
-        canvasHint: "Checks node types and supported model loaders. A successful check does not guarantee a run.",
+        canvasHint: "Checks nodes, supported model loaders and input images. Other requirements can still affect a run.",
         local: "Workflows",
         discover: "Civitai",
         inputs: "Inputs",
@@ -3184,9 +3583,10 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         downloads: "downloads",
         checkFlow: "Preview",
         backList: "Back to results",
-        checkClear: "No missing nodes or models detected",
+        checkClear: "No missing dependencies detected",
         checkMissing: "Missing dependencies",
         checkUnknown: "Some dependencies could not be verified",
+        missingImages: "Missing input images",
         missingTypes: "Missing nodes",
         missingFiles: "Missing models",
         unchecked: "Unverified",
@@ -3439,6 +3839,23 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         questionSubmit: "Submit",
         questionRecommended: "Recommended",
         questionMulti: "Choose any that apply",
+        approvalTitle: "Approval required",
+        approvalOpen: "Waiting for approval",
+        approvalEscalation: "Allow {{tool}} to run?",
+        approvalAllow: "Allow once",
+        approvalReject: "Reject",
+        approvalSent: "Decision sent",
+        approvalUnavailable: "Could not send the decision. Try again.",
+        approvalHint: "Review the tool and arguments before allowing.",
+        approvalNoArgs: "Arguments are unavailable here. Check the original request before allowing.",
+        runInterruptedAssistantRunning: "Run interrupted \u2014 assistant is still running",
+        stopAssistantToo: "Stop assistant",
+        civitaiLoginTitle: "Sign in to Civitai to download this workflow",
+        openSourcePage: "Open source page",
+        importLocalFile: "Import local file",
+        civitaiKeySummary: "How to enable direct preflight with CIVITAI_API_KEY",
+        civitaiKeyHelp: "Set CIVITAI_API_KEY in your DSH environment before starting DSH to download login-gated Civitai workflows directly.",
+        flowHiddenAdult: "Hidden {{n}} potentially adult results",
         tokens: "{{count}} tokens",
         truncated: "Showing the latest 40 turns; earlier ones live in the session.",
         assistantThinking: "Thinking\u2026",
@@ -3528,7 +3945,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         serverRefreshed: "\u72B6\u6001\u5DF2\u5237\u65B0",
         serverCheckFailed: "\u65E0\u6CD5\u9A8C\u8BC1\u542F\u52A8\u914D\u7F6E",
         exploreCivitai: "\u6D4F\u89C8 Civitai",
-        canvasHint: "\u68C0\u67E5\u8282\u70B9\u7C7B\u578B\u548C\u652F\u6301\u7684\u6A21\u578B\u52A0\u8F7D\u5668\u3002\u5B9E\u9645\u8FD0\u884C\u4ECD\u53EF\u80FD\u53D7\u5176\u4ED6\u4F9D\u8D56\u3001\u663E\u5B58\u7B49\u56E0\u7D20\u5F71\u54CD\u3002",
+        canvasHint: "\u68C0\u67E5\u8282\u70B9\u3001\u652F\u6301\u7684\u6A21\u578B\u52A0\u8F7D\u5668\u548C\u8F93\u5165\u56FE\u7247\u3002\u5B9E\u9645\u8FD0\u884C\u4ECD\u53EF\u80FD\u53D7\u5176\u4ED6\u4F9D\u8D56\u3001\u663E\u5B58\u7B49\u56E0\u7D20\u5F71\u54CD\u3002",
         local: "\u5DE5\u4F5C\u6D41",
         discover: "Civitai",
         inputs: "\u8F93\u5165",
@@ -3578,9 +3995,10 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         downloads: "\u6B21\u4E0B\u8F7D",
         checkFlow: "\u9884\u68C0",
         backList: "\u8FD4\u56DE\u5217\u8868",
-        checkClear: "\u672A\u53D1\u73B0\u7F3A\u5931\u7684\u8282\u70B9\u6216\u6A21\u578B",
+        checkClear: "\u672A\u53D1\u73B0\u7F3A\u5931\u7684\u4F9D\u8D56",
         checkMissing: "\u7F3A\u5C11\u4F9D\u8D56",
         checkUnknown: "\u90E8\u5206\u4F9D\u8D56\u65E0\u6CD5\u786E\u8BA4",
+        missingImages: "\u7F3A\u5C11\u8F93\u5165\u56FE\u7247",
         missingTypes: "\u7F3A\u5C11\u8282\u70B9",
         missingFiles: "\u7F3A\u5C11\u6A21\u578B",
         unchecked: "\u672A\u80FD\u786E\u8BA4",
@@ -3831,6 +4249,23 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         questionSubmit: "\u63D0\u4EA4",
         questionRecommended: "\u63A8\u8350",
         questionMulti: "\u53EF\u591A\u9009",
+        approvalTitle: "\u9700\u8981\u5BA1\u6279",
+        approvalOpen: "\u7B49\u5F85\u5BA1\u6279",
+        approvalEscalation: "\u5141\u8BB8\u8FD0\u884C {{tool}} \u5417\uFF1F",
+        approvalAllow: "\u5141\u8BB8\u672C\u6B21",
+        approvalReject: "\u62D2\u7EDD",
+        approvalSent: "\u5DF2\u63D0\u4EA4\u51B3\u5B9A",
+        approvalUnavailable: "\u51B3\u5B9A\u6CA1\u6709\u9001\u51FA\uFF0C\u8BF7\u518D\u8BD5\u4E00\u6B21\u3002",
+        approvalHint: "\u5141\u8BB8\u524D\u8BF7\u6838\u5BF9\u5DE5\u5177\u540D\u79F0\u548C\u53C2\u6570\u3002",
+        approvalNoArgs: "\u6B64\u5904\u6CA1\u6709\u5DE5\u5177\u53C2\u6570\uFF0C\u8BF7\u5148\u6838\u5BF9\u539F\u59CB\u8BF7\u6C42\u518D\u51B3\u5B9A\u662F\u5426\u5141\u8BB8\u3002",
+        runInterruptedAssistantRunning: "\u5DF2\u4E2D\u65AD\u751F\u56FE\uFF0C\u52A9\u624B\u4ECD\u5728\u8FD0\u884C",
+        stopAssistantToo: "\u540C\u65F6\u505C\u6B62\u52A9\u624B",
+        civitaiLoginTitle: "\u8FD9\u4E2A\u5DE5\u4F5C\u6D41\u8981\u5148\u767B\u5F55 Civitai \u624D\u80FD\u4E0B\u8F7D",
+        openSourcePage: "\u6253\u5F00\u539F\u9875",
+        importLocalFile: "\u5BFC\u5165\u672C\u5730\u6587\u4EF6",
+        civitaiKeySummary: "\u5982\u4F55\u914D\u7F6E CIVITAI_API_KEY \u76F4\u63A5\u9884\u68C0",
+        civitaiKeyHelp: "\u5728\u542F\u52A8 DSH \u524D\u8BBE\u7F6E CIVITAI_API_KEY \u73AF\u5883\u53D8\u91CF\uFF0C\u5373\u53EF\u76F4\u63A5\u4E0B\u8F7D\u9700\u8981\u767B\u5F55\u7684 Civitai \u5DE5\u4F5C\u6D41\u8FDB\u884C\u9884\u68C0\u3002",
+        flowHiddenAdult: "\u5DF2\u9690\u85CF {{n}} \u4E2A\u53EF\u80FD\u542B\u6210\u4EBA\u5185\u5BB9\u7684\u7ED3\u679C",
         tokens: "{{count}} token",
         truncated: "\u53EA\u663E\u793A\u6700\u8FD1 40 \u6761\uFF0C\u66F4\u65E9\u7684\u8BB0\u5F55\u5728\u4F1A\u8BDD\u91CC\u3002",
         assistantThinking: "\u6B63\u5728\u601D\u8003\u2026",
@@ -4153,7 +4588,8 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
           t(links === 1 ? "oneLink" : "linkCount").replace("{{n}}", String(links))
         ].join(" \xB7 ");
       }
-      function TopBar({ stats, syncLabel, syncAt, syncAlert, settingsDirty, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, onPage, onCancel, onToggleAssistant, t }) {
+      function TopBar({ stats, syncLabel, syncAt, syncAlert, settingsDirty, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, approvalPending, onPage, onCancel, onToggleAssistant, t }) {
+        const assistantLabel = approvalPending ? `${t("assistant")} \xB7 ${t("approvalOpen")}` : t("assistant");
         const counts = graphCounts(t, stats);
         const name = typeof stats.name === "string" ? stats.name : "";
         const statTitle = `${counts} \xB7 rev ${stats.revision}`;
@@ -4272,8 +4708,9 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
             "data-active": assistantOpen ? "true" : "false",
             "aria-controls": DOCK_ID,
             "aria-expanded": assistantOpen,
-            "aria-label": t("assistant"),
-            title: t("assistant"),
+            "data-approval": approvalPending && !assistantOpen ? "pending" : void 0,
+            "aria-label": assistantLabel,
+            title: assistantLabel,
             onClick: onToggleAssistant
           }, icon(assistantOpen ? "assistant" : "chat", 18)),
           // The browser check reads these attributes without parsing localized text.
@@ -4293,27 +4730,35 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
       function useLibraryTask(t) {
         const pending = useRef(null);
         const [busy, setBusy] = useState("");
-        const [error, setError] = useState("");
-        useEffect(() => () => pending.current?.abort(), []);
+        const [error, setErrorState] = useState("");
+        const [errorCode, setErrorCode] = useState("");
+        const setError = (value) => {
+          setErrorState(value);
+          setErrorCode("");
+        };
+        useLayoutEffect(() => () => pending.current?.abort(), []);
         const run = async (operation, label = "waitingLibrary") => {
           pending.current?.abort();
           const controller = new AbortController();
           pending.current = controller;
           setBusy(label);
-          setError("");
+          setErrorState("");
+          setErrorCode("");
           try {
             await operation(controller.signal);
           } catch (failure) {
             if (controller.signal.aborted) return;
+            const code = typeof failure?.code === "string" ? failure.code : "";
+            setErrorCode(code);
             const message = failure instanceof Error ? failure.message : String(failure);
-            const key = /CIVITAI_API_KEY/.test(message) ? "loginDownload" : /Workflow already exists/.test(message) ? "duplicateWorkflow" : /^(Invalid workflow filename|name (must|is required))/.test(message) ? "invalidName" : /12 MB|20 MB/.test(message) ? "fileLimit" : /workflow JSON|end of central directory/i.test(message) ? "invalidGraph" : /fetch failed|Failed to fetch|timed out|^(?:ComfyUI )?HTTP 50[234]$/i.test(message) ? "offlineLibrary" : null;
-            setError(key ? t(key) : message);
+            const key = code === "civitai_access" || /CIVITAI_API_KEY/.test(message) ? "loginDownload" : /Workflow already exists/.test(message) ? "duplicateWorkflow" : /^(Invalid workflow filename|name (must|is required))/.test(message) ? "invalidName" : /12 MB|20 MB/.test(message) ? "fileLimit" : /workflow JSON|end of central directory/i.test(message) ? "invalidGraph" : /fetch failed|Failed to fetch|timed out|^(?:ComfyUI )?HTTP 50[234]$/i.test(message) ? "offlineLibrary" : null;
+            setErrorState(key ? t(key) : message);
           } finally {
             if (!controller.signal.aborted) setBusy("");
           }
         };
         const feedback = error ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, error) : busy ? h("div", { className: "dsh-comfyui-sheet-hint", role: "status" }, t(busy)) : null;
-        return { run, busy: !!busy, feedback, error, setError };
+        return { run, busy: !!busy, feedback, error, errorCode, setError };
       }
       async function libraryRequest(sessionId, args, signal, file) {
         const query = file ? `?${new URLSearchParams({ file: file.name, action: args.action })}` : "";
@@ -4325,7 +4770,11 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         });
         const data = await response.json().catch(() => null);
         signal.throwIfAborted();
-        if (!response.ok || !data) throw new Error(data?.error ?? `HTTP ${response.status}`);
+        if (!response.ok || !data) {
+          const err = new Error(data?.error ?? `HTTP ${response.status}`);
+          if (typeof data?.code === "string" && data.code !== "") err.code = data.code;
+          throw err;
+        }
         return data;
       }
       function SearchField({ value, onChange, placeholder, t }) {
@@ -4385,8 +4834,9 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
           onClick: start.onClick
         }, icon("start", 15), t("serverStart"));
       }
-      function FilePicker({ label, images, onFile, busy, primary = true }) {
-        const ref = useRef(null);
+      function FilePicker({ label, images, onFile, busy, primary = true, inputRef = null }) {
+        const localRef = useRef(null);
+        const ref = inputRef ?? localRef;
         return h(
           React.Fragment,
           null,
@@ -4417,6 +4867,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
           versionId: entry.versionId,
           missingNodes: [...new Set(dependencies.missingNodes.map((node) => node.type))].slice(0, 20),
           missingModels: [...new Set(dependencies.missingModels.map((item) => item.value))].slice(0, 20),
+          missingInputs: [...new Set((dependencies.missingInputs ?? []).map((item) => item.value))].slice(0, 20),
           unverified: dependencies.unverified.length
         };
         return `${t("draftCheck")}
@@ -4457,7 +4908,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             }
           }
           const label = copy ? `${file.split("/").pop()} (${t("copyLabel")})` : name.trim();
-          await onOpen(report.workflow, file, { label, copy });
+          await onOpen(report.workflow, file, { label, copy, signal });
         }, "openingLibrary");
         const deps = report?.dependencies;
         const types = deps && [...new Set(deps.missingNodes.map((item) => item.type))];
@@ -4508,12 +4959,12 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 h("p", null, graphCounts(t, report)),
                 deps.status === "clear" ? null : libraryButton(t("askLibrary"), () => onDraft(dependencyDraft(t, entry, deps))),
                 types.length ? h("p", null, t("missingTypes"), " \xB7 ", types.join(", ")) : null,
-                ...deps.missingModels.map((item) => h(
+                ...[...deps.missingModels, ...deps.missingInputs ?? []].map((item) => h(
                   "div",
                   { key: `${item.nodeId}-${item.input}` },
-                  t("missingFiles"),
+                  t(item.input === "image" ? "missingImages" : "missingFiles"),
                   ` \xB7 #${item.nodeId} ${item.value}`,
-                  item.candidates.length ? h("details", { open: deps.missingModels.length === 1 }, h("summary", null, t("installedOptions")), item.candidates.join(", ")) : null
+                  item.candidates.length ? h("details", { open: deps.missingModels.length + (deps.missingInputs?.length ?? 0) === 1 }, h("summary", null, t("installedOptions")), item.candidates.join(", ")) : null
                 )),
                 deps.unverified.length ? h(
                   "details",
@@ -4573,7 +5024,9 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         );
       }
       function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
-        const { run, busy, feedback, error, setError } = useLibraryTask(t);
+        const { run, busy, feedback, error, errorCode, setError } = useLibraryTask(t);
+        const [blockedItem, setBlockedItem] = useState(null);
+        const fileInputRef = useRef(null);
         const invalid = error === t("duplicateWorkflow") || error === t("invalidName");
         const previous = online ? discovery.current : null;
         const [query, setQuery] = useState(previous?.query ?? "");
@@ -4636,12 +5089,14 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           }, "savingWorkflow");
         };
         const search = (next = false, order = sort, input = query) => run(async (signal) => {
+          setBlockedItem(null);
           if (online && !next) setResult(null);
           const term2 = next ? result.query : input.trim();
           const data = await request(online ? { action: "search", query: term2, sort: order, cursor: next ? result.nextCursor : "" } : { action: "local" }, signal);
           const combined = next ? [...result.items, ...data.items] : data.items;
           const items2 = online ? [...new Map(combined.map((item) => [item.versionId, item])).values()] : combined;
-          setResult({ ...data, query: term2, items: items2 });
+          const hidden = (next ? typeof result?.hidden === "number" ? result.hidden : 0 : 0) + (typeof data.hidden === "number" ? data.hidden : 0);
+          setResult({ ...data, query: term2, items: items2, hidden });
           if (!next && list.current) list.current.scrollTop = 0;
         });
         useLayoutEffect(() => {
@@ -4650,11 +5105,19 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const choose = (loadFiles, canvas = false, source = null) => {
           trigger.current = document.activeElement;
           setSavedName("");
+          setBlockedItem(null);
           void run(async (signal) => {
-            const files = await loadFiles(signal);
-            signal.throwIfAborted();
-            scroll.current = list.current?.scrollTop ?? 0;
-            setSelection({ files, canvas, named: !!canvasName, source });
+            try {
+              const files = await loadFiles(signal);
+              signal.throwIfAborted();
+              scroll.current = list.current?.scrollTop ?? 0;
+              setSelection({ files, canvas, named: !!canvasName, source });
+            } catch (failure) {
+              if (!signal.aborted && source && failure?.code === "civitai_access") {
+                setBlockedItem(source);
+              }
+              throw failure;
+            }
           });
         };
         useLayoutEffect(() => {
@@ -4747,7 +5210,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                   "aria-busy": busy ? "true" : void 0,
                   onClick: () => choose(() => [{ name: canvasName || t("title"), workflow: readCanvas() }], true)
                 }, icon("canvas"), t("checkCanvas")),
-                h(FilePicker, { label: t("selectFile"), images: false, onFile: pick, busy, primary: false }),
+                h(FilePicker, { label: t("selectFile"), images: false, onFile: pick, busy, primary: false, inputRef: fileInputRef }),
                 !online && h("button", {
                   type: "button",
                   className: "dsh-comfyui-button",
@@ -4764,7 +5227,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 { className: "dsh-comfyui-library-row dsh-comfyui-flow-sort" },
                 h("span", { role: "status", className: "dsh-comfyui-sheet-hint" }, result && !result.warning && [
                   online && result.query ? t("flowResults").replace("{{query}}", () => result.query) : "",
-                  `${t(online ? "flowLoaded" : "local")} ${rows.length === items.length ? items.length : `${rows.length} / ${items.length}`}`
+                  `${t(online ? "flowLoaded" : "local")} ${rows.length === items.length ? items.length : `${rows.length} / ${items.length}`}`,
+                  online && typeof result.hidden === "number" && result.hidden > 0 ? t("flowHiddenAdult").replace("{{n}}", () => String(result.hidden)) : ""
                 ].filter(Boolean).join(" \xB7 ")),
                 (online || folders.length > 1 || filter) && h(
                   "select",
@@ -4808,7 +5272,23 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 )
               )
             ),
-            saveTarget && invalid ? null : loadBanner && !busy ? libraryStateBanner(loadBanner, [
+            saveTarget && invalid ? null : online && blockedItem && errorCode === "civitai_access" && !busy ? h(
+              "div",
+              { className: "dsh-comfyui-civitai-access", role: "alert" },
+              h("p", { className: "dsh-comfyui-civitai-access-title" }, t("civitaiLoginTitle"), " \xB7 ", h("bdi", null, blockedItem.name)),
+              h(
+                "div",
+                { className: "dsh-comfyui-civitai-access-actions" },
+                h("a", { className: "dsh-comfyui-button", "data-primary": "true", href: blockedItem.url, target: "_blank", rel: "noopener noreferrer" }, t("openSourcePage"), icon("external", 14)),
+                h("button", { type: "button", className: "dsh-comfyui-button", onClick: () => fileInputRef.current?.click() }, icon("upload"), t("importLocalFile"))
+              ),
+              h(
+                "details",
+                null,
+                h("summary", null, t("civitaiKeySummary")),
+                h("p", null, t("civitaiKeyHelp"))
+              )
+            ) : loadBanner && !busy ? libraryStateBanner(loadBanner, [
               libraryButton(t("retry"), () => search()),
               !online ? libraryStartButton(start, t) : null
             ].filter(Boolean)) : feedback,
@@ -5262,12 +5742,15 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }
         return null;
       }
-      async function openCheckedWorkflow(app, workflow, { name = null, label = null, copy = false, sync, failure }) {
+      async function openCheckedWorkflow(app, workflow, { name = null, label = null, copy = false, sync, failure, signal }) {
         const manager = app?.extensionManager?.workflow;
         if (!manager?.openWorkflows || typeof manager.isActive !== "function") throw new Error(failure);
         const fileName = copy ? null : workflowKey(name);
         if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles(app);
+        signal?.throwIfAborted();
         captureEditorState(app);
+        const previousTab = openTabEntries(app).find((tab) => manager.isActive(tab) === true) ?? null;
+        const previousBlank = previousTab !== null && isUntouchedBlank(app, previousTab);
         const before = readTabs(app);
         const wanted = fileName === null ? null : `workflows/${fileName}.json`;
         const open = wanted === null ? null : openTabEntries(app).find((tab) => tab.path === wanted) ?? null;
@@ -5279,19 +5762,20 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           target = open;
           if (open.isModified === true) {
             preserved = true;
-            if (manager.isActive(open) !== true) await activateTab(app, open);
+            if (manager.isActive(open) !== true) await activateTab(app, open, signal);
           } else {
-            await applyWorkflowGraph(app, structuredClone(workflow), open);
+            await applyWorkflowGraph(app, structuredClone(workflow), open, signal);
           }
         } else if (fileName !== null) {
           const indexed = fileWorkflow(app, fileName);
           if (indexed == null) throw new Error(failure);
           target = indexed;
-          await applyWorkflowGraph(app, structuredClone(workflow), indexed);
+          await applyWorkflowGraph(app, structuredClone(workflow), indexed, signal);
         } else {
           target = temporaryLoadTarget(app, label, workflow);
-          await applyWorkflowGraph(app, structuredClone(workflow), target);
+          await applyWorkflowGraph(app, structuredClone(workflow), target, signal);
         }
+        signal?.throwIfAborted();
         const after = readTabs(app);
         const active = after.find((tab) => tab.active);
         if (active === void 0) throw new Error(failure);
@@ -5303,8 +5787,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         } else if (target != null && active.path !== target.path) {
           throw new Error(failure);
         }
+        if (previousBlank) await closeReplacedDraft(app, previousTab, target, previousBlank);
+        signal?.throwIfAborted();
         await frameLoadedGraph(app).catch(() => {
         });
+        signal?.throwIfAborted();
         if (!await sync()) throw new Error("The workflow opened, but the Host did not confirm the graph. Check the canvas before retrying.");
         return { path: active.path, name: workflowNameFromEditor(app), reused, preserved };
       }
@@ -5488,7 +5975,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t })
         );
       }
-      function ComfyPanel({ sessionId, t, compact, assistantOpen, onToggleAssistant, onDraft, panelDirtyRef, panelSessionRef, onSession }) {
+      function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, panelDirtyRef, panelSessionRef, onSession }) {
         const iframeRef = useRef(null);
         const canvasBox = useRef({
           tabs: (
@@ -5534,6 +6021,9 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const previousService = useRef(null);
         const [service, setService] = useState(null);
         const [page, setPage] = useState("canvas");
+        useLayoutEffect(() => {
+          setNotice(null);
+        }, [sessionId, frameKey]);
         const canvasButton = useRef(
           /** @type {HTMLButtonElement | null} */
           null
@@ -6148,6 +6638,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               body: JSON.stringify({ prompt_id: promptId })
             });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            if (runRef.current?.promptId !== promptId || runRef.current.status !== "running") return;
             cancelTimerRef.current = setTimeout(() => {
               cancelTimerRef.current = null;
               setRun((value) => value !== null && value.promptId === promptId && value.status === "running" && value.cancel === "busy" ? applyRunEvent(value, { kind: "cancel", state: "none" }) : value);
@@ -6159,6 +6650,12 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, [clearCancelTimer]);
         const cancelScope = run === null ? "" : `${run.promptId ?? ""}:${run.status ?? ""}`;
         useEffect(() => clearCancelTimer, [cancelScope, clearCancelTimer]);
+        const previousRun = useRef(null);
+        useEffect(() => {
+          const before = previousRun.current;
+          previousRun.current = { sessionId, run };
+          if (before?.sessionId === sessionId && confirmedInterrupt(before.run, run)) onRunCancelled?.();
+        }, [run, sessionId, onRunCancelled]);
         useEffect(() => {
           if (sessionId === void 0 || sessionId === null) return void 0;
           let attached = null;
@@ -6525,6 +7022,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             canvasButton,
             onPage: navigate,
             assistantOpen,
+            approvalPending,
             onToggleAssistant,
             t,
             onCancel: () => {
@@ -6574,7 +7072,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             settingsPage,
             page === "latest-run" ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate("canvas") }) : null,
             ["library", "civitai", "inputs", "models"].includes(page) ? h(LibraryPage, {
-              key: page,
+              key: `${sessionId}:${frameKey}:${page}`,
               page,
               sessionId,
               t,
@@ -6602,6 +7100,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                   name,
                   label: typeof options?.label === "string" ? options.label : null,
                   copy: options?.copy === true,
+                  signal: options?.signal,
                   sync: async () => (await pushNow(true)).hostRevision != null,
                   failure: t("tabFailed")
                 });
@@ -6611,6 +7110,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               addImage: async (name) => {
                 const app = readApp();
                 if (!app) throw new Error(t("editorNeeded"));
+                await refreshNodeDefs(app);
                 const bounds = nodeBounds(app.rootGraph ?? app.graph);
                 const pos = bounds ? [bounds.maxX + 80, bounds.minY] : [0, 0];
                 await applyEdits(app, [{ op: "add_node", type: "LoadImage", widgets: { image: name }, pos }], {
@@ -7197,6 +7697,25 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const entry = typeof map?.get === "function" ? map.get(sessionId) : null;
         return questionInteraction(questionEntry(entry), sessionId);
       }
+      function approvalInteraction(interaction, sessionId) {
+        if (!questionRecord(interaction) || sessionId === null || interaction.sessionId !== sessionId) return null;
+        if (interaction.kind !== "approval") return null;
+        if (typeof interaction.answer !== "function") return null;
+        if (interaction.answerable === false) return null;
+        if (typeof interaction.toolName !== "string" || interaction.toolName === "") return null;
+        return interaction;
+      }
+      function approvalRowFor(rows, approval) {
+        if (!Array.isArray(rows) || approval == null) return null;
+        if (typeof approval.callId !== "string" || approval.callId === "") return null;
+        return rows.find((row) => row?.role === "tool" && typeof row.callId === "string" && row.callId !== "" && row.callId === approval.callId) ?? null;
+      }
+      function shouldOfferStopAssistant(cancelled, assistantRunning) {
+        return cancelled === true && assistantRunning === true;
+      }
+      function confirmedInterrupt(before, after) {
+        return before?.status === "running" && before.cancel === "busy" && !!before.promptId && after?.status === "interrupted" && before.promptId === after.promptId;
+      }
       function questionRowFor(rows, live) {
         if (!Array.isArray(rows) || live == null || !Array.isArray(live.questions)) return null;
         if (typeof live.callId === "string" && live.callId !== "") {
@@ -7334,6 +7853,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           } else if (event.type === "tool/call") {
             const name = typeof data.name === "string" && data.name.length > 0 ? data.name : "tool";
             row = { id: String(seq), role: "tool", name, text: name, status: "running" };
+            if (typeof data.callId === "string" && data.callId !== "") row.callId = data.callId;
             const args = toolDetail(data.arguments);
             if (args !== "" && !/^\{\s*\}$/u.test(args)) row.args = args;
             if (name === "ask_user_question") {
@@ -7341,7 +7861,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               if (questions !== null) {
                 row.questions = questions;
                 row.questionState = "open";
-                if (typeof data.callId === "string" && data.callId !== "") row.callId = data.callId;
                 delete row.args;
               }
             }
@@ -7812,7 +8331,106 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           fault === "" ? null : h("p", { className: "dsh-comfyui-question-fault", role: "alert" }, fault)
         );
       }
-      function DockRow({ row, t, sessionId = null, asked = null }) {
+      function ApprovalCard({ approval, args = null, t, resolveText }) {
+        const [state, setState] = useState("open");
+        const [busy, setBusy] = useState(false);
+        const [fault, setFault] = useState("");
+        const lockRef = useRef(false);
+        useEffect(() => {
+          lockRef.current = false;
+          setState("open");
+          setBusy(false);
+          setFault("");
+        }, [approval]);
+        if (approval == null) return null;
+        const resolveTitle = () => {
+          const display = approval.displayReason;
+          if (typeof display === "string" && display.trim() !== "") return display.trim();
+          if (display != null && typeof display === "object") {
+            if (typeof resolveText === "function") {
+              try {
+                const resolved = resolveText(display);
+                if (typeof resolved === "string" && resolved.trim() !== "") return resolved.trim();
+              } catch {
+              }
+            }
+            const fallback = display.zh ?? display.en;
+            if (typeof fallback === "string" && fallback.trim() !== "") return fallback.trim();
+          }
+          if (typeof approval.reason === "string" && approval.reason.trim() !== "") return approval.reason.trim();
+          return t("approvalEscalation", { tool: approval.toolName }).replace("{{tool}}", () => approval.toolName);
+        };
+        const rawArgs = typeof args === "string" ? args.trim() : args != null ? toolDetail(args) : "";
+        const formattedArgs = rawArgs && !/^\{\s*\}$/u.test(rawArgs) ? prettyDetail(rawArgs) : "";
+        const answerable = approval.answerable !== false;
+        const respond = async (decision) => {
+          if (lockRef.current || state === "sent" || approval.answerable === false) return;
+          lockRef.current = true;
+          setBusy(true);
+          setFault("");
+          try {
+            await approval.answer(decision);
+            setState("sent");
+          } catch {
+            lockRef.current = false;
+            setState("error");
+            setFault(t("approvalUnavailable"));
+          } finally {
+            setBusy(false);
+          }
+        };
+        return h(
+          "div",
+          {
+            className: "dsh-comfyui-approval",
+            role: "group",
+            "aria-live": "assertive",
+            "data-state": state,
+            "data-call-id": typeof approval.callId === "string" && approval.callId !== "" ? approval.callId : void 0
+          },
+          h(
+            "div",
+            { className: "dsh-comfyui-approval-head" },
+            h("strong", null, state === "sent" ? t("approvalSent") : t("approvalTitle")),
+            h("code", { className: "dsh-comfyui-approval-tool", title: approval.toolName }, approval.toolName)
+          ),
+          h("p", { className: "dsh-comfyui-approval-title" }, resolveTitle()),
+          formattedArgs !== "" ? h(
+            "details",
+            { className: "dsh-comfyui-approval-args", open: true },
+            h("summary", null, t("toolArgs")),
+            h("pre", null, formattedArgs)
+          ) : null,
+          answerable && state !== "sent" && h("p", { className: "dsh-comfyui-approval-hint" }, t(formattedArgs ? "approvalHint" : "approvalNoArgs")),
+          answerable && state !== "sent" ? h(
+            "div",
+            { className: "dsh-comfyui-approval-actions" },
+            h("button", {
+              type: "button",
+              className: "dsh-comfyui-button",
+              "data-action": "reject",
+              disabled: busy,
+              "aria-busy": busy ? "true" : void 0,
+              onClick: () => {
+                void respond("rejected");
+              }
+            }, t("approvalReject")),
+            h("button", {
+              type: "button",
+              className: "dsh-comfyui-button",
+              "data-primary": "true",
+              "data-action": "allow",
+              disabled: busy,
+              "aria-busy": busy ? "true" : void 0,
+              onClick: () => {
+                void respond("allowed-once");
+              }
+            }, t("approvalAllow"))
+          ) : null,
+          fault !== "" ? h("p", { className: "dsh-comfyui-approval-fault", role: "alert" }, fault) : null
+        );
+      }
+      function DockRow({ row, t, sessionId = null, asked = null, approval = null, resolveText = void 0 }) {
         const [expanded, setExpanded] = useState(false);
         const [preview, setPreview] = useState(null);
         const images = row.images?.length ? h(DockImages, { images: row.images, sessionId, t }) : null;
@@ -7891,7 +8509,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                   h("pre", { className: "dsh-comfyui-dock-card-pre" }, prettyDetail(row.result))
                 ) : null
               ) : null
-            )
+            ),
+            approval && typeof row.callId === "string" && row.callId === approval.callId ? h(ApprovalCard, { key: approval.key, approval, args: row.args ?? approval.args ?? approval.arguments ?? null, t, resolveText }) : null
           );
         }
         const stamp = typeof row.at === "number" ? formatClock(row.at) : "";
@@ -7919,7 +8538,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       function isComposingKey(event) {
         return event.isComposing === true || event.keyCode === 229;
       }
-      function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, panelSessionRef, followRef }) {
+      function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, panelSessionRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
         const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false));
         const [pending, setPending] = useState([]);
         const [draft, setDraft] = useState(carry?.text ?? "");
@@ -7948,6 +8567,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           return () => clearTimeout(timer);
         }, [note]);
         const [questionLive, setQuestionLive] = useState(null);
+        const [approvalLive, setApprovalLive] = useState(null);
+        useEffect(() => {
+          onApprovalChange?.(approvalLive != null);
+        }, [approvalLive, onApprovalChange]);
         const [questionTick, setQuestionTick] = useState(0);
         useEffect(() => {
           if (sessionId === null) return void 0;
@@ -7966,8 +8589,9 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             } catch {
               map = null;
             }
-            const entry = typeof map?.get === "function" ? map.get(sessionId) : null;
-            setQuestionLive(questionInteraction(questionEntry(entry), sessionId));
+            const entry = questionEntry(typeof map?.get === "function" ? map.get(sessionId) : null);
+            setQuestionLive(questionInteraction(entry, sessionId));
+            setApprovalLive(approvalInteraction(entry, sessionId));
           };
           read();
           return source.subscribe(read);
@@ -8039,6 +8663,7 @@ ${text}` : text);
           setOptions(null);
           setNote(null);
           setQuestionLive(null);
+          setApprovalLive(null);
           following.current = true;
           if (previous !== null) {
             setAttachment(null);
@@ -8094,7 +8719,7 @@ ${text}` : text);
         useEffect(() => {
           setPending((current) => current.some((item) => !pendingVisible(item)) ? current.filter(pendingVisible) : current);
         }, [view]);
-        const thinking = !view.reconnecting && view.running && questionLive == null;
+        const thinking = !view.reconnecting && view.running && questionLive == null && approvalLive == null;
         const workingTool = view.rows.at(-1)?.status === "running";
         useEffect(() => {
           if (view.running) setCanStop(typeof deskRemote("session")?.cancel === "function");
@@ -8116,7 +8741,10 @@ ${text}` : text);
         useLayoutEffect(() => {
           const log = logRef.current;
           if (log && following.current) log.scrollTop = log.scrollHeight;
-        }, [view, pending, questionLive]);
+        }, [view, pending, questionLive, approvalLive]);
+        useLayoutEffect(() => {
+          if (open && approvalLive) logRef.current?.querySelector(".dsh-comfyui-approval")?.scrollIntoView({ block: "nearest" });
+        }, [open, approvalLive]);
         const onScroll = (event) => {
           const log = event.currentTarget;
           following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
@@ -8499,6 +9127,10 @@ ${fence}`;
           if (reply?.ok !== true) setNote({ tone: "error", text: reply?.error?.message || t("dockStopFailed") });
           void follow.current?.refresh();
         };
+        if (assistantRef) assistantRef.current = { running: view.running === true, stop: stopResponse };
+        useEffect(() => {
+          if (interruptHint && !view.running) onDismissInterruptHint?.();
+        }, [interruptHint, view.running, onDismissInterruptHint]);
         const startNew = () => {
           if (busy) return;
           if ((draft.trim() || attachment || attaching || panelDirtyRef.current?.()) && !window.confirm(t("assistantNewConfirm"))) return;
@@ -8554,12 +9186,14 @@ ${fence}`;
         }
         const displayedError = error?.requestId !== void 0 && !pendingVisible({ id: error.requestId }) ? null : error;
         const waiting = questionLive != null;
-        const badge = view.reconnecting ? "assistantReconnecting" : waiting ? "questionOpen" : thinking ? "assistantWorking" : view.queue.length > 0 ? "assistantQueued" : null;
+        const badge = view.reconnecting ? "assistantReconnecting" : approvalLive != null ? "approvalOpen" : waiting ? "questionOpen" : thinking ? "assistantWorking" : view.queue.length > 0 ? "assistantQueued" : null;
         const leading = draft.trimStart();
         const slashQuery = leading.startsWith("/") && !/^\/\S*\s/u.test(leading) ? leading.slice(1) : null;
         const slashOpen = slashQuery !== null && !slashDismissed && !attachment;
         const title = !view.truncated && view.rows.find((row) => row.role === "user" && row.text)?.text.split("\n")[0].slice(0, 100) || t("assistant");
         const askedRow = questionRowFor(shown, questionLive);
+        const approvalRow = approvalRowFor(shown, approvalLive);
+        const resolveLocaleText = typeof deskCtx?.locale?.resolveText === "function" ? (value) => deskCtx.locale.resolveText(value) : void 0;
         const slashSections = slashOpen ? slashMenu(options?.commands, slashQuery, t) : [];
         const slashRows = slashSections.flatMap((section) => section.rows);
         const active = slashRows.length === 0 ? 0 : Math.min(slashIndex, slashRows.length - 1);
@@ -8626,6 +9260,8 @@ ${fence}`;
                 t,
                 sessionId,
                 asked: askedRow?.id === row.id ? questionLive : null,
+                approval: approvalRow?.id === row.id ? approvalLive : null,
+                resolveText: approvalRow?.id === row.id ? resolveLocaleText : void 0,
                 questionTick: askedRow?.id === row.id ? questionTick : 0
               })),
               questionLive && askedRow == null ? h(QuestionCard, {
@@ -8636,6 +9272,13 @@ ${fence}`;
                 sessionId,
                 asked: questionLive,
                 t
+              }) : null,
+              approvalLive && approvalRow == null ? h(ApprovalCard, {
+                key: approvalLive.key ?? approvalLive.callId ?? "live-approval",
+                approval: approvalLive,
+                args: approvalLive.args ?? approvalLive.arguments ?? null,
+                t,
+                resolveText: resolveLocaleText
               }) : null,
               thinking && !workingTool && view.live === "" ? h(
                 "div",
@@ -8657,6 +9300,20 @@ ${fence}`;
             hidden: stick || shown.length === 0,
             onClick: jumpToLatest
           }, t("assistantJump")) : null,
+          open && interruptHint ? h(
+            "div",
+            { className: "dsh-comfyui-dock-note dsh-comfyui-dock-interrupt", role: "status" },
+            h("span", null, t("runInterruptedAssistantRunning")),
+            h(
+              "div",
+              { className: "dsh-comfyui-dock-interrupt-actions" },
+              canStop ? libraryButton(t("stopAssistantToo"), () => {
+                onDismissInterruptHint?.();
+                void stopResponse();
+              }, stopping) : null,
+              h("button", { type: "button", className: "dsh-comfyui-dock-action", "aria-label": t("dockDismiss"), onClick: () => onDismissInterruptHint?.() }, icon("clear", 14))
+            )
+          ) : null,
           open && otherSession && h(
             "div",
             { className: "dsh-comfyui-dock-note", role: "status" },
@@ -8811,6 +9468,10 @@ ${fence}`;
         const panelDirtyRef = useRef(null);
         const panelSessionRef = useRef(null);
         const followRef = useRef(null);
+        const assistantRef = useRef({ running: false, stop: null });
+        const [approvalPending, setApprovalPending] = useState(false);
+        const [interruptHint, setInterruptHint] = useState(false);
+        const dismissInterruptHint = useCallback(() => setInterruptHint(false), []);
         const opener = useRef(
           /** @type {HTMLElement | null} */
           null
@@ -8908,6 +9569,7 @@ ${fence}`;
           event.preventDefault();
         }
         const onSession = useCallback((id, draft = null) => {
+          setInterruptHint(false);
           setSession((current) => current.sessionId === sessionId && id !== sessionId ? { sessionId: id, carry: draft } : current);
         }, [sessionId]);
         useEffect(() => {
@@ -8951,10 +9613,14 @@ ${fence}`;
             t: deskT,
             compact,
             assistantOpen: open,
+            approvalPending,
             onToggleAssistant: toggleAssistant,
             panelDirtyRef,
             panelSessionRef,
             onSession,
+            onRunCancelled: () => {
+              if (shouldOfferStopAssistant(true, assistantRef.current?.running === true)) setInterruptHint(true);
+            },
             onDraft: (text) => {
               if (!open) toggleAssistant();
               draftRef.current?.(text);
@@ -8988,6 +9654,10 @@ ${fence}`;
             panelDirtyRef,
             panelSessionRef,
             followRef,
+            assistantRef,
+            interruptHint,
+            onApprovalChange: setApprovalPending,
+            onDismissInterruptHint: dismissInterruptHint,
             t: deskT,
             sessionId,
             open,
@@ -9008,7 +9678,7 @@ ${fence}`;
         },
         // Editor operations, dictionaries, and the bar/stage rules, exposed for
         // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-        __ops: { createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor },
+        __ops: { confirmedInterrupt, createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction, approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank },
         apply(ctx) {
           const t = ctx.locale.bind(NS);
           deskCtx = ctx;

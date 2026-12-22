@@ -2,7 +2,7 @@
  * Precise graph-query helpers: filters, BFS expansion, and widget shaping.
  */
 import assert from 'node:assert/strict'
-import { projectValue, queryProjection } from '../projection.js'
+import { digestLine, projectFromWorkflow, projectGroups, projectValue, queryProjection } from '../projection.js'
 
 const semantic = {
   nodes: [
@@ -163,5 +163,37 @@ const workflow = {
   assert.equal(missing.matched, 0)
 }
 
+
+{
+  const wfWithGroups = {
+    nodes: [{ id: 1, type: 'KSampler', widgets_values: [20] }],
+    links: [],
+    groups: [
+      { id: 7, title: 'A'.repeat(150), bounding: [10, 20, 300, 200], color: '#3f789e' },
+      { title: 'No ID', bounding: [0, 0, 100, 100] },
+      ...Array.from({ length: 110 }, (_, i) => ({ id: 100 + i, title: `G${i}`, bounding: [0, 0, 10, 10], color: '#fff' })),
+    ],
+  }
+  const groups = projectGroups(wfWithGroups)
+  assert.equal(groups.length, 100, 'projectGroups caps at 100 groups')
+  assert.deepEqual(groups[0], { id: 7, title: 'A'.repeat(120), bounding: [10, 20, 300, 200], color: '#3f789e' })
+  assert.deepEqual(groups[1], { id: 1, title: 'No ID', bounding: [0, 0, 100, 100], color: null })
+
+  const fromWf = projectFromWorkflow(wfWithGroups)
+  assert.equal(fromWf.groups.length, 100)
+  assert.equal(fromWf.groups[0].id, 7)
+
+  const queriedWithGroups = queryProjection(fromWf, wfWithGroups, {})
+  assert.equal(queriedWithGroups.groups.length, 100)
+  assert.equal(queriedWithGroups.groups[0].id, 7)
+}
+
+{
+  const state = { revision: 2, nodes: 3, links: 2, name: 'starter' }
+  const cpuLine = digestLine(state, { connected: true, device: 'cpu' })
+  assert.match(cpuLine, /device: cpu — generation is slow on CPU/)
+  const cudaLine = digestLine(state, { connected: true, device: 'cuda' })
+  assert.doesNotMatch(cudaLine, /device: cpu/)
+}
 
 console.log('projection query test passed')
