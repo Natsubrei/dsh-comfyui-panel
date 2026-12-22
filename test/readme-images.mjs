@@ -19,9 +19,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const READMES = ['README.md', 'README_en.md']
 const DOCS = join(ROOT, 'docs')
 
-/** Pictures in docs/ that no README shows; the GitHub social preview lives here. */
+/** Pictures in docs/ that no README shows; currently none, the social preview opens both guides. */
 /** @type {readonly string[]} */
-const ALLOWED_UNREFERENCED = ['social-preview.png']
+const ALLOWED_UNREFERENCED = []
 /** The four workbench pages share the native screenshot viewport. */
 const PAGES = new Set(['docs/panel.png', 'docs/library.png', 'docs/settings.png', 'docs/latest-run.png'])
 /** A picture narrower than this renders its labels unreadably in the guides. */

@@ -1,5 +1,7 @@
 # dsh-comfyui-panel
 
+![dsh-comfyui-panel social preview: the ComfyUI canvas and the assistant beside it](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/social-preview.png)
+
 [简体中文](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/README.md) · [English](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/README_en.md)
 
 [![npm version](https://img.shields.io/npm/v/dsh-comfyui-panel)](https://www.npmjs.com/package/dsh-comfyui-panel)
