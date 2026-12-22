@@ -2,22 +2,19 @@
 
 Report a vulnerability through [GitHub Security Advisories](https://github.com/Natsubrei/dsh-comfyui-panel/security/advisories/new) for this repository. A public issue is fine only when the report cannot be used against someone who has the plugin installed.
 
-## What an install trusts
+## What the panel can access
 
-The panel serves ComfyUI on the DSH origin, in an iframe without a `sandbox`. That is what lets the parent page read `window.comfyAPI`. It also means JavaScript shipped by ComfyUI — including a third-party custom node UI — runs as the DSH page and can call DSH routes with the logged-in browser. Install node packs you trust. This same-origin layout is intentional; the plugin does not add an independent Origin or a ComfyUI extension.
+The panel loads ComfyUI in an iframe on the DSH origin without a `sandbox`. This lets the panel read `window.comfyAPI`. It also lets JavaScript from ComfyUI and third-party node interfaces call DSH routes using your signed-in browser session. Only connect to servers and install node packs you trust.
 
-Anyone the Host has already admitted as the authenticated **owner** can:
+An authenticated DSH **owner** can start, stop, and restart a managed ComfyUI process through `/api/comfyui/service`. The owner can also select a directory containing `main.py` and sync a graph to a session by specifying its `sessionId`.
 
-- start, stop, and restart ComfyUI, and set its directory, through `/api/comfyui/service` (the directory must contain `main.py`; the panel does not accept an arbitrary command)
-- name a `sessionId` on the workflow bridge and sync a graph onto that session
-
-A `supervise` block in the profile's `cordis.patch.yml` can name any command. That file is trusted configuration, not a panel field. Process management still refuses remote, HTTPS, or path-prefixed upstreams; those stay **connect-only**.
+The panel accepts a startup directory. A `supervise` block in the profile’s `cordis.patch.yml` can run any command, so restrict write access to that file. Remote servers, HTTPS addresses, and URLs with a path prefix stay in **Connection only** mode.
 
 ## Upstream
 
 Prefer a loopback `upstream`. The proxy removes the DSH admission cookie (`dsh-auth` and `dsh-auth-…`) before forwarding HTTP and WebSocket requests. **Authorization is not forwarded by default**, so a DSH bearer token does not reach ComfyUI. Other cookies that ComfyUI itself set may still cross, because an authenticated remote ComfyUI may rely on them.
 
-To forward the browser `Authorization` header to ComfyUI (for a remote server that uses it), set an explicit plugin config:
+Only enable `forwardAuthorization` if you trust the remote server to receive the browser’s `Authorization` header.
 
 ```yaml
 config:
@@ -29,24 +26,28 @@ Leave `forwardAuthorization` unset or `false` on ordinary installs. `Proxy-Autho
 
 ## Bridge request sizes
 
-Host routes that accept a body use separate caps:
+The Host measures JSON text with JavaScript’s `String.length` and binary uploads in bytes.
 
 | Route / use | Cap |
 | --- | --- |
-| Workflow sync (`POST /api/comfyui/state`) | 12 MB of JSON text |
-| Command results (including screenshots) | 1_000_000 characters |
-| Library / input image upload | 20 MB |
-| Workflow file save / import / Civitai download | 12 MB (`MAX_WORKFLOW_BYTES`) |
+| Workflow sync (`POST /api/comfyui/state`) | 12,000,000 UTF-16 code units |
+| Command results (including screenshots) | 1,000,000 UTF-16 code units |
+| Input image upload | 20 MiB |
+| Workflow file save, import, or Civitai download | 12,000,000 bytes (`MAX_WORKFLOW_BYTES`) |
 
 ## Command receipts
 
-`POST /api/comfyui/commands/result` checks the command id against the Host's pending or cached record, and when the panel sends them, the `sessionId` and `connectionId` must match. A mismatched ownership check is not accepted.
+`POST /api/comfyui/commands/result` requires a command ID. For a pending or cached command, the Host rejects a supplied `sessionId` or `connectionId` that conflicts with its record. These fields are optional. After a restart, the Host can cache a late result for an unknown command if the panel supplies a `sessionId`.
 
 ## Workflow library
 
 Workflow saves and imports write JSON into the connected ComfyUI server’s user `workflows/` directory. Other sessions using that directory can access those files. The panel only creates new files. The save and import tools can replace a file with `overwrite: true`.
 
-Selecting Civitai sends the search terms to Civitai. The browser requests cover thumbnails from `image.civitai.com` without a referrer. Search and download are also available through the session tool. The Host resolves `CIVITAI_API_KEY` through DSH credentials for each download and sends it only on the initial request to `civitai.com`. The key is never exposed to the browser. Anyone with access to the library can request eligible workflows using that credential. Leave it unset for anonymous access.
+Searching in **Discover** sends your query to Civitai. The browser requests cover thumbnails from `image.civitai.com` without a referrer. The assistant can also search and download workflows through `comfyui_library`.
+
+Search asks Civitai to exclude adult content, and a download is refused unless the workflow’s `nsfw` flag is `false`. The panel adds no content filtering of its own. Cover images only load when their rating is `1`.
+
+For each download, the Host looks up `CIVITAI_API_KEY` through DSH credentials. It sends the key only on the initial request to `civitai.com` and keeps it out of the browser and redirect requests. Anyone with access to the library can request eligible workflows using that credential. Leave it unset for anonymous access.
 
 The Host checks the workflow type, limits file size, verifies the published SHA-256 when available and reads ZIP members in memory. These checks do not establish trust in a workflow or its custom nodes. Inspect unfamiliar graphs before running them. Input uploads and output reuse write to the connected ComfyUI input directory, shared with other users of that server.
 

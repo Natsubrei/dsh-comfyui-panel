@@ -13,32 +13,30 @@ the version bump.
 
 ### Added
 
-- **Assistant sidebar**: Show pending DSH tool approvals in the ComfyUI assistant, inline on the matching tool row or as a standalone card, with **Allow once** and **Reject**. A folded assistant shows a pending dot on its button.
-- **Assistant sidebar**: After ComfyUI confirms that the prompt cancelled from the top bar was interrupted, and the assistant is still running, show a dismissible banner with **Stop assistant**.
-- `comfyui_edit` can set node titles (`set_title`), set execution mode (`set_mode`: always, mute, or bypass), and add, update, or remove canvas groups. `add_node` accepts an optional title and size, and can add `Note` and `MarkdownNote`.
-- `comfyui_node_info` describes the frontend-only `Note` and `MarkdownNote` nodes. `comfyui_graph_read` includes canvas groups.
-- Dependency checks report a missing `LoadImage` or `LoadImageMask` file when it is absent from the input directory. Output, temporary, subdirectory, and `LoadImageOutput` paths stay unverified instead of being treated as present or missing.
-- On a CPU-only ComfyUI, the model context notes that generation is slow so the assistant can warn before a long run.
-- Host smoke now verifies that every registered fetch route uses buffered requests and that the suite invokes every route and tool. The runner checks its own test list before starting.
-- `npm test` checks client initialization, translation dictionaries, the storage domain, and syntax-check coverage. With development dependencies installed, the TypeScript parser also checks storage references, tool labels, and panel commands. Production-only installs report the skipped source checks.
+- **Discover** opens on this week’s most downloaded Civitai workflows. Choose a day, week, month, year or all time for the rankings. The `comfyui_library` search also accepts `period`.
+- Review DSH tool requests in the Assistant sidebar and choose **Allow once** or **Reject**. A dot on the Assistant icon signals a pending request when the sidebar is closed.
+- After you cancel a run from the top bar and ComfyUI confirms the interruption, you can choose **Stop assistant** if the assistant is still working.
+- The assistant can rename nodes, change execution modes (`always`, `mute`, or `bypass`), manage groups, and add `Note` or `MarkdownNote` annotations. `comfyui_edit` also accepts a title and size when adding a node. `comfyui_graph_read` returns groups and `comfyui_node_info` describes both annotation types.
+- Dependency checks flag missing input images for `LoadImage` and `LoadImageMask`. Images in subfolders, output or temporary directories, and `LoadImageOutput` files appear under **Unverified**.
+- The assistant can see when ComfyUI is running on CPU and warn about slow generation.
 
 ### Changed
 
-- `node test/ui/panel.mjs --help` warns that `--reuse-session` edits the existing canvas and session state.
+- Both README guides now walk through opening a workflow, reviewing tool requests, and checking results with screenshots from the same session.
+- `npm test` checks route and tool coverage, buffered requests, client initialization, translations, storage, and the test list. Source checks that use the TypeScript parser run when development dependencies are installed.
+- The UI test help now warns that `--reuse-session` can change the current canvas and session.
 
 ### Removed
 
-- Removed the contributor, coding standards, panel check, release, user research, and test guides. `AGENTS.md` links to a shorter `dev/comfyui-bridge.md` for frontend internals and manual upgrade checks.
+- Removed the contributor, coding standards, panel check, release, user research, and test guides. The shorter [ComfyUI integration guide](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/dev/comfyui-bridge.md) covers frontend APIs and manual upgrade checks.
 
 ### Fixed
 
-- **Discover** hides results whose Civitai `nsfwLevel` marks them as adult, even when the `nsfw` flag is false, and shows how many results were hidden.
-- Downloads that redirect to Civitai's Cloudflare R2 delivery host are no longer rejected as an unsupported host.
-- A login-required Civitai download shows **Open source page**, **Import local file**, and collapsed `CIVITAI_API_KEY` guidance instead of a raw error.
-- Opening a workflow refreshes ComfyUI node definitions first, so models and input images added after the editor loaded no longer stay marked missing.
-- Opening or importing a workflow closes an untouched blank draft tab, but keeps the tab if the user adds content while node definitions are refreshing.
-- The `/object_info` cache expires after 15 seconds and is cleared after uploads, reuse, and dependency checks, so newly added models are not rejected as invalid overrides.
-- An interrupted run tells the model that it was interrupted and not to resubmit automatically, without claiming who requested the interrupt.
+- Civitai downloads now follow redirects to its Cloudflare R2 host. When a download requires sign-in, you can open the source page, import a local file, or view instructions for setting `CIVITAI_API_KEY`.
+- Opening a workflow refreshes node definitions so the editor can recognize new models and input images. An empty draft closes automatically unless you start editing it during the refresh.
+- New models become available for run overrides sooner. The `/object_info` cache expires after 15 seconds and clears after image uploads, copies to inputs, and dependency checks.
+- The assistant receives an explicit instruction to avoid resubmitting interrupted runs automatically.
+- Git tests now isolate temporary repositories so hooks in a linked worktree cannot redirect test commits to the working repository.
 
 ## [0.18.0] - 2026-12-14
 

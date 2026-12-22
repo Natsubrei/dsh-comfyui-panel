@@ -15,6 +15,7 @@
  * connects to `--upstream` instead, drives a headless browser, and writes:
  *
  *   panel.png      the whole page at the native viewport (1440x900 by default)
+ *   commands.png   the Assistant's slash menu when the sidebar is open
  *   library.png    the current canvas dependency preview
  *   settings.png   the server settings page
  *   latest-run.png the outputs page
@@ -28,8 +29,7 @@
  * workflow is a ComfyUI *UI* workflow (not the API prompt) and is loaded into
  * the editor. With `--comfyui`, its outputs page is filled by running that
  * workflow once; its saved files go to the throwaway home and disappear with
- * it. With `--upstream`, the toolbar reports External and only the first three
- * pictures are written, because that server's files and port stay untouched.
+ * it. With `--upstream`, the script skips the run and the outputs picture.
  * `--keep` keeps the throwaway home for debugging.
  */
 import assert from 'node:assert/strict'
@@ -426,6 +426,14 @@ async function main() {
     }
     await browser.move(600, 700)
     await sleep(1500)
+    // ComfyUI can show its template picker over the graph on first launch.
+    const templates = `document.querySelector('${DOM.frame}').contentDocument.querySelector('[role="dialog"]')`
+    if (await browser.evaluate(`${templates}?.innerText.includes('Templates') === true`)) {
+      await browser.evaluate(`${templates}.querySelector('input')?.focus()`)
+      await browser.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await browser.waitFor(`${templates} === null`, { label: 'the template picker to close' })
+    }
     const layout = await browser.evaluate(`(() => {
       const frame = document.querySelector('${DOM.frame}')
       const app = frame?.contentWindow?.comfyAPI?.app?.app
@@ -447,6 +455,17 @@ async function main() {
     if (state.workflowLoaded) assert.ok(layout.nodes > 0, 'the workflow reached the canvas')
     await browser.screenshot(join(options.out, 'panel.png'))
     console.log(`panel.png: ${String(layout.width)}x${String(layout.height)}`)
+
+    const showCommands = await browser.evaluate(`document.querySelector('.dsh-comfyui-dock-input') !== null`)
+    if (showCommands) {
+      await browser.click('.dsh-comfyui-dock-input')
+      await browser.send('Input.insertText', { text: '/' })
+      await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-menu [role="option"]') !== null`, { label: 'the slash commands' })
+      await browser.screenshot(join(options.out, 'commands.png'))
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', windowsVirtualKeyCode: 8 })
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', windowsVirtualKeyCode: 8 })
+      await browser.waitFor(`document.querySelector('.dsh-comfyui-dock-input')?.value === ''`, { label: 'the cleared composer' })
+    }
 
     await browser.click('[data-tool="library"]')
     await browser.waitFor(`document.querySelector('${DOM.stage}[inert]') && document.querySelector('[data-check-canvas]:enabled') !== null`, { label: 'the local workflow list' })
@@ -498,7 +517,7 @@ async function main() {
     if (!state.latestRun) {
       console.log('latest-run.png was not refreshed; run again once the workflow completes')
     }
-    console.log(`wrote ${state.latestRun ? '4' : '3'} picture(s) to ${resolve(options.out)}`)
+    console.log(`wrote ${3 + Number(showCommands) + Number(state.latestRun)} picture(s) to ${resolve(options.out)}`)
     if (options.log !== undefined) await writeFile(resolve(options.log), log)
   } finally {
     await browser?.close().catch(() => {})

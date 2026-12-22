@@ -1,6 +1,6 @@
 # Starting ComfyUI from the profile
 
-Use the panel’s **Settings** for everyday startup. For a custom command, environment, or restart policy, add `supervise` under the plugin’s `config` in the profile’s `cordis.patch.yml`. While enabled, the profile controls every start and restart. The panel hides its startup form. This trusted profile file can run any command. See the [security policy](../SECURITY.md).
+Use **Settings** in the panel for everyday startup. For a custom command, environment, or restart policy, add `supervise` under the plugin’s `config` in your profile’s `cordis.patch.yml`. With `supervise.enabled` set to `true`, the panel hides its startup form and uses the profile for every start and restart. Anyone who can edit this file can run commands on the DSH host. See the [security policy](../SECURITY.md).
 
 Process management requires an HTTP root URL on `127.0.0.1`, `localhost` or `[::1]` with an explicit nonzero, non-default port and no credentials, query or fragment. Other URLs use **Connection only** mode, even with `supervise.enabled`. Start and stop those servers where they run.
 
@@ -25,7 +25,7 @@ Process management requires an HTTP root URL on `127.0.0.1`, `localhost` or `[::
 | `cwd` | Required when enabled. Use the actual ComfyUI working directory, including the inner `ComfyUI` directory for a portable build. |
 | `command`, `args` | `python3` and `[main.py, --listen, 127.0.0.1]`. Set `--port` to match `upstream` when using a different port. |
 | `env` | An optional map of environment overrides. Defaults to an empty map. |
-| `logPath` | `~/.dsh/comfyui/comfyui.log`. |
+| `logPath` | `~/.dsh/comfyui/comfyui.log` by default, or `$DSH_HOME/comfyui/comfyui.log` if you set `DSH_HOME`. |
 | `restartDelayMs`, `maxRestarts` | `5000` ms and `5` attempts. |
 | `probeIntervalMs`, `startTimeoutMs` | `20000` ms between probes and `120000` ms to wait for startup. |
 

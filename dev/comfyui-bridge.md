@@ -1,56 +1,56 @@
 # ComfyUI integration surface
 
-Frontend internals the panel relies on that no automated check covers, and the manual checks to repeat after a frontend upgrade. Verified against **comfyui-frontend 1.61.13**.
+The panel uses ComfyUI frontend APIs that can change between releases. Repeat the checks below after upgrading. Last verified with `comfyui-frontend-package` 1.61.13.
 
 ## Editor surface
 
-The editor runs in a same-origin iframe under /comfyui/ and is reached through the legacy shim: iframe.contentWindow.comfyAPI.app.app. Wait for the shim and app.isGraphReady before reading rootGraph, or the console logs "ComfyApp graph accessed before initialization".
+The editor runs in a same-origin iframe under `/comfyui/`. Access the app through `iframe.contentWindow.comfyAPI.app.app`. Wait for the app and check `app.isGraphReady` before reading `rootGraph` to avoid the warning “ComfyApp graph accessed before initialization”.
 
 | Member | Relied on for |
 | --- | --- |
-| app.rootGraph / app.graph | Top-level graph and the graph displayed. |
-| app.canvas.ds | Camera; PNG capture uses app.canvas.canvas.toDataURL('image/png'). |
-| app.graphToPrompt() | API prompt. If it throws, the UI workflow still syncs. |
-| app.api | clientId, execution events, fetchApi for user workflows. |
-| app.extensionManager.workflow | Tab store: openWorkflows, isActive, activeState, getWorkflowByPath, createNewTemporary, closeWorkflow. |
-| app.extensionManager.dialog | dirtyClose confirmation for a modified file. |
-| app.loadGraphData(graph, clean, restoreView, workflow) | The fourth argument picks the tab that receives the graph. |
-| app.reloadNodeDefs() | Refreshed before a load; the panel waits up to 5 s and tolerates failure. |
+| `app.rootGraph` / `app.graph` | The top-level graph and the graph currently displayed. |
+| `app.canvas.ds` | Camera position and zoom. PNG capture uses `app.canvas.canvas.toDataURL('image/png')`. |
+| `app.graphToPrompt()` | Builds the API prompt. If it throws, the UI workflow still syncs. |
+| `app.api` | Provides `clientId`, execution events, and `fetchApi` for user workflows. |
+| `app.extensionManager.workflow` | Manages tabs through `openWorkflows`, `isActive`, `getWorkflowByPath`, `createNewTemporary`, and `closeWorkflow`. Each tab holds its own `activeState`. |
+| `app.extensionManager.dialog` | Opens `dirtyClose` for a modified file. |
+| `app.loadGraphData(graph, clean, restoreView, workflow)` | The fourth argument picks the tab that receives the graph. |
+| `app.reloadNodeDefs()` | Refreshes definitions before loading. The panel falls back to `refreshComboInNodes()` when the method is missing and continues after a failure or a five-second timeout. |
 
-source.connect() can report success while a dynamic input redirects the link, so an edit verifies the four endpoint fields of the stored link.
+`source.connect()` can report success even when a dynamic input redirects the link. The panel checks both node IDs and both slot indices on the stored link.
 
 ## Camera and viewport
 
-- screen = (graph + ds.offset) * ds.scale.
-- The frontend stores the camera in extra.ds. The panel and Host strip extra.ds before comparing or storing, so pan, zoom, and resize never advance revision.
-- Framing runs Comfy.Canvas.FitView, then fits node bounds: FitView frames the selection and animates, which would leave a selected node near 250%. The fit repeats after 700 ms, up to twice, in case a cached camera is restored. Empty graphs are skipped to avoid the "Empty canvas" toast.
+- Convert graph coordinates with `screen = (graph + ds.offset) * ds.scale`.
+- The panel and Host strip `extra.ds` before comparing or storing workflows so that panning, zooming, and resizing leave `revision` unchanged.
+- `Comfy.Canvas.FitView` can zoom in on the selection. The panel then fits the bounds of all nodes. It checks again at 700 ms intervals, up to twice, in case the frontend restores a cached view. It skips empty graphs to avoid the “Empty canvas” notification.
 
 ## Draft protection
 
-- A panel edit fires no mouseup or keyup, so the change tracker misses it. After an applied edit batch, and before opening a workflow reads isModified, the panel calls activeWorkflow.changeTracker.captureCanvasState() (older frontends: checkState()).
-- Opening a saved file reuses the open tab with path workflows/<name>.json. If that tab is modified, its activeState is loaded instead of being overwritten.
+- Programmatic edits can bypass the change tracker’s mouse and keyboard listeners. The panel calls `activeWorkflow.changeTracker.captureCanvasState()` after edits and before checking `isModified` in the workflow library. Older frontends use `checkState()`.
+- **Open workflow** in the library reuses a tab with the path `workflows/<name>.json` and preserves unsaved edits. The `comfyui_workflow_load` tool reloads the file from disk. Use `comfyui_workflow_switch` to resume editing an open tab.
 - A blank draft tab is closed after a load only if it was empty before, is still empty afterwards, is inactive, and uniquely owns its path.
-- Before switching desk sessions, isModified is checked on every open tab, and a temporary active graph with nodes counts as unsaved.
-- New session snapshots the live graph with serialize() (not a stale activeState) and opens a blank tab. Sync stays paused until that tab is active and empty; if it fails, the snapshot is restored and the session does not change.
-- Closing the active tab switches to a neighbor first. In dirtyClose, confirm saves, deny discards, cancel keeps the tab.
+- Before switching sessions, the panel checks `isModified` on every open tab. An active temporary graph with nodes also counts as unsaved.
+- **New session** snapshots the live graph with `serialize()` and opens a blank tab. Sync pauses until that tab is active and empty. If opening fails, the panel restores the snapshot and keeps the original session.
+- Closing the active tab switches to a neighbor first. In `dirtyClose`, confirm saves, deny discards, and cancel keeps the tab open.
 
 ## Workflow names and switching
 
-- path identifies the file, filename labels the tab. "Unsaved Workflow" and numbered variants mean no file identity.
-- A load picks the indexed workflows/<name>.json, else the one open tab with that label, else the active draft; only then does a temporary tab open.
-- To switch tabs, load the target's activeState with that tab as the fourth argument. openWorkflow(tab) only moves the active pointer.
-- Workbench page switches keep the iframe mounted (visibility: hidden, inert).
+- `path` identifies the file and `filename` labels the tab. “Unsaved Workflow” and its numbered variants identify drafts.
+- `comfyui_workflow_load` looks for the indexed `workflows/<name>.json`, then a single open tab with that label, then the active draft. If none matches, it opens a temporary tab.
+- To switch tabs, load the target’s `activeState` with that tab as the fourth argument. `openWorkflow(tab)` only changes the active pointer.
+- Switching pages keeps the iframe mounted with `visibility: hidden` and `inert`.
 
 ## Execution identity
 
-comfyui_run queues with the editor's app.api.clientId. Another id leaves the editor without progress and previews even though output reaches disk. A second WebSocket with the same client id would replace the editor connection.
+When connected, the editor supplies `app.api.clientId` for `comfyui_run`. Using another ID prevents the editor from receiving progress and previews. A second WebSocket with the same client ID would replace the editor connection.
 
 ## Verify after a frontend upgrade
 
-1. Read __COMFYUI_FRONTEND_VERSION__ in the iframe console, check the members above, and run node test/ui/panel.mjs.
-2. Pan and zoom; revision must not change. Check framing on a populated graph and no toast on an empty one.
-3. Reopen a file whose tab comfyui_edit modified without a canvas click: the edit and modified dot must remain.
-4. New session must keep the previous tab and show an empty tab. Delay /object_info and edit an empty draft during refresh; it must survive.
-5. Queue a run from the model; the editor must show progress for the same prompt. Switch to Models and back; iframe, socket, draft, and camera must be unchanged.
+1. In a disposable session, read `__COMFYUI_FRONTEND_VERSION__` in the iframe console and check the APIs above. Run `node test/ui/panel.mjs` (see `--help` for setup). Avoid `--reuse-session` on a live project because it changes the canvas and session state.
+2. Pan and zoom. Confirm `revision` stays the same. Check that every node fits after loading and that empty graphs trigger no notification.
+3. Edit a node with `comfyui_edit`. Without clicking the canvas, reopen the file from **Workflows**. Check that both the edit and the modified indicator remain.
+4. Choose **New session**. Check that the previous tab stays open and the new tab is empty. Delay `/object_info` and edit a blank draft while definitions refresh. Verify that the edit survives.
+5. Ask the assistant to run a workflow. Check progress for the same prompt in the editor. Switch to **Models** and back. Verify that the iframe, socket, draft, and camera are unchanged.
 
-If a member moved, search comfyui_frontend_package/static/assets/ by symbol.
+If a member moved, search `comfyui_frontend_package/static/assets/` by symbol.
