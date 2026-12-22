@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { CivitaiAccessError, downloadCivitai, searchCivitai } from '../civitai.js'
+import { createLibrary } from '../library.js'
 import { MAX_WORKFLOW_BYTES, readWorkflows } from '../workflow-file.js'
 
 const realFetch = globalThis.fetch
@@ -30,17 +31,16 @@ function json(value) {
   return new Response(body, { headers: { 'content-length': String(Buffer.byteLength(body)) } })
 }
 function version(mode) {
-  const bad = mode === 'checkpoint' || mode === 'nsfw'
   return {
     id: 42,
     nsfwLevel: mode === 'nsfw-level' ? 16 : 1,
     model: {
       name: mode === 'nsfw-name' ? 'Uncensored Pack' : 'Flow',
       type: mode === 'checkpoint' ? 'Checkpoint' : 'ComfyWorkflows',
-      nsfw: mode === 'nsfw',
+      nsfw: mode === 'missing-flag' ? undefined : mode === 'nsfw',
       nsfwLevel: mode === 'nsfw-model-level' ? 4 : 1,
     },
-    files: [{ primary: true, name: bad ? 'a.safetensors' : 'workflow.json', sizeKB: 1, hashes: { SHA256: mode === 'bad-hash' ? '00'.repeat(32) : hash }, downloadUrl: 'https://evil.example/direct' }],
+    files: [{ primary: true, name: 'workflow.json', sizeKB: 1, hashes: { SHA256: mode === 'bad-hash' ? '00'.repeat(32) : hash }, downloadUrl: 'https://evil.example/direct' }],
   }
 }
 
@@ -61,6 +61,11 @@ try {
           model('Workflows', false, 8, 'missing-level.json', { nsfwLevel: undefined }),
           model('Workflows', false, 9, 'bad-tag.json', { tags: ['portrait', 'NSFW'] }),
           model('ComfyWorkflows', false, 10, 'bad-name.json', { name: '无码精修工作流' }),
+          model('Workflows', undefined, 11, 'unknown.json'),
+          model('Workflows', false, 12, 'mixed.json', { modelVersions: [{ id: 120, nsfwLevel: 7, images: [
+            { type: 'image', nsfwLevel: 4, url: 'https://image.civitai.com/a/b/original=true/hidden.jpg' },
+            { type: 'image', nsfwLevel: 1, url: 'https://image.civitai.com/a/b/original=true/safe.jpg' },
+          ] }] }),
           model('Checkpoint', false, 4, 'model.safetensors'),
           model('Workflow', false, 5, 'singular.json'),
         ],
@@ -85,17 +90,30 @@ try {
   assert.equal(page.searchParams.get('nsfw'), 'false')
   assert.equal(page.searchParams.get('limit'), '48')
   assert.equal(page.searchParams.get('sort'), 'Newest')
+  assert.equal(page.searchParams.get('period'), 'AllTime')
   assert.equal(page.searchParams.get('query'), 'flux')
   assert.equal(page.searchParams.get('cursor'), null)
-  assert.deepEqual(found.items.map(item => [item.versionId, item.format]), [[10, 'JSON'], [20, 'ZIP']])
-  assert.equal(found.hidden, 6, 'all 6 adult/unsafe workflow candidates are counted in hidden')
+  assert.deepEqual(found.items.map(item => [item.versionId, item.format]), [[10, 'JSON'], [20, 'ZIP'], [60, 'JSON'], [70, 'JSON'], [80, 'JSON'], [90, 'JSON'], [100, 'JSON'], [120, null]], 'ratings, names and tags no longer hide results')
+  assert.equal('hidden' in found, false)
   assert.equal(found.nextCursor, 'page-2')
   assert.equal('description' in found.items[0], false, 'tool responses stay concise')
-  const panelPage = await searchCivitai({ cursor: 'page-2', sort: 'Most Downloaded' }, signal, true)
+  const unused = async () => { throw new Error('Unexpected ComfyUI call') }
+  const library = createLibrary({ resolveKey: async () => key, fetchJson: unused, checkDependencies: unused,
+    listLocal: unused, localGraph: unused, save: unused, ownedRun: unused, downloadOutputImage: unused })
+  const panel = args => library.panel(new Request('https://panel.invalid/api/comfyui/library', {
+    method: 'POST', body: JSON.stringify({ sessionId: 'test', ...args }), signal,
+  }))
+  const panelPage = await panel({ action: 'search', cursor: 'page-2', sort: 'Most Downloaded', period: 'Week' })
+  assert.ok('nextCursor' in panelPage)
   assert.equal(panelPage.nextCursor, null)
-  assert.equal(panelPage.hidden, 6)
-  assert.deepEqual(panelPage.items.map(item => item.description), ['Detail & texture\n2×', 'Version notes'])
+  assert.equal('hidden' in panelPage, false)
+  assert.deepEqual(panelPage.items.map(item => item.versionId), [10, 20, 60, 70, 80, 90, 100, 120])
+  assert.deepEqual(panelPage.items.map(item => item.description), ['Detail & texture\n2×', 'Version notes', 'Version notes', 'Version notes', 'Version notes', 'Version notes', 'Version notes', ''])
+  assert.equal(panelPage.items.at(-1).thumbnail, 'https://image.civitai.com/a/b/width=320/safe.jpg')
   assert.equal(calls[1].url.searchParams.get('cursor'), 'page-2')
+  assert.equal(calls[1].url.searchParams.get('period'), 'Week')
+  assert.equal(calls[1].url.searchParams.get('nsfw'), 'false')
+  await assert.rejects(panel({ action: 'search', period: 'Forever' }), /Invalid Civitai search/)
   await assert.rejects(searchCivitai({ sort: 'Popular' }, signal), /Invalid Civitai search/)
   assert.equal(calls.length, 2)
   assert.ok(calls.every(call => call.url.hostname === 'civitai.com'))
@@ -135,12 +153,17 @@ try {
   await assert.rejects(downloadCivitai(42, async () => { throw new Error('key used') }, signal), /public Civitai workflow/)
   mode = 'nsfw'
   await assert.rejects(downloadCivitai(42, async () => { throw new Error('key used') }, signal), /public Civitai workflow/)
+  mode = 'missing-flag'
+  await assert.rejects(downloadCivitai(42, async () => { throw new Error('key used') }, signal), /public Civitai workflow/)
+  // Ratings, names and tags no longer block a download.
   mode = 'nsfw-level'
-  await assert.rejects(downloadCivitai(42, async () => { throw new Error('key used') }, signal), /public Civitai workflow/)
+  const downloaded = await panel({ action: 'download', versionId: 42 })
+  assert.ok('files' in downloaded)
+  assert.equal(downloaded.files[0].workflow.nodes[0].type, 'KSampler')
   mode = 'nsfw-model-level'
-  await assert.rejects(downloadCivitai(42, async () => { throw new Error('key used') }, signal), /public Civitai workflow/)
+  assert.ok((await downloadCivitai(42, async () => key, signal)).bytes.equals(ui))
   mode = 'nsfw-name'
-  await assert.rejects(downloadCivitai(42, async () => { throw new Error('key used') }, signal), /public Civitai workflow/)
+  assert.ok((await downloadCivitai(42, async () => key, signal)).bytes.equals(ui))
   mode = 'evil'
   await assert.rejects(downloadCivitai(42, async () => key, signal), /Unsupported Civitai download host/)
   mode = 'huge'

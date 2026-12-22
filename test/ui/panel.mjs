@@ -87,9 +87,13 @@ export async function checkLibrary(browser, capture) {
   })()`, { awaitPromise: true })
   if (!upload) throw new Error('Upload replaced the input list or filled the filter')
 
-  // Discover is otherwise never mounted because its search reaches Civitai.
-  // Answer that one action locally so the cards, notes dialog, and grid height
-  // can be checked without the network.
+  await checkDiscover(browser)
+  await browser.click(navButton('canvas'))
+  if (before !== await count()) throw new Error('Library preview changed the graph')
+}
+
+/** Test the Discover controls without contacting Civitai. @param {Browser} browser */
+export async function checkDiscover(browser) {
   await browser.evaluate(`(() => {
     window.__panelOriginalFetch = window.fetch
     const rows = [
@@ -104,16 +108,18 @@ export async function checkLibrary(browser, capture) {
         thumbnail: '', url: 'https://example.invalid/two', format: 'JSON', sizeKB: 4,
       },
       {
-        versionId: 9003, name: 'Panel check workflow three', author: 'Tester', base: 'SDXL',
+        versionId: 9003, name: 'Panel check workflow three', author: 'Tester', base: 'SDXL', strictHidden: true,
         description: 'Another short note for the third card.', downloads: 12,
         thumbnail: '', url: 'https://example.invalid/three', format: 'JSON', sizeKB: 4,
       },
     ]
+    window.__discoverSearches = []
     window.fetch = (url, init) => {
       if (String(url).startsWith('/api/comfyui/library') && typeof init?.body === 'string') {
         let body = null
         try { body = JSON.parse(init.body) } catch {}
         if (body?.action === 'search') {
+          window.__discoverSearches.push(body)
           return Promise.resolve(Response.json({ items: rows, nextCursor: null, query: body.query ?? '' }))
         }
       }
@@ -121,9 +127,19 @@ export async function checkLibrary(browser, capture) {
     }
     return true
   })()`)
-  await browser.click(navButton('civitai'))
+  await browser.click(`${DOM.nav} button[data-tool="civitai"]`)
   await browser.waitFor(`document.querySelector('.dsh-comfyui-flow-notes') !== null`,
     { label: 'the stubbed Discover results' })
+  if (!await browser.evaluate(`document.querySelectorAll('.dsh-comfyui-flow-list article').length === 3
+    && document.querySelector('.dsh-comfyui-discovery-options') === null
+    && ![...document.querySelectorAll('button')].some(b => /Popular this week|本周热门/u.test(b.textContent))`)) throw new Error('Discover still renders the removed filter controls')
+  await browser.evaluate(`(() => {
+    const select = document.querySelector('select[data-period]')
+    select.value = 'Month'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  await browser.waitFor(`window.__discoverSearches.at(-1).period === 'Month' && document.querySelector('.dsh-comfyui-flow-notes') !== null`, { label: 'monthly results' })
+  if (!await browser.evaluate(`window.__discoverSearches.map(x => x.period).join() === 'Week,Month' && window.__discoverSearches.every(x => !x.cursor && x.sort === 'Most Downloaded')`)) throw new Error('Unexpected Discover searches')
   const cardHeights = () => browser.evaluate(`[...document.querySelectorAll('.dsh-comfyui-flow-list article')]
     .map(card => Math.round(card.getBoundingClientRect().height))`)
   const heightsBefore = await cardHeights()
@@ -142,14 +158,11 @@ export async function checkLibrary(browser, capture) {
   await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
   const notesClosed = await browser.waitFor(`document.querySelector('.dsh-comfyui-notes-dialog') === null
     && document.activeElement?.classList.contains('dsh-comfyui-flow-notes') === true`, { label: 'Escape to close the notes dialog' }).catch(() => false)
-  await browser.evaluate(`(() => { window.fetch = window.__panelOriginalFetch; delete window.__panelOriginalFetch; return true })()`)
+  await browser.evaluate(`(() => { window.fetch = window.__panelOriginalFetch; delete window.__panelOriginalFetch; delete window.__discoverSearches; return true })()`)
   const notesOk = notes.page === 'civitai' && notes.text.includes('There is more in the dialog.')
     && heightsBefore.length === 3 && JSON.stringify(notes.heights) === JSON.stringify(heightsBefore)
     && notesClosed === true
   if (!notesOk) throw new Error('Discover notes dialog changed card heights or did not restore focus')
-
-  await browser.click(navButton('canvas'))
-  if (before !== await count()) throw new Error('Library preview changed the graph')
 }
 
 /** Shell and panel elements the check needs. All are stable, locale-free hooks. */

@@ -338,7 +338,7 @@ window.__ModuleLoader__.load({
       importLocalFile: 'Import local file',
       civitaiKeySummary: 'How to enable direct preflight with CIVITAI_API_KEY',
       civitaiKeyHelp: 'Set CIVITAI_API_KEY in your DSH environment before starting DSH to download login-gated Civitai workflows directly.',
-      flowHiddenAdult: 'Hidden {{n}} potentially adult results',
+      flowPeriod: 'Ranking period', flowDay: 'Today', flowWeek: 'This week', flowMonth: 'This month', flowYear: 'This year', flowAllTime: 'All time',
       tokens: '{{count}} tokens',
       truncated: 'Showing the latest 40 turns; earlier ones live in the session.',
       assistantThinking: 'Thinking…',
@@ -610,7 +610,7 @@ window.__ModuleLoader__.load({
       importLocalFile: '导入本地文件',
       civitaiKeySummary: '如何配置 CIVITAI_API_KEY 直接预检',
       civitaiKeyHelp: '在启动 DSH 前设置 CIVITAI_API_KEY 环境变量，即可直接下载需要登录的 Civitai 工作流进行预检。',
-      flowHiddenAdult: '已隐藏 {{n}} 个可能含成人内容的结果',
+      flowPeriod: '榜单时间范围', flowDay: '今日', flowWeek: '本周', flowMonth: '本月', flowYear: '本年', flowAllTime: '全部时间',
       tokens: '{{count}} token',
       truncated: '只显示最近 40 条，更早的记录在会话里。',
       assistantThinking: '正在思考…',
@@ -1335,6 +1335,7 @@ window.__ModuleLoader__.load({
       const previous = online ? discovery.current : null
       const [query, setQuery] = useState(previous?.query ?? '')
       const [sort, setSort] = useState(previous?.sort ?? (online ? 'Most Downloaded' : 'name'))
+      const [period, setPeriod] = useState(previous?.period ?? 'Week')
       const [filter, setFilter] = useState(previous?.filter ?? '')
       const [result, setResult] = useState(previous?.result ?? null)
       const [selection, setSelection] = useState(null)
@@ -1348,8 +1349,8 @@ window.__ModuleLoader__.load({
       const list = useRef(null)
       const scroll = useRef(previous?.scroll ?? 0)
       useLayoutEffect(() => () => {
-        if (online) discovery.current = { query, sort, filter, result, scroll: selection ? scroll.current : list.current?.scrollTop }
-      }, [online, query, sort, filter, result, selection])
+        if (online) discovery.current = { query, sort, period, filter, result, scroll: selection ? scroll.current : list.current?.scrollTop }
+      }, [online, query, sort, period, filter, result, selection])
       const trigger = useRef(null)
       const saveButton = useRef(null)
       const restoreSaveFocus = useRef(false)
@@ -1390,17 +1391,16 @@ window.__ModuleLoader__.load({
           afterSave(file.name)
         }, 'savingWorkflow')
       }
-      const search = (next = false, order = sort, input = query) => run(async signal => {
+      const search = (next = false, { order = sort, input = query, range = period } = {}) => run(async signal => {
         setBlockedItem(null)
         // A cursor belongs to one successful search. A failed replacement
         // leaves the new filters in place with a retry, never stale cards.
         if (online && !next) setResult(null)
         const term = next ? result.query : input.trim()
-        const data = await request(online ? { action: 'search', query: term, sort: order, cursor: next ? result.nextCursor : '' } : { action: 'local' }, signal)
+        const data = await request(online ? { action: 'search', query: term, sort: order, period: range, cursor: next ? result.nextCursor : '' } : { action: 'local' }, signal)
         const combined = next ? [...result.items, ...data.items] : data.items
         const items = online ? [...new Map(combined.map(item => [item.versionId, item])).values()] : combined
-        const hidden = (next ? (typeof result?.hidden === 'number' ? result.hidden : 0) : 0) + (typeof data.hidden === 'number' ? data.hidden : 0)
-        setResult({ ...data, query: term, items, hidden })
+        setResult({ ...data, query: term, items })
         if (!next && list.current) list.current.scrollTop = 0
       })
       // Disable the preview actions before the first paint while the list loads.
@@ -1448,7 +1448,7 @@ window.__ModuleLoader__.load({
       const updateQuery = value => {
         setQuery(value.slice(0, 120))
         if (!online) top()
-        else if (!value && (result?.query || !result)) void search(false, sort, '')
+        else if (!value && (result?.query || !result)) void search(false, { input: '' })
       }
       const reset = () => {
         setFilter('')
@@ -1500,21 +1500,23 @@ window.__ModuleLoader__.load({
               h('span', { role: 'status', className: 'dsh-comfyui-sheet-hint' }, result && !result.warning && [
                 online && result.query ? t('flowResults').replace('{{query}}', () => result.query) : '',
                 `${t(online ? 'flowLoaded' : 'local')} ${rows.length === items.length ? items.length : `${rows.length} / ${items.length}`}`,
-                online && typeof result.hidden === 'number' && result.hidden > 0
-                  ? t('flowHiddenAdult').replace('{{n}}', () => String(result.hidden))
-                  : '',
               ].filter(Boolean).join(' · ')),
+              online && h('select', { 'aria-label': t('flowPeriod'), 'data-period': '', value: period, onChange: e => {
+                setPeriod(e.target.value)
+                void search(false, { range: e.target.value })
+              } }, [['Day', 'flowDay'], ['Week', 'flowWeek'], ['Month', 'flowMonth'], ['Year', 'flowYear'], ['AllTime', 'flowAllTime']]
+                .map(([value, key]) => h('option', { key: value, value }, t(key)))),
+              h('select', { 'aria-label': t('sortBy'), value: sort, onChange: e => {
+                setSort(e.target.value)
+                if (online) void search(false, { order: e.target.value })
+                else top()
+              } }, (online ? [['Most Downloaded', 'byDownloads'], ['Highest Rated', 'byRating'], ['Newest', 'byDate']]
+                : [['name', 'flowNameAsc'], ['desc', 'flowNameDesc'], ['folder', 'flowPath']]).map(([value, label]) => h('option', { key: value, value }, t(label)))),
               (online || folders.length > 1 || filter) && h('select', { 'aria-label': t(online ? 'flowFilter' : 'flowFolders'), value: filter,
                 onChange: e => { setFilter(e.target.value); top() } },
                 h('option', { value: '' }, t(online ? 'flowAll' : 'flowFolders')),
                 online && h('option', { value: 'preview' }, t('flowReady')),
                 (online ? ['JSON', 'ZIP'] : folders).map(value => h('option', { key: value, value }, value))),
-              h('select', { 'aria-label': t('sortBy'), value: sort, onChange: e => {
-                setSort(e.target.value)
-                if (online) void search(false, e.target.value)
-                else top()
-              } }, (online ? [['Most Downloaded', 'byDownloads'], ['Highest Rated', 'byRating'], ['Newest', 'byDate']]
-                : [['name', 'flowNameAsc'], ['desc', 'flowNameDesc'], ['folder', 'flowPath']]).map(([value, label]) => h('option', { key: value, value }, t(label)))),
               !online && h('button', { type: 'button', className: 'dsh-comfyui-button', 'aria-label': t('flowRefresh'), title: t('flowRefresh'), disabled: busy,
                 'aria-busy': busy ? 'true' : undefined,
                 onClick: () => { setFilter(''); setSavedName(''); void search() } },

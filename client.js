@@ -3855,7 +3855,12 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         importLocalFile: "Import local file",
         civitaiKeySummary: "How to enable direct preflight with CIVITAI_API_KEY",
         civitaiKeyHelp: "Set CIVITAI_API_KEY in your DSH environment before starting DSH to download login-gated Civitai workflows directly.",
-        flowHiddenAdult: "Hidden {{n}} potentially adult results",
+        flowPeriod: "Ranking period",
+        flowDay: "Today",
+        flowWeek: "This week",
+        flowMonth: "This month",
+        flowYear: "This year",
+        flowAllTime: "All time",
         tokens: "{{count}} tokens",
         truncated: "Showing the latest 40 turns; earlier ones live in the session.",
         assistantThinking: "Thinking\u2026",
@@ -4265,7 +4270,12 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         importLocalFile: "\u5BFC\u5165\u672C\u5730\u6587\u4EF6",
         civitaiKeySummary: "\u5982\u4F55\u914D\u7F6E CIVITAI_API_KEY \u76F4\u63A5\u9884\u68C0",
         civitaiKeyHelp: "\u5728\u542F\u52A8 DSH \u524D\u8BBE\u7F6E CIVITAI_API_KEY \u73AF\u5883\u53D8\u91CF\uFF0C\u5373\u53EF\u76F4\u63A5\u4E0B\u8F7D\u9700\u8981\u767B\u5F55\u7684 Civitai \u5DE5\u4F5C\u6D41\u8FDB\u884C\u9884\u68C0\u3002",
-        flowHiddenAdult: "\u5DF2\u9690\u85CF {{n}} \u4E2A\u53EF\u80FD\u542B\u6210\u4EBA\u5185\u5BB9\u7684\u7ED3\u679C",
+        flowPeriod: "\u699C\u5355\u65F6\u95F4\u8303\u56F4",
+        flowDay: "\u4ECA\u65E5",
+        flowWeek: "\u672C\u5468",
+        flowMonth: "\u672C\u6708",
+        flowYear: "\u672C\u5E74",
+        flowAllTime: "\u5168\u90E8\u65F6\u95F4",
         tokens: "{{count}} token",
         truncated: "\u53EA\u663E\u793A\u6700\u8FD1 40 \u6761\uFF0C\u66F4\u65E9\u7684\u8BB0\u5F55\u5728\u4F1A\u8BDD\u91CC\u3002",
         assistantThinking: "\u6B63\u5728\u601D\u8003\u2026",
@@ -5031,6 +5041,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const previous = online ? discovery.current : null;
         const [query, setQuery] = useState(previous?.query ?? "");
         const [sort, setSort] = useState(previous?.sort ?? (online ? "Most Downloaded" : "name"));
+        const [period, setPeriod] = useState(previous?.period ?? "Week");
         const [filter, setFilter] = useState(previous?.filter ?? "");
         const [result, setResult] = useState(previous?.result ?? null);
         const [selection, setSelection] = useState(null);
@@ -5046,8 +5057,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const list = useRef(null);
         const scroll = useRef(previous?.scroll ?? 0);
         useLayoutEffect(() => () => {
-          if (online) discovery.current = { query, sort, filter, result, scroll: selection ? scroll.current : list.current?.scrollTop };
-        }, [online, query, sort, filter, result, selection]);
+          if (online) discovery.current = { query, sort, period, filter, result, scroll: selection ? scroll.current : list.current?.scrollTop };
+        }, [online, query, sort, period, filter, result, selection]);
         const trigger = useRef(null);
         const saveButton = useRef(null);
         const restoreSaveFocus = useRef(false);
@@ -5088,15 +5099,14 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             afterSave(file.name);
           }, "savingWorkflow");
         };
-        const search = (next = false, order = sort, input = query) => run(async (signal) => {
+        const search = (next = false, { order = sort, input = query, range = period } = {}) => run(async (signal) => {
           setBlockedItem(null);
           if (online && !next) setResult(null);
           const term2 = next ? result.query : input.trim();
-          const data = await request(online ? { action: "search", query: term2, sort: order, cursor: next ? result.nextCursor : "" } : { action: "local" }, signal);
+          const data = await request(online ? { action: "search", query: term2, sort: order, period: range, cursor: next ? result.nextCursor : "" } : { action: "local" }, signal);
           const combined = next ? [...result.items, ...data.items] : data.items;
           const items2 = online ? [...new Map(combined.map((item) => [item.versionId, item])).values()] : combined;
-          const hidden = (next ? typeof result?.hidden === "number" ? result.hidden : 0 : 0) + (typeof data.hidden === "number" ? data.hidden : 0);
-          setResult({ ...data, query: term2, items: items2, hidden });
+          setResult({ ...data, query: term2, items: items2 });
           if (!next && list.current) list.current.scrollTop = 0;
         });
         useLayoutEffect(() => {
@@ -5143,7 +5153,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const updateQuery = (value) => {
           setQuery(value.slice(0, 120));
           if (!online) top();
-          else if (!value && (result?.query || !result)) void search(false, sort, "");
+          else if (!value && (result?.query || !result)) void search(false, { input: "" });
         };
         const reset = () => {
           setFilter("");
@@ -5227,9 +5237,17 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 { className: "dsh-comfyui-library-row dsh-comfyui-flow-sort" },
                 h("span", { role: "status", className: "dsh-comfyui-sheet-hint" }, result && !result.warning && [
                   online && result.query ? t("flowResults").replace("{{query}}", () => result.query) : "",
-                  `${t(online ? "flowLoaded" : "local")} ${rows.length === items.length ? items.length : `${rows.length} / ${items.length}`}`,
-                  online && typeof result.hidden === "number" && result.hidden > 0 ? t("flowHiddenAdult").replace("{{n}}", () => String(result.hidden)) : ""
+                  `${t(online ? "flowLoaded" : "local")} ${rows.length === items.length ? items.length : `${rows.length} / ${items.length}`}`
                 ].filter(Boolean).join(" \xB7 ")),
+                online && h("select", { "aria-label": t("flowPeriod"), "data-period": "", value: period, onChange: (e) => {
+                  setPeriod(e.target.value);
+                  void search(false, { range: e.target.value });
+                } }, [["Day", "flowDay"], ["Week", "flowWeek"], ["Month", "flowMonth"], ["Year", "flowYear"], ["AllTime", "flowAllTime"]].map(([value, key]) => h("option", { key: value, value }, t(key)))),
+                h("select", { "aria-label": t("sortBy"), value: sort, onChange: (e) => {
+                  setSort(e.target.value);
+                  if (online) void search(false, { order: e.target.value });
+                  else top();
+                } }, (online ? [["Most Downloaded", "byDownloads"], ["Highest Rated", "byRating"], ["Newest", "byDate"]] : [["name", "flowNameAsc"], ["desc", "flowNameDesc"], ["folder", "flowPath"]]).map(([value, label]) => h("option", { key: value, value }, t(label)))),
                 (online || folders.length > 1 || filter) && h(
                   "select",
                   {
@@ -5244,11 +5262,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                   online && h("option", { value: "preview" }, t("flowReady")),
                   (online ? ["JSON", "ZIP"] : folders).map((value) => h("option", { key: value, value }, value))
                 ),
-                h("select", { "aria-label": t("sortBy"), value: sort, onChange: (e) => {
-                  setSort(e.target.value);
-                  if (online) void search(false, e.target.value);
-                  else top();
-                } }, (online ? [["Most Downloaded", "byDownloads"], ["Highest Rated", "byRating"], ["Newest", "byDate"]] : [["name", "flowNameAsc"], ["desc", "flowNameDesc"], ["folder", "flowPath"]]).map(([value, label]) => h("option", { key: value, value }, t(label)))),
                 !online && h(
                   "button",
                   {

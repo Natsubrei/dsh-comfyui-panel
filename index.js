@@ -28,7 +28,7 @@ import { createSessionStore, submissionOrder } from './session-store.js'
 import { checkWorkflowDependencies } from './dependencies.js'
 import { createLibrary } from './library.js'
 import { MAX_WORKFLOW_BYTES, validateWorkflow } from './workflow-file.js'
-import { SORTS } from './civitai.js'
+import { PERIODS, SORTS } from './civitai.js'
 import { listRunOutputs } from './outputs.js'
 import { createRunTracker, isQueue, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
 import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from './desk.js'
@@ -163,6 +163,7 @@ export function apply(ctx, rawConfig = {}) {
           query: { type: 'string', description: 'Filter search, inputs or models.' },
           cursor: { type: 'string', description: 'nextCursor from search.' },
           sort: { type: 'string', enum: SORTS },
+          period: { type: 'string', enum: PERIODS, description: 'Civitai ranking period for search. Defaults to AllTime. Keep the same period when paging.' },
           versionId: { type: 'integer', description: 'For inspect, use the versionId from search.' },
           entry: { type: 'integer', description: 'ZIP workflow index, defaults to zero.' },
           saveAs: { type: 'string', description: 'For inspect, save a new file under workflows/ without overwriting existing files.' },
