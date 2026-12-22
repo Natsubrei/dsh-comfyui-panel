@@ -1692,7 +1692,9 @@ Flags
   --out DIR        screenshot directory (default .ui-out)
   --chrome PATH    browser binary (default CHROME_BIN, then PATH)
   --size WxH       viewport (default 1440x900)
-  --reuse-session  run in the session the GUI opens instead of a new draft
+  --reuse-session  run in the session the GUI opens instead of a new draft.
+                   Warning: this edits the existing canvas and session state;
+                   use a disposable session, not one you care about
 
 Environment: DSH_WEB_URL, DSH_WEB_COOKIE, CHROME_BIN. The browser needs no
 dependencies, but it must already be installed.`

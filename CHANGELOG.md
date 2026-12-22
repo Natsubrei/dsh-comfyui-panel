@@ -20,10 +20,14 @@ the version bump.
 - Dependency checks report a missing `LoadImage` or `LoadImageMask` file when it is absent from the input directory. Output, temporary, subdirectory, and `LoadImageOutput` paths stay unverified instead of being treated as present or missing.
 - On a CPU-only ComfyUI, the model context notes that generation is slow so the assistant can warn before a long run.
 
+### Changed
+
+- `node test/ui/panel.mjs --help` warns that `--reuse-session` edits the existing canvas and session state.
+
 ### Removed
 
-- The contributor and agent docs (`CONTRIBUTING.md`, `CODING_STANDARDS.md`, `dev/comfyui-bridge.md`, `dev/panel-check.md`, `dev/release.md`, `dev/user-research.md`, `test/README.md`, and `test/ui/README.md`) are gone, `AGENTS.md` keeps only the repository boundary and the verification commands, and both READMEs drop their links to the contribution guide and the ComfyUI integration notes. Rules those docs stated that a check can enforce now live in `test/invariants.mjs`.
-- `npm test` runs `test/invariants.mjs`, which checks the rules those docs stated: buffered Host routes, no eager `remote.*` lookup in the client, Host smoke coverage for every route and tool, the `dsh_comfyui` storage domain, test wiring and syntax-check coverage, `en`/`zh` label parity, and panel commands routed through `askPanel`.
+- The contributor and agent docs (`CONTRIBUTING.md`, `CODING_STANDARDS.md`, `dev/panel-check.md`, `dev/release.md`, `dev/user-research.md`, `test/README.md`, and `test/ui/README.md`) are gone, and both READMEs drop their links to the contribution guide and the ComfyUI integration notes. `AGENTS.md` keeps the repository boundary, the verification commands, and a pointer to `dev/comfyui-bridge.md`, which stays as a concise reference for the ComfyUI frontend internals, draft protection, workflow switching, camera behavior, and upgrade checks that tests do not cover. Rules those docs stated that a check can enforce now live in `test/invariants.mjs`.
+- `npm test` runs `test/invariants.mjs`, which checks the rules those docs stated: buffered Host routes, no eager `remote.*` lookup in the client, Host smoke coverage for every route and tool, the `dsh_comfyui` storage domain, test wiring and syntax-check coverage, `en`/`zh` label parity, and panel commands routed through `askPanel`. The checks parse the source with a dependency-free, comment-aware parser, so they also run after `npm ci --omit=dev`. Host smoke coverage requires the exact route path, test wiring reads the `LAYERS` array, label coverage requires both running and completed labels, the `askPanel` check requires real `commands.connected()` calls and `unknown` checks, and a comment mentioning `storageDomain` is not a failure.
 
 ### Fixed
 
