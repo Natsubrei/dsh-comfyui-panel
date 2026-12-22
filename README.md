@@ -121,8 +121,6 @@ Civitai 搜索默认启用严格的非成人（SFW）过滤，隐藏可能含成
 
 ## 兼容性与信任
 
-- 面板最后在 `comfyui-frontend-package` 1.61.13 上验证。`comfyui_status` 会报告不同的版本或未上报的版本。升级前端后的检查步骤见 [ComfyUI 集成说明](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/dev/comfyui-bridge.md)。
+- 面板最后在 `comfyui-frontend-package` 1.61.13 上验证。`comfyui_status` 会报告不同的版本或未上报的版本。
 - 工作流名称是 `workflows/` 下去掉 `.json` 的相对路径。
 - ComfyUI 前端和自定义节点界面在 DSH 的同源 iframe 中运行。请使用可信的节点包和 `upstream`。代理凭据和权限范围见 [安全说明](SECURITY.md)。
-
-开发和测试见 [贡献指南](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/CONTRIBUTING.md)。

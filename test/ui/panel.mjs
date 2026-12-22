@@ -16,7 +16,7 @@
  *
  * `--url` is the address `dsh web` prints on start; its token is exchanged for
  * the same signed cookie the browser would get. When that URL is gone, paste
- * the cookie from the browser's devtools instead. See test/ui/README.md.
+ * the cookie from the browser's devtools instead.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -1695,7 +1695,7 @@ Flags
   --reuse-session  run in the session the GUI opens instead of a new draft
 
 Environment: DSH_WEB_URL, DSH_WEB_COOKIE, CHROME_BIN. The browser needs no
-dependencies, but it must already be installed; see test/ui/README.md.`
+dependencies, but it must already be installed.`
 
 /**
  * CLI entry point.

@@ -38,6 +38,7 @@ const LAYERS = [
   ]],
   ['release', [
     'test/packaging.mjs',
+    'test/invariants.mjs',
     'test/readme-tools.mjs',
     'test/readme-images.mjs',
     'test/changelog-release.mjs',

@@ -20,6 +20,11 @@ the version bump.
 - Dependency checks report a missing `LoadImage` or `LoadImageMask` file when it is absent from the input directory. Output, temporary, subdirectory, and `LoadImageOutput` paths stay unverified instead of being treated as present or missing.
 - On a CPU-only ComfyUI, the model context notes that generation is slow so the assistant can warn before a long run.
 
+### Removed
+
+- The contributor and agent docs (`CONTRIBUTING.md`, `CODING_STANDARDS.md`, `dev/comfyui-bridge.md`, `dev/panel-check.md`, `dev/release.md`, `dev/user-research.md`, `test/README.md`, and `test/ui/README.md`) are gone, `AGENTS.md` keeps only the repository boundary and the verification commands, and both READMEs drop their links to the contribution guide and the ComfyUI integration notes. Rules those docs stated that a check can enforce now live in `test/invariants.mjs`.
+- `npm test` runs `test/invariants.mjs`, which checks the rules those docs stated: buffered Host routes, no eager `remote.*` lookup in the client, Host smoke coverage for every route and tool, the `dsh_comfyui` storage domain, test wiring and syntax-check coverage, `en`/`zh` label parity, and panel commands routed through `askPanel`.
+
 ### Fixed
 
 - **Discover** hides results whose Civitai `nsfwLevel` marks them as adult, even when the `nsfw` flag is false, and shows how many results were hidden.

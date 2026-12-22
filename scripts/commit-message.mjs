@@ -87,7 +87,7 @@ const HELP = [
   `  types: ${TYPES.join(', ')}`,
   '  examples: feat(graph): add node search    fix: keep the default read stable    docs!: rename a tool',
   'Merge commits, git revert subjects, and fixup!/squash!/amend! subjects are accepted.',
-  'See CONTRIBUTING.md. Rewrite the message with: git commit --amend (or git rebase -i).',
+  'Rewrite the message with: git commit --amend (or git rebase -i).',
 ].join('\n')
 
 /**
