@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { explainFailure, needsCpuMode } from '../supervisor.js'
+import { explainFailure, needsCpuMode } from '../server/supervisor.js'
 import {
   VERIFIED_FRONTEND,
   adoptDirectory,
@@ -26,7 +26,7 @@ import {
   pythonCommand,
   stopsOnUnload,
   uniqueListener,
-} from '../service.js'
+} from '../server/service.js'
 
 assert.equal(uniqueListener('LISTEN users:(("python",pid=31,fd=7))'), 31)
 assert.equal(uniqueListener('LISTEN pid=31\nLISTEN pid=42'), null)

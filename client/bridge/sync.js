@@ -6,7 +6,7 @@
  * guard, the name rule, prompt conversion, the POST body, revision
  * adoption and React state updates. Everything but the transport and the
  * rendering lives here, so the same decisions run against a fake editor
- * and a fake `post` in test/client-ops.mjs.
+ * and a fake `post` in test/client/sync-loop.mjs.
  *
  * Snapshot consistency: before and after capturing the UI workflow and the
  * API prompt, the active tab and normalized workflow are compared. A change

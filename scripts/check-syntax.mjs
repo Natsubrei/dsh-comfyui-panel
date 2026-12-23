@@ -27,8 +27,8 @@ function walkJs(dir, out) {
 
 /**
  * Repo-relative `.js` / `.mjs` paths that must pass `node --check`, including
- * the built `client.js` bundle, `client/`, `test/`, and `scripts/`. Hidden
- * directories (like `.worktrees/`) and `node_modules` are skipped.
+ * the built `client.js` bundle, `client/`, `server/`, `test/`, and `scripts/`.
+ * Hidden directories (like `.worktrees/`) and `node_modules` are skipped.
  * @returns {string[]}
  */
 export function syntaxTargets() {
@@ -36,8 +36,10 @@ export function syntaxTargets() {
   for (const name of readdirSync(ROOT, { withFileTypes: true })) {
     if (name.isFile() && name.name.endsWith('.js')) out.push(join(ROOT, name.name))
   }
-  for (const dir of ['client', 'scripts', 'test']) walkJs(join(ROOT, dir), out)
-  return [...new Set(out.map(file => relative(ROOT, file)))].sort()
+  for (const dir of ['client', 'scripts', 'server', 'test']) walkJs(join(ROOT, dir), out)
+  // Report paths the way the repository writes them, so the coverage check in
+  // test/invariants.mjs and the `node --check` arguments agree on Windows too.
+  return [...new Set(out.map(file => relative(ROOT, file).replaceAll('\\', '/')))].sort()
 }
 
 function main() {

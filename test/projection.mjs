@@ -2,7 +2,7 @@
  * Precise graph-query helpers: filters, BFS expansion, and widget shaping.
  */
 import assert from 'node:assert/strict'
-import { digestLine, projectFromWorkflow, projectGroups, projectValue, queryProjection } from '../projection.js'
+import { digestLine, projectFromWorkflow, projectGroups, projectValue, queryProjection } from '../server/projection.js'
 
 const semantic = {
   nodes: [

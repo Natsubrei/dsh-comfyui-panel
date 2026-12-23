@@ -3,9 +3,9 @@
  */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { CivitaiAccessError, downloadCivitai, searchCivitai } from '../civitai.js'
-import { createLibrary } from '../library.js'
-import { MAX_WORKFLOW_BYTES, readWorkflows } from '../workflow-file.js'
+import { CivitaiAccessError, downloadCivitai, searchCivitai } from '../server/civitai.js'
+import { createLibrary } from '../server/library.js'
+import { MAX_WORKFLOW_BYTES, readWorkflows } from '../server/workflow-file.js'
 
 const realFetch = globalThis.fetch
 const calls = []

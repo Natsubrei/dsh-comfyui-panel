@@ -15,33 +15,35 @@
  *
  * Tools and the digest are registered on each participating Agent's context.
  */
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { digestLine, layoutReport, projectFromWorkflow, queryProjection } from './projection.js'
-import { createWorkflowStore, RunOwnerNotDurable } from './storage.js'
-import { createServiceController, frontendReport, planFromSettings } from './service.js'
-import { needsCpuMode } from './supervisor.js'
-import { createCommandChannel } from './commands.js'
-import { createSessionStore, submissionOrder } from './session-store.js'
-import { checkWorkflowDependencies } from './dependencies.js'
-import { createLibrary } from './library.js'
-import { MAX_WORKFLOW_BYTES, validateWorkflow } from './workflow-file.js'
-import { PERIODS, SORTS } from './civitai.js'
-import { listRunOutputs } from './outputs.js'
-import { createRunTracker, isQueue, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
-import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from './desk.js'
+import { digestLine, layoutReport, projectFromWorkflow, queryProjection } from './server/projection.js'
+import { createWorkflowStore, RunOwnerNotDurable } from './server/storage.js'
+import { createServiceController, frontendReport, planFromSettings } from './server/service.js'
+import { deleteLocalMedia, resolveDeleteRoots } from './server/file-delete.js'
+import { needsCpuMode } from './server/supervisor.js'
+import { createCommandChannel } from './server/commands.js'
+import { createSessionStore, submissionOrder } from './server/session-store.js'
+import { checkWorkflowDependencies } from './server/dependencies.js'
+import { createLibrary } from './server/library.js'
+import { MAX_WORKFLOW_BYTES, validateWorkflow } from './server/workflow-file.js'
+import { PERIODS, SORTS } from './server/civitai.js'
+import { listRunOutputs } from './server/outputs.js'
+import { createRunTracker, isQueue, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './server/run-tracker.js'
+import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from './server/desk.js'
 
-import { createProxy, redactCookieHeader, redactRawHeaderPairs } from './proxy.js'
+import { createProxy, redactCookieHeader, redactRawHeaderPairs } from './server/proxy.js'
 import {
   createExecution, applySeedControls, applyPromptOverrides, collectOutputImages, outputImageMediaType,
-  clampOffset, outputPage, OUTPUT_PAGE_SIZE, MAX_OUTPUT_IMAGE_BYTES, OUTPUT_IMAGE_TIMEOUT_MS,
-} from './execution.js'
-import { createWorkflowTools } from './workflow-tools.js'
-export { takeCommand } from './commands.js'
-export { redactCookieHeader, redactRawHeaderPairs } from './proxy.js'
-export { applySeedControls, applyPromptOverrides, collectOutputImages, outputImageMediaType } from './execution.js'
+  clampOffset, outputPage, createDeletedOutputTracker, MAX_OUTPUT_IMAGE_BYTES, OUTPUT_IMAGE_TIMEOUT_MS,
+} from './server/execution.js'
+import { createWorkflowTools } from './server/workflow-tools.js'
+export { takeCommand } from './server/commands.js'
+export { redactCookieHeader, redactRawHeaderPairs } from './server/proxy.js'
+export { applySeedControls, applyPromptOverrides, collectOutputImages, outputImageMediaType } from './server/execution.js'
 
 /**
  * One row of `comfyui_status.diagnostics`. `ok: false` names a broken layer and
@@ -61,6 +63,9 @@ export function apply(ctx, rawConfig = {}) {
   const clientId = `dsh-comfyui-${randomUUID()}`
   /** cached /object_info for comfyui_node_info */
   const objectInfoCache = { at: 0, data: null, testHoldMs: 0 }
+  // Top-level output files deleted from disk are filtered out of state polling
+  // (history still lists them) until a file with that name exists again.
+  const deletedOutputs = createDeletedOutputTracker((dir, name) => existsSync(join(dir, name)))
   // Test hook: host-smoke can pause override validation mid-flight.
   ctx.__comfyuiObjectInfoCache = objectInfoCache
   function invalidateObjectInfo() {
@@ -330,6 +335,14 @@ export function apply(ctx, rawConfig = {}) {
     },
     localGraph: name => comfyuiWorkflow(loadableWorkflowName(name)),
     save: (name, workflow, signal) => saveNamedWorkflow(name, workflow, false, signal),
+    deleteMedia: (scope, name) => {
+      const roots = mediaDeleteRoots()
+      const result = deleteLocalMedia({ roots, scope, name })
+      if (scope === 'output' && roots.outputDir !== null) {
+        deletedOutputs.remember(roots.outputDir, result.name)
+      }
+      return result
+    },
     async ownedRun(sessionId, promptId) {
       if (!await requireRun(sessionId, promptId)) return null
       return readRun(sessionId, promptId, true)
@@ -342,6 +355,7 @@ export function apply(ctx, rawConfig = {}) {
         try {
           const result = await library.panel(request)
           if (result && typeof result === 'object' && 'input' in result) invalidateObjectInfo()
+          if (result !== null && typeof result === 'object' && 'deleted' in result && result.deleted === true && 'scope' in result && result.scope === 'input') invalidateObjectInfo()
           return json(result)
         }
         catch (error) {
@@ -410,6 +424,8 @@ export function apply(ctx, rawConfig = {}) {
         runs: recent.map(({ promptId, order }) => ({ promptId, submittedAt: order.createdAt ?? order.at })),
         run: run === null ? null : (() => {
           const execution = executionMeta
+          // Skip filesystem/settings checks entirely when nothing was deleted.
+          const outputDir = deletedOutputs.size > 0 ? mediaDeleteRoots().outputDir : null
           return {
             promptId: run.promptId,
             status: run.status,
@@ -419,10 +435,9 @@ export function apply(ctx, rawConfig = {}) {
             max: run.max,
             startedAt: run.startedAt,
             error: run.status === 'error' ? run.error : null,
-            previousOffset: offset > 0 ? Math.max(0, offset - OUTPUT_PAGE_SIZE) : null,
             ...(execution?.overrides ? { overrides: execution.overrides } : {}),
             ...(execution?.seeds ? { seeds: execution.seeds } : {}),
-            ...outputPage(run, offset),
+            ...outputPage(run, offset, item => deletedOutputs.isDeleted(outputDir, item)),
           }
         })(),
       })
@@ -593,7 +608,7 @@ export function apply(ctx, rawConfig = {}) {
   // `comfyui_edit` queues an edit for the session. The panel's long-poll picks
   // it up, applies it inside the iframe, and posts the result back, because the
   // editor can only be mutated in the browser. The queue itself lives in
-  // `commands.js`; these routes only decode the HTTP bodies.
+  // `server/commands.js`. These routes only decode the HTTP bodies.
 
   async function bridgeCommandPoll(request) {
     let body
@@ -896,6 +911,11 @@ export function apply(ctx, rawConfig = {}) {
     return result
   }
 
+  /** @returns {ReturnType<typeof resolveDeleteRoots>} resolved local media roots and permission. */
+  const mediaDeleteRoots = () => resolveDeleteRoots({
+    upstream, serviceFacts: service.snapshot(false), supervise: config.supervise,
+  })
+
   /**
    * Health and the frontend report from one `/system_stats` read.
    * `service.status()` probes on its own; this does not call it, or the route would hit the upstream twice.
@@ -912,6 +932,7 @@ export function apply(ctx, rawConfig = {}) {
     return {
       ...service.snapshot(stats.ok === true),
       origin: upstream.origin,
+      deletable: mediaDeleteRoots().allowed,
       durable: !store.settingsPending,
       health: stats.ok === true,
       frontend: frontendReport(stats.ok === true ? stats.data : null),
@@ -1388,4 +1409,3 @@ export function finiteSetting(value, fallback, minimum, maximum, label) {
   if (!Number.isFinite(number)) throw new Error(`dsh-comfyui: supervise.${label} must be a finite number`)
   return clamp(number, minimum, maximum)
 }
-

@@ -676,15 +676,52 @@ export function clampOffset(value) {
 
 /**
  * One page of saved images and videos. Temporary previews stay out of this list.
+ * `isDeleted` filters files deleted from disk that history still reports, so
+ * page offsets and boundaries are computed over the remaining items only.
  * @param {any} run - a tracked run with history outputs.
  * @param {number} offset - zero-based start.
+ * @param {(item: import('./outputs.js').RunOutput) => boolean} [isDeleted]
  */
-export function outputPage(run, offset) {
-  const items = listRunOutputs(run).filter(item => item.type === 'output')
-  const page = items.slice(offset, offset + OUTPUT_PAGE_SIZE).map(({ id, filename, subfolder, kind, mediaType }) => ({
+export function outputPage(run, offset, isDeleted = () => false) {
+  const items = listRunOutputs(run).filter(item => item.type === 'output' && !isDeleted(item))
+  // A page that ran past the end after deletions lands on the last non-empty page.
+  const start = offset < items.length ? offset : Math.max(0, Math.floor((items.length - 1) / OUTPUT_PAGE_SIZE) * OUTPUT_PAGE_SIZE)
+  const page = items.slice(start, start + OUTPUT_PAGE_SIZE).map(({ id, filename, subfolder, kind, mediaType }) => ({
     id, filename, subfolder, kind, mediaType,
   }))
-  return { items: page, offset, nextOffset: offset + page.length < items.length ? offset + page.length : null }
+  return { items: page, offset: start, previousOffset: start > 0 ? Math.max(0, start - OUTPUT_PAGE_SIZE) : null, nextOffset: start + page.length < items.length ? start + page.length : null }
+}
+
+/**
+ * Remember top-level output files deleted from disk so history-based state
+ * polling does not resurrect their cards. When a file exists again at the same
+ * path it is treated as regenerated and shown (and its mark cleared).
+ * @param {(dir: string, name: string) => boolean} existsFile
+ */
+export function createDeletedOutputTracker(existsFile) {
+  /** @type {Map<string, { dir: string, name: string }>} */
+  const marks = new Map()
+  return {
+    get size() { return marks.size },
+    /** @param {string} dir @param {string} name */
+    remember(dir, name) {
+      const key = `${dir}\0${name}`
+      marks.delete(key)
+      marks.set(key, { dir, name })
+      while (marks.size > 2048) marks.delete(marks.keys().next().value)
+    },
+    /** @param {string | null} dir @param {import('./outputs.js').RunOutput} item */
+    isDeleted(dir, item) {
+      if (dir === null || item.subfolder !== '') return false
+      const key = `${dir}\0${item.filename}`
+      if (!marks.has(key)) return false
+      if (existsFile(dir, item.filename)) {
+        marks.delete(key)
+        return false
+      }
+      return true
+    },
+  }
 }
 
 /**

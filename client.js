@@ -1923,6 +1923,2420 @@
     return { label, changes, status: failed ? "error" : running ? "running" : "done" };
   }
 
+  // client/icons.js
+  function createIcons({ h }) {
+    const symbols = {
+      canvas: "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1ZM10 6.5h4a3.5 3.5 0 0 1 3.5 3.5v4",
+      library: "M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18",
+      civitai: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM16 8l-2.3 5.7L8 16l2.3-5.7Z",
+      inputs: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 17l5-5 4 4 4-5 5 5M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z",
+      "latest-run": "M3 12a9 9 0 1 0 2.6-6.4L3 8m0-5v5h5m4-1v5l3.5 2",
+      models: "M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5",
+      server: "M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
+      assistant: "M5 3.5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM15 4v16",
+      chat: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h5",
+      copy: "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3",
+      refresh: "M20 11a8 8 0 0 0-14.9-3M4 5v4h4M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4",
+      check: "m5 12 4.5 4.5L19 7",
+      external: "M14 4h6v6m0-6-9 9m-1-8H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4",
+      back: "M14.5 5 7.5 12l7 7",
+      right: "m9 5 7 7-7 7",
+      down: "m5 9 7 7 7-7",
+      send: "M21 3 3 10.5l7 3.5 3.5 7L21 3Zm0 0L10 14",
+      upload: "M12 16V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
+      search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6",
+      clear: "M6 6l12 12M18 6 6 18",
+      save: "M4 3h12l5 5v13H3V3Zm4 0v6h8V3M7 21v-8h10v8",
+      trash: "M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12ZM10 10v6m4-6v6",
+      start: "M6 4v16l14-8Z",
+      stop: "M5 5h14v14H5Z"
+    };
+    function icon(name, size = 17) {
+      return h("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.8,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": true
+      }, h("path", { d: symbols[name] }));
+    }
+    const COMFY_BADGE = "M0 184.335C0 119.812 0 87.5502 12.5571 62.9055C23.6026 41.2274 41.2274 23.6026 62.9055 12.5571C87.5502 0 119.812 0 184.335 0H335.665C400.188 0 432.45 0 457.094 12.5571C478.773 23.6026 496.397 41.2274 507.443 62.9055C520 87.5502 520 119.812 520 184.335V335.665C520 400.188 520 432.45 507.443 457.094C496.397 478.773 478.773 496.397 457.094 507.443C432.45 520 400.188 520 335.665 520H184.335C119.812 520 87.5502 520 62.9055 507.443C41.2274 496.397 23.6026 478.773 12.5571 457.094C0 432.45 0 400.188 0 335.665V184.335Z";
+    const COMFY_MARK = "M176.484 428.831C168.649 428.831 162.327 425.919 158.204 420.412C153.966 414.755 152.861 406.857 155.171 398.749L164.447 366.178C165.187 363.585 164.672 360.794 163.059 358.636C161.446 356.483 158.921 355.216 156.241 355.216H129.571C121.731 355.216 115.409 352.308 111.289 346.802C107.051 341.14 105.946 333.242 108.258 325.134L140.124 213.748L143.642 201.51C148.371 184.904 165.62 171.407 182.097 171.407H214.009C217.817 171.407 221.167 168.868 222.215 165.183L232.769 128.135C237.494 111.545 254.742 98.048 271.219 98.048L339.468 97.9264L389.431 97.9221C397.268 97.9221 403.59 100.831 407.711 106.337C411.949 111.994 413.054 119.892 410.744 128L396.457 178.164C391.734 194.75 374.485 208.242 358.009 208.242L289.607 208.372H257.706C253.902 208.372 250.557 210.907 249.502 214.588L222.903 307.495C222.159 310.093 222.673 312.892 224.291 315.049C225.904 317.202 228.428 318.469 231.107 318.469C231.113 318.469 276.307 318.381 276.307 318.381H326.122C333.959 318.381 340.281 321.29 344.402 326.796C348.639 332.457 349.744 340.355 347.433 348.463L333.146 398.619C328.423 415.209 311.174 428.701 294.698 428.701L226.299 428.831H176.484Z";
+    function PanelIcon({ size }) {
+      const s = size || 18;
+      return h(
+        "svg",
+        {
+          width: s,
+          height: s,
+          viewBox: "0 0 520 520",
+          "aria-hidden": "true"
+        },
+        h("path", { d: `${COMFY_BADGE} ${COMFY_MARK}`, fill: "currentColor", fillRule: "evenodd" })
+      );
+    }
+    return { icon, PanelIcon };
+  }
+
+  // client/i18n.js
+  var en = {
+    askLibrary: "Ask Assistant",
+    draftCheck: "Help me check these workflow dependencies against my installed models. Suggest alternatives before making changes.",
+    draftModel: "Use this installed model in the current workflow",
+    sourceOnly: "Open the source for other formats",
+    tooLarge: "Over 12 MB",
+    canvas: "Canvas",
+    discoverNav: "Discover",
+    myFlows: "My workflows",
+    findFlows: "Discover workflows",
+    checkTitle: "Workflow preview",
+    flowNameAsc: "Name A\u2013Z",
+    flowNameDesc: "Name Z\u2013A",
+    flowPath: "Folder",
+    flowFolders: "All folders",
+    flowLoaded: "Loaded",
+    flowAll: "All formats",
+    flowReady: "Previewable",
+    flowFilter: "Filter loaded workflows",
+    flowResults: "Results for \u201C{{query}}\u201D",
+    flowReset: "Reset filters",
+    flowRefresh: "Refresh workflows",
+    flowNoResults: "No workflows found. Try fewer keywords or a different model name.",
+    flowNoneLoaded: "No loaded workflows match this filter.",
+    flowAccess: "Civitai requires access. Sign in on Civitai to download the file, then import it here.",
+    flowOffline: "Could not reach Civitai. Retry or import a local file.",
+    flowSlow: "Civitai is limiting requests. Please try again later.",
+    flowSaveHint: "Choose a new name. Existing files are never overwritten.",
+    flowDraft: "Open as draft",
+    flowCopyHint: "Open a copy to edit in a separate tab without changing the saved file.",
+    flowNodeTypes: "Node types",
+    inputTitle: "Input images",
+    outputTitle: "Run outputs",
+    modelTitle: "Installed models",
+    serverTitle: "Server settings",
+    serverIntro: "Connection, startup, and asset folders for the ComfyUI server.",
+    outputIntro: "Preview and download results, or copy images to Inputs.",
+    directories: "Startup settings",
+    serverControls: "Connection",
+    graphDetails: "Workflow details",
+    diagnostics: "Diagnostics",
+    storagePaths: "Asset folders",
+    serverLogPath: "Log file",
+    processor: "Processing",
+    serverRequired: "Enter a ComfyUI directory to save.",
+    serverPanel: "Panel managed",
+    serverAttached: "Adopted local process",
+    serverProfile: "Managed by profile",
+    serverRemote: "Connection only",
+    serverRemoteHint: "Manage this server where it runs. Local process controls are unavailable for this address.",
+    serverProfileHint: "The DSH profile controls startup. Edit supervise in the profile to change the command or startup options.",
+    serverAdvanced: "Input, output and CPU options",
+    serverPathHelp: "Use absolute paths on the DSH host. Leave input and output blank for the defaults.",
+    serverCheck: "Check directory",
+    serverChecked: "Found main.py. Python command",
+    serverRefresh: "Refresh status",
+    serverSaveStart: "Save and start",
+    serverRestart: "Restart",
+    serverUndo: "Discard changes",
+    serverDirty: "Unsaved changes",
+    serverPending: "Saved changes take effect on the next start.",
+    serverNext: "Unsaved changes. Save first, then restart ComfyUI to apply them.",
+    serverNextExternal: "These settings apply to the next panel launch. The external process keeps its own settings.",
+    serverApply: "Restart to apply",
+    serverMemory: "Settings are in memory only. They may be lost when DSH restarts.",
+    serverTimeoutLive: "Startup timed out, but the process is still running. Wait or stop it before trying again.",
+    serverConfirmStop: "Stop ComfyUI? This interrupts active jobs for all connected users.",
+    serverConfirmRestart: "Restart ComfyUI with the saved settings? This interrupts active jobs and reloads the canvas. Save your work first.",
+    serverReading: "Checking the connection\u2026",
+    serverReadError: "Could not read server status. Retrying\u2026",
+    serverRefreshed: "Status refreshed",
+    serverCheckFailed: "Could not verify the startup settings",
+    canvasHint: "Checks nodes, supported model loaders and input images. Other requirements can still affect a run.",
+    local: "Workflows",
+    discover: "Civitai",
+    inputs: "Inputs",
+    outputs: "Outputs",
+    models: "Models",
+    discoverIntro: "Explore public workflows from Civitai. Read the author\u2019s notes and check dependencies before opening a workflow.",
+    authorNotes: "Author\u2019s description",
+    findLocal: "Filter workflows",
+    findOnline: "Search Civitai workflows",
+    search: "Search",
+    filterFiles: "Filter filenames",
+    filterPage: "Filter files on this page",
+    selectFile: "Import JSON / ZIP",
+    uploadInput: "Upload image",
+    checkCanvas: "Check current canvas",
+    fileLimit: "Choose a workflow up to 12 MB or an input image up to 20 MB.",
+    workflowChanged: "The file changed after preview. Review the updated workflow before opening it.",
+    imageFormat: "Choose a PNG, JPEG or WebP image.",
+    mediaPreview: "Preview",
+    mediaClose: "Close preview",
+    mediaFailed: "Preview unavailable",
+    mediaVideo: "Video",
+    mediaFile: "File",
+    mediaUploading: "Uploading image\u2026",
+    mediaDetails: "Run details",
+    mediaSource: "Run",
+    mediaInstalled: "Installed",
+    mediaActual: "Actual size",
+    mediaFit: "Fit to window",
+    emptyModels: "No models installed in this category.",
+    emptyModelsPath: "Expected under models/{{folder}} on the connected ComfyUI.",
+    emptyLocal: "No files in workflows/ yet. Save the current canvas or import a workflow.",
+    saveCanvas: "Save current canvas",
+    clearFilter: "Clear filter",
+    uploaded: "Uploaded",
+    uploadKept: "Existing image kept",
+    uploadCopy: "Saved as a copy",
+    showInput: "Show upload",
+    localFolder: "Files in the connected ComfyUI workflows/ folder",
+    emptyInputs: "Upload a PNG, JPEG or WebP, or copy an image from Outputs.",
+    emptyInputsTitle: "No input images yet",
+    emptyModelsTitle: "No models installed",
+    noMatches: "No matches. Try a different search.",
+    noMatchesTitle: "No matches found",
+    noPageMatches: "No files on this page match the filter.",
+    moreResults: "Load more",
+    sourcePage: "Source",
+    byDownloads: "Most downloaded",
+    byRating: "Highest rated",
+    byDate: "Newest",
+    sortBy: "Sort by",
+    downloads: "downloads",
+    checkFlow: "Preview",
+    backList: "Back to results",
+    checkClear: "No missing dependencies detected",
+    checkMissing: "Missing dependencies",
+    checkUnknown: "Some dependencies could not be verified",
+    missingImages: "Missing input images",
+    missingTypes: "Missing nodes",
+    missingFiles: "Missing models",
+    unchecked: "Unverified",
+    installedOptions: "Installed options",
+    reviewHint: "Review third-party workflows before running them. This check does not install or run anything.",
+    waitingLibrary: "Loading\u2026",
+    checkingLibrary: "Checking nodes and models\u2026",
+    openingLibrary: "Opening in the editor\u2026",
+    saveWorkflow: "Save as new file",
+    fileName: "File name",
+    openCopy: "Open copy",
+    chooseEntry: "Workflow in ZIP",
+    openWorkflow: "Open workflow",
+    copyLabel: "copy",
+    hiddenInput: "Hidden by the current filter",
+    draftKept: "Switched to the open tab with your unsaved changes.",
+    savedWorkflow: "Saved",
+    savingWorkflow: "Saving\u2026",
+    invalidName: "Enter a valid file name relative to workflows/.",
+    duplicateWorkflow: "A file with that name already exists. Choose a different name.",
+    loginDownload: "This download needs access. Set CIVITAI_API_KEY in DSH or use Source and import the downloaded file.",
+    offlineLibrary: "Server unavailable. Check the connection and retry.",
+    invalidGraph: "Select a ComfyUI UI workflow JSON, or a ZIP containing one.",
+    localWarning: "Could not read the workflow directory. Check the ComfyUI connection.",
+    copyInput: "Copy to inputs",
+    copiedInput: "Available in Inputs",
+    addImage: "Add to canvas",
+    copyName: "Copy name",
+    copiedName: "Copied",
+    modelRefresh: "Refresh models",
+    pickFolder: "Model category",
+    deleteFile: "Delete file",
+    confirmDeleteFile: 'Permanently delete "{{name}}" from disk? This cannot be undone.',
+    inputHint: "Add a LoadImage node to the canvas with the selected image.",
+    modelHint: "Installed on the connected ComfyUI server.",
+    copyFailed: "Could not copy. Select the filename to copy it manually.",
+    editorNeeded: "Wait for the ComfyUI editor to connect.",
+    tabFailed: "Could not verify the new tab. Check the canvas before retrying.",
+    title: "ComfyUI",
+    description: "ComfyUI, shared with the model",
+    loading: "Starting ComfyUI\u2026",
+    ready: "Connected",
+    syncing: "Syncing\u2026",
+    error: "Bridge error",
+    sync: "Sync",
+    syncHint: "Push the current graph to the model now",
+    reload: "Reload",
+    modelEdited: "Model edit",
+    syncedAt: "synced {{time}}",
+    syncPending: "syncing\u2026",
+    notRunning: "ComfyUI is not running",
+    notRunningHint: "Click Start to launch ComfyUI. The editor appears when the server is ready.",
+    notRunningPick: "Open ComfyUI, or choose its folder in Settings and click Start.",
+    installHint: "No ComfyUI yet?",
+    installLink: "Install it",
+    editorStalled: "The editor did not load",
+    editorStalledHint: "The server is responding, but the editor did not finish loading.",
+    noSession: "No session",
+    oneNode: "1 node",
+    nodeCount: "{{n}} nodes",
+    oneLink: "1 link",
+    linkCount: "{{n}} links",
+    editorLoading: "Loading the editor\u2026",
+    bridgeUnavailable: "ComfyUI did not expose its editor API. Check that the panel is served from /comfyui/.",
+    syncFailed: "Could not send the workflow to the Host.",
+    viewOnly: "View only \u2014 another window is editing",
+    // Not "Running": the server state already says that, and two "Running"
+    // labels in one bar read as one contradictory sentence.
+    queued: "Queued",
+    runNode: "node {{node}}",
+    runSeconds: "{{seconds}}s",
+    runFailed: "Run failed",
+    runInterrupted: "Run interrupted",
+    runLoading: "Checking run outputs\u2026",
+    runReadFailed: "Could not read run outputs. Retrying\u2026",
+    runEmptyTitle: "No runs yet",
+    runNewest: "Latest run",
+    runCanvas: "Go to canvas",
+    runActive: "Workflow running",
+    runCompleted: "Run completed",
+    runCancelled: "Run cancelled",
+    runLost: "ComfyUI no longer confirms this run",
+    runUnknown: "Run status unavailable",
+    runChecking: "Checking this run with ComfyUI\u2026",
+    runUnreachable: "ComfyUI is not answering. Still checking\u2026",
+    runMissing: "Waiting for ComfyUI to confirm this run\u2026",
+    runNoImages: "No files saved for this run",
+    runOverrides: "Temporary overrides: {{fields}}. The canvas and PNG workflow metadata were not changed.",
+    runMore: "More outputs",
+    runPrevious: "Previous page",
+    runHistory: "Runs in this session",
+    runLatest: "Follow latest",
+    runDownload: "Download {{filename}}",
+    runCancel: "Cancel",
+    runCancelling: "Cancelling\u2026",
+    runCancelFailed: "Could not cancel the run",
+    serverRunning: "ComfyUI running (pid {{pid}})",
+    serverExternal: "ComfyUI running (started outside the plugin)",
+    serverStopped: "ComfyUI is not running",
+    serverAlreadyRunning: "Already running",
+    serverStarting: "Starting ComfyUI",
+    serverDir: "ComfyUI directory",
+    serverDirHint: "The folder that contains main.py",
+    serverDirHelp: "Path on the DSH host; for Windows portable builds choose the folder you extracted.",
+    serverInputDir: "Input directory",
+    serverInputDirHint: "Images the editor loads (default: ComfyUI/input)",
+    serverOutputDir: "Output directory",
+    serverOutputDirHint: "Images the editor saves (default: ComfyUI/output)",
+    serverCpuMode: "Run on CPU",
+    serverCpuModeHint: "Adds --cpu. It can start, slowly, with the GPU idle.",
+    serverCpuModeFix: "This PyTorch has neither CUDA nor ROCm, so the GPU stays idle. Run on CPU can start it, slowly. Install the CUDA build for NVIDIA or the ROCm build for AMD, then turn this off.",
+    serverCpuModeFixHere: "Run on CPU below can start it, slowly. Install the CUDA build for NVIDIA or the ROCm build for AMD, then leave this off.",
+    installTorchLink: "PyTorch install guide",
+    serverAutoStart: "Start with DSH",
+    serverStart: "Start",
+    serverStop: "Stop",
+    serverBusy: "Waiting for the previous request",
+    serverChecking: "ComfyUI is running. Retrying the connection\u2026",
+    serverSave: "Save",
+    serverSaved: "Saved",
+    serverFailed: "Could not control ComfyUI",
+    serverTimedOut: "The request timed out. The result is unknown. Check the service status before trying again.",
+    serverStartFailed: "ComfyUI did not start",
+    serverStartFailedHint: "Check the startup log for details.",
+    serverExternalHint: "This ComfyUI was not started by the plugin, so Stop and Restart are unavailable. Restart it where it was launched.",
+    serverNotOwned: "Not managed by this plugin",
+    serverPick: "Pick the ComfyUI folder, then start it here.",
+    settings: "Settings",
+    barRunning: "Server online",
+    barExternal: "External",
+    barStopped: "Stopped",
+    barStarting: "Starting",
+    barFailed: "Start failed",
+    barUnknown: "Checking",
+    assistant: "Assistant",
+    assistantResize: "Resize assistant sidebar",
+    assistantNew: "New session",
+    dockStop: "Stop assistant response",
+    dockStopFailed: "Could not stop the response. Try again.",
+    dockDismiss: "Dismiss",
+    dockPreview: "Preview image",
+    dockImageError: "Image unavailable",
+    dockRemove: "Remove attachment",
+    dockAttachmentError: "Paste a non-empty UTF-8 text, Markdown or JSON file. Upload images in Inputs.",
+    dockLimit: "Message and attachments must fit within 4,000 characters.",
+    dockCommandFile: "Remove attachments before running a command.",
+    dockTool: "Tool",
+    dockOverrides: "Temporary changes",
+    dockError: "Error",
+    dockDetails: "Details",
+    dockEmpty: "Ask about your workflow or describe a change.",
+    dockSendHint: "Enter to send \xB7 Shift+Enter for a new line",
+    readingGraph: "Reading workflow",
+    readGraph: "Read workflow",
+    editingGraph: "Editing workflow",
+    editedGraph: "Updated workflow",
+    editedNodes: "Edited nodes \xB7 {{n}}",
+    appliedChanges: "Applied changes \xB7 {{n}}",
+    editFailed: "Edit failed",
+    editPartial: "Some edits failed",
+    editRestored: "Edit failed \xB7 workflow restored",
+    editRestoreFailed: "Edit and restore failed",
+    editSyncFailed: "Could not sync edits",
+    unknownOutcome: "Outcome unknown \xB7 check before retrying",
+    generatingImage: "Generating image",
+    runReturned: "Generation request processed",
+    imageQueued: "Generation queued",
+    imageComplete: "Image generation complete",
+    runStopped: "Generation cancelled",
+    runWaitExpired: "Wait timed out \xB7 check progress",
+    checkingRun: "Checking progress",
+    checkedRun: "Checked progress",
+    readingOutputs: "Reading outputs",
+    readOutputs: "Read outputs",
+    takingShot: "Capturing canvas",
+    tookShot: "Captured canvas",
+    readingNodes: "Reading node details",
+    readNodes: "Read node details",
+    cancellingRun: "Requesting cancellation",
+    cancelReturned: "Cancellation request processed",
+    savingGraph: "Saving workflow",
+    savedGraph: "Saved workflow",
+    openingGraph: "Opening workflow",
+    openedGraph: "Opened workflow",
+    listingGraphs: "Listing workflows",
+    listedGraphs: "Listed workflows",
+    checkingGraph: "Checking workflow",
+    checkedGraph: "Checked workflow",
+    switchingGraph: "Switching workflow",
+    switchedGraph: "Switched workflow",
+    closingGraph: "Closing workflow",
+    closedGraph: "Closed workflow",
+    exportingGraph: "Exporting workflow",
+    exportedGraph: "Exported workflow",
+    importingGraph: "Importing workflow",
+    importedGraph: "Imported workflow",
+    assistantNewConfirm: "Starting a new conversation clears your unsent draft. The canvas stays unchanged. Continue?",
+    assistantPlaceholder: "Say what to change",
+    assistantSend: "Send",
+    assistantSending: "Sending\u2026",
+    assistantFailed: "The assistant did not answer",
+    assistantClosed: "The editor is still opening.",
+    assistantSessionChanged: "The desk session changed. Send the draft when ready.",
+    assistantOtherSession: "The active session changed elsewhere. Your edits are still here.",
+    assistantSwitch: "Switch session",
+    assistantSwitchConfirm: "Switch to the active session? Unsaved edits and drafts in this tab may be lost.",
+    sectionAdd: "Add",
+    sectionCommands: "Commands",
+    commandGoal: "Goal",
+    commandGoalDetail: "Set or view the goal for a long-running task",
+    commandPlan: "Plan",
+    commandPlanDetail: "Enter or leave plan mode",
+    commandCompact: "Compact",
+    commandCompactDetail: "Compact older conversation history",
+    commandExport: "Export",
+    commandExportDetail: "Download this session log as a ZIP archive",
+    compact: "Compact",
+    export: "Export log",
+    rewind: "Rewind",
+    undo: "Undo",
+    commandFailed: "The command did not run",
+    model: "Model",
+    effort: "Effort",
+    effortDefault: "Default",
+    effortOff: "Off",
+    effortLow: "Low",
+    effortMedium: "Medium",
+    effortHigh: "High",
+    effortMax: "Max",
+    permissions: "Permissions",
+    "preset.readOnly": "Read only",
+    "preset.readOnlyDetail": "Look, but do not change files unless you approve it.",
+    "preset.workspaceWrite": "Workspace write",
+    "preset.workspaceWriteDetail": "Edit files in the workspace. Anything wider asks first.",
+    "preset.fullAccess": "Full access",
+    "preset.fullAccessDetail": "Skip the confirmations, including file changes and commands.",
+    confirmFullTitle: "Enable Full access?",
+    confirmFullBody: "Full access lets the agent do more without asking, including sensitive actions, file changes, and commands. Use it only when you trust this task.",
+    confirmFullEnable: "Enable Full access",
+    confirmCancel: "Cancel",
+    close: "Close",
+    optionFailed: "Could not change it",
+    optionsFailed: "The choices could not be read",
+    optionsEmpty: "Nothing to choose here",
+    toolRunning: "Running",
+    toolDone: "Done",
+    toolFailed: "Failed",
+    toolArgs: "Arguments",
+    toolResult: "Result",
+    questionTitle: "Question",
+    questionOpen: "Waiting for your answer",
+    questionContinued: "Work continued \u2014 you can still answer",
+    questionAnswered: "Answered",
+    questionSkipped: "Skipped",
+    questionFailed: "The question failed",
+    questionSent: "Answer sent",
+    questionIncomplete: "Choose an option, type an answer, or skip.",
+    questionUnavailable: "Could not send the answer. Try again.",
+    questionCustom: "Your answer",
+    questionSkip: "Skip",
+    questionSubmit: "Submit",
+    questionRecommended: "Recommended",
+    questionMulti: "Choose any that apply",
+    approvalTitle: "Approval required",
+    approvalOpen: "Waiting for approval",
+    approvalEscalation: "Allow {{tool}} to run?",
+    approvalAllow: "Allow once",
+    approvalReject: "Reject",
+    approvalSent: "Decision sent",
+    approvalUnavailable: "Could not send the decision. Try again.",
+    approvalHint: "Review the tool and arguments before allowing.",
+    approvalNoArgs: "Arguments are unavailable here. Check the original request before allowing.",
+    runInterruptedAssistantRunning: "Run interrupted \u2014 assistant is still running",
+    stopAssistantToo: "Stop assistant",
+    civitaiLoginTitle: "Sign in to Civitai to download this workflow",
+    openSourcePage: "Open source page",
+    importLocalFile: "Import local file",
+    civitaiKeySummary: "How to enable direct preflight with CIVITAI_API_KEY",
+    civitaiKeyHelp: "Set CIVITAI_API_KEY in your DSH environment before starting DSH to download login-gated Civitai workflows directly.",
+    flowPeriod: "Ranking period",
+    flowDay: "Today",
+    flowWeek: "This week",
+    flowMonth: "This month",
+    flowYear: "This year",
+    flowAllTime: "All time",
+    tokens: "{{count}} tokens",
+    truncated: "Showing the latest 40 turns; earlier ones live in the session.",
+    assistantThinking: "Thinking\u2026",
+    assistantWorking: "Working",
+    assistantQueued: "Queued",
+    assistantReconnecting: "Reconnecting\u2026",
+    assistantTurnFailed: "Turn failed",
+    assistantTurnAborted: "Turn cancelled",
+    assistantTurnBlocked: "Turn blocked",
+    assistantTurnInterrupted: "Turn interrupted",
+    assistantTurnMaxTokens: "Output limit reached",
+    assistantJump: "Jump to latest",
+    copy: "Copy",
+    copied: "Copied",
+    download: "Download",
+    codeBlock: "code",
+    retry: "Retry"
+  };
+  var zh = {
+    askLibrary: "\u8BE2\u95EE\u52A9\u624B",
+    draftCheck: "\u5E2E\u6211\u6838\u5BF9\u8FD9\u4E9B\u5DE5\u4F5C\u6D41\u4F9D\u8D56\u548C\u672C\u673A\u6A21\u578B\uFF0C\u5148\u5EFA\u8BAE\u66FF\u4EE3\u65B9\u6848\uFF0C\u6682\u65F6\u4E0D\u8981\u4FEE\u6539\u3002",
+    draftModel: "\u5728\u5F53\u524D\u5DE5\u4F5C\u6D41\u4E2D\u4F7F\u7528\u8FD9\u4E2A\u5DF2\u5B89\u88C5\u7684\u6A21\u578B",
+    sourceOnly: "\u5176\u4ED6\u683C\u5F0F\uFF0C\u8BF7\u524D\u5F80\u539F\u9875",
+    tooLarge: "\u8D85\u8FC7 12 MB",
+    canvas: "\u753B\u5E03",
+    discoverNav: "\u53D1\u73B0",
+    myFlows: "\u6211\u7684\u5DE5\u4F5C\u6D41",
+    findFlows: "\u53D1\u73B0\u5DE5\u4F5C\u6D41",
+    checkTitle: "\u5DE5\u4F5C\u6D41\u9884\u68C0",
+    flowNameAsc: "\u540D\u79F0\u5347\u5E8F",
+    flowNameDesc: "\u540D\u79F0\u964D\u5E8F",
+    flowPath: "\u6309\u6587\u4EF6\u5939",
+    flowFolders: "\u5168\u90E8\u6587\u4EF6\u5939",
+    flowLoaded: "\u5DF2\u52A0\u8F7D",
+    flowAll: "\u5168\u90E8\u683C\u5F0F",
+    flowReady: "\u53EF\u9884\u89C8",
+    flowFilter: "\u7B5B\u9009\u5DF2\u52A0\u8F7D\u7684\u5DE5\u4F5C\u6D41",
+    flowResults: "\u201C{{query}}\u201D\u7684\u641C\u7D22\u7ED3\u679C",
+    flowReset: "\u91CD\u7F6E\u7B5B\u9009",
+    flowRefresh: "\u5237\u65B0\u5DE5\u4F5C\u6D41",
+    flowNoResults: "\u6CA1\u6709\u627E\u5230\u5DE5\u4F5C\u6D41\u3002\u8BD5\u8BD5\u66F4\u77ED\u7684\u5173\u952E\u8BCD\u6216\u5176\u4ED6\u6A21\u578B\u540D\u79F0\u3002",
+    flowNoneLoaded: "\u5DF2\u52A0\u8F7D\u7684\u5DE5\u4F5C\u6D41\u4E2D\u6CA1\u6709\u7B26\u5408\u7B5B\u9009\u6761\u4EF6\u7684\u7ED3\u679C\u3002",
+    flowAccess: "Civitai \u9700\u8981\u6388\u6743\u3002\u53EF\u767B\u5F55 Civitai \u4E0B\u8F7D\u6587\u4EF6\uFF0C\u518D\u4ECE\u672C\u5730\u5BFC\u5165\u3002",
+    flowOffline: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5 Civitai\u3002\u8BF7\u91CD\u8BD5\u6216\u4ECE\u672C\u5730\u5BFC\u5165\u6587\u4EF6\u3002",
+    flowSlow: "Civitai \u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
+    flowSaveHint: "\u8BF7\u4F7F\u7528\u65B0\u540D\u79F0\uFF0C\u5DF2\u6709\u6587\u4EF6\u4E0D\u4F1A\u88AB\u8986\u76D6\u3002",
+    flowDraft: "\u4F5C\u4E3A\u8349\u7A3F\u6253\u5F00",
+    flowCopyHint: "\u6253\u5F00\u526F\u672C\u53EF\u5728\u65B0\u6807\u7B7E\u4E2D\u7F16\u8F91\uFF0C\u539F\u6587\u4EF6\u4FDD\u6301\u4E0D\u53D8\u3002",
+    flowNodeTypes: "\u8282\u70B9\u7C7B\u578B",
+    inputTitle: "\u8F93\u5165\u56FE\u7247",
+    outputTitle: "\u8FD0\u884C\u8F93\u51FA",
+    modelTitle: "\u5DF2\u5B89\u88C5\u6A21\u578B",
+    serverTitle: "\u670D\u52A1\u8BBE\u7F6E",
+    serverIntro: "\u7BA1\u7406 ComfyUI \u7684\u8FDE\u63A5\u72B6\u6001\u3001\u542F\u52A8\u65B9\u5F0F\u548C\u7D20\u6750\u76EE\u5F55\u3002",
+    outputIntro: "\u9884\u89C8\u548C\u4E0B\u8F7D\u8FD0\u884C\u7ED3\u679C\uFF0C\u6216\u5C06\u56FE\u7247\u590D\u5236\u5230\u8F93\u5165\u76EE\u5F55\u3002",
+    directories: "\u542F\u52A8\u914D\u7F6E",
+    serverControls: "\u5F53\u524D\u8FDE\u63A5",
+    graphDetails: "\u5DE5\u4F5C\u6D41\u8BE6\u60C5",
+    diagnostics: "\u8BCA\u65AD\u4FE1\u606F",
+    storagePaths: "\u7D20\u6750\u76EE\u5F55",
+    serverLogPath: "\u65E5\u5FD7\u6587\u4EF6",
+    processor: "\u8BA1\u7B97\u65B9\u5F0F",
+    serverRequired: "\u586B\u5199 ComfyUI \u76EE\u5F55\u540E\u5373\u53EF\u4FDD\u5B58\u3002",
+    serverPanel: "\u9762\u677F\u7BA1\u7406",
+    serverAttached: "\u5DF2\u63A5\u7BA1\u672C\u673A\u8FDB\u7A0B",
+    serverProfile: "\u7531 profile \u7BA1\u7406",
+    serverRemote: "\u4EC5\u8FDE\u63A5",
+    serverRemoteHint: "\u6B64\u5730\u5740\u53EA\u63D0\u4F9B\u8FDE\u63A5\u3002\u8BF7\u5728\u8FD0\u884C ComfyUI \u7684\u673A\u5668\u4E0A\u7BA1\u7406\u670D\u52A1\u3002",
+    serverProfileHint: "\u542F\u52A8\u53C2\u6570\u7531 DSH profile \u7BA1\u7406\u3002\u5982\u9700\u4FEE\u6539\u542F\u52A8\u547D\u4EE4\u6216\u9009\u9879\uFF0C\u8BF7\u7F16\u8F91 profile \u4E2D\u7684 supervise \u914D\u7F6E\u3002",
+    serverAdvanced: "\u8F93\u5165\u3001\u8F93\u51FA\u4E0E CPU \u9009\u9879",
+    serverPathHelp: "\u8BF7\u586B\u5199 DSH \u6240\u5728\u673A\u5668\u4E0A\u7684\u7EDD\u5BF9\u8DEF\u5F84\u3002\u8F93\u5165\u548C\u8F93\u51FA\u76EE\u5F55\u7559\u7A7A\u65F6\u4F7F\u7528\u9ED8\u8BA4\u503C\u3002",
+    serverCheck: "\u68C0\u6D4B\u76EE\u5F55",
+    serverChecked: "\u5DF2\u627E\u5230 main.py\uFF0CPython \u542F\u52A8\u547D\u4EE4",
+    serverRefresh: "\u5237\u65B0\u72B6\u6001",
+    serverSaveStart: "\u4FDD\u5B58\u5E76\u542F\u52A8",
+    serverRestart: "\u91CD\u542F",
+    serverUndo: "\u64A4\u9500\u4FEE\u6539",
+    serverDirty: "\u6709\u672A\u4FDD\u5B58\u7684\u4FEE\u6539",
+    serverPending: "\u914D\u7F6E\u5DF2\u4FDD\u5B58\uFF0C\u4E0B\u6B21\u542F\u52A8\u65F6\u751F\u6548\u3002",
+    serverNext: "\u4FEE\u6539\u5C1A\u672A\u4FDD\u5B58\u3002\u8BF7\u5148\u4FDD\u5B58\uFF0C\u914D\u7F6E\u5C06\u5728\u4E0B\u6B21\u542F\u52A8 ComfyUI \u65F6\u751F\u6548\u3002",
+    serverApply: "\u91CD\u542F\u5E76\u5E94\u7528",
+    serverNextExternal: "\u914D\u7F6E\u4EC5\u5728\u4E0B\u6B21\u7531\u9762\u677F\u542F\u52A8\u65F6\u751F\u6548\uFF0C\u5F53\u524D\u5916\u90E8\u8FDB\u7A0B\u4E0D\u53D7\u5F71\u54CD\u3002",
+    serverMemory: "\u914D\u7F6E\u76EE\u524D\u4EC5\u4FDD\u5B58\u5728\u5185\u5B58\u4E2D\uFF0C\u91CD\u542F DSH \u540E\u53EF\u80FD\u4E22\u5931\u3002",
+    serverTimeoutLive: "\u542F\u52A8\u8D85\u65F6\uFF0C\u8FDB\u7A0B\u4ECD\u5728\u8FD0\u884C\u3002\u53EF\u7EE7\u7EED\u7B49\u5F85\uFF0C\u6216\u5148\u505C\u6B62\u8FDB\u7A0B\u518D\u91CD\u8BD5\u3002",
+    serverConfirmStop: "\u505C\u6B62 ComfyUI \u4F1A\u4E2D\u65AD\u6240\u6709\u7528\u6237\u6B63\u5728\u8FD0\u884C\u7684\u4EFB\u52A1\u3002\u786E\u5B9A\u505C\u6B62\u5417\uFF1F",
+    serverConfirmRestart: "\u6309\u5DF2\u4FDD\u5B58\u7684\u914D\u7F6E\u91CD\u542F ComfyUI \u4F1A\u4E2D\u65AD\u6240\u6709\u7528\u6237\u6B63\u5728\u8FD0\u884C\u7684\u4EFB\u52A1\u5E76\u91CD\u65B0\u52A0\u8F7D\u753B\u5E03\u3002\u8BF7\u5148\u4FDD\u5B58\u5DE5\u4F5C\u3002\u786E\u5B9A\u91CD\u542F\u5417\uFF1F",
+    serverReading: "\u6B63\u5728\u68C0\u67E5\u8FDE\u63A5\u2026",
+    serverReadError: "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u670D\u52A1\u72B6\u6001\uFF0C\u6B63\u5728\u91CD\u8BD5\u2026",
+    serverRefreshed: "\u72B6\u6001\u5DF2\u5237\u65B0",
+    serverCheckFailed: "\u65E0\u6CD5\u9A8C\u8BC1\u542F\u52A8\u914D\u7F6E",
+    canvasHint: "\u68C0\u67E5\u8282\u70B9\u3001\u652F\u6301\u7684\u6A21\u578B\u52A0\u8F7D\u5668\u548C\u8F93\u5165\u56FE\u7247\u3002\u5B9E\u9645\u8FD0\u884C\u4ECD\u53EF\u80FD\u53D7\u5176\u4ED6\u4F9D\u8D56\u3001\u663E\u5B58\u7B49\u56E0\u7D20\u5F71\u54CD\u3002",
+    local: "\u5DE5\u4F5C\u6D41",
+    discover: "Civitai",
+    inputs: "\u8F93\u5165",
+    outputs: "\u8F93\u51FA",
+    models: "\u6A21\u578B",
+    discoverIntro: "\u6D4F\u89C8 Civitai \u4E0A\u7684\u516C\u5F00\u5DE5\u4F5C\u6D41\u3002\u5148\u770B\u4F5C\u8005\u4ECB\u7ECD\uFF0C\u518D\u9884\u68C0\u6240\u9700\u7684\u8282\u70B9\u548C\u6A21\u578B\u3002",
+    authorNotes: "\u4F5C\u8005\u4ECB\u7ECD",
+    findLocal: "\u7B5B\u9009\u672C\u5730\u5DE5\u4F5C\u6D41",
+    findOnline: "\u641C\u7D22 Civitai \u5DE5\u4F5C\u6D41",
+    search: "\u641C\u7D22",
+    filterFiles: "\u6309\u6587\u4EF6\u540D\u7B5B\u9009",
+    filterPage: "\u7B5B\u9009\u5F53\u524D\u9875\u6587\u4EF6",
+    selectFile: "\u5BFC\u5165 JSON / ZIP",
+    uploadInput: "\u4E0A\u4F20\u56FE\u7247",
+    checkCanvas: "\u68C0\u67E5\u5F53\u524D\u753B\u5E03",
+    fileLimit: "\u5DE5\u4F5C\u6D41\u6700\u5927 12 MB\uFF0C\u8F93\u5165\u56FE\u7247\u6700\u5927 20 MB\u3002",
+    workflowChanged: "\u6587\u4EF6\u5728\u9884\u68C0\u540E\u6709\u53D8\u66F4\uFF0C\u5DF2\u66F4\u65B0\u9884\u68C0\u7ED3\u679C\u3002\u8BF7\u786E\u8BA4\u540E\u518D\u6B21\u6253\u5F00\u3002",
+    imageFormat: "\u8BF7\u9009\u62E9 PNG\u3001JPEG \u6216 WebP \u56FE\u7247\u3002",
+    mediaPreview: "\u9884\u89C8",
+    mediaClose: "\u5173\u95ED\u9884\u89C8",
+    mediaFailed: "\u65E0\u6CD5\u9884\u89C8",
+    mediaVideo: "\u89C6\u9891",
+    mediaFile: "\u6587\u4EF6",
+    mediaUploading: "\u6B63\u5728\u4E0A\u4F20\u56FE\u7247\u2026",
+    mediaDetails: "\u8FD0\u884C\u8BE6\u60C5",
+    mediaSource: "\u6765\u6E90\u4EFB\u52A1",
+    mediaInstalled: "\u5DF2\u5B89\u88C5",
+    mediaActual: "\u539F\u59CB\u5C3A\u5BF8",
+    mediaFit: "\u9002\u5E94\u7A97\u53E3",
+    emptyModels: "\u6B64\u5206\u7C7B\u4E0B\u8FD8\u6CA1\u6709\u5B89\u88C5\u6A21\u578B\u3002",
+    emptyModelsPath: "\u53EF\u5728\u5DF2\u8FDE\u63A5\u7684 ComfyUI \u7684 models/{{folder}} \u4E0B\u67E5\u770B\u3002",
+    emptyLocal: "workflows/ \u76EE\u5F55\u91CC\u8FD8\u6CA1\u6709\u6587\u4EF6\u3002\u53EF\u4EE5\u4FDD\u5B58\u5F53\u524D\u753B\u5E03\uFF0C\u6216\u5BFC\u5165\u5DE5\u4F5C\u6D41\u3002",
+    saveCanvas: "\u4FDD\u5B58\u5F53\u524D\u753B\u5E03",
+    clearFilter: "\u6E05\u9664\u7B5B\u9009",
+    uploaded: "\u5DF2\u4E0A\u4F20",
+    uploadKept: "\u672A\u91CD\u590D\u4FDD\u5B58\uFF0C\u6CBF\u7528\u5DF2\u6709\u56FE\u7247",
+    uploadCopy: "\u5DF2\u53E6\u5B58\u4E3A\u526F\u672C",
+    showInput: "\u67E5\u770B\u65B0\u56FE",
+    localFolder: "\u5F53\u524D ComfyUI \u8FDE\u63A5\u4E0B\u7684 workflows/ \u76EE\u5F55",
+    emptyInputs: "\u4E0A\u4F20 PNG\u3001JPEG \u6216 WebP\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u300C\u8F93\u51FA\u300D\u590D\u5236\u56FE\u7247\u5230\u8FD9\u91CC\u3002",
+    emptyInputsTitle: "\u8FD8\u6CA1\u6709\u8F93\u5165\u56FE\u7247",
+    emptyModelsTitle: "\u6B64\u5206\u7C7B\u4E0B\u6682\u65E0\u6A21\u578B",
+    noMatches: "\u6CA1\u6709\u5339\u914D\u7ED3\u679C\uFF0C\u8BD5\u8BD5\u5176\u4ED6\u5173\u952E\u8BCD\u3002",
+    noMatchesTitle: "\u6CA1\u6709\u627E\u5230\u5339\u914D\u7ED3\u679C",
+    noPageMatches: "\u5F53\u524D\u9875\u6CA1\u6709\u5339\u914D\u7684\u6587\u4EF6\u3002",
+    moreResults: "\u52A0\u8F7D\u66F4\u591A",
+    sourcePage: "\u539F\u9875",
+    byDownloads: "\u4E0B\u8F7D\u6700\u591A",
+    byRating: "\u8BC4\u5206\u6700\u9AD8",
+    byDate: "\u6700\u65B0\u53D1\u5E03",
+    sortBy: "\u6392\u5E8F\u65B9\u5F0F",
+    downloads: "\u6B21\u4E0B\u8F7D",
+    checkFlow: "\u9884\u68C0",
+    backList: "\u8FD4\u56DE\u5217\u8868",
+    checkClear: "\u672A\u53D1\u73B0\u7F3A\u5931\u7684\u4F9D\u8D56",
+    checkMissing: "\u7F3A\u5C11\u4F9D\u8D56",
+    checkUnknown: "\u90E8\u5206\u4F9D\u8D56\u65E0\u6CD5\u786E\u8BA4",
+    missingImages: "\u7F3A\u5C11\u8F93\u5165\u56FE\u7247",
+    missingTypes: "\u7F3A\u5C11\u8282\u70B9",
+    missingFiles: "\u7F3A\u5C11\u6A21\u578B",
+    unchecked: "\u672A\u80FD\u786E\u8BA4",
+    installedOptions: "\u672C\u673A\u53EF\u9009\u9879",
+    reviewHint: "\u8FD0\u884C\u524D\u8BF7\u68C0\u67E5\u7B2C\u4E09\u65B9\u5DE5\u4F5C\u6D41\u3002\u9884\u68C0\u4E0D\u4F1A\u5B89\u88C5\u4F9D\u8D56\u6216\u6267\u884C\u5DE5\u4F5C\u6D41\u3002",
+    waitingLibrary: "\u6B63\u5728\u52A0\u8F7D\u2026",
+    checkingLibrary: "\u6B63\u5728\u68C0\u67E5\u8282\u70B9\u548C\u6A21\u578B\u2026",
+    openingLibrary: "\u6B63\u5728\u7F16\u8F91\u5668\u4E2D\u6253\u5F00\u2026",
+    saveWorkflow: "\u4FDD\u5B58\u4E3A\u65B0\u6587\u4EF6",
+    fileName: "\u6587\u4EF6\u540D",
+    openCopy: "\u6253\u5F00\u526F\u672C",
+    chooseEntry: "\u538B\u7F29\u5305\u4E2D\u7684\u5DE5\u4F5C\u6D41",
+    openWorkflow: "\u6253\u5F00\u5DE5\u4F5C\u6D41",
+    copyLabel: "\u526F\u672C",
+    hiddenInput: "\u5F53\u524D\u7B5B\u9009\u5DF2\u9690\u85CF\u8FD9\u5F20\u56FE",
+    draftKept: "\u5DF2\u5207\u56DE\u6253\u5F00\u7684\u6807\u7B7E\uFF0C\u4FDD\u7559\u4E86\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u3002",
+    savedWorkflow: "\u5DF2\u4FDD\u5B58",
+    savingWorkflow: "\u6B63\u5728\u4FDD\u5B58\u2026",
+    invalidName: "\u8BF7\u8F93\u5165\u6709\u6548\u7684\u6587\u4EF6\u540D\uFF0C\u53EF\u5305\u542B workflows/ \u4E0B\u7684\u5B50\u76EE\u5F55\u3002",
+    duplicateWorkflow: "\u5DF2\u6709\u540C\u540D\u6587\u4EF6\uFF0C\u672A\u8986\u76D6\u3002\u8BF7\u6362\u4E00\u4E2A\u540D\u79F0\u3002",
+    loginDownload: "\u4E0B\u8F7D\u9700\u8981\u6388\u6743\u3002\u53EF\u5728 DSH \u914D\u7F6E CIVITAI_API_KEY\uFF0C\u6216\u524D\u5F80\u539F\u9875\u4E0B\u8F7D\u540E\u5BFC\u5165\u672C\u5730\u6587\u4EF6\u3002",
+    offlineLibrary: "\u670D\u52A1\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002",
+    invalidGraph: "\u8BF7\u9009\u62E9 ComfyUI \u753B\u5E03\u5DE5\u4F5C\u6D41 JSON\uFF0C\u6216\u5305\u542B\u5B83\u7684 ZIP\u3002",
+    localWarning: "\u65E0\u6CD5\u8BFB\u53D6\u5DE5\u4F5C\u6D41\u76EE\u5F55\uFF0C\u8BF7\u68C0\u67E5 ComfyUI \u8FDE\u63A5\u3002",
+    copyInput: "\u590D\u5236\u5230\u8F93\u5165",
+    copiedInput: "\u5DF2\u52A0\u5165\u8F93\u5165",
+    addImage: "\u6DFB\u52A0\u5230\u753B\u5E03",
+    copyName: "\u590D\u5236\u540D\u79F0",
+    copiedName: "\u5DF2\u590D\u5236",
+    modelRefresh: "\u5237\u65B0\u6A21\u578B",
+    pickFolder: "\u6A21\u578B\u5206\u7C7B",
+    deleteFile: "\u5220\u9664\u6587\u4EF6",
+    confirmDeleteFile: "\u786E\u5B9A\u4ECE\u78C1\u76D8\u6C38\u4E45\u5220\u9664\u300C{{name}}\u300D\u5417\uFF1F\u5220\u9664\u540E\u65E0\u6CD5\u6062\u590D\u3002",
+    inputHint: "\u9009\u62E9\u56FE\u7247\uFF0C\u4E3A\u5F53\u524D\u753B\u5E03\u6DFB\u52A0\u4E00\u4E2A LoadImage \u8282\u70B9\u3002",
+    modelHint: "\u8FD9\u91CC\u663E\u793A\u5DF2\u8FDE\u63A5\u7684 ComfyUI \u4E0A\u5B89\u88C5\u7684\u6A21\u578B\u3002",
+    copyFailed: "\u672A\u80FD\u590D\u5236\uFF0C\u8BF7\u9009\u4E2D\u6587\u4EF6\u540D\u624B\u52A8\u590D\u5236\u3002",
+    editorNeeded: "\u8BF7\u7B49\u5F85 ComfyUI \u7F16\u8F91\u5668\u8FDE\u63A5\u3002",
+    tabFailed: "\u65E0\u6CD5\u786E\u8BA4\u65B0\u6807\u7B7E\u662F\u5426\u6253\u5F00\uFF0C\u8BF7\u68C0\u67E5\u753B\u5E03\u540E\u518D\u8BD5\u3002",
+    title: "ComfyUI",
+    description: "\u4E0E\u6A21\u578B\u5171\u7528\u7684 ComfyUI",
+    loading: "\u6B63\u5728\u542F\u52A8 ComfyUI\u2026",
+    ready: "\u5DF2\u8FDE\u63A5",
+    syncing: "\u540C\u6B65\u4E2D\u2026",
+    error: "\u6865\u63A5\u9519\u8BEF",
+    sync: "\u540C\u6B65",
+    syncHint: "\u7ACB\u5373\u628A\u5F53\u524D\u5DE5\u4F5C\u6D41\u63A8\u7ED9\u6A21\u578B",
+    reload: "\u91CD\u8F7D",
+    modelEdited: "\u6A21\u578B\u4FEE\u6539",
+    syncedAt: "\u5DF2\u540C\u6B65 {{time}}",
+    syncPending: "\u540C\u6B65\u4E2D\u2026",
+    notRunning: "ComfyUI \u672A\u8FD0\u884C",
+    notRunningHint: "\u70B9\u51FB\u300C\u542F\u52A8\u300D\uFF0C\u670D\u52A1\u5C31\u7EEA\u540E\u5373\u53EF\u6253\u5F00\u7F16\u8F91\u5668\u3002",
+    notRunningPick: "\u8BF7\u5148\u6253\u5F00 ComfyUI\uFF0C\u4E5F\u53EF\u4EE5\u5728\u300C\u8BBE\u7F6E\u300D\u91CC\u9009\u62E9\u76EE\u5F55\uFF0C\u518D\u70B9\u51FB\u300C\u542F\u52A8\u300D\u3002",
+    installHint: "\u8FD8\u6CA1\u88C5 ComfyUI\uFF1F",
+    installLink: "\u5B89\u88C5\u65B9\u5F0F",
+    editorStalled: "\u7F16\u8F91\u5668\u6CA1\u6709\u52A0\u8F7D\u51FA\u6765",
+    editorStalledHint: "ComfyUI \u670D\u52A1\u6709\u54CD\u5E94\uFF0C\u4F46\u7F16\u8F91\u5668\u672A\u5B8C\u6210\u52A0\u8F7D\u3002",
+    noSession: "\u65E0\u4F1A\u8BDD",
+    oneNode: "1 \u4E2A\u8282\u70B9",
+    nodeCount: "{{n}} \u4E2A\u8282\u70B9",
+    oneLink: "1 \u6761\u8FDE\u7EBF",
+    linkCount: "{{n}} \u6761\u8FDE\u7EBF",
+    editorLoading: "\u6B63\u5728\u52A0\u8F7D\u7F16\u8F91\u5668\u2026",
+    bridgeUnavailable: "ComfyUI \u6CA1\u6709\u66B4\u9732\u7F16\u8F91\u5668 API\u3002\u8BF7\u786E\u8BA4\u9762\u677F\u662F\u901A\u8FC7 /comfyui/ \u540C\u6E90\u52A0\u8F7D\u7684\u3002",
+    syncFailed: "\u5DE5\u4F5C\u6D41\u672A\u80FD\u53D1\u9001\u5230 Host\u3002",
+    viewOnly: "\u53EA\u8BFB \u2014 \u53E6\u4E00\u4E2A\u7A97\u53E3\u6B63\u5728\u7F16\u8F91",
+    queued: "\u6392\u961F\u4E2D",
+    runNode: "\u8282\u70B9 {{node}}",
+    runSeconds: "{{seconds}} \u79D2",
+    runFailed: "\u8FD0\u884C\u5931\u8D25",
+    runInterrupted: "\u8FD0\u884C\u5DF2\u4E2D\u65AD",
+    runLoading: "\u6B63\u5728\u8BFB\u53D6\u8FD0\u884C\u8F93\u51FA\u2026",
+    runReadFailed: "\u6682\u65F6\u8BFB\u4E0D\u5230\u8FD0\u884C\u8F93\u51FA\uFF0C\u6B63\u5728\u91CD\u8BD5\u2026",
+    runEmptyTitle: "\u8FD8\u6CA1\u6709\u8FD0\u884C\u8BB0\u5F55",
+    runNewest: "\u6700\u65B0\u8FD0\u884C",
+    runCanvas: "\u53BB\u753B\u5E03",
+    runActive: "\u5DE5\u4F5C\u6D41\u8FD0\u884C\u4E2D",
+    runCompleted: "\u8FD0\u884C\u5B8C\u6210",
+    runCancelled: "\u8FD0\u884C\u5DF2\u53D6\u6D88",
+    runLost: "ComfyUI \u5DF2\u65E0\u6CD5\u786E\u8BA4\u8FD9\u6B21\u8FD0\u884C",
+    runUnknown: "\u8FD0\u884C\u72B6\u6001\u4E0D\u53EF\u7528",
+    runChecking: "\u6B63\u5728\u5411 ComfyUI \u786E\u8BA4\u8FD9\u6B21\u8FD0\u884C\u2026",
+    runUnreachable: "\u6682\u65F6\u8FDE\u4E0D\u4E0A ComfyUI\uFF0C\u6B63\u5728\u7EE7\u7EED\u786E\u8BA4\u2026",
+    runMissing: "\u7B49\u5F85 ComfyUI \u786E\u8BA4\u8FD0\u884C\u2026",
+    runNoImages: "\u672C\u6B21\u8FD0\u884C\u6CA1\u6709\u4FDD\u5B58\u6587\u4EF6",
+    runOverrides: "\u672C\u6B21\u4F7F\u7528\u4E86\u4E34\u65F6\u8986\u76D6\u53C2\u6570\uFF1A{{fields}}\u3002\u753B\u5E03\u548C PNG \u4E2D\u7684\u5DE5\u4F5C\u6D41\u5143\u6570\u636E\u672A\u6539\u52A8\u3002",
+    runMore: "\u66F4\u591A\u4EA7\u7269",
+    runPrevious: "\u4E0A\u4E00\u9875",
+    runHistory: "\u672C\u4F1A\u8BDD\u8FD0\u884C\u8BB0\u5F55",
+    runLatest: "\u8DDF\u968F\u6700\u65B0\u8FD0\u884C",
+    runDownload: "\u4E0B\u8F7D {{filename}}",
+    runCancel: "\u53D6\u6D88",
+    runCancelling: "\u6B63\u5728\u53D6\u6D88\u2026",
+    runCancelFailed: "\u53D6\u6D88\u8FD0\u884C\u5931\u8D25",
+    serverRunning: "ComfyUI \u8FD0\u884C\u4E2D\uFF08pid {{pid}}\uFF09",
+    serverExternal: "ComfyUI \u5728\u8FD0\u884C\uFF08\u5916\u90E8\u542F\u52A8\uFF09",
+    serverStopped: "ComfyUI \u672A\u8FD0\u884C",
+    serverAlreadyRunning: "\u5DF2\u7ECF\u5728\u8FD0\u884C",
+    serverStarting: "\u6B63\u5728\u542F\u52A8 ComfyUI",
+    serverDir: "ComfyUI \u76EE\u5F55",
+    serverDirHint: "\u5305\u542B main.py \u7684\u90A3\u4E2A\u76EE\u5F55",
+    serverDirHelp: "DSH \u6240\u5728\u673A\u5668\u4E0A\u7684\u76EE\u5F55\u8DEF\u5F84\uFF1BWindows \u4FBF\u643A\u7248\u586B\u89E3\u538B\u540E\u7684\u5916\u5C42\u76EE\u5F55\u3002",
+    serverInputDir: "\u8F93\u5165\u76EE\u5F55",
+    serverInputDirHint: "\u7F16\u8F91\u5668\u8BFB\u53D6\u7684\u56FE\u7247\uFF08\u9ED8\u8BA4\uFF1AComfyUI/input\uFF09",
+    serverOutputDir: "\u8F93\u51FA\u76EE\u5F55",
+    serverOutputDirHint: "\u7F16\u8F91\u5668\u4FDD\u5B58\u7684\u56FE\u7247\uFF08\u9ED8\u8BA4\uFF1AComfyUI/output\uFF09",
+    serverCpuMode: "CPU \u6A21\u5F0F",
+    serverCpuModeHint: "\u52A0\u4E0A --cpu\u3002\u80FD\u542F\u52A8\uFF0C\u4F46\u5F88\u6162\uFF0C\u663E\u5361\u95F2\u7F6E\u3002",
+    serverCpuModeFix: "\u5F53\u524D PyTorch \u65E2\u6CA1\u6709 CUDA\uFF0C\u4E5F\u6CA1\u6709 ROCm\uFF0C\u663E\u5361\u7528\u4E0D\u4E0A\u3002\u53EF\u4EE5\u5148\u7528 CPU \u6A21\u5F0F\u542F\u52A8\uFF0C\u4F46\u5F88\u6162\u3002NVIDIA \u88C5 CUDA \u7248\uFF0CAMD \u88C5 ROCm \u7248\uFF0C\u88C5\u597D\u540E\u4E0D\u8981\u52FE\u9009\u3002",
+    serverCpuModeFixHere: "\u663E\u5361\u7528\u4E0D\u4E0A\u3002\u53EF\u5148\u52FE\u9009\u4E0B\u65B9\u7684 CPU \u6A21\u5F0F\uFF0C\u4F46\u5F88\u6162\u3002NVIDIA \u88C5 CUDA \u7248\uFF0CAMD \u88C5 ROCm \u7248\uFF0C\u88C5\u597D\u540E\u4E0D\u8981\u52FE\u9009\u3002",
+    installTorchLink: "PyTorch \u5B89\u88C5\u8BF4\u660E",
+    serverAutoStart: "\u968F DSH \u542F\u52A8",
+    serverStart: "\u542F\u52A8",
+    serverStop: "\u505C\u6B62",
+    serverBusy: "\u4E0A\u4E00\u6B21\u8BF7\u6C42\u8FD8\u6CA1\u7ED3\u675F",
+    serverChecking: "ComfyUI \u8FDB\u7A0B\u4ECD\u5728\u8FD0\u884C\uFF0C\u6B63\u5728\u91CD\u8BD5\u8FDE\u63A5\u2026",
+    serverSave: "\u4FDD\u5B58",
+    serverSaved: "\u5DF2\u4FDD\u5B58",
+    serverFailed: "\u65E0\u6CD5\u63A7\u5236 ComfyUI",
+    serverTimedOut: "\u8BF7\u6C42\u8D85\u65F6\uFF0C\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u64CD\u4F5C\u7ED3\u679C\u3002\u8BF7\u5148\u67E5\u770B\u670D\u52A1\u72B6\u6001\u518D\u51B3\u5B9A\u662F\u5426\u91CD\u8BD5\u3002",
+    serverStartFailed: "\u542F\u52A8\u5931\u8D25",
+    serverStartFailedHint: "\u8BF7\u67E5\u770B\u542F\u52A8\u65E5\u5FD7\u3002",
+    serverExternalHint: "\u8FD9\u4E2A ComfyUI \u4E0D\u662F\u63D2\u4EF6\u542F\u52A8\u7684\uFF0C\u505C\u6B62\u548C\u91CD\u542F\u4E0D\u53EF\u7528\uFF1B\u8BF7\u5230\u542F\u52A8\u5B83\u7684\u5730\u65B9\u91CD\u542F\u3002",
+    serverNotOwned: "\u4E0D\u5F52\u672C\u63D2\u4EF6\u7BA1\u7406",
+    serverPick: "\u9009\u597D ComfyUI \u76EE\u5F55\u540E\uFF0C\u5728\u8FD9\u91CC\u542F\u52A8\u5B83\u3002",
+    settings: "\u8BBE\u7F6E",
+    barRunning: "\u670D\u52A1\u5728\u7EBF",
+    barExternal: "\u5916\u90E8\u8FD0\u884C",
+    barStopped: "\u672A\u542F\u52A8",
+    barStarting: "\u542F\u52A8\u4E2D",
+    barFailed: "\u542F\u52A8\u5931\u8D25",
+    barUnknown: "\u68C0\u67E5\u4E2D",
+    assistant: "\u52A9\u624B",
+    assistantResize: "\u8C03\u6574\u52A9\u624B\u680F\u5BBD\u5EA6",
+    assistantNew: "\u65B0\u5EFA\u4F1A\u8BDD",
+    dockStop: "\u505C\u6B62\u52A9\u624B\u56DE\u590D",
+    dockStopFailed: "\u672A\u80FD\u505C\u6B62\u56DE\u590D\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+    dockDismiss: "\u5173\u95ED\u63D0\u793A",
+    dockPreview: "\u9884\u89C8\u56FE\u7247",
+    dockImageError: "\u56FE\u7247\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D",
+    dockRemove: "\u79FB\u9664\u9644\u4EF6",
+    dockAttachmentError: "\u8BF7\u7C98\u8D34\u975E\u7A7A UTF-8 \u6587\u672C\u3001Markdown \u6216 JSON \u6587\u4EF6\u3002\u56FE\u7247\u8BF7\u5230\u8F93\u5165\u9875\u4E0A\u4F20\u3002",
+    dockLimit: "\u6D88\u606F\u4E0E\u9644\u4EF6\u5408\u8BA1\u4E0D\u80FD\u8D85\u8FC7 4000 \u4E2A\u5B57\u7B26\u3002",
+    dockCommandFile: "\u6267\u884C\u547D\u4EE4\u524D\u8BF7\u79FB\u9664\u9644\u4EF6\u3002",
+    dockTool: "\u5DE5\u5177",
+    dockOverrides: "\u672C\u6B21\u8FD0\u884C\u7684\u4E34\u65F6\u8C03\u6574",
+    dockError: "\u9519\u8BEF",
+    dockDetails: "\u8BE6\u60C5",
+    dockEmpty: "\u53EF\u4EE5\u8BE2\u95EE\u5F53\u524D\u5DE5\u4F5C\u6D41\uFF0C\u6216\u63CF\u8FF0\u60F3\u505A\u7684\u6539\u52A8\u3002",
+    dockSendHint: "Enter \u53D1\u9001 \xB7 Shift+Enter \u6362\u884C",
+    readingGraph: "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
+    readGraph: "\u5DF2\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
+    editingGraph: "\u6B63\u5728\u7F16\u8F91\u5DE5\u4F5C\u6D41",
+    editedGraph: "\u5DF2\u66F4\u65B0\u5DE5\u4F5C\u6D41",
+    editedNodes: "\u5DF2\u4FEE\u6539 {{n}} \u4E2A\u8282\u70B9",
+    appliedChanges: "\u5DF2\u5E94\u7528 {{n}} \u9879\u64CD\u4F5C",
+    editFailed: "\u7F16\u8F91\u5931\u8D25",
+    editPartial: "\u90E8\u5206\u7F16\u8F91\u5931\u8D25",
+    editRestored: "\u7F16\u8F91\u5931\u8D25\uFF0C\u5DF2\u6062\u590D\u539F\u5DE5\u4F5C\u6D41",
+    editRestoreFailed: "\u7F16\u8F91\u5931\u8D25\uFF0C\u672A\u80FD\u6062\u590D\u539F\u5DE5\u4F5C\u6D41",
+    editSyncFailed: "\u7F16\u8F91\u7ED3\u679C\u540C\u6B65\u5931\u8D25",
+    unknownOutcome: "\u7ED3\u679C\u672A\u77E5\uFF0C\u8BF7\u5148\u6838\u5B9E\u518D\u91CD\u8BD5",
+    generatingImage: "\u6B63\u5728\u751F\u6210\u56FE\u50CF",
+    runReturned: "\u5DF2\u5904\u7406\u751F\u6210\u8BF7\u6C42",
+    imageQueued: "\u751F\u6210\u4EFB\u52A1\u5DF2\u6392\u961F",
+    imageComplete: "\u56FE\u50CF\u751F\u6210\u5B8C\u6210",
+    runStopped: "\u5DF2\u53D6\u6D88\u751F\u6210",
+    runWaitExpired: "\u7B49\u5F85\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u751F\u6210\u8FDB\u5EA6",
+    checkingRun: "\u6B63\u5728\u67E5\u8BE2\u8FDB\u5EA6",
+    checkedRun: "\u5DF2\u67E5\u8BE2\u8FDB\u5EA6",
+    readingOutputs: "\u6B63\u5728\u8BFB\u53D6\u8F93\u51FA",
+    readOutputs: "\u5DF2\u8BFB\u53D6\u8F93\u51FA",
+    takingShot: "\u6B63\u5728\u622A\u53D6\u753B\u5E03",
+    tookShot: "\u5DF2\u622A\u53D6\u753B\u5E03",
+    readingNodes: "\u6B63\u5728\u8BFB\u53D6\u8282\u70B9\u4FE1\u606F",
+    readNodes: "\u5DF2\u8BFB\u53D6\u8282\u70B9\u4FE1\u606F",
+    cancellingRun: "\u6B63\u5728\u8BF7\u6C42\u53D6\u6D88\u751F\u6210",
+    cancelReturned: "\u5DF2\u5904\u7406\u53D6\u6D88\u8BF7\u6C42",
+    savingGraph: "\u6B63\u5728\u4FDD\u5B58\u5DE5\u4F5C\u6D41",
+    savedGraph: "\u5DF2\u4FDD\u5B58\u5DE5\u4F5C\u6D41",
+    openingGraph: "\u6B63\u5728\u6253\u5F00\u5DE5\u4F5C\u6D41",
+    openedGraph: "\u5DF2\u6253\u5F00\u5DE5\u4F5C\u6D41",
+    listingGraphs: "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u6D41\u5217\u8868",
+    listedGraphs: "\u5DF2\u8BFB\u53D6\u5DE5\u4F5C\u6D41\u5217\u8868",
+    checkingGraph: "\u6B63\u5728\u68C0\u67E5\u5DE5\u4F5C\u6D41",
+    checkedGraph: "\u5DF2\u68C0\u67E5\u5DE5\u4F5C\u6D41",
+    switchingGraph: "\u6B63\u5728\u5207\u6362\u5DE5\u4F5C\u6D41",
+    switchedGraph: "\u5DF2\u5207\u6362\u5DE5\u4F5C\u6D41",
+    closingGraph: "\u6B63\u5728\u5173\u95ED\u5DE5\u4F5C\u6D41",
+    closedGraph: "\u5DF2\u5173\u95ED\u5DE5\u4F5C\u6D41",
+    exportingGraph: "\u6B63\u5728\u5BFC\u51FA\u5DE5\u4F5C\u6D41",
+    exportedGraph: "\u5DF2\u5BFC\u51FA\u5DE5\u4F5C\u6D41",
+    importingGraph: "\u6B63\u5728\u5BFC\u5165\u5DE5\u4F5C\u6D41",
+    importedGraph: "\u5DF2\u5BFC\u5165\u5DE5\u4F5C\u6D41",
+    assistantNewConfirm: "\u65B0\u5EFA\u5BF9\u8BDD\u4F1A\u6E05\u7A7A\u8F93\u5165\u6846\u91CC\u672A\u53D1\u9001\u7684\u5185\u5BB9\uFF0C\u5F53\u524D\u753B\u5E03\u4FDD\u6301\u4E0D\u53D8\u3002\u786E\u5B9A\u7EE7\u7EED\u5417\uFF1F",
+    assistantPlaceholder: "\u8BF4\u8981\u6539\u4EC0\u4E48",
+    assistantSend: "\u53D1\u9001",
+    assistantSending: "\u53D1\u9001\u4E2D\u2026",
+    assistantFailed: "\u52A9\u624B\u6CA1\u6709\u56DE\u590D",
+    assistantClosed: "\u7F16\u8F91\u5668\u8FD8\u5728\u6253\u5F00\u3002",
+    assistantSessionChanged: "\u5DE5\u4F5C\u53F0\u4F1A\u8BDD\u5DF2\u5207\u6362\uFF0C\u8349\u7A3F\u53EF\u91CD\u65B0\u53D1\u9001\u3002",
+    assistantOtherSession: "\u5176\u4ED6\u7A97\u53E3\u5DF2\u5207\u6362\u4F1A\u8BDD\u3002\u5F53\u524D\u7F16\u8F91\u4ECD\u4FDD\u7559\u5728\u8FD9\u91CC\u3002",
+    assistantSwitch: "\u5207\u6362\u4F1A\u8BDD",
+    assistantSwitchConfirm: "\u5207\u6362\u5230\u6700\u65B0\u4F1A\u8BDD\u53EF\u80FD\u4E22\u5931\u672C\u9875\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u548C\u8349\u7A3F\u3002\u786E\u5B9A\u5207\u6362\u5417\uFF1F",
+    sectionAdd: "\u6DFB\u52A0",
+    sectionCommands: "\u6307\u4EE4",
+    commandGoal: "\u76EE\u6807",
+    commandGoalDetail: "\u8BBE\u7F6E\u6216\u67E5\u770B\u957F\u671F\u4EFB\u52A1\u76EE\u6807",
+    commandPlan: "\u8BA1\u5212",
+    commandPlanDetail: "\u8FDB\u5165\u6216\u9000\u51FA\u8BA1\u5212\u6A21\u5F0F",
+    commandCompact: "\u538B\u7F29",
+    commandCompactDetail: "\u538B\u7F29\u4EE5\u4E0A\u5BF9\u8BDD\u5185\u5BB9",
+    commandExport: "\u4E0B\u8F7D\u65E5\u5FD7",
+    commandExportDetail: "\u5C06\u5F53\u524D\u4F1A\u8BDD\u5185\u5BB9\u5BFC\u51FA\u4E3A ZIP",
+    compact: "\u538B\u7F29",
+    export: "\u4E0B\u8F7D\u65E5\u5FD7",
+    rewind: "\u56DE\u9000",
+    undo: "\u64A4\u9500",
+    commandFailed: "\u547D\u4EE4\u6CA1\u6709\u6267\u884C",
+    model: "\u6A21\u578B",
+    effort: "\u601D\u8003\u5F3A\u5EA6",
+    effortDefault: "\u9ED8\u8BA4",
+    effortOff: "\u5173\u95ED",
+    effortLow: "\u4F4E",
+    effortMedium: "\u4E2D",
+    effortHigh: "\u9AD8",
+    effortMax: "\u6781\u9AD8",
+    permissions: "\u8BBF\u95EE\u6743\u9650",
+    "preset.readOnly": "\u4EC5\u53EF\u67E5\u770B",
+    "preset.readOnlyDetail": "\u4E0D\u80FD\u76F4\u63A5\u6539\u6587\u4EF6\uFF0C\u6539\u52A8\u90FD\u8981\u5148\u6279\u51C6\u3002",
+    "preset.workspaceWrite": "\u5DE5\u4F5C\u533A\u5185\u4FEE\u6539",
+    "preset.workspaceWriteDetail": "\u53EF\u4EE5\u6539\u5DE5\u4F5C\u533A\u91CC\u7684\u6587\u4EF6\uFF0C\u8D85\u51FA\u8303\u56F4\u4F1A\u5148\u95EE\u4F60\u3002",
+    "preset.fullAccess": "\u5B8C\u5168\u6743\u9650",
+    "preset.fullAccessDetail": "\u4E0D\u518D\u9010\u6B65\u786E\u8BA4\uFF0C\u53EF\u4EE5\u76F4\u63A5\u6539\u6587\u4EF6\u3001\u6267\u884C\u547D\u4EE4\u3002",
+    confirmFullTitle: "\u786E\u8BA4\u542F\u7528\u5B8C\u5168\u6743\u9650\uFF1F",
+    confirmFullBody: "\u542F\u7528\u5B8C\u5168\u6743\u9650\u540E\uFF0C\u667A\u80FD\u4F53\u5C06\u51CF\u5C11\u786E\u8BA4\u6B65\u9AA4\uFF0C\u5E76\u4E14\u53EF\u4EE5\u76F4\u63A5\u6267\u884C\u66F4\u591A\u64CD\u4F5C\uFF0C\u5305\u62EC\u654F\u611F\u64CD\u4F5C\u3001\u6587\u4EF6\u4FEE\u6539\u6216\u5916\u90E8\u547D\u4EE4\u3002\u4EC5\u5EFA\u8BAE\u5728\u4F60\u4FE1\u4EFB\u5F53\u524D\u4EFB\u52A1\u65F6\u4F7F\u7528\u3002",
+    confirmFullEnable: "\u542F\u7528\u5B8C\u5168\u6743\u9650",
+    confirmCancel: "\u53D6\u6D88",
+    close: "\u5173\u95ED",
+    optionFailed: "\u5207\u6362\u5931\u8D25",
+    optionsFailed: "\u8BFB\u4E0D\u5230\u53EF\u9009\u9879",
+    optionsEmpty: "\u6CA1\u6709\u53EF\u9009\u9879",
+    toolRunning: "\u8FD0\u884C\u4E2D",
+    toolDone: "\u5B8C\u6210",
+    toolFailed: "\u5931\u8D25",
+    toolArgs: "\u53C2\u6570",
+    toolResult: "\u7ED3\u679C",
+    questionTitle: "\u63D0\u95EE",
+    questionOpen: "\u7B49\u5F85\u56DE\u7B54",
+    questionContinued: "\u5DF2\u7EE7\u7EED\u5DE5\u4F5C\uFF0C\u4ECD\u53EF\u56DE\u7B54",
+    questionAnswered: "\u5DF2\u56DE\u7B54",
+    questionSkipped: "\u5DF2\u8DF3\u8FC7",
+    questionFailed: "\u63D0\u95EE\u5931\u8D25",
+    questionSent: "\u56DE\u7B54\u5DF2\u53D1\u9001",
+    questionIncomplete: "\u8BF7\u9009\u62E9\u3001\u586B\u5199\uFF0C\u6216\u8DF3\u8FC7\u3002",
+    questionUnavailable: "\u56DE\u7B54\u6CA1\u6709\u9001\u51FA\uFF0C\u8BF7\u518D\u8BD5\u4E00\u6B21\u3002",
+    questionCustom: "\u81EA\u5DF1\u7684\u56DE\u7B54",
+    questionSkip: "\u8DF3\u8FC7",
+    questionSubmit: "\u63D0\u4EA4",
+    questionRecommended: "\u63A8\u8350",
+    questionMulti: "\u53EF\u591A\u9009",
+    approvalTitle: "\u9700\u8981\u5BA1\u6279",
+    approvalOpen: "\u7B49\u5F85\u5BA1\u6279",
+    approvalEscalation: "\u5141\u8BB8\u8FD0\u884C {{tool}} \u5417\uFF1F",
+    approvalAllow: "\u5141\u8BB8\u672C\u6B21",
+    approvalReject: "\u62D2\u7EDD",
+    approvalSent: "\u5DF2\u63D0\u4EA4\u51B3\u5B9A",
+    approvalUnavailable: "\u51B3\u5B9A\u6CA1\u6709\u9001\u51FA\uFF0C\u8BF7\u518D\u8BD5\u4E00\u6B21\u3002",
+    approvalHint: "\u5141\u8BB8\u524D\u8BF7\u6838\u5BF9\u5DE5\u5177\u540D\u79F0\u548C\u53C2\u6570\u3002",
+    approvalNoArgs: "\u6B64\u5904\u6CA1\u6709\u5DE5\u5177\u53C2\u6570\uFF0C\u8BF7\u5148\u6838\u5BF9\u539F\u59CB\u8BF7\u6C42\u518D\u51B3\u5B9A\u662F\u5426\u5141\u8BB8\u3002",
+    runInterruptedAssistantRunning: "\u5DF2\u4E2D\u65AD\u751F\u56FE\uFF0C\u52A9\u624B\u4ECD\u5728\u8FD0\u884C",
+    stopAssistantToo: "\u540C\u65F6\u505C\u6B62\u52A9\u624B",
+    civitaiLoginTitle: "\u8FD9\u4E2A\u5DE5\u4F5C\u6D41\u8981\u5148\u767B\u5F55 Civitai \u624D\u80FD\u4E0B\u8F7D",
+    openSourcePage: "\u6253\u5F00\u539F\u9875",
+    importLocalFile: "\u5BFC\u5165\u672C\u5730\u6587\u4EF6",
+    civitaiKeySummary: "\u5982\u4F55\u914D\u7F6E CIVITAI_API_KEY \u76F4\u63A5\u9884\u68C0",
+    civitaiKeyHelp: "\u5728\u542F\u52A8 DSH \u524D\u8BBE\u7F6E CIVITAI_API_KEY \u73AF\u5883\u53D8\u91CF\uFF0C\u5373\u53EF\u76F4\u63A5\u4E0B\u8F7D\u9700\u8981\u767B\u5F55\u7684 Civitai \u5DE5\u4F5C\u6D41\u8FDB\u884C\u9884\u68C0\u3002",
+    flowPeriod: "\u699C\u5355\u65F6\u95F4\u8303\u56F4",
+    flowDay: "\u4ECA\u65E5",
+    flowWeek: "\u672C\u5468",
+    flowMonth: "\u672C\u6708",
+    flowYear: "\u672C\u5E74",
+    flowAllTime: "\u5168\u90E8\u65F6\u95F4",
+    tokens: "{{count}} token",
+    truncated: "\u53EA\u663E\u793A\u6700\u8FD1 40 \u6761\uFF0C\u66F4\u65E9\u7684\u8BB0\u5F55\u5728\u4F1A\u8BDD\u91CC\u3002",
+    assistantThinking: "\u6B63\u5728\u601D\u8003\u2026",
+    assistantWorking: "\u5904\u7406\u4E2D",
+    assistantQueued: "\u5DF2\u6392\u961F",
+    assistantReconnecting: "\u6B63\u5728\u91CD\u8FDE\u2026",
+    assistantTurnFailed: "\u672C\u8F6E\u5931\u8D25",
+    assistantTurnAborted: "\u672C\u8F6E\u5DF2\u53D6\u6D88",
+    assistantTurnBlocked: "\u672C\u8F6E\u88AB\u963B\u6B62",
+    assistantTurnInterrupted: "\u672C\u8F6E\u5DF2\u4E2D\u65AD",
+    assistantTurnMaxTokens: "\u5DF2\u8FBE\u8F93\u51FA\u4E0A\u9650",
+    assistantJump: "\u56DE\u5230\u6700\u65B0",
+    copy: "\u590D\u5236",
+    copied: "\u5DF2\u590D\u5236",
+    download: "\u4E0B\u8F7D",
+    codeBlock: "\u4EE3\u7801",
+    retry: "\u91CD\u8BD5"
+  };
+
+  // client/service-model.js
+  function probeMissed(service) {
+    return service?.state === "running" && service.health === false;
+  }
+  function shouldReloadEditor(previous, current, hasEditor) {
+    if (previous?.health !== false || current.health !== true) return false;
+    return !hasEditor || !probeMissed(previous) || previous.pid !== current.pid;
+  }
+  function timedOutProcess(service) {
+    return service?.state === "failed" && service.owned === true && service.pid != null;
+  }
+  function serviceForm(service, edits) {
+    const saved = service?.settings;
+    const defaults = {
+      cwd: saved?.cwd ?? service?.detected ?? "",
+      inputDir: saved?.inputDir ?? "",
+      outputDir: saved?.outputDir ?? "",
+      autoStart: saved?.autoStart === true,
+      cpuMode: saved?.cpuMode === true
+    };
+    const values = { ...defaults, ...edits };
+    const dirty = Object.keys(edits).some((key) => values[key] !== defaults[key]);
+    const editable = !!service && !service.remote && !service.configured;
+    return { values, dirty, editable, needsSave: editable && (dirty || !saved) };
+  }
+  function barPlan({ status, service, busy = false, dir = "", t }) {
+    const known = service !== null && service !== void 0;
+    const healthy = known && service.health === true;
+    const owned = known && service.owned === true;
+    const state = known ? service.state : null;
+    const pid = known && service.pid !== null && service.pid !== void 0 ? String(service.pid) : "";
+    const starting = state === "starting" || state === "restarting";
+    const failed = state === "failed";
+    const checking = probeMissed(service);
+    const needDir = String(dir).trim() === "";
+    let tone = "idle";
+    let label = t("barUnknown");
+    let chipTitle = "";
+    if (known && starting) {
+      tone = "warn";
+      label = t("barStarting");
+      chipTitle = t("serverStarting");
+    } else if (known && failed) {
+      tone = "error";
+      label = t("barFailed");
+      chipTitle = t(timedOutProcess(service) ? "serverTimeoutLive" : "serverStartFailed");
+    } else if (checking) {
+      tone = "warn";
+      chipTitle = t("serverChecking");
+    } else if (healthy) {
+      tone = status === "error" ? "error" : "ok";
+      label = owned ? t("barRunning") : t("barExternal");
+      chipTitle = owned ? t("serverRunning").replace("{{pid}}", pid === "" ? "?" : pid) : t("serverExternal");
+      if (status === "error") label = `${label} \xB7 ${t("error")}`;
+    } else if (known) {
+      label = t("barStopped");
+      chipTitle = service.remote ? t("serverRemoteHint") : needDir ? t("serverPick") : t("serverStopped");
+    }
+    const canStart = known && !service.remote && !busy && !healthy && !starting && !checking && !timedOutProcess(service) && (!needDir || service.configured);
+    const canStop = known && !service.remote && owned && !busy && (state === "running" || starting || timedOutProcess(service));
+    const whyNotStart = () => {
+      if (!known) return t("barUnknown");
+      if (busy) return t("serverBusy");
+      if (starting) return t("serverStarting");
+      if (checking || timedOutProcess(service)) return chipTitle;
+      if (service.remote) return t("serverRemoteHint");
+      if (healthy) return owned ? t("serverAlreadyRunning") : t("serverNotOwned");
+      return t("serverPick");
+    };
+    const whyNotStop = () => {
+      if (!known) return t("barUnknown");
+      if (busy) return t("serverBusy");
+      if (healthy && !owned) return t("serverNotOwned");
+      if (state === "running") return t("serverNotOwned");
+      return t("serverStopped");
+    };
+    const actions2 = (
+      /** @type {const} */
+      [
+        {
+          action: "start",
+          label: t("serverStart"),
+          disabled: !canStart,
+          title: canStart ? t("serverStart") : whyNotStart()
+        },
+        {
+          action: "stop",
+          label: t("serverStop"),
+          disabled: !canStop,
+          title: canStop ? t("serverStop") : whyNotStop()
+        }
+      ]
+    );
+    return { tone, label, chipTitle, actions: actions2, healthy, owned };
+  }
+  var EDITOR_STALL_SECONDS = 45;
+  var CUDA_UNAVAILABLE = /not compiled with CUDA|Found no NVIDIA driver/i;
+  var FAILURE_EXCEPTION = /([A-Za-z_][\w.]*(?:Error|Exception|Interrupt)):\s+\S/;
+  var ROUTINE_LOG = /^\[(?:INFO|DEBUG|WARNING)\]|^(?:INFO|DEBUG|WARNING)\b/i;
+  function needsCpuMode(text) {
+    return CUDA_UNAVAILABLE.test(String(text ?? ""));
+  }
+  function presentFailure(error) {
+    const text = String(error ?? "").replace(/\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\))/g, "").replace(/\[\d+(?:;\d+)*m/g, "").trim();
+    if (text === "") return "";
+    const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+    if (lines.length === 0) return "";
+    let reason = "";
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const match = FAILURE_EXCEPTION.exec(lines[i]);
+      if (match === null) continue;
+      const at = lines[i].lastIndexOf(`${match[1]}:`);
+      reason = (at >= 0 ? lines[i].slice(at) : lines[i]).replace(/\s+/g, " ").trim();
+      break;
+    }
+    if (reason !== "") {
+      const summary = lines[0].replace(/\s+/g, " ").trim();
+      const head = summary.includes(":") ? summary.slice(0, summary.indexOf(":")).trim() : "";
+      if (/^ComfyUI (exited|did not answer)\b/.test(head)) return `${head}: ${reason}`;
+      return reason.length > 280 ? `${reason.slice(0, 279)}\u2026` : reason;
+    }
+    if (text.length <= 280 && lines.length <= 4) return lines.join("\n");
+    const kept = lines.filter((line) => line.length >= 4 && !ROUTINE_LOG.test(line));
+    const chosen = (kept.length > 0 ? kept : lines).slice(-2).join("\n");
+    return chosen.length > 280 ? `${chosen.slice(0, 279)}\u2026` : chosen;
+  }
+  function cpuModeFix(service, t, key) {
+    if (service?.settings?.cpuMode === true) return "";
+    if (!needsCpuMode(service?.lastError)) return "";
+    return t(key);
+  }
+  function overlayPlan({ status, service, bootSeconds = 0, dir = "", t }) {
+    const known = service !== null && service !== void 0;
+    const state = known ? service.state : null;
+    const starting = state === "starting" || state === "restarting";
+    const needDir = String(dir ?? "").trim() === "";
+    const idle = { stage: "none", title: "", hint: "", seconds: 0, canStart: false, needDir, dir: "" };
+    if (known && service.health === false && !starting && !probeMissed(service)) {
+      if (service.remote) return { ...idle, stage: "stopped", title: t("notRunning"), hint: t("serverRemoteHint"), needDir: false };
+      const failed = state === "failed" || !!service.controllerError;
+      const error = failed ? String(service.controllerError || service.lastError || "").trim() : "";
+      const log = failed && typeof service.logPath === "string" ? service.logPath.trim() : "";
+      const suffix = `; see ${log}`;
+      const summary = log !== "" && error.endsWith(suffix) ? error.slice(0, -suffix.length) : error;
+      const shown = presentFailure(summary);
+      const hint = failed ? shown || (log === "" ? "" : t("serverStartFailedHint")) : t(needDir ? "notRunningPick" : "notRunningHint");
+      return {
+        stage: "stopped",
+        failed,
+        hint,
+        log,
+        cpuHint: failed ? cpuModeFix(service, t, "serverCpuModeFix") : "",
+        title: failed ? t("serverStartFailed") : t("notRunning"),
+        seconds: 0,
+        canStart: !needDir && !timedOutProcess(service) && !service.controllerError,
+        needDir,
+        dir: failed ? "" : String(dir ?? "").trim()
+      };
+    }
+    if (starting) {
+      return { stage: "starting", title: t("serverStarting"), hint: "", seconds: bootSeconds, canStart: false, needDir, dir: "" };
+    }
+    if (status !== "loading") return idle;
+    if (bootSeconds >= EDITOR_STALL_SECONDS) {
+      return {
+        stage: "stalled",
+        title: t("editorStalled"),
+        hint: t("editorStalledHint"),
+        seconds: bootSeconds,
+        canStart: false,
+        needDir,
+        dir: ""
+      };
+    }
+    return { stage: "loading", title: t("editorLoading"), hint: "", seconds: bootSeconds, canStart: false, needDir, dir: "" };
+  }
+  function servicePollMs(service) {
+    if (service === null || service === void 0) return 5e3;
+    if (service.state === "starting" || service.state === "restarting") return 1e3;
+    return service.health === true ? 1e4 : 5e3;
+  }
+
+  // client/library.js
+  async function libraryRequest(sessionId, args, signal, file) {
+    const query = file ? `?${new URLSearchParams({ file: file.name, action: args.action })}` : "";
+    const timeout = AbortSignal.timeout(45e3);
+    const response = await fetch(`/api/comfyui/library${query}`, {
+      method: "POST",
+      signal: signal === void 0 ? timeout : AbortSignal.any([signal, timeout]),
+      headers: { "Content-Type": file ? "application/octet-stream" : "application/json" },
+      body: file ?? JSON.stringify({ sessionId, ...args })
+    });
+    const data = await response.json().catch(() => null);
+    signal?.throwIfAborted();
+    if (!response.ok || !data) {
+      const err = new Error(data?.error ?? `HTTP ${response.status}`);
+      if (typeof data?.code === "string" && data.code !== "") err.code = data.code;
+      throw err;
+    }
+    return data;
+  }
+  function dependencyDraft(t, entry, dependencies) {
+    const details = {
+      workflow: entry.name,
+      versionId: entry.versionId,
+      missingNodes: [...new Set(dependencies.missingNodes.map((node) => node.type))].slice(0, 20),
+      missingModels: [...new Set(dependencies.missingModels.map((item) => item.value))].slice(0, 20),
+      missingInputs: [...new Set((dependencies.missingInputs ?? []).map((item) => item.value))].slice(0, 20),
+      unverified: dependencies.unverified.length
+    };
+    return `${t("draftCheck")}
+${JSON.stringify(details).slice(0, 3e3)}`;
+  }
+
+  // client/media-rules.js
+  var OUTPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|apng|avif|mp4|webm|mkv|mov|avi)$/iu;
+  var INPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp)$/iu;
+  function deletableMediaName(name, scope) {
+    return typeof name === "string" && name.length > 0 && name.length <= 255 && !name.startsWith(".") && !/[\\/\u0000-\u001f]/u.test(name) && (scope === "output" ? OUTPUT_DELETE_EXTENSIONS : INPUT_DELETE_EXTENSIONS).test(name);
+  }
+  function deleteConfirmMessage(t, name) {
+    return t("confirmDeleteFile").replace("{{name}}", () => name);
+  }
+  function inputPageAfterDelete(data, uploads, fileName) {
+    if (!data || !Array.isArray(data.items)) return data;
+    const listed = data.items.includes(fileName);
+    if (!listed && !uploads.includes(fileName)) return data;
+    const items = listed ? data.items.filter((item) => item !== fileName) : data.items;
+    const total = typeof data.total === "number" ? Math.max(0, data.total - 1) : data.total;
+    const exhausted = typeof total === "number" && total <= items.length;
+    const nextOffset = listed && data.nextOffset != null ? Math.max(0, data.nextOffset - 1) : data.nextOffset != null && exhausted ? null : data.nextOffset;
+    return { ...data, items, total, nextOffset };
+  }
+  function shouldReloadAfterClear(value, uploading, applied, busy) {
+    return value === "" && uploading === "" && applied && !busy;
+  }
+  function deleteOutputArgs(run, item) {
+    return { action: "delete-output", name: item.filename, promptId: run.promptId, outputId: item.id };
+  }
+  function outputRunAfterDelete(run, target, outputId) {
+    if (run.promptId !== target.promptId || (run.offset ?? 0) !== (target.offset ?? 0)) return run;
+    return { ...run, items: run.items.filter((entry) => entry.id !== outputId) };
+  }
+  function outputPageAfterEmpty(run) {
+    if (!(run.offset > 0) || (run.items?.length ?? 0) > 0) return void 0;
+    return run.previousOffset ? { promptId: run.promptId, offset: run.previousOffset } : null;
+  }
+
+  // client/workflow-open.js
+  function workflowKey(name) {
+    if (typeof name !== "string") return null;
+    const key = name.trim();
+    return key.length > 0 ? key : null;
+  }
+  function importStem(label) {
+    if (typeof label !== "string") return null;
+    const stem = label.trim().replace(/\\/g, "/").replace(/\.json$/i, "");
+    if (stem.length === 0 || stem.startsWith("/") || stem.endsWith("/") || stem.split("/").includes("..")) return null;
+    const parts = stem.split("/");
+    if (parts.some((part) => part.length === 0 || /[:*?"<>|]/.test(part) || UNSAVED_WORKFLOW.test(part))) return null;
+    return stem;
+  }
+  function temporaryLoadTarget(app, label, workflow) {
+    const stem = importStem(label);
+    const manager = app?.extensionManager?.workflow;
+    if (stem === null || typeof manager?.createNewTemporary !== "function") return null;
+    try {
+      const created = manager.createNewTemporary(`${stem}.json`, structuredClone(workflow));
+      if (created != null && typeof created.path === "string" && created.path.startsWith("workflows/")) return created;
+    } catch {
+    }
+    return null;
+  }
+  async function openCheckedWorkflow(app, workflow, { name = null, label = null, copy = false, sync, failure, signal }) {
+    const manager = app?.extensionManager?.workflow;
+    if (!manager?.openWorkflows || typeof manager.isActive !== "function") throw new Error(failure);
+    const fileName = copy ? null : workflowKey(name);
+    if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles(app);
+    signal?.throwIfAborted();
+    captureEditorState(app);
+    const previousTab = openTabEntries(app).find((tab) => manager.isActive(tab) === true) ?? null;
+    const previousBlank = previousTab !== null && isUntouchedBlank(app, previousTab);
+    const before = readTabs(app);
+    const wanted = fileName === null ? null : `workflows/${fileName}.json`;
+    const open = wanted === null ? null : openTabEntries(app).find((tab) => tab.path === wanted) ?? null;
+    let reused = false;
+    let preserved = false;
+    let target = null;
+    if (open !== null && fileName !== null) {
+      reused = true;
+      target = open;
+      if (open.isModified === true) {
+        preserved = true;
+        if (manager.isActive(open) !== true) await activateTab(app, open, signal);
+      } else {
+        await applyWorkflowGraph(app, structuredClone(workflow), open, signal);
+      }
+    } else if (fileName !== null) {
+      const indexed = fileWorkflow(app, fileName);
+      if (indexed == null) throw new Error(failure);
+      target = indexed;
+      await applyWorkflowGraph(app, structuredClone(workflow), indexed, signal);
+    } else {
+      target = temporaryLoadTarget(app, label, workflow);
+      await applyWorkflowGraph(app, structuredClone(workflow), target, signal);
+    }
+    signal?.throwIfAborted();
+    const after = readTabs(app);
+    const active = after.find((tab) => tab.active);
+    if (active === void 0) throw new Error(failure);
+    if (before.some((old) => !after.some((tab) => tab.path === old.path))) throw new Error(failure);
+    if (fileName !== null) {
+      if (active.path !== wanted) throw new Error(failure);
+    } else if (before.some((tab) => tab.path === active.path)) {
+      throw new Error(failure);
+    } else if (target != null && active.path !== target.path) {
+      throw new Error(failure);
+    }
+    if (previousBlank) await closeReplacedDraft(app, previousTab, target, previousBlank);
+    signal?.throwIfAborted();
+    await frameLoadedGraph(app).catch(() => {
+    });
+    signal?.throwIfAborted();
+    if (!await sync()) throw new Error("The workflow opened, but the Host did not confirm the graph. Check the canvas before retrying.");
+    return { path: active.path, name: workflowNameFromEditor(app), reused, preserved };
+  }
+  async function openLibraryCopy(app, workflow, sync, failure, label = null) {
+    return openCheckedWorkflow(app, workflow, { label, copy: true, sync, failure });
+  }
+
+  // client/assistant/model.js
+  function effortLabel(id, fallback, t) {
+    const map = {
+      off: "effortOff",
+      low: "effortLow",
+      medium: "effortMedium",
+      high: "effortHigh",
+      max: "effortMax"
+    };
+    const key = id === void 0 || id === "" ? "effortDefault" : map[id];
+    return key !== void 0 ? t(key) : fallback || String(id || t("effortDefault"));
+  }
+  var OFF_HIDDEN_PROVIDERS = /* @__PURE__ */ new Set(["deepseek-account", "deepseek-official"]);
+  function resolveProjectedModel(value) {
+    const candidate = value?.next ?? value?.lastUsed ?? value;
+    return candidate !== null && typeof candidate === "object" && typeof candidate.provider === "string" ? candidate : null;
+  }
+  function modelEffortChoices(entry, provider, t) {
+    const efforts = Array.isArray(entry?.reasoning?.efforts) ? entry.reasoning.efforts : [];
+    if (efforts.length === 0) return [];
+    const defaultEffort = entry.reasoning.defaultEffort;
+    const hideOff = OFF_HIDDEN_PROVIDERS.has(String(provider));
+    const rows = defaultEffort === void 0 ? [{ id: void 0, label: t("effortDefault") }] : [];
+    for (const effort of efforts) {
+      if (hideOff && effort?.id === "off" && effort.id !== defaultEffort) continue;
+      rows.push({ id: String(effort.id), label: effortLabel(String(effort.id), effort?.name, t) });
+    }
+    return rows;
+  }
+
+  // client/assistant/markdown.js
+  function createMarkdown({ h, useState }) {
+    const SAFE_LINK = /^(?:https?:|mailto:)/iu;
+    const FENCE_OPEN = /^\s*(```|~~~)\s*([^\s`]*)\s*$/u;
+    const INLINE_CODE = new RegExp("^(?:(``)([\\s\\S]+?)\\1|`([^`\\n]+)`)", "u");
+    const HEADING = /^(#{1,6})\s+(.*)$/u;
+    const RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/u;
+    const QUOTE = /^\s*>\s?(.*)$/u;
+    const LIST_ITEM = /^( *)([-*+]|\d+[.)])\s+(.*)$/u;
+    const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/u;
+    const BARE_URL = /^https?:\/\/[^\s<>"'`]+/iu;
+    function joinSoftLines(lines) {
+      let out = "";
+      for (const raw of lines) {
+        const line = String(raw).trim();
+        if (line === "") continue;
+        if (out === "") {
+          out = line;
+          continue;
+        }
+        const prev = out.at(-1);
+        const next = line[0];
+        const cjk = /[⺀-鿿豈-﫿＀-￯]/u;
+        out += cjk.test(prev) && cjk.test(next) ? line : " " + line;
+      }
+      return out;
+    }
+    function parseInline(line) {
+      const tokens = [];
+      let rest = String(line ?? "");
+      while (rest.length > 0) {
+        const code = INLINE_CODE.exec(rest);
+        if (code !== null) {
+          tokens.push({ type: "code", text: (code[2] ?? code[3] ?? "").trim() });
+          rest = rest.slice(code[0].length);
+          continue;
+        }
+        const image = /^!\[([^\]]*)\]\(([^)\s]+)\)/u.exec(rest);
+        if (image !== null) {
+          tokens.push({ type: "image", text: image[1], href: image[2] });
+          rest = rest.slice(image[0].length);
+          continue;
+        }
+        const link = /^\[([^\]]*)\]\(([^)\s]+)\)/u.exec(rest);
+        if (link !== null) {
+          tokens.push({ type: "link", text: link[1].length > 0 ? link[1] : link[2], href: link[2] });
+          rest = rest.slice(link[0].length);
+          continue;
+        }
+        const bare = BARE_URL.exec(rest);
+        if (bare !== null) {
+          let url = bare[0];
+          url = url.replace(/[，。；：！？、.,;:!?]+$/u, "");
+          while (url.endsWith(")")) {
+            const opens = (url.match(/\(/gu) ?? []).length;
+            const closes = (url.match(/\)/gu) ?? []).length;
+            if (closes > opens) url = url.slice(0, -1).replace(/[.,;:!?，。]+$/u, "");
+            else break;
+          }
+          tokens.push({ type: "link", text: url, href: url });
+          rest = bare[0].slice(url.length) + rest.slice(bare[0].length);
+          continue;
+        }
+        const boldEm = /^\*\*\*([^*]+)\*\*\*/u.exec(rest);
+        if (boldEm !== null) {
+          tokens.push({ type: "strongEm", text: boldEm[1] });
+          rest = rest.slice(boldEm[0].length);
+          continue;
+        }
+        const strong = /^\*\*([^*]+)\*\*/u.exec(rest) ?? /^__([^_]+)__/u.exec(rest);
+        if (strong !== null) {
+          tokens.push({ type: "strong", text: strong[1] });
+          rest = rest.slice(strong[0].length);
+          continue;
+        }
+        const strike = /^~~([^~]+)~~/u.exec(rest);
+        if (strike !== null) {
+          tokens.push({ type: "strike", text: strike[1] });
+          rest = rest.slice(strike[0].length);
+          continue;
+        }
+        const em = /^\*([^*\n]+)\*/u.exec(rest);
+        if (em !== null) {
+          tokens.push({ type: "em", text: em[1] });
+          rest = rest.slice(em[0].length);
+          continue;
+        }
+        const plain = /^[^`\[\]*_~hH\n]+/u.exec(rest);
+        if (plain !== null) {
+          tokens.push({ type: "text", text: plain[0] });
+          rest = rest.slice(plain[0].length);
+          continue;
+        }
+        const nonUrl = /^https?:?(?!\/\/)./iu.exec(rest);
+        if (nonUrl !== null) {
+          tokens.push({ type: "text", text: nonUrl[0] });
+          rest = rest.slice(nonUrl[0].length);
+          continue;
+        }
+        tokens.push({ type: "text", text: rest[0] });
+        rest = rest.slice(1);
+      }
+      const merged = [];
+      for (const token of tokens) {
+        const last = merged[merged.length - 1];
+        if (token.type === "text" && last !== void 0 && last.type === "text") last.text += token.text;
+        else merged.push({ ...token });
+      }
+      return merged;
+    }
+    function parseMarkdown(text) {
+      const lines = String(text ?? "").replace(/\r\n?/gu, "\n").split("\n");
+      const blocks = [];
+      const startsBlock = (line, next) => /^\s*$/u.test(line) || FENCE_OPEN.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || LIST_ITEM.test(line) || line.includes("|") && typeof next === "string" && TABLE_RULE.test(next);
+      let index = 0;
+      while (index < lines.length) {
+        const line = lines[index];
+        if (/^\s*$/u.test(line)) {
+          index += 1;
+          continue;
+        }
+        const fence = FENCE_OPEN.exec(line);
+        if (fence !== null) {
+          const closing = new RegExp("^\\s*" + fence[1] + "\\s*$", "u");
+          const body = [];
+          index += 1;
+          while (index < lines.length && !closing.test(lines[index])) {
+            body.push(lines[index]);
+            index += 1;
+          }
+          index += 1;
+          blocks.push({ type: "code", lang: fence[2], text: body.join("\n") });
+          continue;
+        }
+        const heading = HEADING.exec(line);
+        if (heading !== null) {
+          blocks.push({ type: "heading", level: heading[1].length, text: heading[2] });
+          index += 1;
+          continue;
+        }
+        if (RULE.test(line)) {
+          blocks.push({ type: "hr" });
+          index += 1;
+          continue;
+        }
+        if (QUOTE.test(line)) {
+          const body = [];
+          while (index < lines.length) {
+            const quoted = QUOTE.exec(lines[index]);
+            if (quoted !== null) {
+              body.push(quoted[1]);
+              index += 1;
+              continue;
+            }
+            if (/^\s*$/u.test(lines[index]) && QUOTE.test(lines[index + 1] ?? "")) {
+              body.push("");
+              index += 1;
+              continue;
+            }
+            break;
+          }
+          blocks.push({ type: "quote", text: body.join("\n") });
+          continue;
+        }
+        if (line.includes("|") && index + 1 < lines.length && TABLE_RULE.test(lines[index + 1])) {
+          const splitRow = (value) => {
+            const clean = value.trim().replace(/^\|/u, "").replace(/(?<!\\)\|$/u, "").replace(/\\\|/gu, "\0");
+            return clean.split("|").map((cell) => cell.trim().replace(/\u0000/gu, "|"));
+          };
+          const align = splitRow(lines[index + 1]).map((cell) => {
+            const left = cell.startsWith(":"), right = cell.endsWith(":");
+            return left && right ? "center" : right ? "right" : left ? "left" : void 0;
+          });
+          const header = splitRow(line);
+          const rows = [];
+          index += 2;
+          while (index < lines.length && lines[index].includes("|") && !/^\s*$/u.test(lines[index])) {
+            rows.push(splitRow(lines[index]));
+            index += 1;
+          }
+          const block = { type: "table", header, rows };
+          if (align.some((value) => value !== void 0)) {
+            Object.defineProperty(block, "align", { value: align, enumerable: false });
+          }
+          blocks.push(block);
+          continue;
+        }
+        const item = LIST_ITEM.exec(line);
+        if (item !== null) {
+          const ordered = /^\d/u.test(item[2]);
+          const items = [];
+          const details = [];
+          const nextItemIndex = (from) => {
+            let cursor = from;
+            while (cursor < lines.length && /^\s*$/u.test(lines[cursor])) cursor += 1;
+            return cursor;
+          };
+          while (index < lines.length) {
+            index = nextItemIndex(index);
+            const next = index < lines.length ? LIST_ITEM.exec(lines[index]) : null;
+            if (next === null || /^\d/u.test(next[2]) !== ordered || next[1].length >= 2) break;
+            let bodyText = next[3];
+            let checked;
+            const task = /^\[([ xX])\]\s+(.*)$/u.exec(bodyText);
+            if (task !== null) {
+              checked = task[1].toLowerCase() === "x";
+              bodyText = task[2];
+            }
+            items.push(bodyText);
+            details.push(checked === void 0 ? { text: bodyText } : { text: bodyText, checked });
+            index += 1;
+            while (index < lines.length) {
+              const raw = lines[index];
+              if (/^\s*$/u.test(raw)) {
+                const ahead2 = nextItemIndex(index);
+                const after2 = ahead2 < lines.length ? LIST_ITEM.exec(lines[ahead2]) : null;
+                if (after2 !== null && after2[1].length >= 2 && /^\d/u.test(after2[2]) === ordered) {
+                  index = ahead2;
+                  continue;
+                }
+                break;
+              }
+              const indent = /^( *)/u.exec(raw)[1].length;
+              const sub = LIST_ITEM.exec(raw);
+              if (indent >= 2 && sub !== null) {
+                details[details.length - 1].sub = details[details.length - 1].sub ?? [];
+                details[details.length - 1].sub.push(sub[3]);
+                index += 1;
+              } else if (indent >= 2) {
+                details[details.length - 1].text = joinSoftLines([details[details.length - 1].text, raw]);
+                index += 1;
+              } else {
+                break;
+              }
+            }
+            const ahead = nextItemIndex(index);
+            const after = ahead < lines.length ? LIST_ITEM.exec(lines[ahead]) : null;
+            if (after !== null && after[1].length === 0 && /^\d/u.test(after[2]) === ordered) {
+              index = ahead;
+              continue;
+            }
+            break;
+          }
+          const block = { type: "list", ordered, items };
+          if (details.some((entry, i) => entry.checked !== void 0 || entry.text !== items[i] || entry.sub && entry.sub.length)) {
+            Object.defineProperty(block, "details", { value: details, enumerable: false });
+          }
+          blocks.push(block);
+          continue;
+        }
+        const paragraph = [line];
+        index += 1;
+        while (index < lines.length && !startsBlock(lines[index], lines[index + 1])) {
+          paragraph.push(lines[index]);
+          index += 1;
+        }
+        blocks.push({ type: "paragraph", text: joinSoftLines(paragraph) });
+      }
+      return blocks;
+    }
+    function renderInline(tokens, depth = 0) {
+      const nested = (text) => depth >= 4 ? [text] : renderInline(parseInline(text), depth + 1);
+      return tokens.map((token, index) => {
+        const key = "i" + index;
+        if (token.type === "code") return h("code", { key, className: "dsh-comfyui-md-inline-code" }, token.text);
+        if (token.type === "strong") return h("strong", { key }, ...nested(token.text));
+        if (token.type === "strongEm") return h("strong", { key, className: "dsh-comfyui-md-strongem" }, h("em", null, ...nested(token.text)));
+        if (token.type === "em") return h("em", { key }, ...nested(token.text));
+        if (token.type === "strike") return h("del", { key }, token.text);
+        if (token.type === "image") {
+          const href = typeof token.href === "string" ? token.href : "";
+          const name = token.text !== "" ? token.text : href;
+          if (SAFE_LINK.test(href)) {
+            return h("img", { key, className: "dsh-comfyui-md-image", src: href, alt: name });
+          }
+          return h("span", { key, className: "dsh-comfyui-md-file" }, token.text !== "" ? `${token.text}: ${href}` : href);
+        }
+        if (token.type === "link") {
+          if (typeof token.href !== "string" || !SAFE_LINK.test(token.href)) return h("span", { key }, token.text);
+          const label = token.text === token.href ? [token.text] : nested(token.text);
+          return h("a", { key, href: token.href, target: "_blank", rel: "noreferrer noopener" }, ...label);
+        }
+        return token.text;
+      });
+    }
+    async function copyText(text) {
+      try {
+        if (typeof navigator === "undefined" || navigator.clipboard === void 0) return false;
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    function CodeBlock({ lang, text, t }) {
+      const [copied, setCopied] = useState(false);
+      const label = typeof lang === "string" && lang.length > 0 ? lang : t("codeBlock");
+      return h(
+        "div",
+        { className: "dsh-comfyui-md-code" },
+        h(
+          "div",
+          { className: "dsh-comfyui-md-code-head" },
+          h("span", { className: "dsh-comfyui-md-lang" }, label),
+          h("button", {
+            type: "button",
+            className: "dsh-comfyui-md-copy",
+            "aria-label": copied ? t("copied") : t("copy"),
+            onClick: () => {
+              void copyText(text).then((ok) => {
+                if (!ok) return;
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1400);
+              });
+            }
+          }, copied ? t("copied") : t("copy"))
+        ),
+        h("pre", { className: "dsh-comfyui-md-pre" }, h("code", null, text))
+      );
+    }
+    function renderMarkdown(text, t, preserveLines = false) {
+      if (preserveLines) {
+        const lines = String(text ?? "").replace(/\r\n?/gu, "\n").split("\n");
+        return h("div", { className: "dsh-comfyui-md dsh-comfyui-md-plain" }, ...lines.map((line, index) => h(
+          "div",
+          { key: "l" + index, className: "dsh-comfyui-md-line" },
+          line.length > 0 ? renderInline(parseInline(line)) : "\xA0"
+        )));
+      }
+      return h("div", { className: "dsh-comfyui-md" }, ...parseMarkdown(text).map((block, index) => {
+        const key = "b" + index;
+        if (block.type === "code") return h(CodeBlock, { key, lang: block.lang, text: block.text, t });
+        if (block.type === "heading") return h("h" + Math.min(4, block.level + 1), { key, className: "dsh-comfyui-md-heading", "data-level": Math.min(4, block.level + 1) }, ...renderInline(parseInline(block.text)));
+        if (block.type === "hr") return h("hr", { key, className: "dsh-comfyui-md-rule" });
+        if (block.type === "quote") {
+          return h(
+            "blockquote",
+            { key, className: "dsh-comfyui-md-quote" },
+            ...parseMarkdown(block.text).map((inner, innerIndex) => h(
+              "p",
+              { key: "q" + innerIndex, className: "dsh-comfyui-md-quote-p" },
+              ...renderInline(parseInline(inner.text ?? ""))
+            ))
+          );
+        }
+        if (block.type === "list") {
+          const items = block.details ?? block.items.map((item) => ({ text: item }));
+          const children = items.map((entry, itemIndex) => {
+            const isTask = entry.checked !== void 0;
+            const bodyChildren = renderInline(parseInline(entry.text));
+            if (Array.isArray(entry.sub) && entry.sub.length > 0) {
+              bodyChildren.push(h(
+                "ul",
+                { key: "sub", className: "dsh-comfyui-md-list dsh-comfyui-md-sublist" },
+                ...entry.sub.map((subItem, subIndex) => h("li", { key: subIndex }, ...renderInline(parseInline(subItem))))
+              ));
+            }
+            const kids = [];
+            if (isTask) kids.push(h("span", { key: "check", className: "dsh-comfyui-md-check", "aria-hidden": true }, entry.checked ? "\u2713" : ""));
+            kids.push(h("span", { key: "body", className: isTask ? "dsh-comfyui-md-task-body" : void 0 }, ...bodyChildren));
+            return h("li", {
+              key: itemIndex,
+              className: isTask ? "dsh-comfyui-md-task" : void 0,
+              "data-checked": isTask ? String(entry.checked) : void 0
+            }, ...kids);
+          });
+          return h(block.ordered ? "ol" : "ul", { key, className: "dsh-comfyui-md-list" }, ...children);
+        }
+        if (block.type === "table") {
+          const align = block.align ?? [];
+          const alignStyle = (colIndex) => align[colIndex] ? { textAlign: align[colIndex] } : void 0;
+          const headRow = h("tr", null, ...block.header.map((cell, cellIndex) => h("th", { key: cellIndex, style: alignStyle(cellIndex) }, ...renderInline(parseInline(cell)))));
+          const bodyRows = block.rows.map((row, rowIndex) => h("tr", { key: rowIndex }, ...block.header.map((_, cellIndex) => h("td", { key: cellIndex, style: alignStyle(cellIndex) }, ...renderInline(parseInline(row[cellIndex] ?? ""))))));
+          return h(
+            "div",
+            { key, className: "dsh-comfyui-md-table-wrap" },
+            h("table", { className: "dsh-comfyui-md-table" }, h("thead", null, headRow), h("tbody", null, ...bodyRows))
+          );
+        }
+        return h("p", { key, className: "dsh-comfyui-md-p" }, ...renderInline(parseInline(block.text)));
+      }));
+    }
+    function CopyRow({ text, t }) {
+      const [copied, setCopied] = useState(false);
+      return h("button", {
+        type: "button",
+        className: "dsh-comfyui-dock-action",
+        "aria-label": copied ? t("copied") : t("copy"),
+        onClick: () => {
+          void copyText(text).then((ok) => {
+            if (!ok) return;
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1400);
+          });
+        }
+      }, copied ? t("copied") : t("copy"));
+    }
+    return { parseInline, parseMarkdown, renderInline, renderMarkdown, copyText, CodeBlock, CopyRow };
+  }
+
+  // client/assistant/commands.js
+  function createCommands({ h }) {
+    const HIDDEN_COMMANDS = /* @__PURE__ */ new Set(["feedback", "permission", "model"]);
+    const COMMAND_FACES = {
+      goal: { label: "commandGoal", detail: "commandGoalDetail", glyph: "goal" },
+      plan: { label: "commandPlan", detail: "commandPlanDetail", glyph: "plan" },
+      compact: { label: "commandCompact", detail: "commandCompactDetail", glyph: "compact" },
+      export: { label: "commandExport", detail: "commandExportDetail", glyph: "export" }
+    };
+    function commandSections(commands, t) {
+      if (!Array.isArray(commands)) return [];
+      const add = [];
+      const run = [];
+      for (const command of commands) {
+        const name = typeof command?.name === "string" ? command.name : "";
+        if (name.length === 0 || HIDDEN_COMMANDS.has(name)) continue;
+        const face = COMMAND_FACES[name];
+        const row = {
+          name,
+          label: face === void 0 ? name : t(face.label),
+          detail: face === void 0 ? typeof command?.description === "string" ? command.description : "" : t(face.detail),
+          glyph: face === void 0 ? null : face.glyph,
+          // Only the native menu's own rule sends a row to Add: it puts something
+          // into the line. A declared input is that rule's signal.
+          /** @type {'claim' | 'run'} */
+          action: command?.input !== void 0 && command?.input !== null ? "claim" : "run",
+          more: command?.input !== void 0 && command?.input !== null
+        };
+        if (row.action === "claim") add.push(row);
+        else run.push(row);
+      }
+      return [
+        { title: t("sectionAdd"), rows: add },
+        { title: t("sectionCommands"), rows: run }
+      ].filter((section) => section.rows.length > 0);
+    }
+    function slashMenu(commands, query, t) {
+      const sections = commandSections(commands, t);
+      if (query.length === 0) return sections;
+      const needle = query.toLowerCase();
+      const ranked = [];
+      for (const row of sections.flatMap((section) => section.rows)) {
+        const name = row.name.toLowerCase();
+        const label = row.label.toLowerCase();
+        const rank = name.startsWith(needle) ? 0 : label.includes(needle) ? 1 : name.includes(needle) ? 2 : -1;
+        if (rank >= 0) ranked.push({ row, rank });
+      }
+      return ranked.length === 0 ? [] : [{ title: null, rows: ranked.sort((left, right) => left.rank - right.rank).map((entry) => entry.row) }];
+    }
+    function commandGlyph(kind) {
+      const paths = {
+        goal: ["M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Z", "M8 4.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4Z", "M8 7.4v1.2"],
+        plan: ["M3 4.4h10", "M3 8h10", "M3 11.6h5.5"],
+        compact: ["M2.6 6h10.8", "M2.6 10h10.8"],
+        export: ["M8 2.6v7.2", "M5.2 7.2 8 10l2.8-2.8", "M3 12.4h10"]
+      };
+      const list = paths[kind];
+      if (list === void 0) return null;
+      return h("svg", {
+        width: 16,
+        height: 16,
+        viewBox: "0 0 16 16",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.2,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": "true"
+      }, ...list.map((d, index) => h("path", { key: String(index), d })));
+    }
+    function commandOutcome(result) {
+      if (result?.ok !== true) return null;
+      const value = result.value;
+      const outcome = value?.result ?? value;
+      if (typeof outcome?.text !== "string" || outcome.text.length === 0) return null;
+      return { tone: outcome.kind === "error" ? "error" : "ok", text: outcome.text };
+    }
+    return { commandSections, slashMenu, commandGlyph, commandOutcome };
+  }
+
+  // client/assistant/questions.js
+  var QUESTION_RECOMMENDED = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/iu;
+  function questionRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+  function parseClientQuestions(raw) {
+    let parsed2 = raw;
+    if (typeof raw === "string") {
+      try {
+        parsed2 = JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+    const list = Array.isArray(parsed2) ? parsed2 : questionRecord(parsed2) && Array.isArray(parsed2.questions) ? parsed2.questions : null;
+    if (list === null || list.length === 0) return null;
+    const questions = [];
+    const ids = /* @__PURE__ */ new Set();
+    for (const item of list) {
+      if (!questionRecord(item) || typeof item.id !== "string" || item.id === "" || typeof item.question !== "string" || item.question === "") return null;
+      if (ids.has(item.id) || questionRecord(item.intent) && item.intent.kind === "approval") return null;
+      ids.add(item.id);
+      const options = [];
+      if (item.options !== void 0) {
+        if (!Array.isArray(item.options)) return null;
+        for (const option of item.options) {
+          if (!questionRecord(option) || typeof option.label !== "string" || option.label === "") return null;
+          const entry = { label: option.label };
+          if (typeof option.description === "string" && option.description !== "") entry.description = option.description;
+          options.push(entry);
+        }
+      }
+      const question = {
+        id: item.id,
+        question: item.question,
+        multi: item.multi_select === true || item.multiSelect === true,
+        options
+      };
+      if (typeof item.header === "string" && item.header !== "") question.header = item.header;
+      if (typeof item.detail === "string" && item.detail !== "") question.detail = item.detail;
+      questions.push(question);
+    }
+    return questions;
+  }
+  function questionRecommendedLabel(label) {
+    return QUESTION_RECOMMENDED.test(label) ? label.replace(QUESTION_RECOMMENDED, "") : label;
+  }
+  function questionSubmittedLabel(question, label) {
+    const stripped = questionRecommendedLabel(label);
+    return (question.options ?? []).some((option) => option.label === stripped) ? label : stripped;
+  }
+  function questionRecordedLabel(question, value) {
+    const options = question.options ?? [];
+    return options.find((option) => option.label === value)?.label ?? options.find((option) => questionRecommendedLabel(option.label) === value)?.label ?? value;
+  }
+  function questionDraftBatch(questions, drafts) {
+    if (!Array.isArray(questions) || !Array.isArray(drafts) || drafts.length !== questions.length) {
+      return { ok: false, code: "INCOMPLETE" };
+    }
+    const answers = [];
+    for (let index = 0; index < questions.length; index += 1) {
+      const question = questions[index];
+      const draft = questionRecord(drafts[index]) ? drafts[index] : {};
+      const custom = typeof draft.custom === "string" ? draft.custom.trim() : "";
+      if (draft.skipped === true) {
+        answers.push({ id: question.id, selected: [] });
+        continue;
+      }
+      const selected = Array.isArray(draft.selected) ? draft.selected.filter((item) => typeof item === "string") : [];
+      if (selected.length === 0 && custom === "") return { ok: false, code: "INCOMPLETE" };
+      const answer = {
+        id: question.id,
+        selected: !(question.multi === true || question.multiSelect === true) && custom !== "" ? [] : selected.map((label) => questionSubmittedLabel(question, label))
+      };
+      if (custom !== "") answer.custom = custom;
+      answers.push(answer);
+    }
+    return { ok: true, answers };
+  }
+  function initialQuestionDrafts(questions, answers) {
+    const byId = /* @__PURE__ */ new Map();
+    if (Array.isArray(answers)) {
+      for (const item of answers) {
+        if (questionRecord(item) && typeof item.id === "string") {
+          byId.set(
+            item.id,
+            /** @type {import('./server/desk.js').DeskAnswer} */
+            item
+          );
+        }
+      }
+    }
+    return questions.map((question) => {
+      const recorded = byId.get(question.id);
+      if (recorded !== void 0) {
+        const custom = typeof recorded.custom === "string" ? recorded.custom : "";
+        const selected = Array.isArray(recorded.selected) ? recorded.selected.filter((item) => typeof item === "string") : [];
+        return {
+          selected: selected.map((value) => questionRecordedLabel(question, value)),
+          custom,
+          skipped: selected.length === 0 && custom.trim() === ""
+        };
+      }
+      const options = question.options ?? [];
+      const pool = question.multi === true || question.multiSelect === true ? options : options.slice(0, 1);
+      return {
+        selected: pool.filter((option) => option.label !== questionRecommendedLabel(option.label)).map((option) => option.label),
+        custom: "",
+        skipped: false
+      };
+    });
+  }
+  function questionAnswersMatching(questions, parsed2) {
+    if (!questionRecord(parsed2) || !Array.isArray(parsed2.answers) || parsed2.answers.length !== questions.length) return null;
+    const ids = new Set(questions.map((question) => question.id));
+    const used = /* @__PURE__ */ new Set();
+    const answers = [];
+    for (const item of parsed2.answers) {
+      if (!questionRecord(item) || typeof item.id !== "string" || !ids.has(item.id) || used.has(item.id)) return null;
+      if (!Array.isArray(item.selected) || !item.selected.every((value) => typeof value === "string")) return null;
+      if (item.custom !== void 0 && typeof item.custom !== "string") return null;
+      used.add(item.id);
+      const answer = { id: item.id, selected: item.selected };
+      if (typeof item.custom === "string" && item.custom !== "") answer.custom = item.custom;
+      answers.push(answer);
+    }
+    return used.size === ids.size ? answers : null;
+  }
+  function questionFeed(ui) {
+    if (ui == null) return null;
+    try {
+      const source = ui.pendingInteractions;
+      if (typeof source?.getSnapshot === "function" && typeof source.subscribe === "function") return source;
+    } catch {
+    }
+    try {
+      const source = ui.sessionStatus;
+      if (typeof source?.getSnapshot === "function" && typeof source.subscribe === "function") return source;
+    } catch {
+    }
+    return null;
+  }
+  function questionEntry(entry) {
+    if (entry == null || typeof entry !== "object") return null;
+    try {
+      if (typeof entry.answer === "function") return entry;
+    } catch {
+      return null;
+    }
+    try {
+      return entry.pendingInteraction ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function questionInteraction(interaction, sessionId) {
+    if (!questionRecord(interaction) || sessionId === null || interaction.sessionId !== sessionId) return null;
+    if (interaction.kind !== "question" && interaction.kind !== "plan-review") return null;
+    if (typeof interaction.answer !== "function" || typeof interaction.subscribe !== "function") return null;
+    if (!Array.isArray(interaction.questions) || interaction.questions.length === 0) return null;
+    const snap = typeof interaction.snapshot === "function" ? interaction.snapshot() : null;
+    if (snap?.closed === true) return null;
+    return interaction;
+  }
+  function readQuestionInteraction(sessionId, ctx) {
+    let ui = null;
+    try {
+      ui = ctx === null || ctx === void 0 ? null : ctx.get("uiSession");
+    } catch {
+      ui = null;
+    }
+    const source = questionFeed(ui);
+    if (source === null) return null;
+    let map = null;
+    try {
+      map = source.getSnapshot();
+    } catch {
+      return null;
+    }
+    const entry = typeof map?.get === "function" ? map.get(sessionId) : null;
+    return questionInteraction(questionEntry(entry), sessionId);
+  }
+  function approvalInteraction(interaction, sessionId) {
+    if (!questionRecord(interaction) || sessionId === null || interaction.sessionId !== sessionId) return null;
+    if (interaction.kind !== "approval") return null;
+    if (typeof interaction.answer !== "function") return null;
+    if (interaction.answerable === false) return null;
+    if (typeof interaction.toolName !== "string" || interaction.toolName === "") return null;
+    return interaction;
+  }
+  function approvalRowFor(rows, approval) {
+    if (!Array.isArray(rows) || approval == null) return null;
+    if (typeof approval.callId !== "string" || approval.callId === "") return null;
+    return rows.find((row) => row?.role === "tool" && typeof row.callId === "string" && row.callId !== "" && row.callId === approval.callId) ?? null;
+  }
+  function shouldOfferStopAssistant(cancelled, assistantRunning) {
+    return cancelled === true && assistantRunning === true;
+  }
+  function confirmedInterrupt(before, after) {
+    return before?.status === "running" && before.cancel === "busy" && !!before.promptId && after?.status === "interrupted" && before.promptId === after.promptId;
+  }
+  function questionRowFor(rows, live) {
+    if (!Array.isArray(rows) || live == null || !Array.isArray(live.questions)) return null;
+    if (typeof live.callId === "string" && live.callId !== "") {
+      return rows.find((row) => row?.callId === live.callId && Array.isArray(row.questions)) ?? null;
+    }
+    const same = (left, right) => left?.id === right?.id && left?.question === right?.question;
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      const row = rows[index];
+      if (!Array.isArray(row?.questions) || row.questions.length !== live.questions.length) continue;
+      if (row.questionState === "settled" || row.questionState === "error") continue;
+      if (row.questions.every((item, itemIndex) => same(item, live.questions[itemIndex]))) return row;
+    }
+    return null;
+  }
+  function questionCardFor(sessionId, callId, ctx) {
+    const read = () => {
+      const card = readQuestionInteraction(sessionId, ctx);
+      if (card === null) return null;
+      if (typeof callId === "string" && typeof card.callId === "string" && card.callId !== "" && card.callId !== callId) return null;
+      return card;
+    };
+    const direct = read();
+    if (direct !== null || typeof callId !== "string" || ctx === null || ctx === void 0) return direct;
+    let panels = null;
+    try {
+      panels = ctx.get("userQuestionPanels");
+    } catch {
+      panels = null;
+    }
+    if (typeof panels?.reveal === "function") panels.reveal(sessionId, callId);
+    return read();
+  }
+
+  // client/assistant/history.js
+  var DOCK_HISTORY_LIMIT = 40;
+  var dockTurnLabels = /* @__PURE__ */ new Map([
+    ["error", "assistantTurnFailed"],
+    ["aborted", "assistantTurnAborted"],
+    ["blocked", "assistantTurnBlocked"],
+    ["interrupted", "assistantTurnInterrupted"],
+    ["max-tokens", "assistantTurnMaxTokens"]
+  ]);
+  function dockText(content) {
+    return Array.isArray(content) ? content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("\n").trim() : "";
+  }
+  function dockImages(content) {
+    if (!Array.isArray(content)) return [];
+    const images = [];
+    for (const block of content) {
+      const attachment = block?.type === "image" ? block.attachment : null;
+      if (attachment === null || typeof attachment !== "object") continue;
+      if (typeof attachment.attachmentId !== "string" || attachment.attachmentId === "") continue;
+      if (typeof attachment.mediaType !== "string" || !attachment.mediaType.startsWith("image/")) continue;
+      images.push(attachment);
+      if (images.length === 4) break;
+    }
+    return images;
+  }
+  function paintClientQuestionResult(row, data) {
+    const message = data.message;
+    const code = data.error?.code ?? message?.error?.code;
+    if (code === "TOOL_OUTCOME_UNKNOWN") {
+      row.questionState = "continued";
+      if (row.status !== "error") row.status = "done";
+      delete row.result;
+      return;
+    }
+    const text = dockText(message?.content);
+    let parsed2 = null;
+    if (text !== "") {
+      try {
+        parsed2 = JSON.parse(text);
+      } catch {
+        parsed2 = null;
+      }
+    }
+    if (questionRecord(parsed2) && parsed2.pending === true) {
+      row.questionState = "continued";
+      if (row.status !== "error") row.status = "done";
+      delete row.result;
+      return;
+    }
+    const errored = data.isError === true || message?.isError === true;
+    if (!errored && Array.isArray(row.questions)) {
+      const answers = questionAnswersMatching(row.questions, parsed2);
+      if (answers !== null) {
+        row.questionState = "settled";
+        row.answers = answers;
+        row.status = "done";
+        delete row.result;
+        return;
+      }
+    }
+    if (errored) row.questionState = "error";
+  }
+  function createDockHistory() {
+    let rows = [];
+    const calls = /* @__PURE__ */ new Map();
+    const observed = /* @__PURE__ */ new Set();
+    let turn = null;
+    let cursor = -1;
+    let truncated = false;
+    let revision;
+    let attempt = null;
+    const remember = (id) => {
+      if (typeof id !== "string") return;
+      observed.add(id);
+      if (observed.size > DOCK_HISTORY_LIMIT) observed.delete(observed.values().next().value);
+    };
+    function append(event) {
+      const { data, seq, time } = event;
+      if (data === null || typeof data !== "object") return;
+      let row;
+      if (event.type === "turn/start" || event.type === "turn/end") {
+        turn = { seq, running: event.type === "turn/start" };
+        const status = typeof data.reason === "string" ? data.reason : data.reason?.kind;
+        if (!turn.running && dockTurnLabels.has(status)) {
+          row = { id: String(seq), role: "turn", status, text: typeof data.reason?.error?.message === "string" ? data.reason.error.message : "" };
+        }
+      } else if (event.type === "agent/inbox/spliced" && Array.isArray(data.inserted)) {
+        for (const item of data.inserted) remember(item?.source?.kind === "user" ? item.source.rpcId : void 0);
+      } else if (event.type === "user/message" || event.type === "assistant/message") {
+        const message = data.message ?? data;
+        const isUser = event.type === "user/message";
+        if (isUser && message.source?.kind === "user-question-reply") {
+          const callId = message.source.callId;
+          if (typeof callId === "string") {
+            const text2 = dockText(message.content);
+            let parsed2 = null;
+            if (text2 !== "") {
+              try {
+                parsed2 = JSON.parse(text2);
+              } catch {
+                parsed2 = null;
+              }
+            }
+            rows = rows.map((item) => {
+              if (item.callId !== callId || !Array.isArray(item.questions)) return item;
+              const answers = questionAnswersMatching(item.questions, parsed2) ?? [];
+              return {
+                ...item,
+                questionState: "settled",
+                answers,
+                status: item.status === "error" ? item.status : "done"
+              };
+            });
+          }
+          return;
+        }
+        if (isUser && message.source?.kind !== "user") return;
+        const rpcId = isUser ? message.source?.rpcId : void 0;
+        remember(rpcId);
+        const text = dockText(message.content);
+        const images = dockImages(message.content);
+        if (text === "" && !images.length) return;
+        row = { id: String(seq), role: isUser ? "user" : "assistant", text };
+        if (images.length) row.images = images;
+        if (typeof rpcId === "string") row.rpcId = rpcId;
+        if (isUser && typeof message.id === "string") row.messageId = message.id;
+        if (!isUser && typeof data.usage?.outputTokens === "number") row.tokens = data.usage.outputTokens;
+      } else if (event.type === "tool/call") {
+        const name = typeof data.name === "string" && data.name.length > 0 ? data.name : "tool";
+        row = { id: String(seq), role: "tool", name, text: name, status: "running" };
+        if (typeof data.callId === "string" && data.callId !== "") row.callId = data.callId;
+        const args = toolDetail(data.arguments);
+        if (args !== "" && !/^\{\s*\}$/u.test(args)) row.args = args;
+        if (name === "ask_user_question") {
+          const questions = parseClientQuestions(data.arguments);
+          if (questions !== null) {
+            row.questions = questions;
+            row.questionState = "open";
+            delete row.args;
+          }
+        }
+        if (typeof data.callId === "string") calls.set(data.callId, row);
+      } else if (event.type === "tool/result") {
+        const callId = data.toolCallId ?? data.message?.toolCallId ?? data.message?.source?.callId;
+        const call = calls.get(callId);
+        if (call === void 0) return;
+        const result = toolDetail(dockText(data.message?.content) || data.error?.message || data.message?.error?.message || "");
+        const images = dockImages(data.message?.content);
+        const status = data.isError === true || data.message?.isError === true ? "error" : "done";
+        const duration = typeof time === "number" && typeof call.at === "number" && time >= call.at ? { durationMs: time - call.at } : {};
+        const finished = {
+          ...call,
+          ...duration,
+          status,
+          ...result === "" ? {} : { result },
+          ...images.length === 0 ? {} : { images }
+        };
+        if (Array.isArray(finished.questions)) paintClientQuestionResult(finished, data);
+        rows = rows.map((item) => item === call ? finished : item);
+        calls.delete(callId);
+      }
+      if (row === void 0) return;
+      if (typeof time === "number") row.at = time;
+      rows.push(row);
+      if (rows.length > DOCK_HISTORY_LIMIT) {
+        const first = rows.shift();
+        truncated = true;
+        for (const [id, call] of calls) if (call === first) calls.delete(id);
+      }
+    }
+    function accept(frame) {
+      if (frame.type === "snapshot") {
+        rows = [];
+        calls.clear();
+        observed.clear();
+        turn = null;
+        cursor = frame.cursor;
+        truncated = frame.hasMore === true;
+        for (const record of frame.records) if (record.type === "event") append(record.event);
+        revision = frame.assistantStream?.revision;
+        const active = frame.assistantStream?.activeAttempt;
+        attempt = active === void 0 ? null : {
+          id: active.attemptId,
+          turn: active.turn,
+          step: active.step,
+          after: active.startedAfterSeq,
+          next: active.nextIndex,
+          text: active.stream.map((member) => {
+            if (member.type === "text-chunks") return member.texts.join("");
+            return member.type === "chunk" && member.chunk?.type === "text-delta" ? member.chunk.text : "";
+          }).join("")
+        };
+      } else if (frame.type === "event") {
+        const event = frame.event;
+        if (event.seq <= cursor) return;
+        if (event.seq !== cursor + 1) throw new Error("Session event sequence skipped");
+        cursor = event.seq;
+        if (attempt !== null && (event.type === "assistant/attempt" || event.type === "assistant/message") && event.seq > attempt.after && event.data?.turn === attempt.turn && event.data?.step === attempt.step && (event.type !== "assistant/message" || typeof event.surfaceOp !== "object")) {
+          attempt.settlement = { seq: event.seq, type: event.type };
+          attempt.text = "";
+        }
+        append(event);
+      } else if (frame.type === "assistant-stream") {
+        const live = frame.frame;
+        if (live.revision !== (revision ?? 0) + 1) throw new Error("Assistant stream revision skipped");
+        revision = live.revision;
+        if (live.type === "start") {
+          if (attempt !== null) throw new Error("Assistant stream attempt did not end");
+          attempt = { id: live.attemptId, turn: live.turn, step: live.step, after: live.startedAfterSeq, next: 0, text: "" };
+        } else if (attempt !== null && attempt.id === live.attemptId) {
+          if (live.index !== attempt.next) throw new Error("Assistant stream chunk skipped");
+          if (live.type === "chunk") {
+            attempt.next += 1;
+            if (live.chunk?.type === "text-delta") attempt.text += live.chunk.text;
+          } else if (live.type === "end") {
+            if (live.outcome.kind === "committed" && (live.outcome.seq !== attempt.settlement?.seq || live.outcome.eventType !== attempt.settlement?.type)) {
+              throw new Error("Assistant stream settlement missing");
+            }
+            attempt = null;
+          }
+        }
+      }
+    }
+    return {
+      accept,
+      read: () => ({ cursor, turn, rows: [...rows], truncated, live: attempt?.text.trim() ?? "", observed: new Set(observed) })
+    };
+  }
+  function dockRowsFromRecords(records) {
+    const history = createDockHistory();
+    history.accept({ type: "snapshot", cursor: -1, records: Array.isArray(records) ? records : [] });
+    return history.read().rows;
+  }
+  function dockView(history, state, reconnecting) {
+    const { turn, rows, truncated, live, observed } = history;
+    const admitted = new Set(rows.filter((row) => row.role === "user").flatMap((row) => [row.rpcId, row.messageId].filter(Boolean)));
+    const queue = [];
+    for (const item of state?.queue ?? []) {
+      if (!["queued", "steering"].includes(item.placement) || admitted.has(item.rpcId) || admitted.has(item.id)) continue;
+      const text = dockText(item.content);
+      if (text !== "") queue.push({ id: "queue-" + item.id, role: "user", text, status: "queued", rpcId: item.rpcId });
+    }
+    const running = turn !== null && (state === null || turn.seq > state.cursor) ? turn.running : state?.running === true;
+    return { rows, queue, running, reconnecting, truncated, live, observed };
+  }
+  function watchDesk(sessionId, { lookup, load, publish, adopt, identify, retryMs = 2e3 }, signal) {
+    let history = createDockHistory().read();
+    let remoteState = null;
+    let httpState = null;
+    let remoteStamp = 0;
+    let httpStamp = 0;
+    let stateStamp = 0;
+    let native = false;
+    let openedNative = false;
+    let replaced = false;
+    let polling = false;
+    let identifying = false;
+    const alive = () => !signal.aborted && !replaced;
+    const preferredState = () => {
+      if (remoteState === null) return httpState;
+      if (httpState === null || native) return remoteState;
+      const remoteCursor = typeof remoteState.cursor === "number" ? remoteState.cursor : -1;
+      const httpCursor = typeof httpState.cursor === "number" ? httpState.cursor : -1;
+      if (httpCursor !== remoteCursor) return httpCursor > remoteCursor ? httpState : remoteState;
+      return httpStamp >= remoteStamp ? httpState : remoteState;
+    };
+    const show = () => {
+      if (alive()) publish(dockView(history, preferredState(), openedNative && !native));
+    };
+    const rememberRemote = (state) => {
+      remoteState = state;
+      remoteStamp = ++stateStamp;
+    };
+    const rememberHttp = (state) => {
+      httpState = state;
+      httpStamp = ++stateStamp;
+    };
+    const pause = () => new Promise((resolve) => {
+      if (signal.aborted) {
+        resolve(void 0);
+        return;
+      }
+      const finish = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", finish);
+        resolve(void 0);
+      };
+      const timer = setTimeout(finish, retryMs);
+      signal.addEventListener("abort", finish, { once: true });
+    });
+    const poll = async () => {
+      if (!alive() || native || polling) return;
+      polling = true;
+      try {
+        const body = await load(signal);
+        if (!alive() || native || body?.ok !== true) return;
+        if (typeof body.sessionId === "string" && body.sessionId !== sessionId) {
+          if (adopt(body.sessionId) === false) return;
+          replaced = true;
+          return;
+        }
+        if (!Array.isArray(body.rows)) return;
+        const cursor = typeof body.cursor === "number" ? body.cursor : history.cursor;
+        if (cursor < history.cursor) return;
+        history = {
+          cursor,
+          rows: body.rows,
+          truncated: body.truncated === true,
+          turn: body.turn ?? null,
+          live: "",
+          observed: new Set(body.rows.map((row) => row.rpcId).filter((id) => typeof id === "string"))
+        };
+        rememberHttp(body.state ?? null);
+        show();
+      } catch {
+      } finally {
+        polling = false;
+      }
+    };
+    const checkIdentity = async () => {
+      if (!alive() || !native || identifying || typeof identify !== "function") return;
+      identifying = true;
+      try {
+        const found = await identify(signal);
+        if (!alive() || !native) return;
+        if (typeof found === "string" && found.length > 0 && found !== sessionId) {
+          if (adopt(found) === false) return;
+          replaced = true;
+        }
+      } catch {
+      } finally {
+        identifying = false;
+      }
+    };
+    const watchIdentity = async () => {
+      if (typeof identify !== "function") return;
+      while (alive()) {
+        if (native) await checkIdentity();
+        if (alive()) await pause();
+      }
+    };
+    const follow = async () => {
+      let assistantStream = true;
+      while (alive()) {
+        const remote = lookup();
+        if (typeof remote?.follow === "function") {
+          const journal = createDockHistory();
+          try {
+            const request = { address: { kind: "session", sessionId }, maxMessages: DOCK_HISTORY_LIMIT };
+            const frames = remote.follow(assistantStream ? { ...request, assistantStream: true } : request, signal);
+            for await (const frame of frames) {
+              if (!alive()) return;
+              if (!native && frame.type !== "snapshot") throw new Error("Session follow did not open with a snapshot");
+              journal.accept(frame);
+              native = true;
+              openedNative = true;
+              httpState = null;
+              history = journal.read();
+              show();
+            }
+          } catch (error) {
+            const code = (
+              /** @type {{ code?: string } | null} */
+              error?.code
+            );
+            if (assistantStream && !native && (code === "gateway/input-invalid" || code === "gateway/arguments-invalid")) {
+              assistantStream = false;
+              continue;
+            }
+          }
+          native = false;
+          history = { ...history, live: "" };
+          show();
+        }
+        await poll();
+        if (alive()) await pause();
+      }
+    };
+    const observeState = async () => {
+      let useStream = true;
+      while (alive()) {
+        const remote = lookup();
+        try {
+          if (useStream && typeof remote?.observeState === "function") {
+            for await (const state of remote.observeState({ sessionId }, signal)) {
+              if (!alive()) return;
+              rememberRemote(state);
+              show();
+            }
+          } else if (typeof remote?.state === "function") {
+            const result = await remote.state({ sessionId }, signal);
+            if (!alive()) return;
+            rememberRemote(result?.ok === true ? result.value : null);
+            show();
+          }
+        } catch (error) {
+          const code = (
+            /** @type {{ code?: string } | null} */
+            error?.code
+          );
+          if (code === "gateway/method-unavailable" || code === "gateway/lookup-not-found" || code === "gateway/invocation-unavailable") useStream = false;
+          remoteState = null;
+          show();
+        }
+        if (alive()) await pause();
+      }
+    };
+    void follow();
+    void observeState();
+    void watchIdentity();
+    return { refresh: poll };
+  }
+
   // client/styles/layout.js
   var layoutStyles = (DOCK_DEFAULT_WIDTH) => `
 .dsh-comfyui-desk {
@@ -2138,20 +4552,33 @@
   // client/styles/resources.js
   var resourcesStyles = `
 .dsh-comfyui-page {
-  display: flex; flex-direction: column; gap: 18px; overflow: auto; overscroll-behavior: contain;
-  padding: clamp(18px, 3.2cqw, 32px);
+  display: flex; flex-direction: column; align-items: stretch; gap: 18px;
+  overflow: auto; overscroll-behavior: contain;
+  padding: clamp(22px, 3.2cqw, 32px) clamp(20px, 3.2cqw, 36px);
   background: var(--chrome, var(--surface)); color: var(--ink); font-size: var(--body); line-height: var(--leading);
   overflow-wrap: anywhere; container-type: inline-size;
 }
+.dsh-comfyui-contents { display: contents; }
 .dsh-comfyui-page-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-bottom: 2px; }
 .dsh-comfyui-page-head h2 { margin: 0; font-size: var(--title); font-weight: var(--semibold); line-height: 28px; letter-spacing: -.022em; }
-.dsh-comfyui-page-head p { margin: 5px 0 0; color: var(--ink2); font-size: var(--small); line-height: 18px; max-width: 72ch; }
-.dsh-comfyui-settings-sheet { align-items: center; }
-.dsh-comfyui-settings-sheet > * { width: min(100%, 800px); margin-inline: 0; box-sizing: border-box; }
+.dsh-comfyui-page-head p { margin: 5px 0 0; color: var(--ink2); font-size: var(--small); line-height: 18px; max-width: 68ch; }
 .dsh-comfyui-server-card {
   display: grid; gap: 14px; padding: 20px 22px; grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--card-stroke); border-radius: var(--r-lg);
   background: var(--elev); box-shadow: var(--card-shadow);
+}
+.dsh-comfyui-page-empty {
+  display: grid; justify-items: center; text-align: center;
+  gap: 8px; padding: 32px 20px;
+}
+.dsh-comfyui-page-empty .dsh-comfyui-empty-title, .dsh-comfyui-run-empty .dsh-comfyui-empty-title {
+  margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); line-height: 22px;
+}
+.dsh-comfyui-page-empty p { margin: 0; max-width: 42ch; line-height: 19px; }
+.dsh-comfyui-empty-icon {
+  display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 2px;
+  border-radius: 12px; color: var(--focus);
+  background: color-mix(in srgb, var(--focus) 9%, transparent);
 }
 .dsh-comfyui-server-card strong { font-size: var(--section); font-weight: 600; letter-spacing: -.01em; }
 .dsh-comfyui-server-card .dsh-comfyui-input { height: var(--control); font-size: var(--body); }
@@ -2165,9 +4592,19 @@
 }
 .dsh-comfyui-server-card .dsh-comfyui-library-row > .dsh-comfyui-field { flex: 1 1 200px; min-width: 0; }
 .dsh-comfyui-server-card .dsh-comfyui-path-row { align-items: end; }
+@container (min-width: 721px) {
+  .dsh-comfyui-settings-sheet .dsh-comfyui-server-card > details .dsh-comfyui-field {
+    display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 16px;
+    margin-top: 10px;
+  }
+  .dsh-comfyui-settings-sheet .dsh-comfyui-path-row {
+    display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; align-items: center; gap: 16px;
+  }
+  .dsh-comfyui-settings-sheet .dsh-comfyui-path-row .dsh-comfyui-field { display: contents; }
+}
 .dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; }
 .dsh-comfyui-server-mode { color: var(--ink2); margin-inline-start: auto; font-size: var(--small); }
-.dsh-comfyui-server-card details { border-top: 1px solid var(--divider); padding-top: 14px; }
+.dsh-comfyui-server-card > details { border-top: 1px solid var(--divider); padding-top: 14px; }
 .dsh-comfyui-server-card summary { cursor: pointer; font-weight: 500; color: var(--ink2); }
 .dsh-comfyui-server-card summary:hover { color: var(--ink); }
 .dsh-comfyui-server-card details > :not(summary) { margin-top: 12px; }
@@ -2210,7 +4647,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-library-result details { margin-top: 8px; }
 .dsh-comfyui-library-result summary { cursor: pointer; }
 .dsh-comfyui-library-item {
-  display: flex; align-items: center; gap: 12px; border: 1px solid var(--card-stroke); border-radius: var(--r-md);
+  display: flex; align-items: center; gap: 12px; border: 1px solid var(--card-stroke); border-radius: var(--r-lg);
   min-width: 0; padding: 13px 14px; font-size: var(--body); line-height: var(--leading);
   background: var(--elev); box-shadow: var(--card-shadow);
   transition: border-color var(--ease), box-shadow var(--ease), transform var(--ease), background-color var(--ease);
@@ -2229,6 +4666,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-library-list[data-kind="models"] { gap: 0; min-height: 0; overflow: hidden; }
 .dsh-comfyui-library-list[data-kind="models"]:has(> article) {
   padding: 5px; border: 1px solid var(--card-stroke); border-radius: var(--r-lg);
+  box-sizing: border-box;
   background: var(--elev); box-shadow: var(--card-shadow);
 }
 .dsh-comfyui-library-list[data-kind="models"] article { border-width: 0 0 1px; border-color: var(--divider); border-radius: 0; }
@@ -2246,7 +4684,8 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-library-list[data-kind="search"] img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
 .dsh-comfyui-library-list[data-kind="search"] .dsh-comfyui-library-row { min-height: var(--control); margin-top: auto; padding-top: 10px; justify-content: space-between; }
 .dsh-comfyui-library-result .dsh-comfyui-button { margin-top: 8px; }
-.dsh-comfyui-library-result { padding: 20px; border-radius: 10px; background: var(--hover); }
+.dsh-comfyui-library-result { padding: 16px 18px; border-radius: var(--r-md); background: var(--hover); }
+.dsh-comfyui-library-result[data-status="clear"] p { color: var(--ink2); }
 .dsh-comfyui-library-result[data-status="clear"] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, var(--surface)); }
 .dsh-comfyui-library-result[data-status="missing"] { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--surface)); }
 .dsh-comfyui-library-result p { margin: 6px 0 0; }
@@ -2267,38 +4706,13 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   .dsh-comfyui-page-head h2 { font-size: 20px; line-height: 26px; }
   .dsh-comfyui-library-row > :is(input[type="search"], .dsh-comfyui-filter) { flex-basis: 100%; }
 }
-.dsh-comfyui-run-result {
-  align-self: flex-start;
-  padding: 3px 8px; border-radius: 6px;
-  background: var(--hover); font-size: 12px; font-weight: 600;
-}
-.dsh-comfyui-run-result:is([data-status="success"], [data-status="completed"]) {
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 13%, var(--surface));
-}
-.dsh-comfyui-run-result[data-status="error"] { color: var(--dsw-alias-state-error-primary); }
 .dsh-comfyui-run-id {
   font-size: 11px; color: var(--ink2);
   overflow-wrap: anywhere; user-select: all;
 }
 .dsh-comfyui-run-images {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 10px; margin: 0; padding: 0; list-style: none;
+  margin: 0; padding: 0; list-style: none;
 }
-.dsh-comfyui-run-images li { min-width: 0; }
-.dsh-comfyui-run-image {
-  display: flex; flex-direction: column; gap: 6px; min-width: 0;
-  padding: 8px;
-  border: 1px solid var(--line); border-radius: var(--r-md);
-  background: var(--dsw-alias-bg-base);
-  color: var(--ink); text-decoration: none; font-size: 12px;
-}
-.dsh-comfyui-run-image:hover { border-color: var(--dsw-alias-brand-primary); }
-.dsh-comfyui-run-image:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-.dsh-comfyui-run-image img {
-  width: 100%; height: 210px; object-fit: contain;
-  border-radius: 6px; background: var(--card);
-}
-.dsh-comfyui-run-images li:only-child img { height: clamp(200px, 50vh, 540px); }
 .dsh-comfyui-run-file {
   display: flex; align-items: baseline; justify-content: space-between;
   gap: 8px; min-width: 0;
@@ -2306,13 +4720,62 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-run-file > span:first-child {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.dsh-comfyui-run-image .dsh-comfyui-sheet-hint {
-  flex: none; color: var(--ink); white-space: nowrap;
-  text-decoration: underline; text-underline-offset: 2px;
+.dsh-comfyui-media-card-actions { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+.dsh-comfyui-media-card-actions > :is(button, .dsh-comfyui-button) { margin: 0; }
+/* Outrank the shared button base so the primary action fills the row and the
+   trash stays on the trailing edge even when it is the only action. */
+.dsh-comfyui-desk .dsh-comfyui-media-card-actions > :is(button, .dsh-comfyui-button):not(.dsh-comfyui-media-delete) {
+  flex: 1 1 auto; min-width: 0; justify-content: center;
 }
-.dsh-comfyui-run-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.dsh-comfyui-run-list select { flex: 0 1 auto; max-width: 100%; }
-.dsh-comfyui-run-empty { display: grid; justify-items: start; gap: 12px; }
+.dsh-comfyui-run-empty {
+  display: grid; justify-items: center; text-align: center;
+  gap: 12px; padding: 32px 20px;
+}
+.dsh-comfyui-run-empty p { margin: 0; }
+.dsh-comfyui-run-sheet > .dsh-comfyui-run-list { margin-bottom: -6px; }
+.dsh-comfyui-page .dsh-comfyui-run-list > .dsh-comfyui-filter {
+  flex: 1 1 220px; min-width: min(180px, 100%); margin-inline-start: 0;
+}
+.dsh-comfyui-run-list > select {
+  flex: 0 1 auto; min-width: 0; max-width: 100%; margin-inline-start: auto;
+}
+.dsh-comfyui-run-list > select + .dsh-comfyui-button { margin-inline-start: 0; }
+.dsh-comfyui-run-info {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0;
+}
+.dsh-comfyui-run-result {
+  display: inline-flex; align-items: center; gap: 7px; min-width: 0;
+  font-size: var(--small); font-weight: 500; line-height: 20px; color: var(--ink);
+}
+.dsh-comfyui-run-result::before {
+  content: ''; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--dsw-alias-state-idle-primary, var(--ink2));
+}
+.dsh-comfyui-run-result:is([data-status="success"], [data-status="completed"])::before { background: var(--success); }
+.dsh-comfyui-run-result:is([data-status="queued"], [data-status="running"])::before { background: var(--focus); }
+.dsh-comfyui-run-result:is([data-status="interrupted"], [data-status="cancelled"], [data-status="lost"])::before { background: var(--warn); }
+.dsh-comfyui-run-result[data-status="error"] { color: var(--error); }
+.dsh-comfyui-run-result[data-status="error"]::before { background: var(--error); }
+.dsh-comfyui-run-info > .dsh-comfyui-sheet-hint { min-width: 0; }
+.dsh-comfyui-run-info > .dsh-comfyui-media-details {
+  margin-inline-start: auto; max-width: 100%; font-size: var(--small);
+}
+.dsh-comfyui-media-details summary { cursor: pointer; color: var(--ink2); }
+.dsh-comfyui-media-details summary:hover { color: var(--ink); }
+.dsh-comfyui-run-info .dsh-comfyui-media-details[open] {
+  flex: 0 1 220px; padding-top: 6px; border-top: 1px solid var(--divider);
+}
+.dsh-comfyui-run-info .dsh-comfyui-media-details > :not(summary),
+.dsh-comfyui-page-empty .dsh-comfyui-media-details > :not(summary) {
+  display: block; margin-top: 4px;
+}
+.dsh-comfyui-run-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.dsh-comfyui-run-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+@container (max-width: 560px) {
+  .dsh-comfyui-page .dsh-comfyui-run-list > .dsh-comfyui-filter { flex: 1 1 100%; min-width: 0; }
+  .dsh-comfyui-run-list > select { flex: 1 1 auto; width: auto; }
+  .dsh-comfyui-run-list > select + .dsh-comfyui-button { flex: 0 0 auto; }
+}
 .dsh-comfyui-field { display: flex; flex-direction: column; gap: 6px; }
 .dsh-comfyui-field > span { color: var(--ink); font-size: 12px; line-height: 16px; font-weight: 500; }
 .dsh-comfyui-input {
@@ -2984,7 +5447,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 .dsh-comfyui-desk .dsh-comfyui-filter input[type=search] { padding-inline: 32px; }
 .dsh-comfyui-filter button { top: 50%; translate: 0 -50%; inset-inline-end: 2px; }
 .dsh-comfyui-page .dsh-comfyui-sheet-hint { font-size: var(--small); line-height: 18px; }
-.dsh-comfyui-settings-sheet { gap: 14px; }
+.dsh-comfyui-settings-sheet { gap: 16px; }
 .dsh-comfyui-server-card strong { font-size: var(--section); }
 .dsh-comfyui-server-card summary { padding: 4px 0; }
 .dsh-comfyui-server-card .dsh-comfyui-sheet-foot { padding-block: 2px 0; background: transparent; }
@@ -3157,7 +5620,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 }
 .dsh-comfyui-gallery[data-kind="inputs"] article.dsh-comfyui-media-card,
 .dsh-comfyui-gallery li.dsh-comfyui-media-card {
-  min-width: 0; display: grid; gap: 8px; padding: 6px 6px 8px; border-radius: var(--r-md);
+  min-width: 0; display: grid; gap: 8px; padding: 8px; border-radius: var(--r-lg); box-sizing: border-box;
   border: 1px solid var(--card-stroke); background: var(--elev); box-shadow: var(--card-shadow);
   transition: box-shadow var(--ease), border-color var(--ease), transform var(--ease);
 }
@@ -3239,6 +5702,19 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
   width: 30px; min-height: 30px; height: 30px; padding: 0; color: var(--ink2); box-shadow: none;
 }
 .dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button:hover:not(:disabled) { color: var(--ink); }
+/* The card trash is the one red control in the action row: red ink on a
+   transparent frame, a red wash on hover, and pinned to the trailing edge. */
+.dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button.dsh-comfyui-media-delete {
+  --btn-bg: transparent; --btn-fg: var(--error);
+  --btn-bd: transparent; --btn-bd-hover: transparent;
+  --btn-bg-hover: color-mix(in srgb, var(--error) 10%, transparent);
+  --btn-bg-active: color-mix(in srgb, var(--error) 16%, transparent);
+  flex: 0 0 32px; width: 32px; min-height: var(--control); height: auto;
+  margin-inline-start: auto; color: var(--error); box-shadow: none;
+}
+.dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button.dsh-comfyui-media-delete:hover:not(:disabled) {
+  color: var(--error);
+}
 .dsh-comfyui-models .dsh-comfyui-model-copy { opacity: 0; transition: opacity var(--ease); }
 .dsh-comfyui-model-row:is(:hover, :focus-within) .dsh-comfyui-model-copy,
 .dsh-comfyui-model-copy:focus-visible { opacity: 1; }
@@ -3265,7 +5741,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
   .dsh-comfyui-flow-sort select { min-width: 0; max-width: min(100%, 22em); text-overflow: ellipsis; }
   .dsh-comfyui-flow-note { flex-basis: 100%; }
   .dsh-comfyui-flow-list .dsh-comfyui-library-item {
-    position: relative; border-radius: var(--r-md); background: var(--elev);
+    position: relative; border-radius: var(--r-lg); background: var(--elev);
   }
   .dsh-comfyui-flow-list .dsh-comfyui-library-item:is(:hover, :focus-within) {
     border-color: color-mix(in srgb, var(--ink) 18%, transparent); background: var(--elev);
@@ -3273,7 +5749,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
   /* One keyboard target per preview. Keep the source link above its hit area. */
   .dsh-comfyui-flow-list article .dsh-comfyui-button { position: static; }
   .dsh-comfyui-flow-list article .dsh-comfyui-button::after {
-    content: ''; position: absolute; inset: 0; border-radius: var(--radius); cursor: pointer;
+    content: ''; position: absolute; inset: 0; border-radius: inherit; cursor: pointer;
   }
   .dsh-comfyui-flow-list article .dsh-comfyui-button:disabled::after { cursor: progress; }
   .dsh-comfyui-flow-list article a { position: relative; z-index: 1; min-height: 30px; }
@@ -3338,29 +5814,35 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
   .dsh-comfyui-flow-list[data-kind=search] > button { justify-self: center; min-width: 140px; }
   .dsh-comfyui-flow-empty {
     grid-column: 1 / -1; display: grid; justify-items: center; text-align: center;
-    gap: 12px; color: var(--ink2); padding: clamp(24px, 7cqw, 80px) 16px;
+    gap: 10px; color: var(--ink2); padding: 36px 20px;
   }
   .dsh-comfyui-flow-empty svg { color: var(--ink3); }
   .dsh-comfyui-flow-source { color: var(--ink2); display: inline-flex; gap: 5px; align-items: center; }
-  .dsh-comfyui-flow-review summary { cursor: pointer; font-weight: 500; }
-  .dsh-comfyui-flow-review .dsh-comfyui-library-result { padding: 16px; border-radius: var(--radius); }
-  .dsh-comfyui-flow-review .dsh-comfyui-library-result > div { margin-block-start: 8px; }
+  .dsh-comfyui-flow-review-card summary, .dsh-comfyui-flow-actions-card summary { cursor: pointer; font-weight: 500; }
+  .dsh-comfyui-flow-review-card .dsh-comfyui-library-result { padding: 16px 18px; border-radius: var(--r-md); }
+  .dsh-comfyui-flow-review-card .dsh-comfyui-library-result > div { margin-block-start: 8px; }
+  .dsh-comfyui-flow-review-card .dsh-comfyui-card-fold, .dsh-comfyui-flow-actions-card > details {
+    border-top: 1px solid var(--divider); padding-top: 14px;
+  }
   .dsh-comfyui-flow-types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .dsh-comfyui-flow-types span { padding: 3px 8px; color: var(--ink2); background: var(--hover); border-radius: 5px; font-size: var(--small); }
-  .dsh-comfyui-flow-actions { gap: 8px; border-top: 1px solid var(--line); padding-top: 16px; }
-  .dsh-comfyui-flow-actions form.dsh-comfyui-library-row { border: 0; padding: 0; }
-  .dsh-comfyui-flow-actions summary { color: var(--ink2); cursor: pointer; }
-  .dsh-comfyui-flow-actions details form { margin-block: 12px 6px; }
-  .dsh-comfyui-flow-actions > div { justify-content: flex-end; margin-top: 8px; }
-  .dsh-comfyui-flow-actions > div > span { flex: 1 1 200px; }
+  .dsh-comfyui-flow-actions-card { gap: 12px; }
+  .dsh-comfyui-flow-actions-card form.dsh-comfyui-library-row { border: 0; padding: 0; }
+  .dsh-comfyui-flow-actions-card summary { color: var(--ink); }
+  .dsh-comfyui-flow-actions-card details form { margin-block: 12px 6px; }
+  .dsh-comfyui-flow-actions-card > div { justify-content: flex-end; margin-top: 0; gap: 10px; }
+  .dsh-comfyui-flow-actions-card > div > span { flex: 1 1 200px; }
+  .dsh-comfyui-flow-actions-card > div:last-child { justify-content: flex-start; }
+  .dsh-comfyui-flow-actions-card > div:last-child .dsh-comfyui-button { margin-inline-start: auto; }
   @container (max-width: 620px) {
     .dsh-comfyui-flow-tools > .dsh-comfyui-library-row:first-child > :first-child { flex-basis: 100%; }
-    .dsh-comfyui-flow-sort > [role=status], .dsh-comfyui-flow-actions > div > span { flex-basis: 100%; }
+    .dsh-comfyui-flow-sort > [role=status], .dsh-comfyui-flow-actions-card > div > span { flex-basis: 100%; }
     .dsh-comfyui-flow-sort select { flex: 1 1 0; }
     .dsh-comfyui-flow-tools .dsh-comfyui-library-row:first-child > button { flex: 1 1 auto; justify-content: center; }
   }
   @container (max-width: 480px) {
-    .dsh-comfyui-flow-actions form.dsh-comfyui-library-row > input { flex-basis: 100%; }
+    .dsh-comfyui-flow-actions-card form.dsh-comfyui-library-row > input { flex-basis: 100%; }
+    .dsh-comfyui-flow-actions-card > div:last-child .dsh-comfyui-button { flex: 1 1 auto; }
     .dsh-comfyui-flow-list[data-kind=search] article > div { padding: 9px; }
     .dsh-comfyui-flow-list[data-kind=local] article { gap: 8px; padding: 9px; }
     .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-art { width: 30px; height: 30px; }
@@ -3444,6 +5926,9 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
       const React = load("react");
       const h = React.createElement;
       const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React;
+      const { icon, PanelIcon } = createIcons({ h });
+      const { commandSections, slashMenu, commandGlyph, commandOutcome } = createCommands({ h });
+      const { parseInline, parseMarkdown, renderInline, renderMarkdown, copyText, CopyRow } = createMarkdown({ h, useState });
       const NS = "dshComfyUI";
       const PANEL_KEY = "comfyui";
       const PANEL_URL = "/comfyui/";
@@ -3468,852 +5953,6 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
       const CANVAS_MIN_WIDTH = 320;
       const DESK_SPLIT_MIN_WIDTH = 900;
       const DOCK_KEY_STEP = 16;
-      const en = {
-        askLibrary: "Ask Assistant",
-        draftCheck: "Help me check these workflow dependencies against my installed models. Suggest alternatives before making changes.",
-        draftModel: "Use this installed model in the current workflow",
-        sourceOnly: "Open the source for other formats",
-        tooLarge: "Over 12 MB",
-        canvas: "Canvas",
-        discoverNav: "Discover",
-        myFlows: "My workflows",
-        findFlows: "Discover workflows",
-        checkTitle: "Workflow preview",
-        flowNameAsc: "Name A\u2013Z",
-        flowNameDesc: "Name Z\u2013A",
-        flowPath: "Folder",
-        flowFolders: "All folders",
-        flowLoaded: "Loaded",
-        flowAll: "All formats",
-        flowReady: "Previewable",
-        flowFilter: "Filter loaded workflows",
-        flowResults: "Results for \u201C{{query}}\u201D",
-        flowReset: "Reset filters",
-        flowRefresh: "Refresh workflows",
-        flowNoResults: "No workflows found. Try fewer keywords or a different model name.",
-        flowNoneLoaded: "No loaded workflows match this filter.",
-        flowAccess: "Civitai requires access. Sign in on Civitai to download the file, then import it here.",
-        flowOffline: "Could not reach Civitai. Retry or import a local file.",
-        flowSlow: "Civitai is limiting requests. Please try again later.",
-        flowSaveHint: "Choose a new name. Existing files are never overwritten.",
-        flowDraft: "Open as draft",
-        flowCopyHint: "Open a copy to edit in a separate tab without changing the saved file.",
-        flowNodeTypes: "Node types",
-        inputTitle: "Input images",
-        outputTitle: "Run outputs",
-        modelTitle: "Installed models",
-        serverTitle: "Server settings",
-        directories: "Startup settings",
-        serverControls: "Connection",
-        graphDetails: "Workflow details",
-        diagnostics: "Diagnostics",
-        storagePaths: "Asset folders",
-        serverLogPath: "Log file",
-        processor: "Processing",
-        serverRequired: "Enter a ComfyUI directory to save.",
-        serverPanel: "Panel managed",
-        serverAttached: "Adopted local process",
-        serverProfile: "Managed by profile",
-        serverRemote: "Connection only",
-        serverRemoteHint: "Manage this server where it runs. Local process controls are unavailable for this address.",
-        serverProfileHint: "The DSH profile controls startup. Edit supervise in the profile to change the command or startup options.",
-        serverAdvanced: "Input, output and CPU options",
-        serverPathHelp: "Use absolute paths on the DSH host. Leave input and output blank for the defaults.",
-        serverCheck: "Check directory",
-        serverChecked: "Found main.py. Python command",
-        serverRefresh: "Refresh status",
-        serverSaveStart: "Save and start",
-        serverRestart: "Restart",
-        serverUndo: "Discard changes",
-        serverDirty: "Unsaved changes",
-        serverPending: "Saved changes take effect on the next start.",
-        serverNext: "Unsaved changes. Save first, then restart ComfyUI to apply them.",
-        serverNextExternal: "These settings apply to the next panel launch. The external process keeps its own settings.",
-        serverApply: "Restart to apply",
-        serverMemory: "Settings are in memory only. They may be lost when DSH restarts.",
-        serverTimeoutLive: "Startup timed out, but the process is still running. Wait or stop it before trying again.",
-        serverConfirmStop: "Stop ComfyUI? This interrupts active jobs for all connected users.",
-        serverConfirmRestart: "Restart ComfyUI with the saved settings? This interrupts active jobs and reloads the canvas. Save your work first.",
-        serverReading: "Checking the connection\u2026",
-        serverReadError: "Could not read server status. Retrying\u2026",
-        serverRefreshed: "Status refreshed",
-        serverCheckFailed: "Could not verify the startup settings",
-        canvasHint: "Checks nodes, supported model loaders and input images. Other requirements can still affect a run.",
-        local: "Workflows",
-        discover: "Civitai",
-        inputs: "Inputs",
-        outputs: "Outputs",
-        models: "Models",
-        discoverIntro: "Explore public workflows from Civitai. Read the author\u2019s notes and check dependencies before opening a workflow.",
-        authorNotes: "Author\u2019s description",
-        findLocal: "Filter workflows",
-        findOnline: "Search Civitai workflows",
-        search: "Search",
-        filterFiles: "Filter filenames",
-        selectFile: "Import JSON / ZIP",
-        uploadInput: "Upload image",
-        checkCanvas: "Check current canvas",
-        fileLimit: "Choose a workflow up to 12 MB or an input image up to 20 MB.",
-        workflowChanged: "The file changed after preview. Review the updated workflow before opening it.",
-        imageFormat: "Choose a PNG, JPEG or WebP image.",
-        mediaPreview: "Preview",
-        mediaClose: "Close preview",
-        mediaFailed: "Preview unavailable",
-        mediaVideo: "Video",
-        mediaFile: "File",
-        mediaUploading: "Uploading image\u2026",
-        mediaDetails: "Run details",
-        mediaSource: "Run",
-        mediaInstalled: "Installed",
-        mediaActual: "Actual size",
-        mediaFit: "Fit to window",
-        emptyModels: "No models installed in this category.",
-        emptyModelsPath: "Expected under models/{{folder}} on the connected ComfyUI.",
-        emptyLocal: "No files in workflows/ yet. Save the current canvas or import a workflow.",
-        saveCanvas: "Save current canvas",
-        clearFilter: "Clear filter",
-        uploaded: "Uploaded",
-        uploadKept: "Existing image kept",
-        uploadCopy: "Saved as a copy",
-        showInput: "Show upload",
-        localFolder: "Files in the connected ComfyUI workflows/ folder",
-        emptyInputs: "Upload a PNG, JPEG or WebP, or copy an image from Outputs.",
-        noMatches: "No matches. Try a different search or category.",
-        moreResults: "Load more",
-        sourcePage: "Source",
-        byDownloads: "Most downloaded",
-        byRating: "Highest rated",
-        byDate: "Newest",
-        sortBy: "Sort by",
-        downloads: "downloads",
-        checkFlow: "Preview",
-        backList: "Back to results",
-        checkClear: "No missing dependencies detected",
-        checkMissing: "Missing dependencies",
-        checkUnknown: "Some dependencies could not be verified",
-        missingImages: "Missing input images",
-        missingTypes: "Missing nodes",
-        missingFiles: "Missing models",
-        unchecked: "Unverified",
-        installedOptions: "Installed options",
-        reviewHint: "Review third-party workflows before running them. This check does not install or run anything.",
-        waitingLibrary: "Loading\u2026",
-        checkingLibrary: "Checking nodes and models\u2026",
-        openingLibrary: "Opening in the editor\u2026",
-        saveWorkflow: "Save as new file",
-        fileName: "File name",
-        openCopy: "Open copy",
-        chooseEntry: "Workflow in ZIP",
-        openWorkflow: "Open workflow",
-        copyLabel: "copy",
-        hiddenInput: "Hidden by the current filter",
-        draftKept: "Switched to the open tab with your unsaved changes.",
-        savedWorkflow: "Saved",
-        savingWorkflow: "Saving\u2026",
-        invalidName: "Enter a valid file name relative to workflows/.",
-        duplicateWorkflow: "A file with that name already exists. Choose a different name.",
-        loginDownload: "This download needs access. Set CIVITAI_API_KEY in DSH or use Source and import the downloaded file.",
-        offlineLibrary: "Server unavailable. Check the connection and retry.",
-        invalidGraph: "Select a ComfyUI UI workflow JSON, or a ZIP containing one.",
-        localWarning: "Could not read the workflow directory. Check the ComfyUI connection.",
-        copyInput: "Copy to inputs",
-        copiedInput: "Available in Inputs",
-        addImage: "Add to canvas",
-        copyName: "Copy name",
-        copiedName: "Copied",
-        modelRefresh: "Refresh models",
-        pickFolder: "Model category",
-        inputHint: "Add a LoadImage node to the canvas with the selected image.",
-        modelHint: "Installed on the connected ComfyUI server.",
-        copyFailed: "Could not copy. Select the filename to copy it manually.",
-        editorNeeded: "Wait for the ComfyUI editor to connect.",
-        tabFailed: "Could not verify the new tab. Check the canvas before retrying.",
-        title: "ComfyUI",
-        description: "ComfyUI, shared with the model",
-        loading: "Starting ComfyUI\u2026",
-        ready: "Connected",
-        syncing: "Syncing\u2026",
-        error: "Bridge error",
-        sync: "Sync",
-        syncHint: "Push the current graph to the model now",
-        reload: "Reload",
-        modelEdited: "Model edit",
-        syncedAt: "synced {{time}}",
-        syncPending: "syncing\u2026",
-        notRunning: "ComfyUI is not running",
-        notRunningHint: "Click Start to launch ComfyUI. The editor appears when the server is ready.",
-        notRunningPick: "Open ComfyUI, or choose its folder in Settings and click Start.",
-        installHint: "No ComfyUI yet?",
-        installLink: "Install it",
-        editorStalled: "The editor did not load",
-        editorStalledHint: "The server is responding, but the editor did not finish loading.",
-        noSession: "No session",
-        oneNode: "1 node",
-        nodeCount: "{{n}} nodes",
-        oneLink: "1 link",
-        linkCount: "{{n}} links",
-        editorLoading: "Loading the editor\u2026",
-        bridgeUnavailable: "ComfyUI did not expose its editor API. Check that the panel is served from /comfyui/.",
-        syncFailed: "Could not send the workflow to the Host.",
-        viewOnly: "View only \u2014 another window is editing",
-        // Not "Running": the server state already says that, and two "Running"
-        // labels in one bar read as one contradictory sentence.
-        queued: "Queued",
-        runNode: "node {{node}}",
-        runSeconds: "{{seconds}}s",
-        runFailed: "Run failed",
-        runInterrupted: "Run interrupted",
-        runLoading: "Checking run outputs\u2026",
-        runReadFailed: "Could not read run outputs. Retrying\u2026",
-        runEmpty: "No runs in this session yet. Run a workflow on the canvas to see its outputs here.",
-        runCanvas: "Go to canvas",
-        runActive: "Workflow running",
-        runCompleted: "Run completed",
-        runCancelled: "Run cancelled",
-        runLost: "ComfyUI no longer confirms this run",
-        runUnknown: "Run status unavailable",
-        runChecking: "Checking this run with ComfyUI\u2026",
-        runUnreachable: "ComfyUI is not answering. Still checking\u2026",
-        runMissing: "This run is not in the queue or history yet. Still checking\u2026",
-        runNoImages: "This run has no saved PNG, JPEG, or WebP images.",
-        runOverrides: "Temporary overrides: {{fields}}. The canvas and PNG workflow metadata were not changed.",
-        runMore: "More outputs",
-        runPrevious: "Previous page",
-        runHistory: "Runs in this session",
-        runLatest: "Follow latest",
-        runFollowing: "Following latest",
-        runDownload: "Download {{filename}}",
-        runCancel: "Cancel",
-        runCancelling: "Cancelling\u2026",
-        runCancelFailed: "Could not cancel the run",
-        serverRunning: "ComfyUI running (pid {{pid}})",
-        serverExternal: "ComfyUI running (started outside the plugin)",
-        serverStopped: "ComfyUI is not running",
-        serverAlreadyRunning: "Already running",
-        serverStarting: "Starting ComfyUI",
-        serverDir: "ComfyUI directory",
-        serverDirHint: "The folder that contains main.py",
-        serverInputDir: "Input directory",
-        serverInputDirHint: "Images the editor loads (default: ComfyUI/input)",
-        serverOutputDir: "Output directory",
-        serverOutputDirHint: "Images the editor saves (default: ComfyUI/output)",
-        serverCpuMode: "Run on CPU",
-        serverCpuModeHint: "Adds --cpu. It can start, slowly, with the GPU idle.",
-        serverCpuModeFix: "This PyTorch has neither CUDA nor ROCm, so the GPU stays idle. Run on CPU can start it, slowly. Install the CUDA build for NVIDIA or the ROCm build for AMD, then turn this off.",
-        serverCpuModeFixHere: "Run on CPU below can start it, slowly. Install the CUDA build for NVIDIA or the ROCm build for AMD, then leave this off.",
-        installTorchLink: "PyTorch install guide",
-        serverAutoStart: "Start with DSH",
-        serverStart: "Start",
-        serverStop: "Stop",
-        serverBusy: "Waiting for the previous request",
-        serverChecking: "ComfyUI is running. Retrying the connection\u2026",
-        serverSave: "Save",
-        serverSaved: "Saved",
-        serverFailed: "Could not control ComfyUI",
-        serverTimedOut: "The request timed out. The result is unknown. Check the service status before trying again.",
-        serverStartFailed: "ComfyUI did not start",
-        serverStartFailedHint: "Check the startup log for details.",
-        serverExternalHint: "This ComfyUI was not started by the plugin, so Stop and Restart are unavailable. Restart it where it was launched.",
-        serverNotOwned: "Not managed by this plugin",
-        serverPick: "Pick the ComfyUI folder, then start it here.",
-        settings: "Settings",
-        barRunning: "Server online",
-        barExternal: "External",
-        barStopped: "Stopped",
-        barStarting: "Starting",
-        barFailed: "Start failed",
-        barUnknown: "Checking",
-        assistant: "Assistant",
-        assistantResize: "Resize assistant sidebar",
-        assistantNew: "New session",
-        dockStop: "Stop assistant response",
-        dockStopFailed: "Could not stop the response. Try again.",
-        dockDismiss: "Dismiss",
-        dockPreview: "Preview image",
-        dockImageError: "Image unavailable",
-        dockRemove: "Remove attachment",
-        dockAttachmentError: "Paste a non-empty UTF-8 text, Markdown or JSON file. Upload images in Inputs.",
-        dockLimit: "Message and attachments must fit within 4,000 characters.",
-        dockCommandFile: "Remove attachments before running a command.",
-        dockTool: "Tool",
-        dockOverrides: "Temporary changes",
-        dockError: "Error",
-        dockDetails: "Details",
-        dockEmpty: "Ask about your workflow or describe a change.",
-        dockSendHint: "Enter to send \xB7 Shift+Enter for a new line",
-        readingGraph: "Reading workflow",
-        readGraph: "Read workflow",
-        editingGraph: "Editing workflow",
-        editedGraph: "Updated workflow",
-        editedNodes: "Edited nodes \xB7 {{n}}",
-        appliedChanges: "Applied changes \xB7 {{n}}",
-        editFailed: "Edit failed",
-        editPartial: "Some edits failed",
-        editRestored: "Edit failed \xB7 workflow restored",
-        editRestoreFailed: "Edit and restore failed",
-        editSyncFailed: "Could not sync edits",
-        unknownOutcome: "Outcome unknown \xB7 check before retrying",
-        generatingImage: "Generating image",
-        runReturned: "Generation request processed",
-        imageQueued: "Generation queued",
-        imageComplete: "Image generation complete",
-        runStopped: "Generation cancelled",
-        runWaitExpired: "Wait timed out \xB7 check progress",
-        checkingRun: "Checking progress",
-        checkedRun: "Checked progress",
-        readingOutputs: "Reading outputs",
-        readOutputs: "Read outputs",
-        takingShot: "Capturing canvas",
-        tookShot: "Captured canvas",
-        readingNodes: "Reading node details",
-        readNodes: "Read node details",
-        cancellingRun: "Requesting cancellation",
-        cancelReturned: "Cancellation request processed",
-        savingGraph: "Saving workflow",
-        savedGraph: "Saved workflow",
-        openingGraph: "Opening workflow",
-        openedGraph: "Opened workflow",
-        listingGraphs: "Listing workflows",
-        listedGraphs: "Listed workflows",
-        checkingGraph: "Checking workflow",
-        checkedGraph: "Checked workflow",
-        switchingGraph: "Switching workflow",
-        switchedGraph: "Switched workflow",
-        closingGraph: "Closing workflow",
-        closedGraph: "Closed workflow",
-        exportingGraph: "Exporting workflow",
-        exportedGraph: "Exported workflow",
-        importingGraph: "Importing workflow",
-        importedGraph: "Imported workflow",
-        assistantNewConfirm: "Starting a new conversation clears your unsent draft. The canvas stays unchanged. Continue?",
-        assistantPlaceholder: "Say what to change",
-        assistantSend: "Send",
-        assistantSending: "Sending\u2026",
-        assistantFailed: "The assistant did not answer",
-        assistantClosed: "The editor is still opening.",
-        assistantSessionChanged: "The desk session changed. Send the draft when ready.",
-        assistantOtherSession: "The active session changed elsewhere. Your edits are still here.",
-        assistantSwitch: "Switch session",
-        assistantSwitchConfirm: "Switch to the active session? Unsaved edits and drafts in this tab may be lost.",
-        sectionAdd: "Add",
-        sectionCommands: "Commands",
-        commandGoal: "Goal",
-        commandGoalDetail: "Set or view the goal for a long-running task",
-        commandPlan: "Plan",
-        commandPlanDetail: "Enter or leave plan mode",
-        commandCompact: "Compact",
-        commandCompactDetail: "Compact older conversation history",
-        commandExport: "Export",
-        commandExportDetail: "Download this session log as a ZIP archive",
-        compact: "Compact",
-        export: "Export log",
-        rewind: "Rewind",
-        undo: "Undo",
-        commandFailed: "The command did not run",
-        model: "Model",
-        effort: "Effort",
-        effortDefault: "Default",
-        effortOff: "Off",
-        effortLow: "Low",
-        effortMedium: "Medium",
-        effortHigh: "High",
-        effortMax: "Max",
-        permissions: "Permissions",
-        "preset.readOnly": "Read only",
-        "preset.readOnlyDetail": "Look, but do not change files unless you approve it.",
-        "preset.workspaceWrite": "Workspace write",
-        "preset.workspaceWriteDetail": "Edit files in the workspace. Anything wider asks first.",
-        "preset.fullAccess": "Full access",
-        "preset.fullAccessDetail": "Skip the confirmations, including file changes and commands.",
-        confirmFullTitle: "Enable Full access?",
-        confirmFullBody: "Full access lets the agent do more without asking, including sensitive actions, file changes, and commands. Use it only when you trust this task.",
-        confirmFullEnable: "Enable Full access",
-        confirmCancel: "Cancel",
-        close: "Close",
-        optionFailed: "Could not change it",
-        optionsFailed: "The choices could not be read",
-        optionsEmpty: "Nothing to choose here",
-        toolRunning: "Running",
-        toolDone: "Done",
-        toolFailed: "Failed",
-        toolArgs: "Arguments",
-        toolResult: "Result",
-        questionTitle: "Question",
-        questionOpen: "Waiting for your answer",
-        questionContinued: "Work continued \u2014 you can still answer",
-        questionAnswered: "Answered",
-        questionSkipped: "Skipped",
-        questionFailed: "The question failed",
-        questionSent: "Answer sent",
-        questionIncomplete: "Choose an option, type an answer, or skip.",
-        questionUnavailable: "Could not send the answer. Try again.",
-        questionCustom: "Your answer",
-        questionSkip: "Skip",
-        questionSubmit: "Submit",
-        questionRecommended: "Recommended",
-        questionMulti: "Choose any that apply",
-        approvalTitle: "Approval required",
-        approvalOpen: "Waiting for approval",
-        approvalEscalation: "Allow {{tool}} to run?",
-        approvalAllow: "Allow once",
-        approvalReject: "Reject",
-        approvalSent: "Decision sent",
-        approvalUnavailable: "Could not send the decision. Try again.",
-        approvalHint: "Review the tool and arguments before allowing.",
-        approvalNoArgs: "Arguments are unavailable here. Check the original request before allowing.",
-        runInterruptedAssistantRunning: "Run interrupted \u2014 assistant is still running",
-        stopAssistantToo: "Stop assistant",
-        civitaiLoginTitle: "Sign in to Civitai to download this workflow",
-        openSourcePage: "Open source page",
-        importLocalFile: "Import local file",
-        civitaiKeySummary: "How to enable direct preflight with CIVITAI_API_KEY",
-        civitaiKeyHelp: "Set CIVITAI_API_KEY in your DSH environment before starting DSH to download login-gated Civitai workflows directly.",
-        flowPeriod: "Ranking period",
-        flowDay: "Today",
-        flowWeek: "This week",
-        flowMonth: "This month",
-        flowYear: "This year",
-        flowAllTime: "All time",
-        tokens: "{{count}} tokens",
-        truncated: "Showing the latest 40 turns; earlier ones live in the session.",
-        assistantThinking: "Thinking\u2026",
-        assistantWorking: "Working",
-        assistantQueued: "Queued",
-        assistantReconnecting: "Reconnecting\u2026",
-        assistantTurnFailed: "Turn failed",
-        assistantTurnAborted: "Turn cancelled",
-        assistantTurnBlocked: "Turn blocked",
-        assistantTurnInterrupted: "Turn interrupted",
-        assistantTurnMaxTokens: "Output limit reached",
-        assistantJump: "Jump to latest",
-        copy: "Copy",
-        copied: "Copied",
-        download: "Download",
-        codeBlock: "code",
-        retry: "Retry"
-      };
-      const zh = {
-        askLibrary: "\u8BE2\u95EE\u52A9\u624B",
-        draftCheck: "\u5E2E\u6211\u6838\u5BF9\u8FD9\u4E9B\u5DE5\u4F5C\u6D41\u4F9D\u8D56\u548C\u672C\u673A\u6A21\u578B\uFF0C\u5148\u5EFA\u8BAE\u66FF\u4EE3\u65B9\u6848\uFF0C\u6682\u65F6\u4E0D\u8981\u4FEE\u6539\u3002",
-        draftModel: "\u5728\u5F53\u524D\u5DE5\u4F5C\u6D41\u4E2D\u4F7F\u7528\u8FD9\u4E2A\u5DF2\u5B89\u88C5\u7684\u6A21\u578B",
-        sourceOnly: "\u5176\u4ED6\u683C\u5F0F\uFF0C\u8BF7\u524D\u5F80\u539F\u9875",
-        tooLarge: "\u8D85\u8FC7 12 MB",
-        canvas: "\u753B\u5E03",
-        discoverNav: "\u53D1\u73B0",
-        myFlows: "\u6211\u7684\u5DE5\u4F5C\u6D41",
-        findFlows: "\u53D1\u73B0\u5DE5\u4F5C\u6D41",
-        checkTitle: "\u5DE5\u4F5C\u6D41\u9884\u68C0",
-        flowNameAsc: "\u540D\u79F0\u5347\u5E8F",
-        flowNameDesc: "\u540D\u79F0\u964D\u5E8F",
-        flowPath: "\u6309\u6587\u4EF6\u5939",
-        flowFolders: "\u5168\u90E8\u6587\u4EF6\u5939",
-        flowLoaded: "\u5DF2\u52A0\u8F7D",
-        flowAll: "\u5168\u90E8\u683C\u5F0F",
-        flowReady: "\u53EF\u9884\u89C8",
-        flowFilter: "\u7B5B\u9009\u5DF2\u52A0\u8F7D\u7684\u5DE5\u4F5C\u6D41",
-        flowResults: "\u201C{{query}}\u201D\u7684\u641C\u7D22\u7ED3\u679C",
-        flowReset: "\u91CD\u7F6E\u7B5B\u9009",
-        flowRefresh: "\u5237\u65B0\u5DE5\u4F5C\u6D41",
-        flowNoResults: "\u6CA1\u6709\u627E\u5230\u5DE5\u4F5C\u6D41\u3002\u8BD5\u8BD5\u66F4\u77ED\u7684\u5173\u952E\u8BCD\u6216\u5176\u4ED6\u6A21\u578B\u540D\u79F0\u3002",
-        flowNoneLoaded: "\u5DF2\u52A0\u8F7D\u7684\u5DE5\u4F5C\u6D41\u4E2D\u6CA1\u6709\u7B26\u5408\u7B5B\u9009\u6761\u4EF6\u7684\u7ED3\u679C\u3002",
-        flowAccess: "Civitai \u9700\u8981\u6388\u6743\u3002\u53EF\u767B\u5F55 Civitai \u4E0B\u8F7D\u6587\u4EF6\uFF0C\u518D\u4ECE\u672C\u5730\u5BFC\u5165\u3002",
-        flowOffline: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5 Civitai\u3002\u8BF7\u91CD\u8BD5\u6216\u4ECE\u672C\u5730\u5BFC\u5165\u6587\u4EF6\u3002",
-        flowSlow: "Civitai \u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
-        flowSaveHint: "\u8BF7\u4F7F\u7528\u65B0\u540D\u79F0\uFF0C\u5DF2\u6709\u6587\u4EF6\u4E0D\u4F1A\u88AB\u8986\u76D6\u3002",
-        flowDraft: "\u4F5C\u4E3A\u8349\u7A3F\u6253\u5F00",
-        flowCopyHint: "\u6253\u5F00\u526F\u672C\u53EF\u5728\u65B0\u6807\u7B7E\u4E2D\u7F16\u8F91\uFF0C\u539F\u6587\u4EF6\u4FDD\u6301\u4E0D\u53D8\u3002",
-        flowNodeTypes: "\u8282\u70B9\u7C7B\u578B",
-        inputTitle: "\u8F93\u5165\u56FE\u7247",
-        outputTitle: "\u8FD0\u884C\u8F93\u51FA",
-        modelTitle: "\u5DF2\u5B89\u88C5\u6A21\u578B",
-        serverTitle: "\u670D\u52A1\u8BBE\u7F6E",
-        directories: "\u542F\u52A8\u914D\u7F6E",
-        serverControls: "\u5F53\u524D\u8FDE\u63A5",
-        graphDetails: "\u5DE5\u4F5C\u6D41\u8BE6\u60C5",
-        diagnostics: "\u8BCA\u65AD\u4FE1\u606F",
-        storagePaths: "\u7D20\u6750\u76EE\u5F55",
-        serverLogPath: "\u65E5\u5FD7\u6587\u4EF6",
-        processor: "\u8BA1\u7B97\u65B9\u5F0F",
-        serverRequired: "\u586B\u5199 ComfyUI \u76EE\u5F55\u540E\u5373\u53EF\u4FDD\u5B58\u3002",
-        serverPanel: "\u9762\u677F\u7BA1\u7406",
-        serverAttached: "\u5DF2\u63A5\u7BA1\u672C\u673A\u8FDB\u7A0B",
-        serverProfile: "\u7531 profile \u7BA1\u7406",
-        serverRemote: "\u4EC5\u8FDE\u63A5",
-        serverRemoteHint: "\u6B64\u5730\u5740\u53EA\u63D0\u4F9B\u8FDE\u63A5\u3002\u8BF7\u5728\u8FD0\u884C ComfyUI \u7684\u673A\u5668\u4E0A\u7BA1\u7406\u670D\u52A1\u3002",
-        serverProfileHint: "\u542F\u52A8\u53C2\u6570\u7531 DSH profile \u7BA1\u7406\u3002\u5982\u9700\u4FEE\u6539\u542F\u52A8\u547D\u4EE4\u6216\u9009\u9879\uFF0C\u8BF7\u7F16\u8F91 profile \u4E2D\u7684 supervise \u914D\u7F6E\u3002",
-        serverAdvanced: "\u8F93\u5165\u3001\u8F93\u51FA\u4E0E CPU \u9009\u9879",
-        serverPathHelp: "\u8BF7\u586B\u5199 DSH \u6240\u5728\u673A\u5668\u4E0A\u7684\u7EDD\u5BF9\u8DEF\u5F84\u3002\u8F93\u5165\u548C\u8F93\u51FA\u76EE\u5F55\u7559\u7A7A\u65F6\u4F7F\u7528\u9ED8\u8BA4\u503C\u3002",
-        serverCheck: "\u68C0\u6D4B\u76EE\u5F55",
-        serverChecked: "\u5DF2\u627E\u5230 main.py\uFF0CPython \u542F\u52A8\u547D\u4EE4",
-        serverRefresh: "\u5237\u65B0\u72B6\u6001",
-        serverSaveStart: "\u4FDD\u5B58\u5E76\u542F\u52A8",
-        serverRestart: "\u91CD\u542F",
-        serverUndo: "\u64A4\u9500\u4FEE\u6539",
-        serverDirty: "\u6709\u672A\u4FDD\u5B58\u7684\u4FEE\u6539",
-        serverPending: "\u914D\u7F6E\u5DF2\u4FDD\u5B58\uFF0C\u4E0B\u6B21\u542F\u52A8\u65F6\u751F\u6548\u3002",
-        serverNext: "\u4FEE\u6539\u5C1A\u672A\u4FDD\u5B58\u3002\u8BF7\u5148\u4FDD\u5B58\uFF0C\u914D\u7F6E\u5C06\u5728\u4E0B\u6B21\u542F\u52A8 ComfyUI \u65F6\u751F\u6548\u3002",
-        serverApply: "\u91CD\u542F\u5E76\u5E94\u7528",
-        serverNextExternal: "\u914D\u7F6E\u4EC5\u5728\u4E0B\u6B21\u7531\u9762\u677F\u542F\u52A8\u65F6\u751F\u6548\uFF0C\u5F53\u524D\u5916\u90E8\u8FDB\u7A0B\u4E0D\u53D7\u5F71\u54CD\u3002",
-        serverMemory: "\u914D\u7F6E\u76EE\u524D\u4EC5\u4FDD\u5B58\u5728\u5185\u5B58\u4E2D\uFF0C\u91CD\u542F DSH \u540E\u53EF\u80FD\u4E22\u5931\u3002",
-        serverTimeoutLive: "\u542F\u52A8\u8D85\u65F6\uFF0C\u8FDB\u7A0B\u4ECD\u5728\u8FD0\u884C\u3002\u53EF\u7EE7\u7EED\u7B49\u5F85\uFF0C\u6216\u5148\u505C\u6B62\u8FDB\u7A0B\u518D\u91CD\u8BD5\u3002",
-        serverConfirmStop: "\u505C\u6B62 ComfyUI \u4F1A\u4E2D\u65AD\u6240\u6709\u7528\u6237\u6B63\u5728\u8FD0\u884C\u7684\u4EFB\u52A1\u3002\u786E\u5B9A\u505C\u6B62\u5417\uFF1F",
-        serverConfirmRestart: "\u6309\u5DF2\u4FDD\u5B58\u7684\u914D\u7F6E\u91CD\u542F ComfyUI \u4F1A\u4E2D\u65AD\u6240\u6709\u7528\u6237\u6B63\u5728\u8FD0\u884C\u7684\u4EFB\u52A1\u5E76\u91CD\u65B0\u52A0\u8F7D\u753B\u5E03\u3002\u8BF7\u5148\u4FDD\u5B58\u5DE5\u4F5C\u3002\u786E\u5B9A\u91CD\u542F\u5417\uFF1F",
-        serverReading: "\u6B63\u5728\u68C0\u67E5\u8FDE\u63A5\u2026",
-        serverReadError: "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u670D\u52A1\u72B6\u6001\uFF0C\u6B63\u5728\u91CD\u8BD5\u2026",
-        serverRefreshed: "\u72B6\u6001\u5DF2\u5237\u65B0",
-        serverCheckFailed: "\u65E0\u6CD5\u9A8C\u8BC1\u542F\u52A8\u914D\u7F6E",
-        canvasHint: "\u68C0\u67E5\u8282\u70B9\u3001\u652F\u6301\u7684\u6A21\u578B\u52A0\u8F7D\u5668\u548C\u8F93\u5165\u56FE\u7247\u3002\u5B9E\u9645\u8FD0\u884C\u4ECD\u53EF\u80FD\u53D7\u5176\u4ED6\u4F9D\u8D56\u3001\u663E\u5B58\u7B49\u56E0\u7D20\u5F71\u54CD\u3002",
-        local: "\u5DE5\u4F5C\u6D41",
-        discover: "Civitai",
-        inputs: "\u8F93\u5165",
-        outputs: "\u8F93\u51FA",
-        models: "\u6A21\u578B",
-        discoverIntro: "\u6D4F\u89C8 Civitai \u4E0A\u7684\u516C\u5F00\u5DE5\u4F5C\u6D41\u3002\u5148\u770B\u4F5C\u8005\u4ECB\u7ECD\uFF0C\u518D\u9884\u68C0\u6240\u9700\u7684\u8282\u70B9\u548C\u6A21\u578B\u3002",
-        authorNotes: "\u4F5C\u8005\u4ECB\u7ECD",
-        findLocal: "\u7B5B\u9009\u672C\u5730\u5DE5\u4F5C\u6D41",
-        findOnline: "\u641C\u7D22 Civitai \u5DE5\u4F5C\u6D41",
-        search: "\u641C\u7D22",
-        filterFiles: "\u6309\u6587\u4EF6\u540D\u7B5B\u9009",
-        selectFile: "\u5BFC\u5165 JSON / ZIP",
-        uploadInput: "\u4E0A\u4F20\u56FE\u7247",
-        checkCanvas: "\u68C0\u67E5\u5F53\u524D\u753B\u5E03",
-        fileLimit: "\u5DE5\u4F5C\u6D41\u6700\u5927 12 MB\uFF0C\u8F93\u5165\u56FE\u7247\u6700\u5927 20 MB\u3002",
-        workflowChanged: "\u6587\u4EF6\u5728\u9884\u68C0\u540E\u6709\u53D8\u66F4\uFF0C\u5DF2\u66F4\u65B0\u9884\u68C0\u7ED3\u679C\u3002\u8BF7\u786E\u8BA4\u540E\u518D\u6B21\u6253\u5F00\u3002",
-        imageFormat: "\u8BF7\u9009\u62E9 PNG\u3001JPEG \u6216 WebP \u56FE\u7247\u3002",
-        mediaPreview: "\u9884\u89C8",
-        mediaClose: "\u5173\u95ED\u9884\u89C8",
-        mediaFailed: "\u65E0\u6CD5\u9884\u89C8",
-        mediaVideo: "\u89C6\u9891",
-        mediaFile: "\u6587\u4EF6",
-        mediaUploading: "\u6B63\u5728\u4E0A\u4F20\u56FE\u7247\u2026",
-        mediaDetails: "\u8FD0\u884C\u8BE6\u60C5",
-        mediaSource: "\u6765\u6E90\u4EFB\u52A1",
-        mediaInstalled: "\u5DF2\u5B89\u88C5",
-        mediaActual: "\u539F\u59CB\u5C3A\u5BF8",
-        mediaFit: "\u9002\u5E94\u7A97\u53E3",
-        emptyModels: "\u6B64\u5206\u7C7B\u4E0B\u8FD8\u6CA1\u6709\u5B89\u88C5\u6A21\u578B\u3002",
-        emptyModelsPath: "\u53EF\u5728\u5DF2\u8FDE\u63A5\u7684 ComfyUI \u7684 models/{{folder}} \u4E0B\u67E5\u770B\u3002",
-        emptyLocal: "workflows/ \u76EE\u5F55\u91CC\u8FD8\u6CA1\u6709\u6587\u4EF6\u3002\u53EF\u4EE5\u4FDD\u5B58\u5F53\u524D\u753B\u5E03\uFF0C\u6216\u5BFC\u5165\u5DE5\u4F5C\u6D41\u3002",
-        saveCanvas: "\u4FDD\u5B58\u5F53\u524D\u753B\u5E03",
-        clearFilter: "\u6E05\u9664\u7B5B\u9009",
-        uploaded: "\u5DF2\u4E0A\u4F20",
-        uploadKept: "\u672A\u91CD\u590D\u4FDD\u5B58\uFF0C\u6CBF\u7528\u5DF2\u6709\u56FE\u7247",
-        uploadCopy: "\u5DF2\u53E6\u5B58\u4E3A\u526F\u672C",
-        showInput: "\u67E5\u770B\u65B0\u56FE",
-        localFolder: "\u5F53\u524D ComfyUI \u8FDE\u63A5\u4E0B\u7684 workflows/ \u76EE\u5F55",
-        emptyInputs: "\u4E0A\u4F20 PNG\u3001JPEG \u6216 WebP\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u300C\u8F93\u51FA\u300D\u590D\u5236\u56FE\u7247\u5230\u8FD9\u91CC\u3002",
-        noMatches: "\u6CA1\u6709\u5339\u914D\u7ED3\u679C\uFF0C\u8BD5\u8BD5\u5176\u4ED6\u5173\u952E\u8BCD\u6216\u5206\u7C7B\u3002",
-        moreResults: "\u52A0\u8F7D\u66F4\u591A",
-        sourcePage: "\u539F\u9875",
-        byDownloads: "\u4E0B\u8F7D\u6700\u591A",
-        byRating: "\u8BC4\u5206\u6700\u9AD8",
-        byDate: "\u6700\u65B0\u53D1\u5E03",
-        sortBy: "\u6392\u5E8F\u65B9\u5F0F",
-        downloads: "\u6B21\u4E0B\u8F7D",
-        checkFlow: "\u9884\u68C0",
-        backList: "\u8FD4\u56DE\u5217\u8868",
-        checkClear: "\u672A\u53D1\u73B0\u7F3A\u5931\u7684\u4F9D\u8D56",
-        checkMissing: "\u7F3A\u5C11\u4F9D\u8D56",
-        checkUnknown: "\u90E8\u5206\u4F9D\u8D56\u65E0\u6CD5\u786E\u8BA4",
-        missingImages: "\u7F3A\u5C11\u8F93\u5165\u56FE\u7247",
-        missingTypes: "\u7F3A\u5C11\u8282\u70B9",
-        missingFiles: "\u7F3A\u5C11\u6A21\u578B",
-        unchecked: "\u672A\u80FD\u786E\u8BA4",
-        installedOptions: "\u672C\u673A\u53EF\u9009\u9879",
-        reviewHint: "\u8FD0\u884C\u524D\u8BF7\u68C0\u67E5\u7B2C\u4E09\u65B9\u5DE5\u4F5C\u6D41\u3002\u9884\u68C0\u4E0D\u4F1A\u5B89\u88C5\u4F9D\u8D56\u6216\u6267\u884C\u5DE5\u4F5C\u6D41\u3002",
-        waitingLibrary: "\u6B63\u5728\u52A0\u8F7D\u2026",
-        checkingLibrary: "\u6B63\u5728\u68C0\u67E5\u8282\u70B9\u548C\u6A21\u578B\u2026",
-        openingLibrary: "\u6B63\u5728\u7F16\u8F91\u5668\u4E2D\u6253\u5F00\u2026",
-        saveWorkflow: "\u4FDD\u5B58\u4E3A\u65B0\u6587\u4EF6",
-        fileName: "\u6587\u4EF6\u540D",
-        openCopy: "\u6253\u5F00\u526F\u672C",
-        chooseEntry: "\u538B\u7F29\u5305\u4E2D\u7684\u5DE5\u4F5C\u6D41",
-        openWorkflow: "\u6253\u5F00\u5DE5\u4F5C\u6D41",
-        copyLabel: "\u526F\u672C",
-        hiddenInput: "\u5F53\u524D\u7B5B\u9009\u5DF2\u9690\u85CF\u8FD9\u5F20\u56FE",
-        draftKept: "\u5DF2\u5207\u56DE\u6253\u5F00\u7684\u6807\u7B7E\uFF0C\u4FDD\u7559\u4E86\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u3002",
-        savedWorkflow: "\u5DF2\u4FDD\u5B58",
-        savingWorkflow: "\u6B63\u5728\u4FDD\u5B58\u2026",
-        invalidName: "\u8BF7\u8F93\u5165\u6709\u6548\u7684\u6587\u4EF6\u540D\uFF0C\u53EF\u5305\u542B workflows/ \u4E0B\u7684\u5B50\u76EE\u5F55\u3002",
-        duplicateWorkflow: "\u5DF2\u6709\u540C\u540D\u6587\u4EF6\uFF0C\u672A\u8986\u76D6\u3002\u8BF7\u6362\u4E00\u4E2A\u540D\u79F0\u3002",
-        loginDownload: "\u4E0B\u8F7D\u9700\u8981\u6388\u6743\u3002\u53EF\u5728 DSH \u914D\u7F6E CIVITAI_API_KEY\uFF0C\u6216\u524D\u5F80\u539F\u9875\u4E0B\u8F7D\u540E\u5BFC\u5165\u672C\u5730\u6587\u4EF6\u3002",
-        offlineLibrary: "\u670D\u52A1\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002",
-        invalidGraph: "\u8BF7\u9009\u62E9 ComfyUI \u753B\u5E03\u5DE5\u4F5C\u6D41 JSON\uFF0C\u6216\u5305\u542B\u5B83\u7684 ZIP\u3002",
-        localWarning: "\u65E0\u6CD5\u8BFB\u53D6\u5DE5\u4F5C\u6D41\u76EE\u5F55\uFF0C\u8BF7\u68C0\u67E5 ComfyUI \u8FDE\u63A5\u3002",
-        copyInput: "\u590D\u5236\u5230\u8F93\u5165",
-        copiedInput: "\u5DF2\u52A0\u5165\u8F93\u5165",
-        addImage: "\u6DFB\u52A0\u5230\u753B\u5E03",
-        copyName: "\u590D\u5236\u540D\u79F0",
-        copiedName: "\u5DF2\u590D\u5236",
-        modelRefresh: "\u5237\u65B0\u6A21\u578B",
-        pickFolder: "\u6A21\u578B\u5206\u7C7B",
-        inputHint: "\u9009\u62E9\u56FE\u7247\uFF0C\u4E3A\u5F53\u524D\u753B\u5E03\u6DFB\u52A0\u4E00\u4E2A LoadImage \u8282\u70B9\u3002",
-        modelHint: "\u8FD9\u91CC\u663E\u793A\u5DF2\u8FDE\u63A5\u7684 ComfyUI \u4E0A\u5B89\u88C5\u7684\u6A21\u578B\u3002",
-        copyFailed: "\u672A\u80FD\u590D\u5236\uFF0C\u8BF7\u9009\u4E2D\u6587\u4EF6\u540D\u624B\u52A8\u590D\u5236\u3002",
-        editorNeeded: "\u8BF7\u7B49\u5F85 ComfyUI \u7F16\u8F91\u5668\u8FDE\u63A5\u3002",
-        tabFailed: "\u65E0\u6CD5\u786E\u8BA4\u65B0\u6807\u7B7E\u662F\u5426\u6253\u5F00\uFF0C\u8BF7\u68C0\u67E5\u753B\u5E03\u540E\u518D\u8BD5\u3002",
-        title: "ComfyUI",
-        description: "\u4E0E\u6A21\u578B\u5171\u7528\u7684 ComfyUI",
-        loading: "\u6B63\u5728\u542F\u52A8 ComfyUI\u2026",
-        ready: "\u5DF2\u8FDE\u63A5",
-        syncing: "\u540C\u6B65\u4E2D\u2026",
-        error: "\u6865\u63A5\u9519\u8BEF",
-        sync: "\u540C\u6B65",
-        syncHint: "\u7ACB\u5373\u628A\u5F53\u524D\u5DE5\u4F5C\u6D41\u63A8\u7ED9\u6A21\u578B",
-        reload: "\u91CD\u8F7D",
-        modelEdited: "\u6A21\u578B\u4FEE\u6539",
-        syncedAt: "\u5DF2\u540C\u6B65 {{time}}",
-        syncPending: "\u540C\u6B65\u4E2D\u2026",
-        notRunning: "ComfyUI \u672A\u8FD0\u884C",
-        notRunningHint: "\u70B9\u51FB\u300C\u542F\u52A8\u300D\uFF0C\u670D\u52A1\u5C31\u7EEA\u540E\u5373\u53EF\u6253\u5F00\u7F16\u8F91\u5668\u3002",
-        notRunningPick: "\u8BF7\u5148\u6253\u5F00 ComfyUI\uFF0C\u4E5F\u53EF\u4EE5\u5728\u300C\u8BBE\u7F6E\u300D\u91CC\u9009\u62E9\u76EE\u5F55\uFF0C\u518D\u70B9\u51FB\u300C\u542F\u52A8\u300D\u3002",
-        installHint: "\u8FD8\u6CA1\u88C5 ComfyUI\uFF1F",
-        installLink: "\u5B89\u88C5\u65B9\u5F0F",
-        editorStalled: "\u7F16\u8F91\u5668\u6CA1\u6709\u52A0\u8F7D\u51FA\u6765",
-        editorStalledHint: "ComfyUI \u670D\u52A1\u6709\u54CD\u5E94\uFF0C\u4F46\u7F16\u8F91\u5668\u672A\u5B8C\u6210\u52A0\u8F7D\u3002",
-        noSession: "\u65E0\u4F1A\u8BDD",
-        oneNode: "1 \u4E2A\u8282\u70B9",
-        nodeCount: "{{n}} \u4E2A\u8282\u70B9",
-        oneLink: "1 \u6761\u8FDE\u7EBF",
-        linkCount: "{{n}} \u6761\u8FDE\u7EBF",
-        editorLoading: "\u6B63\u5728\u52A0\u8F7D\u7F16\u8F91\u5668\u2026",
-        bridgeUnavailable: "ComfyUI \u6CA1\u6709\u66B4\u9732\u7F16\u8F91\u5668 API\u3002\u8BF7\u786E\u8BA4\u9762\u677F\u662F\u901A\u8FC7 /comfyui/ \u540C\u6E90\u52A0\u8F7D\u7684\u3002",
-        syncFailed: "\u5DE5\u4F5C\u6D41\u672A\u80FD\u53D1\u9001\u5230 Host\u3002",
-        viewOnly: "\u53EA\u8BFB \u2014 \u53E6\u4E00\u4E2A\u7A97\u53E3\u6B63\u5728\u7F16\u8F91",
-        queued: "\u6392\u961F\u4E2D",
-        runNode: "\u8282\u70B9 {{node}}",
-        runSeconds: "{{seconds}} \u79D2",
-        runFailed: "\u8FD0\u884C\u5931\u8D25",
-        runInterrupted: "\u8FD0\u884C\u5DF2\u4E2D\u65AD",
-        runLoading: "\u6B63\u5728\u8BFB\u53D6\u8FD0\u884C\u8F93\u51FA\u2026",
-        runReadFailed: "\u6682\u65F6\u8BFB\u4E0D\u5230\u8FD0\u884C\u8F93\u51FA\uFF0C\u6B63\u5728\u91CD\u8BD5\u2026",
-        runEmpty: "\u672C\u4F1A\u8BDD\u6682\u65E0\u8FD0\u884C\u8BB0\u5F55\u3002\u5728\u753B\u5E03\u4E0A\u8FD0\u884C\u5DE5\u4F5C\u6D41\u540E\uFF0C\u53EF\u4EE5\u5728\u8FD9\u91CC\u67E5\u770B\u4EA7\u7269\u3002",
-        runCanvas: "\u53BB\u753B\u5E03",
-        runActive: "\u5DE5\u4F5C\u6D41\u8FD0\u884C\u4E2D",
-        runCompleted: "\u8FD0\u884C\u5B8C\u6210",
-        runCancelled: "\u8FD0\u884C\u5DF2\u53D6\u6D88",
-        runLost: "ComfyUI \u5DF2\u65E0\u6CD5\u786E\u8BA4\u8FD9\u6B21\u8FD0\u884C",
-        runUnknown: "\u8FD0\u884C\u72B6\u6001\u4E0D\u53EF\u7528",
-        runChecking: "\u6B63\u5728\u5411 ComfyUI \u786E\u8BA4\u8FD9\u6B21\u8FD0\u884C\u2026",
-        runUnreachable: "\u6682\u65F6\u8FDE\u4E0D\u4E0A ComfyUI\uFF0C\u6B63\u5728\u7EE7\u7EED\u786E\u8BA4\u2026",
-        runMissing: "\u8FD9\u6B21\u8FD0\u884C\u76EE\u524D\u4E0D\u5728\u961F\u5217\u6216\u5386\u53F2\u91CC\uFF0C\u6B63\u5728\u7EE7\u7EED\u786E\u8BA4\u2026",
-        runNoImages: "\u8FD9\u6B21\u8FD0\u884C\u6CA1\u6709\u4FDD\u5B58 PNG\u3001JPEG \u6216 WebP \u56FE\u7247\u3002",
-        runOverrides: "\u672C\u6B21\u4F7F\u7528\u4E86\u4E34\u65F6\u8986\u76D6\u53C2\u6570\uFF1A{{fields}}\u3002\u753B\u5E03\u548C PNG \u4E2D\u7684\u5DE5\u4F5C\u6D41\u5143\u6570\u636E\u672A\u6539\u52A8\u3002",
-        runMore: "\u66F4\u591A\u4EA7\u7269",
-        runPrevious: "\u4E0A\u4E00\u9875",
-        runHistory: "\u672C\u4F1A\u8BDD\u8FD0\u884C\u8BB0\u5F55",
-        runLatest: "\u8DDF\u968F\u6700\u65B0\u8FD0\u884C",
-        runFollowing: "\u6B63\u5728\u8DDF\u968F\u6700\u65B0\u8FD0\u884C",
-        runDownload: "\u4E0B\u8F7D {{filename}}",
-        runCancel: "\u53D6\u6D88",
-        runCancelling: "\u6B63\u5728\u53D6\u6D88\u2026",
-        runCancelFailed: "\u53D6\u6D88\u8FD0\u884C\u5931\u8D25",
-        serverRunning: "ComfyUI \u8FD0\u884C\u4E2D\uFF08pid {{pid}}\uFF09",
-        serverExternal: "ComfyUI \u5728\u8FD0\u884C\uFF08\u5916\u90E8\u542F\u52A8\uFF09",
-        serverStopped: "ComfyUI \u672A\u8FD0\u884C",
-        serverAlreadyRunning: "\u5DF2\u7ECF\u5728\u8FD0\u884C",
-        serverStarting: "\u6B63\u5728\u542F\u52A8 ComfyUI",
-        serverDir: "ComfyUI \u76EE\u5F55",
-        serverDirHint: "\u5305\u542B main.py \u7684\u90A3\u4E2A\u76EE\u5F55",
-        serverInputDir: "\u8F93\u5165\u76EE\u5F55",
-        serverInputDirHint: "\u7F16\u8F91\u5668\u8BFB\u53D6\u7684\u56FE\u7247\uFF08\u9ED8\u8BA4\uFF1AComfyUI/input\uFF09",
-        serverOutputDir: "\u8F93\u51FA\u76EE\u5F55",
-        serverOutputDirHint: "\u7F16\u8F91\u5668\u4FDD\u5B58\u7684\u56FE\u7247\uFF08\u9ED8\u8BA4\uFF1AComfyUI/output\uFF09",
-        serverCpuMode: "CPU \u6A21\u5F0F",
-        serverCpuModeHint: "\u52A0\u4E0A --cpu\u3002\u80FD\u542F\u52A8\uFF0C\u4F46\u5F88\u6162\uFF0C\u663E\u5361\u95F2\u7F6E\u3002",
-        serverCpuModeFix: "\u5F53\u524D PyTorch \u65E2\u6CA1\u6709 CUDA\uFF0C\u4E5F\u6CA1\u6709 ROCm\uFF0C\u663E\u5361\u7528\u4E0D\u4E0A\u3002\u53EF\u4EE5\u5148\u7528 CPU \u6A21\u5F0F\u542F\u52A8\uFF0C\u4F46\u5F88\u6162\u3002NVIDIA \u88C5 CUDA \u7248\uFF0CAMD \u88C5 ROCm \u7248\uFF0C\u88C5\u597D\u540E\u4E0D\u8981\u52FE\u9009\u3002",
-        serverCpuModeFixHere: "\u663E\u5361\u7528\u4E0D\u4E0A\u3002\u53EF\u5148\u52FE\u9009\u4E0B\u65B9\u7684 CPU \u6A21\u5F0F\uFF0C\u4F46\u5F88\u6162\u3002NVIDIA \u88C5 CUDA \u7248\uFF0CAMD \u88C5 ROCm \u7248\uFF0C\u88C5\u597D\u540E\u4E0D\u8981\u52FE\u9009\u3002",
-        installTorchLink: "PyTorch \u5B89\u88C5\u8BF4\u660E",
-        serverAutoStart: "\u968F DSH \u542F\u52A8",
-        serverStart: "\u542F\u52A8",
-        serverStop: "\u505C\u6B62",
-        serverBusy: "\u4E0A\u4E00\u6B21\u8BF7\u6C42\u8FD8\u6CA1\u7ED3\u675F",
-        serverChecking: "ComfyUI \u8FDB\u7A0B\u4ECD\u5728\u8FD0\u884C\uFF0C\u6B63\u5728\u91CD\u8BD5\u8FDE\u63A5\u2026",
-        serverSave: "\u4FDD\u5B58",
-        serverSaved: "\u5DF2\u4FDD\u5B58",
-        serverFailed: "\u65E0\u6CD5\u63A7\u5236 ComfyUI",
-        serverTimedOut: "\u8BF7\u6C42\u8D85\u65F6\uFF0C\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u64CD\u4F5C\u7ED3\u679C\u3002\u8BF7\u5148\u67E5\u770B\u670D\u52A1\u72B6\u6001\u518D\u51B3\u5B9A\u662F\u5426\u91CD\u8BD5\u3002",
-        serverStartFailed: "\u542F\u52A8\u5931\u8D25",
-        serverStartFailedHint: "\u8BF7\u67E5\u770B\u542F\u52A8\u65E5\u5FD7\u3002",
-        serverExternalHint: "\u8FD9\u4E2A ComfyUI \u4E0D\u662F\u63D2\u4EF6\u542F\u52A8\u7684\uFF0C\u505C\u6B62\u548C\u91CD\u542F\u4E0D\u53EF\u7528\uFF1B\u8BF7\u5230\u542F\u52A8\u5B83\u7684\u5730\u65B9\u91CD\u542F\u3002",
-        serverNotOwned: "\u4E0D\u5F52\u672C\u63D2\u4EF6\u7BA1\u7406",
-        serverPick: "\u9009\u597D ComfyUI \u76EE\u5F55\u540E\uFF0C\u5728\u8FD9\u91CC\u542F\u52A8\u5B83\u3002",
-        settings: "\u8BBE\u7F6E",
-        barRunning: "\u670D\u52A1\u5728\u7EBF",
-        barExternal: "\u5916\u90E8\u8FD0\u884C",
-        barStopped: "\u672A\u542F\u52A8",
-        barStarting: "\u542F\u52A8\u4E2D",
-        barFailed: "\u542F\u52A8\u5931\u8D25",
-        barUnknown: "\u68C0\u67E5\u4E2D",
-        assistant: "\u52A9\u624B",
-        assistantResize: "\u8C03\u6574\u52A9\u624B\u680F\u5BBD\u5EA6",
-        assistantNew: "\u65B0\u5EFA\u4F1A\u8BDD",
-        dockStop: "\u505C\u6B62\u52A9\u624B\u56DE\u590D",
-        dockStopFailed: "\u672A\u80FD\u505C\u6B62\u56DE\u590D\uFF0C\u8BF7\u91CD\u8BD5\u3002",
-        dockDismiss: "\u5173\u95ED\u63D0\u793A",
-        dockPreview: "\u9884\u89C8\u56FE\u7247",
-        dockImageError: "\u56FE\u7247\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D",
-        dockRemove: "\u79FB\u9664\u9644\u4EF6",
-        dockAttachmentError: "\u8BF7\u7C98\u8D34\u975E\u7A7A UTF-8 \u6587\u672C\u3001Markdown \u6216 JSON \u6587\u4EF6\u3002\u56FE\u7247\u8BF7\u5230\u8F93\u5165\u9875\u4E0A\u4F20\u3002",
-        dockLimit: "\u6D88\u606F\u4E0E\u9644\u4EF6\u5408\u8BA1\u4E0D\u80FD\u8D85\u8FC7 4000 \u4E2A\u5B57\u7B26\u3002",
-        dockCommandFile: "\u6267\u884C\u547D\u4EE4\u524D\u8BF7\u79FB\u9664\u9644\u4EF6\u3002",
-        dockTool: "\u5DE5\u5177",
-        dockOverrides: "\u672C\u6B21\u8FD0\u884C\u7684\u4E34\u65F6\u8C03\u6574",
-        dockError: "\u9519\u8BEF",
-        dockDetails: "\u8BE6\u60C5",
-        dockEmpty: "\u53EF\u4EE5\u8BE2\u95EE\u5F53\u524D\u5DE5\u4F5C\u6D41\uFF0C\u6216\u63CF\u8FF0\u60F3\u505A\u7684\u6539\u52A8\u3002",
-        dockSendHint: "Enter \u53D1\u9001 \xB7 Shift+Enter \u6362\u884C",
-        readingGraph: "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
-        readGraph: "\u5DF2\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
-        editingGraph: "\u6B63\u5728\u7F16\u8F91\u5DE5\u4F5C\u6D41",
-        editedGraph: "\u5DF2\u66F4\u65B0\u5DE5\u4F5C\u6D41",
-        editedNodes: "\u5DF2\u4FEE\u6539 {{n}} \u4E2A\u8282\u70B9",
-        appliedChanges: "\u5DF2\u5E94\u7528 {{n}} \u9879\u64CD\u4F5C",
-        editFailed: "\u7F16\u8F91\u5931\u8D25",
-        editPartial: "\u90E8\u5206\u7F16\u8F91\u5931\u8D25",
-        editRestored: "\u7F16\u8F91\u5931\u8D25\uFF0C\u5DF2\u6062\u590D\u539F\u5DE5\u4F5C\u6D41",
-        editRestoreFailed: "\u7F16\u8F91\u5931\u8D25\uFF0C\u672A\u80FD\u6062\u590D\u539F\u5DE5\u4F5C\u6D41",
-        editSyncFailed: "\u7F16\u8F91\u7ED3\u679C\u540C\u6B65\u5931\u8D25",
-        unknownOutcome: "\u7ED3\u679C\u672A\u77E5\uFF0C\u8BF7\u5148\u6838\u5B9E\u518D\u91CD\u8BD5",
-        generatingImage: "\u6B63\u5728\u751F\u6210\u56FE\u50CF",
-        runReturned: "\u5DF2\u5904\u7406\u751F\u6210\u8BF7\u6C42",
-        imageQueued: "\u751F\u6210\u4EFB\u52A1\u5DF2\u6392\u961F",
-        imageComplete: "\u56FE\u50CF\u751F\u6210\u5B8C\u6210",
-        runStopped: "\u5DF2\u53D6\u6D88\u751F\u6210",
-        runWaitExpired: "\u7B49\u5F85\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u751F\u6210\u8FDB\u5EA6",
-        checkingRun: "\u6B63\u5728\u67E5\u8BE2\u8FDB\u5EA6",
-        checkedRun: "\u5DF2\u67E5\u8BE2\u8FDB\u5EA6",
-        readingOutputs: "\u6B63\u5728\u8BFB\u53D6\u8F93\u51FA",
-        readOutputs: "\u5DF2\u8BFB\u53D6\u8F93\u51FA",
-        takingShot: "\u6B63\u5728\u622A\u53D6\u753B\u5E03",
-        tookShot: "\u5DF2\u622A\u53D6\u753B\u5E03",
-        readingNodes: "\u6B63\u5728\u8BFB\u53D6\u8282\u70B9\u4FE1\u606F",
-        readNodes: "\u5DF2\u8BFB\u53D6\u8282\u70B9\u4FE1\u606F",
-        cancellingRun: "\u6B63\u5728\u8BF7\u6C42\u53D6\u6D88\u751F\u6210",
-        cancelReturned: "\u5DF2\u5904\u7406\u53D6\u6D88\u8BF7\u6C42",
-        savingGraph: "\u6B63\u5728\u4FDD\u5B58\u5DE5\u4F5C\u6D41",
-        savedGraph: "\u5DF2\u4FDD\u5B58\u5DE5\u4F5C\u6D41",
-        openingGraph: "\u6B63\u5728\u6253\u5F00\u5DE5\u4F5C\u6D41",
-        openedGraph: "\u5DF2\u6253\u5F00\u5DE5\u4F5C\u6D41",
-        listingGraphs: "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u6D41\u5217\u8868",
-        listedGraphs: "\u5DF2\u8BFB\u53D6\u5DE5\u4F5C\u6D41\u5217\u8868",
-        checkingGraph: "\u6B63\u5728\u68C0\u67E5\u5DE5\u4F5C\u6D41",
-        checkedGraph: "\u5DF2\u68C0\u67E5\u5DE5\u4F5C\u6D41",
-        switchingGraph: "\u6B63\u5728\u5207\u6362\u5DE5\u4F5C\u6D41",
-        switchedGraph: "\u5DF2\u5207\u6362\u5DE5\u4F5C\u6D41",
-        closingGraph: "\u6B63\u5728\u5173\u95ED\u5DE5\u4F5C\u6D41",
-        closedGraph: "\u5DF2\u5173\u95ED\u5DE5\u4F5C\u6D41",
-        exportingGraph: "\u6B63\u5728\u5BFC\u51FA\u5DE5\u4F5C\u6D41",
-        exportedGraph: "\u5DF2\u5BFC\u51FA\u5DE5\u4F5C\u6D41",
-        importingGraph: "\u6B63\u5728\u5BFC\u5165\u5DE5\u4F5C\u6D41",
-        importedGraph: "\u5DF2\u5BFC\u5165\u5DE5\u4F5C\u6D41",
-        assistantNewConfirm: "\u65B0\u5EFA\u5BF9\u8BDD\u4F1A\u6E05\u7A7A\u8F93\u5165\u6846\u91CC\u672A\u53D1\u9001\u7684\u5185\u5BB9\uFF0C\u5F53\u524D\u753B\u5E03\u4FDD\u6301\u4E0D\u53D8\u3002\u786E\u5B9A\u7EE7\u7EED\u5417\uFF1F",
-        assistantPlaceholder: "\u8BF4\u8981\u6539\u4EC0\u4E48",
-        assistantSend: "\u53D1\u9001",
-        assistantSending: "\u53D1\u9001\u4E2D\u2026",
-        assistantFailed: "\u52A9\u624B\u6CA1\u6709\u56DE\u590D",
-        assistantClosed: "\u7F16\u8F91\u5668\u8FD8\u5728\u6253\u5F00\u3002",
-        assistantSessionChanged: "\u5DE5\u4F5C\u53F0\u4F1A\u8BDD\u5DF2\u5207\u6362\uFF0C\u8349\u7A3F\u53EF\u91CD\u65B0\u53D1\u9001\u3002",
-        assistantOtherSession: "\u5176\u4ED6\u7A97\u53E3\u5DF2\u5207\u6362\u4F1A\u8BDD\u3002\u5F53\u524D\u7F16\u8F91\u4ECD\u4FDD\u7559\u5728\u8FD9\u91CC\u3002",
-        assistantSwitch: "\u5207\u6362\u4F1A\u8BDD",
-        assistantSwitchConfirm: "\u5207\u6362\u5230\u6700\u65B0\u4F1A\u8BDD\u53EF\u80FD\u4E22\u5931\u672C\u9875\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u548C\u8349\u7A3F\u3002\u786E\u5B9A\u5207\u6362\u5417\uFF1F",
-        sectionAdd: "\u6DFB\u52A0",
-        sectionCommands: "\u6307\u4EE4",
-        commandGoal: "\u76EE\u6807",
-        commandGoalDetail: "\u8BBE\u7F6E\u6216\u67E5\u770B\u957F\u671F\u4EFB\u52A1\u76EE\u6807",
-        commandPlan: "\u8BA1\u5212",
-        commandPlanDetail: "\u8FDB\u5165\u6216\u9000\u51FA\u8BA1\u5212\u6A21\u5F0F",
-        commandCompact: "\u538B\u7F29",
-        commandCompactDetail: "\u538B\u7F29\u4EE5\u4E0A\u5BF9\u8BDD\u5185\u5BB9",
-        commandExport: "\u4E0B\u8F7D\u65E5\u5FD7",
-        commandExportDetail: "\u5C06\u5F53\u524D\u4F1A\u8BDD\u5185\u5BB9\u5BFC\u51FA\u4E3A ZIP",
-        compact: "\u538B\u7F29",
-        export: "\u4E0B\u8F7D\u65E5\u5FD7",
-        rewind: "\u56DE\u9000",
-        undo: "\u64A4\u9500",
-        commandFailed: "\u547D\u4EE4\u6CA1\u6709\u6267\u884C",
-        model: "\u6A21\u578B",
-        effort: "\u601D\u8003\u5F3A\u5EA6",
-        effortDefault: "\u9ED8\u8BA4",
-        effortOff: "\u5173\u95ED",
-        effortLow: "\u4F4E",
-        effortMedium: "\u4E2D",
-        effortHigh: "\u9AD8",
-        effortMax: "\u6781\u9AD8",
-        permissions: "\u8BBF\u95EE\u6743\u9650",
-        "preset.readOnly": "\u4EC5\u53EF\u67E5\u770B",
-        "preset.readOnlyDetail": "\u4E0D\u80FD\u76F4\u63A5\u6539\u6587\u4EF6\uFF0C\u6539\u52A8\u90FD\u8981\u5148\u6279\u51C6\u3002",
-        "preset.workspaceWrite": "\u5DE5\u4F5C\u533A\u5185\u4FEE\u6539",
-        "preset.workspaceWriteDetail": "\u53EF\u4EE5\u6539\u5DE5\u4F5C\u533A\u91CC\u7684\u6587\u4EF6\uFF0C\u8D85\u51FA\u8303\u56F4\u4F1A\u5148\u95EE\u4F60\u3002",
-        "preset.fullAccess": "\u5B8C\u5168\u6743\u9650",
-        "preset.fullAccessDetail": "\u4E0D\u518D\u9010\u6B65\u786E\u8BA4\uFF0C\u53EF\u4EE5\u76F4\u63A5\u6539\u6587\u4EF6\u3001\u6267\u884C\u547D\u4EE4\u3002",
-        confirmFullTitle: "\u786E\u8BA4\u542F\u7528\u5B8C\u5168\u6743\u9650\uFF1F",
-        confirmFullBody: "\u542F\u7528\u5B8C\u5168\u6743\u9650\u540E\uFF0C\u667A\u80FD\u4F53\u5C06\u51CF\u5C11\u786E\u8BA4\u6B65\u9AA4\uFF0C\u5E76\u4E14\u53EF\u4EE5\u76F4\u63A5\u6267\u884C\u66F4\u591A\u64CD\u4F5C\uFF0C\u5305\u62EC\u654F\u611F\u64CD\u4F5C\u3001\u6587\u4EF6\u4FEE\u6539\u6216\u5916\u90E8\u547D\u4EE4\u3002\u4EC5\u5EFA\u8BAE\u5728\u4F60\u4FE1\u4EFB\u5F53\u524D\u4EFB\u52A1\u65F6\u4F7F\u7528\u3002",
-        confirmFullEnable: "\u542F\u7528\u5B8C\u5168\u6743\u9650",
-        confirmCancel: "\u53D6\u6D88",
-        close: "\u5173\u95ED",
-        optionFailed: "\u5207\u6362\u5931\u8D25",
-        optionsFailed: "\u8BFB\u4E0D\u5230\u53EF\u9009\u9879",
-        optionsEmpty: "\u6CA1\u6709\u53EF\u9009\u9879",
-        toolRunning: "\u8FD0\u884C\u4E2D",
-        toolDone: "\u5B8C\u6210",
-        toolFailed: "\u5931\u8D25",
-        toolArgs: "\u53C2\u6570",
-        toolResult: "\u7ED3\u679C",
-        questionTitle: "\u63D0\u95EE",
-        questionOpen: "\u7B49\u5F85\u56DE\u7B54",
-        questionContinued: "\u5DF2\u7EE7\u7EED\u5DE5\u4F5C\uFF0C\u4ECD\u53EF\u56DE\u7B54",
-        questionAnswered: "\u5DF2\u56DE\u7B54",
-        questionSkipped: "\u5DF2\u8DF3\u8FC7",
-        questionFailed: "\u63D0\u95EE\u5931\u8D25",
-        questionSent: "\u56DE\u7B54\u5DF2\u53D1\u9001",
-        questionIncomplete: "\u8BF7\u9009\u62E9\u3001\u586B\u5199\uFF0C\u6216\u8DF3\u8FC7\u3002",
-        questionUnavailable: "\u56DE\u7B54\u6CA1\u6709\u9001\u51FA\uFF0C\u8BF7\u518D\u8BD5\u4E00\u6B21\u3002",
-        questionCustom: "\u81EA\u5DF1\u7684\u56DE\u7B54",
-        questionSkip: "\u8DF3\u8FC7",
-        questionSubmit: "\u63D0\u4EA4",
-        questionRecommended: "\u63A8\u8350",
-        questionMulti: "\u53EF\u591A\u9009",
-        approvalTitle: "\u9700\u8981\u5BA1\u6279",
-        approvalOpen: "\u7B49\u5F85\u5BA1\u6279",
-        approvalEscalation: "\u5141\u8BB8\u8FD0\u884C {{tool}} \u5417\uFF1F",
-        approvalAllow: "\u5141\u8BB8\u672C\u6B21",
-        approvalReject: "\u62D2\u7EDD",
-        approvalSent: "\u5DF2\u63D0\u4EA4\u51B3\u5B9A",
-        approvalUnavailable: "\u51B3\u5B9A\u6CA1\u6709\u9001\u51FA\uFF0C\u8BF7\u518D\u8BD5\u4E00\u6B21\u3002",
-        approvalHint: "\u5141\u8BB8\u524D\u8BF7\u6838\u5BF9\u5DE5\u5177\u540D\u79F0\u548C\u53C2\u6570\u3002",
-        approvalNoArgs: "\u6B64\u5904\u6CA1\u6709\u5DE5\u5177\u53C2\u6570\uFF0C\u8BF7\u5148\u6838\u5BF9\u539F\u59CB\u8BF7\u6C42\u518D\u51B3\u5B9A\u662F\u5426\u5141\u8BB8\u3002",
-        runInterruptedAssistantRunning: "\u5DF2\u4E2D\u65AD\u751F\u56FE\uFF0C\u52A9\u624B\u4ECD\u5728\u8FD0\u884C",
-        stopAssistantToo: "\u540C\u65F6\u505C\u6B62\u52A9\u624B",
-        civitaiLoginTitle: "\u8FD9\u4E2A\u5DE5\u4F5C\u6D41\u8981\u5148\u767B\u5F55 Civitai \u624D\u80FD\u4E0B\u8F7D",
-        openSourcePage: "\u6253\u5F00\u539F\u9875",
-        importLocalFile: "\u5BFC\u5165\u672C\u5730\u6587\u4EF6",
-        civitaiKeySummary: "\u5982\u4F55\u914D\u7F6E CIVITAI_API_KEY \u76F4\u63A5\u9884\u68C0",
-        civitaiKeyHelp: "\u5728\u542F\u52A8 DSH \u524D\u8BBE\u7F6E CIVITAI_API_KEY \u73AF\u5883\u53D8\u91CF\uFF0C\u5373\u53EF\u76F4\u63A5\u4E0B\u8F7D\u9700\u8981\u767B\u5F55\u7684 Civitai \u5DE5\u4F5C\u6D41\u8FDB\u884C\u9884\u68C0\u3002",
-        flowPeriod: "\u699C\u5355\u65F6\u95F4\u8303\u56F4",
-        flowDay: "\u4ECA\u65E5",
-        flowWeek: "\u672C\u5468",
-        flowMonth: "\u672C\u6708",
-        flowYear: "\u672C\u5E74",
-        flowAllTime: "\u5168\u90E8\u65F6\u95F4",
-        tokens: "{{count}} token",
-        truncated: "\u53EA\u663E\u793A\u6700\u8FD1 40 \u6761\uFF0C\u66F4\u65E9\u7684\u8BB0\u5F55\u5728\u4F1A\u8BDD\u91CC\u3002",
-        assistantThinking: "\u6B63\u5728\u601D\u8003\u2026",
-        assistantWorking: "\u5904\u7406\u4E2D",
-        assistantQueued: "\u5DF2\u6392\u961F",
-        assistantReconnecting: "\u6B63\u5728\u91CD\u8FDE\u2026",
-        assistantTurnFailed: "\u672C\u8F6E\u5931\u8D25",
-        assistantTurnAborted: "\u672C\u8F6E\u5DF2\u53D6\u6D88",
-        assistantTurnBlocked: "\u672C\u8F6E\u88AB\u963B\u6B62",
-        assistantTurnInterrupted: "\u672C\u8F6E\u5DF2\u4E2D\u65AD",
-        assistantTurnMaxTokens: "\u5DF2\u8FBE\u8F93\u51FA\u4E0A\u9650",
-        assistantJump: "\u56DE\u5230\u6700\u65B0",
-        copy: "\u590D\u5236",
-        copied: "\u5DF2\u590D\u5236",
-        download: "\u4E0B\u8F7D",
-        codeBlock: "\u4EE3\u7801",
-        retry: "\u91CD\u8BD5"
-      };
       const CSS = [
         layoutStyles(DOCK_DEFAULT_WIDTH),
         resourcesStyles,
@@ -4323,186 +5962,6 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         mediaStyles,
         assistantStyles
       ].join("\n");
-      function probeMissed(service) {
-        return service?.state === "running" && service.health === false;
-      }
-      function shouldReloadEditor(previous, current, hasEditor) {
-        if (previous?.health !== false || current.health !== true) return false;
-        return !hasEditor || !probeMissed(previous) || previous.pid !== current.pid;
-      }
-      function timedOutProcess(service) {
-        return service?.state === "failed" && service.owned === true && service.pid != null;
-      }
-      function serviceForm(service, edits) {
-        const saved = service?.settings;
-        const defaults = {
-          cwd: saved?.cwd ?? service?.detected ?? "",
-          inputDir: saved?.inputDir ?? "",
-          outputDir: saved?.outputDir ?? "",
-          autoStart: saved?.autoStart === true,
-          cpuMode: saved?.cpuMode === true
-        };
-        const values = { ...defaults, ...edits };
-        const dirty = Object.keys(edits).some((key) => values[key] !== defaults[key]);
-        const editable = !!service && !service.remote && !service.configured;
-        return { values, dirty, editable, needsSave: editable && (dirty || !saved) };
-      }
-      function barPlan({ status, service, busy = false, dir = "", t }) {
-        const known = service !== null && service !== void 0;
-        const healthy = known && service.health === true;
-        const owned = known && service.owned === true;
-        const state = known ? service.state : null;
-        const pid = known && service.pid !== null && service.pid !== void 0 ? String(service.pid) : "";
-        const starting = state === "starting" || state === "restarting";
-        const failed = state === "failed";
-        const checking = probeMissed(service);
-        const needDir = String(dir).trim() === "";
-        let tone = "idle";
-        let label = t("barUnknown");
-        let chipTitle = "";
-        if (known && starting) {
-          tone = "warn";
-          label = t("barStarting");
-          chipTitle = t("serverStarting");
-        } else if (known && failed) {
-          tone = "error";
-          label = t("barFailed");
-          chipTitle = t(timedOutProcess(service) ? "serverTimeoutLive" : "serverStartFailed");
-        } else if (checking) {
-          tone = "warn";
-          chipTitle = t("serverChecking");
-        } else if (healthy) {
-          tone = status === "error" ? "error" : "ok";
-          label = owned ? t("barRunning") : t("barExternal");
-          chipTitle = owned ? t("serverRunning").replace("{{pid}}", pid === "" ? "?" : pid) : t("serverExternal");
-          if (status === "error") label = `${label} \xB7 ${t("error")}`;
-        } else if (known) {
-          label = t("barStopped");
-          chipTitle = service.remote ? t("serverRemoteHint") : needDir ? t("serverPick") : t("serverStopped");
-        }
-        const canStart = known && !service.remote && !busy && !healthy && !starting && !checking && !timedOutProcess(service) && (!needDir || service.configured);
-        const canStop = known && !service.remote && owned && !busy && (state === "running" || starting || timedOutProcess(service));
-        const whyNotStart = () => {
-          if (!known) return t("barUnknown");
-          if (busy) return t("serverBusy");
-          if (starting) return t("serverStarting");
-          if (checking || timedOutProcess(service)) return chipTitle;
-          if (service.remote) return t("serverRemoteHint");
-          if (healthy) return owned ? t("serverAlreadyRunning") : t("serverNotOwned");
-          return t("serverPick");
-        };
-        const whyNotStop = () => {
-          if (!known) return t("barUnknown");
-          if (busy) return t("serverBusy");
-          if (healthy && !owned) return t("serverNotOwned");
-          if (state === "running") return t("serverNotOwned");
-          return t("serverStopped");
-        };
-        const actions2 = (
-          /** @type {const} */
-          [
-            {
-              action: "start",
-              label: t("serverStart"),
-              disabled: !canStart,
-              title: canStart ? t("serverStart") : whyNotStart()
-            },
-            {
-              action: "stop",
-              label: t("serverStop"),
-              disabled: !canStop,
-              title: canStop ? t("serverStop") : whyNotStop()
-            }
-          ]
-        );
-        return { tone, label, chipTitle, actions: actions2, healthy, owned };
-      }
-      const EDITOR_STALL_SECONDS = 45;
-      const CUDA_UNAVAILABLE = /not compiled with CUDA|Found no NVIDIA driver/i;
-      const FAILURE_EXCEPTION = /([A-Za-z_][\w.]*(?:Error|Exception|Interrupt)):\s+\S/;
-      const ROUTINE_LOG = /^\[(?:INFO|DEBUG|WARNING)\]|^(?:INFO|DEBUG|WARNING)\b/i;
-      function needsCpuMode(text) {
-        return CUDA_UNAVAILABLE.test(String(text ?? ""));
-      }
-      function presentFailure(error) {
-        const text = String(error ?? "").replace(/\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\))/g, "").replace(/\[\d+(?:;\d+)*m/g, "").trim();
-        if (text === "") return "";
-        const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
-        if (lines.length === 0) return "";
-        let reason = "";
-        for (let i = lines.length - 1; i >= 0; i--) {
-          const match = FAILURE_EXCEPTION.exec(lines[i]);
-          if (match === null) continue;
-          const at = lines[i].lastIndexOf(`${match[1]}:`);
-          reason = (at >= 0 ? lines[i].slice(at) : lines[i]).replace(/\s+/g, " ").trim();
-          break;
-        }
-        if (reason !== "") {
-          const summary = lines[0].replace(/\s+/g, " ").trim();
-          const head = summary.includes(":") ? summary.slice(0, summary.indexOf(":")).trim() : "";
-          if (/^ComfyUI (exited|did not answer)\b/.test(head)) return `${head}: ${reason}`;
-          return reason.length > 280 ? `${reason.slice(0, 279)}\u2026` : reason;
-        }
-        if (text.length <= 280 && lines.length <= 4) return lines.join("\n");
-        const kept = lines.filter((line) => line.length >= 4 && !ROUTINE_LOG.test(line));
-        const chosen = (kept.length > 0 ? kept : lines).slice(-2).join("\n");
-        return chosen.length > 280 ? `${chosen.slice(0, 279)}\u2026` : chosen;
-      }
-      function cpuModeFix(service, t, key) {
-        if (service?.settings?.cpuMode === true) return "";
-        if (!needsCpuMode(service?.lastError)) return "";
-        return t(key);
-      }
-      function overlayPlan({ status, service, bootSeconds = 0, dir = "", t }) {
-        const known = service !== null && service !== void 0;
-        const state = known ? service.state : null;
-        const starting = state === "starting" || state === "restarting";
-        const needDir = String(dir ?? "").trim() === "";
-        const idle = { stage: "none", title: "", hint: "", seconds: 0, canStart: false, needDir, dir: "" };
-        if (known && service.health === false && !starting && !probeMissed(service)) {
-          if (service.remote) return { ...idle, stage: "stopped", title: t("notRunning"), hint: t("serverRemoteHint"), needDir: false };
-          const failed = state === "failed" || !!service.controllerError;
-          const error = failed ? String(service.controllerError || service.lastError || "").trim() : "";
-          const log = failed && typeof service.logPath === "string" ? service.logPath.trim() : "";
-          const suffix = `; see ${log}`;
-          const summary = log !== "" && error.endsWith(suffix) ? error.slice(0, -suffix.length) : error;
-          const shown = presentFailure(summary);
-          const hint = failed ? shown || (log === "" ? "" : t("serverStartFailedHint")) : t(needDir ? "notRunningPick" : "notRunningHint");
-          return {
-            stage: "stopped",
-            failed,
-            hint,
-            log,
-            cpuHint: failed ? cpuModeFix(service, t, "serverCpuModeFix") : "",
-            title: failed ? t("serverStartFailed") : t("notRunning"),
-            seconds: 0,
-            canStart: !needDir && !timedOutProcess(service) && !service.controllerError,
-            needDir,
-            dir: failed ? "" : String(dir ?? "").trim()
-          };
-        }
-        if (starting) {
-          return { stage: "starting", title: t("serverStarting"), hint: "", seconds: bootSeconds, canStart: false, needDir, dir: "" };
-        }
-        if (status !== "loading") return idle;
-        if (bootSeconds >= EDITOR_STALL_SECONDS) {
-          return {
-            stage: "stalled",
-            title: t("editorStalled"),
-            hint: t("editorStalledHint"),
-            seconds: bootSeconds,
-            canStart: false,
-            needDir,
-            dir: ""
-          };
-        }
-        return { stage: "loading", title: t("editorLoading"), hint: "", seconds: bootSeconds, canStart: false, needDir, dir: "" };
-      }
-      function servicePollMs(service) {
-        if (service === null || service === void 0) return 5e3;
-        if (service.state === "starting" || service.state === "restarting") return 1e3;
-        return service.health === true ? 1e4 : 5e3;
-      }
       function StageOverlay({ stage, t, onReload, onRecover, startDisabled }) {
         if (stage.stage === "none") return null;
         if (stage.stage === "loading" || stage.stage === "starting") {
@@ -4577,44 +6036,6 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         models: "models",
         server: "settings"
       };
-      const symbols = {
-        canvas: "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1ZM10 6.5h4a3.5 3.5 0 0 1 3.5 3.5v4",
-        library: "M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18",
-        civitai: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM16 8l-2.3 5.7L8 16l2.3-5.7Z",
-        inputs: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 17l5-5 4 4 4-5 5 5M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z",
-        "latest-run": "M3 12a9 9 0 1 0 2.6-6.4L3 8m0-5v5h5m4-1v5l3.5 2",
-        models: "M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5",
-        server: "M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
-        assistant: "M5 3.5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM15 4v16",
-        chat: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h5",
-        copy: "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3",
-        refresh: "M20 11a8 8 0 0 0-14.9-3M4 5v4h4M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4",
-        check: "m5 12 4.5 4.5L19 7",
-        external: "M14 4h6v6m0-6-9 9m-1-8H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4",
-        back: "M14.5 5 7.5 12l7 7",
-        right: "m9 5 7 7-7 7",
-        down: "m5 9 7 7 7-7",
-        send: "M21 3 3 10.5l7 3.5 3.5 7L21 3Zm0 0L10 14",
-        upload: "M12 16V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
-        search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6",
-        clear: "M6 6l12 12M18 6 6 18",
-        save: "M4 3h12l5 5v13H3V3Zm4 0v6h8V3M7 21v-8h10v8",
-        start: "M6 4v16l14-8Z",
-        stop: "M5 5h14v14H5Z"
-      };
-      function icon(name, size = 17) {
-        return h("svg", {
-          width: size,
-          height: size,
-          viewBox: "0 0 24 24",
-          fill: "none",
-          stroke: "currentColor",
-          strokeWidth: 1.8,
-          strokeLinecap: "round",
-          strokeLinejoin: "round",
-          "aria-hidden": true
-        }, h("path", { d: symbols[name] }));
-      }
       function graphCounts(t, { nodes, links }) {
         return [
           t(nodes === 1 ? "oneNode" : "nodeCount").replace("{{n}}", String(nodes)),
@@ -4793,23 +6214,6 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const feedback = error ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, error) : busy ? h("div", { className: "dsh-comfyui-sheet-hint", role: "status" }, t(busy)) : null;
         return { run, busy: !!busy, feedback, error, errorCode, setError };
       }
-      async function libraryRequest(sessionId, args, signal, file) {
-        const query = file ? `?${new URLSearchParams({ file: file.name, action: args.action })}` : "";
-        const response = await fetch(`/api/comfyui/library${query}`, {
-          method: "POST",
-          signal: AbortSignal.any([signal, AbortSignal.timeout(45e3)]),
-          headers: { "Content-Type": file ? "application/octet-stream" : "application/json" },
-          body: file ?? JSON.stringify({ sessionId, ...args })
-        });
-        const data = await response.json().catch(() => null);
-        signal.throwIfAborted();
-        if (!response.ok || !data) {
-          const err = new Error(data?.error ?? `HTTP ${response.status}`);
-          if (typeof data?.code === "string" && data.code !== "") err.code = data.code;
-          throw err;
-        }
-        return data;
-      }
       function SearchField({ value, onChange, placeholder, t }) {
         const field = useRef(null);
         const clear = () => {
@@ -4894,18 +6298,6 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           }, icon("upload"), label)
         );
       }
-      function dependencyDraft(t, entry, dependencies) {
-        const details = {
-          workflow: entry.name,
-          versionId: entry.versionId,
-          missingNodes: [...new Set(dependencies.missingNodes.map((node) => node.type))].slice(0, 20),
-          missingModels: [...new Set(dependencies.missingModels.map((item) => item.value))].slice(0, 20),
-          missingInputs: [...new Set((dependencies.missingInputs ?? []).map((item) => item.value))].slice(0, 20),
-          unverified: dependencies.unverified.length
-        };
-        return `${t("draftCheck")}
-${JSON.stringify(details).slice(0, 3e3)}`;
-      }
       function WorkflowPreview({ t, sessionId, selection, onBack, onOpen, onSaved, onDraft }) {
         const { run, busy, feedback, error, setError } = useLibraryTask(t);
         const invalid = error === t("duplicateWorkflow") || error === t("invalidName");
@@ -4983,7 +6375,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             null,
             h(
               "div",
-              { className: "dsh-comfyui-library-list dsh-comfyui-flow-review" },
+              { className: "dsh-comfyui-server-card dsh-comfyui-flow-review-card" },
               source && h("div", { className: "dsh-comfyui-sheet-hint" }, [source.name, source.author, source.base, source.format].filter(Boolean).join(" \xB7 ")),
               h(
                 "div",
@@ -5008,7 +6400,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               ),
               nodeTypes.length > 0 && h(
                 "details",
-                null,
+                { className: "dsh-comfyui-card-fold" },
                 h("summary", null, `${t("flowNodeTypes")} (${nodeTypes.length})`),
                 h("div", { className: "dsh-comfyui-flow-types" }, nodeTypes.map((type) => h("span", { key: type }, type)))
               ),
@@ -5016,7 +6408,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             ),
             h(
               "div",
-              { className: "dsh-comfyui-flow-actions" },
+              { className: "dsh-comfyui-server-card dsh-comfyui-flow-actions-card" },
               saved ? h("strong", { className: "dsh-comfyui-sheet-saved", role: "status" }, t("savedWorkflow"), ` \xB7 workflows/${saved}.json`) : null,
               h(
                 entry.workflow ? React.Fragment : "details",
@@ -5208,7 +6600,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           }),
           h(
             "div",
-            { style: { display: selection ? "none" : "contents" } },
+            { className: "dsh-comfyui-contents", style: { display: selection ? "none" : "contents" } },
             heading,
             saveTarget ? h(
               "form",
@@ -5596,7 +6988,21 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           output && image && onPreview ? h("button", { ...preview, className: "dsh-comfyui-media-zoom" }, icon("search")) : null
         );
       }
-      function ResourceBrowser({ t, sessionId, images, start, serverReady, addImage, onDraft }) {
+      function MediaDeleteButton({ t, busy, name, scope, onDelete }) {
+        if (!deletableMediaName(name, scope)) return null;
+        return h("button", {
+          type: "button",
+          className: "dsh-comfyui-button dsh-comfyui-icon-button dsh-comfyui-media-delete",
+          title: t("deleteFile"),
+          "aria-label": `${t("deleteFile")}: ${name}`,
+          "data-delete-file": scope,
+          disabled: busy,
+          onClick: () => {
+            if (!busy && window.confirm(deleteConfirmMessage(t, name))) void onDelete(name);
+          }
+        }, icon("trash", 15));
+      }
+      function ResourceBrowser({ t, sessionId, images, start, serverReady, addImage, onDraft, canDelete = false }) {
         const { run, busy, feedback, error, setError } = useLibraryTask(t);
         const [query, setQuery] = useState("");
         const [folder, setFolder] = useState(void 0);
@@ -5609,22 +7015,26 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const [uploading, setUploading] = useState("");
         const uploaded = uploads[0];
         const results = useRef(null);
+        const pendingClear = useRef(false);
         useLayoutEffect(() => {
           if (results.current) results.current.scrollTop = 0;
         }, [uploads, data?.query]);
-        const search = (target = folder, next = false, term = next ? data.query : query, keepNotice = false) => run(async (signal) => {
-          if (!next) {
-            if (!keepNotice) setNotice("");
-            setFolder(target);
-            setData(null);
-          }
-          const page = await libraryRequest(sessionId, { action: images ? "inputs" : "models", folder: target, query: term, offset: next ? data.nextOffset : 0 }, signal);
-          if (!images) {
-            setCategories(page.categories);
-            setFolder(page.folder);
-          }
-          setData({ ...page, query: term, items: next ? [.../* @__PURE__ */ new Set([...data.items, ...page.items])] : page.items });
-        });
+        const search = (target = folder, next = false, term = next ? data.query : query, keepNotice = false) => {
+          if (!next) pendingClear.current = false;
+          return run(async (signal) => {
+            if (!next) {
+              if (!keepNotice) setNotice("");
+              setFolder(target);
+              setData(null);
+            }
+            const page = await libraryRequest(sessionId, { action: images ? "inputs" : "models", folder: target, query: term, offset: next ? data.nextOffset : 0 }, signal);
+            if (!images) {
+              setCategories(page.categories);
+              setFolder(page.folder);
+            }
+            setData({ ...page, query: term, items: next ? [.../* @__PURE__ */ new Set([...data.items, ...page.items])] : page.items });
+          });
+        };
         useEffect(() => {
           void search();
         }, []);
@@ -5637,6 +7047,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           const timer = setTimeout(() => setCopied(""), 1600);
           return () => clearTimeout(timer);
         }, [copied]);
+        useEffect(() => {
+          if (busy || uploading || !pendingClear.current) return;
+          pendingClear.current = false;
+          if (!error && query === "" && data?.query) clear();
+        }, [busy, uploading, error, query, data?.query, folder, uploaded]);
         const pinned = data ? uploads.filter((name) => name.toLowerCase().includes(data.query.trim().toLowerCase())) : [];
         const rows = pinned.length ? [.../* @__PURE__ */ new Set([...pinned, ...data.items])] : data?.items;
         const initialError = !data && error && !busy ? error : "";
@@ -5672,14 +7087,16 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             } },
             categories ? h(
               "select",
-              { value: folder, "aria-label": t("pickFolder"), title: t("pickFolder"), onChange: (event) => {
-                void search(event.target.value);
+              { value: folder, "aria-label": t("pickFolder"), title: t("pickFolder"), disabled: busy, onChange: (event) => {
+                if (!busy) void search(event.target.value);
               } },
               categories.map((name) => h("option", { key: name, value: name }, name))
             ) : null,
             h(SearchField, { value: query, placeholder: t("filterFiles"), t, onChange: (value) => {
               setQuery(value.slice(0, 120));
-              if (!value && !uploading && data?.query) clear();
+              if (value !== "") pendingClear.current = false;
+              else if (shouldReloadAfterClear(value, uploading, !!data?.query, busy)) clear();
+              else if (busy || uploading) pendingClear.current = true;
             } }),
             h("button", { className: "dsh-comfyui-button", type: "submit", disabled: busy, "aria-busy": busy ? "true" : void 0, "data-primary": !images ? "true" : void 0 }, icon("search"), t("search")),
             !images ? h("button", {
@@ -5715,9 +7132,18 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             ) : null
           ) : null,
           data && !rows.length && !busy ? h(
-            "p",
-            { className: "dsh-comfyui-sheet-hint" },
-            data.query.trim() ? t("noMatches") : images ? t("emptyInputs") : [t("emptyModels"), folder ? t("emptyModelsPath").replace("{{folder}}", folder) : null].filter(Boolean).join(" ")
+            "div",
+            { className: "dsh-comfyui-page-empty", role: "status" },
+            h(
+              "p",
+              { className: "dsh-comfyui-empty-title" },
+              data.query.trim() ? t("noMatchesTitle") : images ? t("emptyInputsTitle") : t("emptyModelsTitle")
+            ),
+            h(
+              "p",
+              { className: "dsh-comfyui-sheet-hint" },
+              data.query.trim() ? t("noMatches") : images ? t("emptyInputs") : folder ? t("emptyModelsPath").replace("{{folder}}", folder) : t("emptyModels")
+            )
           ) : null,
           !images && rows?.length ? h(
             "p",
@@ -5732,7 +7158,26 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 "article",
                 { className: "dsh-comfyui-media-card", key: name, "data-recent": notice && name === uploaded ? "" : void 0 },
                 mediaTile({ name, url: `${PANEL_URL}view?${new URLSearchParams({ type: "input", filename: name })}`, t, onPreview: setPreview }),
-                libraryButton(t("addImage"), () => run(() => addImage(name)), busy)
+                h(
+                  "div",
+                  { className: "dsh-comfyui-media-card-actions" },
+                  libraryButton(t("addImage"), () => run(() => addImage(name)), busy),
+                  canDelete && deletableMediaName(name, "input") ? h(MediaDeleteButton, {
+                    t,
+                    busy,
+                    name,
+                    scope: "input",
+                    onDelete: (fileName) => {
+                      const shownUploads = uploads;
+                      void run(async (signal) => {
+                        await libraryRequest(sessionId, { action: "delete-input", name: fileName }, signal);
+                        setUploads((previous) => previous.filter((item) => item !== fileName));
+                        setData((current) => inputPageAfterDelete(current, shownUploads, fileName));
+                        setNotice("");
+                      });
+                    }
+                  }) : null
+                )
               );
               const parts = name.split(/[\\/]/);
               const filename = parts.pop();
@@ -5770,7 +7215,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           actions2
         );
       }
-      function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery }) {
+      function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery, canDelete }) {
         const [title, hint] = {
           inputs: ["inputTitle", "inputHint"],
           models: ["modelTitle", "modelHint"],
@@ -5781,98 +7226,19 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         return h(
           "section",
           { className: "dsh-comfyui-page dsh-comfyui-library", "aria-label": t(title) },
-          ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addImage, onDraft })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading })
+          ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addImage, onDraft, canDelete })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading })
         );
-      }
-      function workflowKey(name) {
-        if (typeof name !== "string") return null;
-        const key = name.trim();
-        return key.length > 0 ? key : null;
-      }
-      function importStem(label) {
-        if (typeof label !== "string") return null;
-        const stem = label.trim().replace(/\\/g, "/").replace(/\.json$/i, "");
-        if (stem.length === 0 || stem.startsWith("/") || stem.endsWith("/") || stem.split("/").includes("..")) return null;
-        const parts = stem.split("/");
-        if (parts.some((part) => part.length === 0 || /[:*?"<>|]/.test(part) || UNSAVED_WORKFLOW.test(part))) return null;
-        return stem;
-      }
-      function temporaryLoadTarget(app, label, workflow) {
-        const stem = importStem(label);
-        const manager = app?.extensionManager?.workflow;
-        if (stem === null || typeof manager?.createNewTemporary !== "function") return null;
-        try {
-          const created = manager.createNewTemporary(`${stem}.json`, structuredClone(workflow));
-          if (created != null && typeof created.path === "string" && created.path.startsWith("workflows/")) return created;
-        } catch {
-        }
-        return null;
-      }
-      async function openCheckedWorkflow(app, workflow, { name = null, label = null, copy = false, sync, failure, signal }) {
-        const manager = app?.extensionManager?.workflow;
-        if (!manager?.openWorkflows || typeof manager.isActive !== "function") throw new Error(failure);
-        const fileName = copy ? null : workflowKey(name);
-        if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles(app);
-        signal?.throwIfAborted();
-        captureEditorState(app);
-        const previousTab = openTabEntries(app).find((tab) => manager.isActive(tab) === true) ?? null;
-        const previousBlank = previousTab !== null && isUntouchedBlank(app, previousTab);
-        const before = readTabs(app);
-        const wanted = fileName === null ? null : `workflows/${fileName}.json`;
-        const open = wanted === null ? null : openTabEntries(app).find((tab) => tab.path === wanted) ?? null;
-        let reused = false;
-        let preserved = false;
-        let target = null;
-        if (open !== null && fileName !== null) {
-          reused = true;
-          target = open;
-          if (open.isModified === true) {
-            preserved = true;
-            if (manager.isActive(open) !== true) await activateTab(app, open, signal);
-          } else {
-            await applyWorkflowGraph(app, structuredClone(workflow), open, signal);
-          }
-        } else if (fileName !== null) {
-          const indexed = fileWorkflow(app, fileName);
-          if (indexed == null) throw new Error(failure);
-          target = indexed;
-          await applyWorkflowGraph(app, structuredClone(workflow), indexed, signal);
-        } else {
-          target = temporaryLoadTarget(app, label, workflow);
-          await applyWorkflowGraph(app, structuredClone(workflow), target, signal);
-        }
-        signal?.throwIfAborted();
-        const after = readTabs(app);
-        const active = after.find((tab) => tab.active);
-        if (active === void 0) throw new Error(failure);
-        if (before.some((old) => !after.some((tab) => tab.path === old.path))) throw new Error(failure);
-        if (fileName !== null) {
-          if (active.path !== wanted) throw new Error(failure);
-        } else if (before.some((tab) => tab.path === active.path)) {
-          throw new Error(failure);
-        } else if (target != null && active.path !== target.path) {
-          throw new Error(failure);
-        }
-        if (previousBlank) await closeReplacedDraft(app, previousTab, target, previousBlank);
-        signal?.throwIfAborted();
-        await frameLoadedGraph(app).catch(() => {
-        });
-        signal?.throwIfAborted();
-        if (!await sync()) throw new Error("The workflow opened, but the Host did not confirm the graph. Check the canvas before retrying.");
-        return { path: active.path, name: workflowNameFromEditor(app), reused, preserved };
-      }
-      async function openLibraryCopy(app, workflow, sync, failure, label = null) {
-        return openCheckedWorkflow(app, workflow, { label, copy: true, sync, failure });
       }
       function RunSummary(props) {
         const { run, t, onSelect = () => {
         }, onMore = () => {
         } } = props;
+        const query = props.query ?? "";
         if (run === null) return h(
           "div",
           { className: "dsh-comfyui-run-empty" },
-          h("p", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runEmpty")),
-          libraryButton(t("runCanvas"), props.onCanvas, false, true)
+          h("span", { className: "dsh-comfyui-empty-icon", "aria-hidden": true }, icon("latest-run", 26)),
+          h("p", { className: "dsh-comfyui-empty-title", role: "status" }, t("runEmptyTitle"))
         );
         const status = {
           queued: "queued",
@@ -5893,24 +7259,42 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const latest = listed[0]?.promptId;
         const selected = (props.promptId ?? run.promptId) || latest || run.promptId;
         const choices = listed.some((item) => item.promptId === selected) ? listed : [...listed, { promptId: selected, submittedAt: run.startedAt }];
+        const allItems = Array.isArray(run.items) ? run.items : [];
+        const hasFiles = allItems.length > 0;
+        const formatTime = (time) => time == null ? "" : new Date(time).toLocaleString(void 0, { hour12: false });
+        const historyChoices = choices.map((item) => {
+          const time = formatTime(item.submittedAt);
+          return {
+            item,
+            time,
+            label: [item.promptId === latest ? t("runNewest") : "", time || item.promptId.slice(0, 8)].filter(Boolean).join(" \xB7 ")
+          };
+        });
+        const labelCounts = /* @__PURE__ */ new Map();
+        for (const { label: label2 } of historyChoices) labelCounts.set(label2, (labelCounts.get(label2) ?? 0) + 1);
         const history = h(
           "div",
-          { className: "dsh-comfyui-run-list" },
-          h("select", {
+          { className: "dsh-comfyui-library-row dsh-comfyui-run-list" },
+          hasFiles ? h(SearchField, {
+            value: query,
+            placeholder: t("filterPage"),
+            t,
+            onChange: (value) => props.onQuery?.(value)
+          }) : null,
+          choices.length > 1 ? h("select", {
             className: "dsh-comfyui-input",
             "aria-label": t("runHistory"),
             value: selected,
-            disabled: choices.length === 1,
             onChange: (event) => onSelect(event.target.value === latest ? "" : event.target.value)
-          }, choices.map((item) => {
-            const time = item.submittedAt != null && new Date(item.submittedAt).toLocaleString(void 0, { hour12: false });
+          }, historyChoices.map(({ item, time, label: label2 }) => {
+            const shortId = item.promptId.slice(0, 8);
             return h(
               "option",
               { key: item.promptId, value: item.promptId, title: item.promptId },
-              [time, item.promptId.slice(0, 8)].filter(Boolean).join(" \xB7 ")
+              labelCounts.get(label2) > 1 && time ? `${label2} \xB7 ${shortId}` : label2
             );
-          })),
-          selected === latest ? h("span", { className: "dsh-comfyui-sheet-hint" }, t("runFollowing")) : libraryButton(t("runLatest"), () => onSelect(""))
+          })) : null,
+          selected && latest && selected !== latest ? libraryButton(t("runLatest"), () => onSelect("")) : null
         );
         if (selected !== run.promptId) return h(
           "div",
@@ -5918,54 +7302,94 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           history,
           props.readFailed ? null : h("span", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runLoading"))
         );
-        const items = Array.isArray(run.items) ? run.items : [];
-        return h(
+        const needle = query.trim().toLowerCase();
+        const items = needle === "" ? allItems : allItems.filter((item) => String(item.filename ?? "").toLowerCase().includes(needle));
+        const complete = run.status === "completed" || run.status === "success";
+        const label = run.status === "unknown" && notice ? notice : complete && !hasFiles && (run.offset ?? 0) === 0 ? t("runNoImages") : t(Object.hasOwn(status, run.status) ? status[run.status] : "runUnknown");
+        const submitted = choices.find((item) => item.promptId === selected)?.submittedAt ?? run.startedAt;
+        const details = h(
+          "details",
+          { className: "dsh-comfyui-media-details", key: run.promptId },
+          h("summary", null, t("mediaDetails")),
+          submitted == null ? null : h("span", null, formatTime(submitted)),
+          h("code", { className: "dsh-comfyui-run-id", title: "prompt_id" }, run.promptId)
+        );
+        const info = h(
           "div",
-          { className: "dsh-comfyui-sheet-body" },
-          history,
-          h(
-            "strong",
-            { className: "dsh-comfyui-run-result", role: "status", "data-status": run.status },
-            t(Object.hasOwn(status, run.status) ? status[run.status] : "runUnknown")
-          ),
-          notice === "" ? null : h("span", { className: "dsh-comfyui-sheet-hint" }, notice),
-          progress === "" ? null : h("span", { className: "dsh-comfyui-sheet-hint" }, progress),
+          { className: hasFiles ? "dsh-comfyui-run-info" : "dsh-comfyui-page-empty" },
+          hasFiles ? null : h("span", { className: "dsh-comfyui-empty-icon", "aria-hidden": true }, icon("latest-run", 26)),
+          h("strong", { className: hasFiles ? "dsh-comfyui-run-result" : "dsh-comfyui-empty-title", role: "status", "data-status": run.status }, label),
+          notice && notice !== label ? h("span", { className: "dsh-comfyui-sheet-hint" }, notice) : null,
+          progress ? h("span", { className: "dsh-comfyui-sheet-hint" }, progress) : null,
+          details
+        );
+        return h(
+          React.Fragment,
+          null,
+          hasFiles || choices.length > 1 ? history : null,
+          info,
+          run.error ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, run.error) : null,
           Array.isArray(run.overrides) && run.overrides.length > 0 ? h("span", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runOverrides").replace("{{fields}}", () => run.overrides.map((item) => `${item.nodeId}.${item.field}`).join(", "))) : null,
-          run.error == null ? null : h("div", { className: "dsh-comfyui-sheet-message" }, run.error),
-          items.length > 0 ? h("ul", { className: "dsh-comfyui-run-images dsh-comfyui-gallery" }, items.map((item) => {
-            const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: "output" })}`;
-            return h(
-              "li",
-              { key: item.id, className: "dsh-comfyui-media-card" },
-              mediaTile({ name: item.filename, url, kind: item.kind, t, output: true, onPreview: props.onPreview }),
-              props.onReuse && /\.(png|jpe?g|webp)$/i.test(item.filename) ? h("button", {
-                className: "dsh-comfyui-button dsh-comfyui-reuse",
-                type: "button",
-                disabled: props.busy,
-                "aria-busy": props.busy ? "true" : void 0,
-                onClick: () => props.onReuse(item.id)
-              }, t("copyInput")) : null
-            );
-          })) : run.status === "completed" && !run.offset ? h("span", { className: "dsh-comfyui-sheet-hint" }, t("runNoImages")) : null,
-          run.previousOffset == null ? null : libraryButton(t("runPrevious"), () => onMore(run.previousOffset)),
-          run.nextOffset == null ? null : libraryButton(t("runMore"), () => onMore(run.nextOffset)),
-          h(
-            "details",
-            { className: "dsh-comfyui-media-details" },
-            h("summary", null, t("mediaDetails")),
-            h("code", { className: "dsh-comfyui-run-id", title: "prompt_id" }, run.promptId)
+          hasFiles ? h(
+            "div",
+            { className: "dsh-comfyui-run-main" },
+            items.length > 0 ? h(
+              "ul",
+              { className: "dsh-comfyui-run-images dsh-comfyui-gallery" },
+              items.map((item) => {
+                const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: "output" })}`;
+                const reusable = props.onReuse && /\.(png|jpe?g|webp)$/i.test(item.filename);
+                const deletable = props.canDelete && !item.subfolder && deletableMediaName(item.filename, "output");
+                return h(
+                  "li",
+                  { key: item.id, className: "dsh-comfyui-media-card" },
+                  mediaTile({ name: item.filename, url, kind: item.kind, t, output: true, onPreview: props.onPreview }),
+                  reusable || deletable ? h(
+                    "div",
+                    { className: "dsh-comfyui-media-card-actions" },
+                    reusable ? h("button", {
+                      className: "dsh-comfyui-button dsh-comfyui-reuse",
+                      type: "button",
+                      disabled: props.busy,
+                      "aria-busy": props.busy ? "true" : void 0,
+                      onClick: () => props.onReuse(item.id)
+                    }, t("copyInput")) : null,
+                    deletable ? h(MediaDeleteButton, {
+                      t,
+                      busy: props.busy,
+                      name: item.filename,
+                      scope: "output",
+                      onDelete: () => props.onDelete?.(item)
+                    }) : null
+                  ) : null
+                );
+              })
+            ) : h(
+              "div",
+              { className: "dsh-comfyui-page-empty" },
+              h("p", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("noPageMatches")),
+              libraryButton(t("clearFilter"), () => props.onQuery?.(""))
+            )
+          ) : null,
+          run.previousOffset == null && run.nextOffset == null ? null : h(
+            "div",
+            { className: "dsh-comfyui-run-pages" },
+            run.previousOffset != null ? libraryButton(t("runPrevious"), () => onMore(run.previousOffset)) : h("span"),
+            run.nextOffset != null ? libraryButton(t("runMore"), () => onMore(run.nextOffset)) : null
           )
         );
       }
-      function OutputsPage({ sessionId, t, onCanvas }) {
-        const { run, busy, feedback } = useLibraryTask(t);
+      function OutputsPage({ sessionId, t, onCanvas, canDelete = false }) {
+        const { run, busy, feedback, setError } = useLibraryTask(t);
         const sheet = useRef(null);
         const [preview, setPreview] = useState(null);
         const [copy, setCopy] = useState(null);
         const [promptId, setPromptId] = useState("");
+        const [query, setQuery] = useState("");
         const [page, setPage] = useState(null);
         const [body, setBody] = useState(void 0);
         const [readFailed, setReadFailed] = useState(false);
+        const [refresh, setRefresh] = useState(0);
         useLayoutEffect(() => {
           if (sheet.current) sheet.current.scrollTop = 0;
         }, [body?.run?.promptId, body?.run?.offset]);
@@ -6003,12 +7427,17 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             controller.abort();
             clearTimeout(timer);
           };
-        }, [page, promptId, sessionId]);
+        }, [page, promptId, sessionId, refresh]);
+        useEffect(() => {
+          if (!page || body?.run?.promptId !== page.promptId || (body.run.offset ?? 0) !== page.offset) return;
+          const turn = outputPageAfterEmpty(body.run);
+          if (turn !== void 0) setPage(turn);
+        }, [body, page]);
         const activeCopy = copy?.promptId === body?.run?.promptId ? copy : null;
         const content = h(
           React.Fragment,
           null,
-          activeCopy ? feedback : null,
+          feedback,
           activeCopy?.input ? h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, `${t("copiedInput")} \xB7 ${activeCopy.input}`) : null,
           readFailed ? h("div", { className: "dsh-comfyui-sheet-message", role: "status" }, t("runReadFailed")) : null,
           body === void 0 ? readFailed ? null : h("div", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runLoading")) : h(RunSummary, {
@@ -6018,12 +7447,27 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             busy,
             promptId,
             readFailed,
-            onCanvas,
+            query,
+            onQuery: setQuery,
+            canDelete,
+            onDelete: (item) => {
+              const target = body.run;
+              return run(async (signal) => {
+                await libraryRequest(sessionId, deleteOutputArgs(target, item), signal);
+                setBody((current) => {
+                  if (!current?.run) return current;
+                  const nextRun = outputRunAfterDelete(current.run, target, item.id);
+                  return nextRun === current.run ? current : { ...current, run: nextRun };
+                });
+                setRefresh((value) => value + 1);
+              });
+            },
             onPreview: (item) => setPreview({ ...item, run: body.run }),
             onSelect: (id) => {
               setPromptId(id);
               setPage(null);
               setCopy(null);
+              setError("");
             },
             onMore: (offset) => setPage(offset ? { promptId: body.run.promptId, offset } : null),
             onReuse: (outputId) => run(async (signal) => {
@@ -6036,7 +7480,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         return h(
           "section",
           { className: "dsh-comfyui-page dsh-comfyui-run-sheet", ref: sheet, "aria-label": t("outputs") },
-          pageHeading(t("outputTitle")),
+          pageHeading(t("outputTitle"), t("outputIntro"), body?.run ? libraryButton(t("runCanvas"), onCanvas, false) : null),
           content,
           preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t })
         );
@@ -6769,7 +8213,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             className: "dsh-comfyui-page dsh-comfyui-settings-sheet",
             "aria-label": t("settings")
           },
-          pageHeading(t("serverTitle"), "", settingsDirty && h("span", { role: "status", className: "dsh-comfyui-unsaved" }, t("serverDirty"))),
+          pageHeading(t("serverTitle"), t("serverIntro"), settingsDirty && h("span", { role: "status", className: "dsh-comfyui-unsaved" }, t("serverDirty"))),
           h(
             "div",
             { className: "dsh-comfyui-server-card" },
@@ -6848,6 +8292,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 void serviceAction("check");
               }, serviceBusy || !dir, false, !!serviceBusy)
             ),
+            hint(t("serverDirHelp")),
             !dir && settingsDirty && h("div", { role: "alert", id: "dsh-comfyui-dir-error", className: "dsh-comfyui-sheet-message" }, t("serverRequired")),
             checkedPath?.cwd === form.cwd && h(
               "div",
@@ -6959,7 +8404,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               notice === null ? null : h("div", { className: "dsh-comfyui-toast" }, notice.text)
             ),
             settingsPage,
-            page === "latest-run" ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate("canvas") }) : null,
+            page === "latest-run" ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate("canvas"), canDelete: service?.deletable === true }) : null,
             ["library", "civitai", "inputs", "models"].includes(page) ? h(LibraryPage, {
               key: `${sessionId}:${frameKey}:${page}`,
               page,
@@ -6970,6 +8415,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               canvasName: stats.name,
               discovery,
               onDraft,
+              canDelete: service?.deletable === true,
               readCanvas: () => {
                 const app = readApp();
                 const graph = app?.rootGraph ?? app?.graph;
@@ -7030,444 +8476,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           return null;
         }
       }
-      const COMFY_BADGE = "M0 184.335C0 119.812 0 87.5502 12.5571 62.9055C23.6026 41.2274 41.2274 23.6026 62.9055 12.5571C87.5502 0 119.812 0 184.335 0H335.665C400.188 0 432.45 0 457.094 12.5571C478.773 23.6026 496.397 41.2274 507.443 62.9055C520 87.5502 520 119.812 520 184.335V335.665C520 400.188 520 432.45 507.443 457.094C496.397 478.773 478.773 496.397 457.094 507.443C432.45 520 400.188 520 335.665 520H184.335C119.812 520 87.5502 520 62.9055 507.443C41.2274 496.397 23.6026 478.773 12.5571 457.094C0 432.45 0 400.188 0 335.665V184.335Z";
-      const COMFY_MARK = "M176.484 428.831C168.649 428.831 162.327 425.919 158.204 420.412C153.966 414.755 152.861 406.857 155.171 398.749L164.447 366.178C165.187 363.585 164.672 360.794 163.059 358.636C161.446 356.483 158.921 355.216 156.241 355.216H129.571C121.731 355.216 115.409 352.308 111.289 346.802C107.051 341.14 105.946 333.242 108.258 325.134L140.124 213.748L143.642 201.51C148.371 184.904 165.62 171.407 182.097 171.407H214.009C217.817 171.407 221.167 168.868 222.215 165.183L232.769 128.135C237.494 111.545 254.742 98.048 271.219 98.048L339.468 97.9264L389.431 97.9221C397.268 97.9221 403.59 100.831 407.711 106.337C411.949 111.994 413.054 119.892 410.744 128L396.457 178.164C391.734 194.75 374.485 208.242 358.009 208.242L289.607 208.372H257.706C253.902 208.372 250.557 210.907 249.502 214.588L222.903 307.495C222.159 310.093 222.673 312.892 224.291 315.049C225.904 317.202 228.428 318.469 231.107 318.469C231.113 318.469 276.307 318.381 276.307 318.381H326.122C333.959 318.381 340.281 321.29 344.402 326.796C348.639 332.457 349.744 340.355 347.433 348.463L333.146 398.619C328.423 415.209 311.174 428.701 294.698 428.701L226.299 428.831H176.484Z";
-      function PanelIcon({ size }) {
-        const s = size || 18;
-        return h(
-          "svg",
-          {
-            width: s,
-            height: s,
-            viewBox: "0 0 520 520",
-            "aria-hidden": "true"
-          },
-          h("path", { d: `${COMFY_BADGE} ${COMFY_MARK}`, fill: "currentColor", fillRule: "evenodd" })
-        );
-      }
-      function effortLabel(id, fallback, t) {
-        const map = {
-          off: "effortOff",
-          low: "effortLow",
-          medium: "effortMedium",
-          high: "effortHigh",
-          max: "effortMax"
-        };
-        const key = id === void 0 || id === "" ? "effortDefault" : map[id];
-        return key !== void 0 ? t(key) : fallback || String(id || t("effortDefault"));
-      }
-      const OFF_HIDDEN_PROVIDERS = /* @__PURE__ */ new Set(["deepseek-account", "deepseek-official"]);
-      function resolveProjectedModel(value) {
-        const candidate = value?.next ?? value?.lastUsed ?? value;
-        return candidate !== null && typeof candidate === "object" && typeof candidate.provider === "string" ? candidate : null;
-      }
-      function modelEffortChoices(entry, provider, t) {
-        const efforts = Array.isArray(entry?.reasoning?.efforts) ? entry.reasoning.efforts : [];
-        if (efforts.length === 0) return [];
-        const defaultEffort = entry.reasoning.defaultEffort;
-        const hideOff = OFF_HIDDEN_PROVIDERS.has(String(provider));
-        const rows = defaultEffort === void 0 ? [{ id: void 0, label: t("effortDefault") }] : [];
-        for (const effort of efforts) {
-          if (hideOff && effort?.id === "off" && effort.id !== defaultEffort) continue;
-          rows.push({ id: String(effort.id), label: effortLabel(String(effort.id), effort?.name, t) });
-        }
-        return rows;
-      }
-      const SAFE_LINK = /^(?:https?:|mailto:)/iu;
-      const FENCE_OPEN = /^\s*(```|~~~)\s*([^\s`]*)\s*$/u;
-      const INLINE_CODE = new RegExp("^(?:(``)([\\s\\S]+?)\\1|`([^`\\n]+)`)", "u");
-      const HEADING = /^(#{1,6})\s+(.*)$/u;
-      const RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/u;
-      const QUOTE = /^\s*>\s?(.*)$/u;
-      const LIST_ITEM = /^( *)([-*+]|\d+[.)])\s+(.*)$/u;
-      const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/u;
-      const BARE_URL = /^https?:\/\/[^\s<>"'`]+/iu;
-      function joinSoftLines(lines) {
-        let out = "";
-        for (const raw of lines) {
-          const line = String(raw).trim();
-          if (line === "") continue;
-          if (out === "") {
-            out = line;
-            continue;
-          }
-          const prev = out.at(-1);
-          const next = line[0];
-          const cjk = /[⺀-鿿豈-﫿＀-￯]/u;
-          out += cjk.test(prev) && cjk.test(next) ? line : " " + line;
-        }
-        return out;
-      }
-      function parseInline(line) {
-        const tokens = [];
-        let rest = String(line ?? "");
-        while (rest.length > 0) {
-          const code = INLINE_CODE.exec(rest);
-          if (code !== null) {
-            tokens.push({ type: "code", text: (code[2] ?? code[3] ?? "").trim() });
-            rest = rest.slice(code[0].length);
-            continue;
-          }
-          const image = /^!\[([^\]]*)\]\(([^)\s]+)\)/u.exec(rest);
-          if (image !== null) {
-            tokens.push({ type: "image", text: image[1], href: image[2] });
-            rest = rest.slice(image[0].length);
-            continue;
-          }
-          const link = /^\[([^\]]*)\]\(([^)\s]+)\)/u.exec(rest);
-          if (link !== null) {
-            tokens.push({ type: "link", text: link[1].length > 0 ? link[1] : link[2], href: link[2] });
-            rest = rest.slice(link[0].length);
-            continue;
-          }
-          const bare = BARE_URL.exec(rest);
-          if (bare !== null) {
-            let url = bare[0];
-            url = url.replace(/[，。；：！？、.,;:!?]+$/u, "");
-            while (url.endsWith(")")) {
-              const opens = (url.match(/\(/gu) ?? []).length;
-              const closes = (url.match(/\)/gu) ?? []).length;
-              if (closes > opens) url = url.slice(0, -1).replace(/[.,;:!?，。]+$/u, "");
-              else break;
-            }
-            tokens.push({ type: "link", text: url, href: url });
-            rest = bare[0].slice(url.length) + rest.slice(bare[0].length);
-            continue;
-          }
-          const boldEm = /^\*\*\*([^*]+)\*\*\*/u.exec(rest);
-          if (boldEm !== null) {
-            tokens.push({ type: "strongEm", text: boldEm[1] });
-            rest = rest.slice(boldEm[0].length);
-            continue;
-          }
-          const strong = /^\*\*([^*]+)\*\*/u.exec(rest) ?? /^__([^_]+)__/u.exec(rest);
-          if (strong !== null) {
-            tokens.push({ type: "strong", text: strong[1] });
-            rest = rest.slice(strong[0].length);
-            continue;
-          }
-          const strike = /^~~([^~]+)~~/u.exec(rest);
-          if (strike !== null) {
-            tokens.push({ type: "strike", text: strike[1] });
-            rest = rest.slice(strike[0].length);
-            continue;
-          }
-          const em = /^\*([^*\n]+)\*/u.exec(rest);
-          if (em !== null) {
-            tokens.push({ type: "em", text: em[1] });
-            rest = rest.slice(em[0].length);
-            continue;
-          }
-          const plain = /^[^`\[\]*_~hH\n]+/u.exec(rest);
-          if (plain !== null) {
-            tokens.push({ type: "text", text: plain[0] });
-            rest = rest.slice(plain[0].length);
-            continue;
-          }
-          const nonUrl = /^https?:?(?!\/\/)./iu.exec(rest);
-          if (nonUrl !== null) {
-            tokens.push({ type: "text", text: nonUrl[0] });
-            rest = rest.slice(nonUrl[0].length);
-            continue;
-          }
-          tokens.push({ type: "text", text: rest[0] });
-          rest = rest.slice(1);
-        }
-        const merged = [];
-        for (const token of tokens) {
-          const last = merged[merged.length - 1];
-          if (token.type === "text" && last !== void 0 && last.type === "text") last.text += token.text;
-          else merged.push({ ...token });
-        }
-        return merged;
-      }
-      function parseMarkdown(text) {
-        const lines = String(text ?? "").replace(/\r\n?/gu, "\n").split("\n");
-        const blocks = [];
-        const startsBlock = (line, next) => /^\s*$/u.test(line) || FENCE_OPEN.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || LIST_ITEM.test(line) || line.includes("|") && typeof next === "string" && TABLE_RULE.test(next);
-        let index = 0;
-        while (index < lines.length) {
-          const line = lines[index];
-          if (/^\s*$/u.test(line)) {
-            index += 1;
-            continue;
-          }
-          const fence = FENCE_OPEN.exec(line);
-          if (fence !== null) {
-            const closing = new RegExp("^\\s*" + fence[1] + "\\s*$", "u");
-            const body = [];
-            index += 1;
-            while (index < lines.length && !closing.test(lines[index])) {
-              body.push(lines[index]);
-              index += 1;
-            }
-            index += 1;
-            blocks.push({ type: "code", lang: fence[2], text: body.join("\n") });
-            continue;
-          }
-          const heading = HEADING.exec(line);
-          if (heading !== null) {
-            blocks.push({ type: "heading", level: heading[1].length, text: heading[2] });
-            index += 1;
-            continue;
-          }
-          if (RULE.test(line)) {
-            blocks.push({ type: "hr" });
-            index += 1;
-            continue;
-          }
-          if (QUOTE.test(line)) {
-            const body = [];
-            while (index < lines.length) {
-              const quoted = QUOTE.exec(lines[index]);
-              if (quoted !== null) {
-                body.push(quoted[1]);
-                index += 1;
-                continue;
-              }
-              if (/^\s*$/u.test(lines[index]) && QUOTE.test(lines[index + 1] ?? "")) {
-                body.push("");
-                index += 1;
-                continue;
-              }
-              break;
-            }
-            blocks.push({ type: "quote", text: body.join("\n") });
-            continue;
-          }
-          if (line.includes("|") && index + 1 < lines.length && TABLE_RULE.test(lines[index + 1])) {
-            const splitRow = (value) => {
-              const clean = value.trim().replace(/^\|/u, "").replace(/(?<!\\)\|$/u, "").replace(/\\\|/gu, "\0");
-              return clean.split("|").map((cell) => cell.trim().replace(/\u0000/gu, "|"));
-            };
-            const align = splitRow(lines[index + 1]).map((cell) => {
-              const left = cell.startsWith(":"), right = cell.endsWith(":");
-              return left && right ? "center" : right ? "right" : left ? "left" : void 0;
-            });
-            const header = splitRow(line);
-            const rows = [];
-            index += 2;
-            while (index < lines.length && lines[index].includes("|") && !/^\s*$/u.test(lines[index])) {
-              rows.push(splitRow(lines[index]));
-              index += 1;
-            }
-            const block = { type: "table", header, rows };
-            if (align.some((value) => value !== void 0)) {
-              Object.defineProperty(block, "align", { value: align, enumerable: false });
-            }
-            blocks.push(block);
-            continue;
-          }
-          const item = LIST_ITEM.exec(line);
-          if (item !== null) {
-            const ordered = /^\d/u.test(item[2]);
-            const items = [];
-            const details = [];
-            const nextItemIndex = (from) => {
-              let cursor = from;
-              while (cursor < lines.length && /^\s*$/u.test(lines[cursor])) cursor += 1;
-              return cursor;
-            };
-            while (index < lines.length) {
-              index = nextItemIndex(index);
-              const next = index < lines.length ? LIST_ITEM.exec(lines[index]) : null;
-              if (next === null || /^\d/u.test(next[2]) !== ordered || next[1].length >= 2) break;
-              let bodyText = next[3];
-              let checked;
-              const task = /^\[([ xX])\]\s+(.*)$/u.exec(bodyText);
-              if (task !== null) {
-                checked = task[1].toLowerCase() === "x";
-                bodyText = task[2];
-              }
-              items.push(bodyText);
-              details.push(checked === void 0 ? { text: bodyText } : { text: bodyText, checked });
-              index += 1;
-              while (index < lines.length) {
-                const raw = lines[index];
-                if (/^\s*$/u.test(raw)) {
-                  const ahead2 = nextItemIndex(index);
-                  const after2 = ahead2 < lines.length ? LIST_ITEM.exec(lines[ahead2]) : null;
-                  if (after2 !== null && after2[1].length >= 2 && /^\d/u.test(after2[2]) === ordered) {
-                    index = ahead2;
-                    continue;
-                  }
-                  break;
-                }
-                const indent = /^( *)/u.exec(raw)[1].length;
-                const sub = LIST_ITEM.exec(raw);
-                if (indent >= 2 && sub !== null) {
-                  details[details.length - 1].sub = details[details.length - 1].sub ?? [];
-                  details[details.length - 1].sub.push(sub[3]);
-                  index += 1;
-                } else if (indent >= 2) {
-                  details[details.length - 1].text = joinSoftLines([details[details.length - 1].text, raw]);
-                  index += 1;
-                } else {
-                  break;
-                }
-              }
-              const ahead = nextItemIndex(index);
-              const after = ahead < lines.length ? LIST_ITEM.exec(lines[ahead]) : null;
-              if (after !== null && after[1].length === 0 && /^\d/u.test(after[2]) === ordered) {
-                index = ahead;
-                continue;
-              }
-              break;
-            }
-            const block = { type: "list", ordered, items };
-            if (details.some((entry, i) => entry.checked !== void 0 || entry.text !== items[i] || entry.sub && entry.sub.length)) {
-              Object.defineProperty(block, "details", { value: details, enumerable: false });
-            }
-            blocks.push(block);
-            continue;
-          }
-          const paragraph = [line];
-          index += 1;
-          while (index < lines.length && !startsBlock(lines[index], lines[index + 1])) {
-            paragraph.push(lines[index]);
-            index += 1;
-          }
-          blocks.push({ type: "paragraph", text: joinSoftLines(paragraph) });
-        }
-        return blocks;
-      }
-      function renderInline(tokens, depth = 0) {
-        const nested = (text) => depth >= 4 ? [text] : renderInline(parseInline(text), depth + 1);
-        return tokens.map((token, index) => {
-          const key = "i" + index;
-          if (token.type === "code") return h("code", { key, className: "dsh-comfyui-md-inline-code" }, token.text);
-          if (token.type === "strong") return h("strong", { key }, ...nested(token.text));
-          if (token.type === "strongEm") return h("strong", { key, className: "dsh-comfyui-md-strongem" }, h("em", null, ...nested(token.text)));
-          if (token.type === "em") return h("em", { key }, ...nested(token.text));
-          if (token.type === "strike") return h("del", { key }, token.text);
-          if (token.type === "image") {
-            const href = typeof token.href === "string" ? token.href : "";
-            const name = token.text !== "" ? token.text : href;
-            if (SAFE_LINK.test(href)) {
-              return h("img", { key, className: "dsh-comfyui-md-image", src: href, alt: name });
-            }
-            return h("span", { key, className: "dsh-comfyui-md-file" }, token.text !== "" ? `${token.text}: ${href}` : href);
-          }
-          if (token.type === "link") {
-            if (typeof token.href !== "string" || !SAFE_LINK.test(token.href)) return h("span", { key }, token.text);
-            const label = token.text === token.href ? [token.text] : nested(token.text);
-            return h("a", { key, href: token.href, target: "_blank", rel: "noreferrer noopener" }, ...label);
-          }
-          return token.text;
-        });
-      }
-      async function copyText(text) {
-        try {
-          if (typeof navigator === "undefined" || navigator.clipboard === void 0) return false;
-          await navigator.clipboard.writeText(text);
-          return true;
-        } catch {
-          return false;
-        }
-      }
-      function CodeBlock({ lang, text, t }) {
-        const [copied, setCopied] = useState(false);
-        const label = typeof lang === "string" && lang.length > 0 ? lang : t("codeBlock");
-        return h(
-          "div",
-          { className: "dsh-comfyui-md-code" },
-          h(
-            "div",
-            { className: "dsh-comfyui-md-code-head" },
-            h("span", { className: "dsh-comfyui-md-lang" }, label),
-            h("button", {
-              type: "button",
-              className: "dsh-comfyui-md-copy",
-              "aria-label": copied ? t("copied") : t("copy"),
-              onClick: () => {
-                void copyText(text).then((ok) => {
-                  if (!ok) return;
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1400);
-                });
-              }
-            }, copied ? t("copied") : t("copy"))
-          ),
-          h("pre", { className: "dsh-comfyui-md-pre" }, h("code", null, text))
-        );
-      }
-      function renderMarkdown(text, t, preserveLines = false) {
-        if (preserveLines) {
-          const lines = String(text ?? "").replace(/\r\n?/gu, "\n").split("\n");
-          return h("div", { className: "dsh-comfyui-md dsh-comfyui-md-plain" }, ...lines.map((line, index) => h(
-            "div",
-            { key: "l" + index, className: "dsh-comfyui-md-line" },
-            line.length > 0 ? renderInline(parseInline(line)) : "\xA0"
-          )));
-        }
-        return h("div", { className: "dsh-comfyui-md" }, ...parseMarkdown(text).map((block, index) => {
-          const key = "b" + index;
-          if (block.type === "code") return h(CodeBlock, { key, lang: block.lang, text: block.text, t });
-          if (block.type === "heading") return h("h" + Math.min(4, block.level + 1), { key, className: "dsh-comfyui-md-heading", "data-level": Math.min(4, block.level + 1) }, ...renderInline(parseInline(block.text)));
-          if (block.type === "hr") return h("hr", { key, className: "dsh-comfyui-md-rule" });
-          if (block.type === "quote") {
-            return h(
-              "blockquote",
-              { key, className: "dsh-comfyui-md-quote" },
-              ...parseMarkdown(block.text).map((inner, innerIndex) => h(
-                "p",
-                { key: "q" + innerIndex, className: "dsh-comfyui-md-quote-p" },
-                ...renderInline(parseInline(inner.text ?? ""))
-              ))
-            );
-          }
-          if (block.type === "list") {
-            const items = block.details ?? block.items.map((item) => ({ text: item }));
-            const children = items.map((entry, itemIndex) => {
-              const isTask = entry.checked !== void 0;
-              const bodyChildren = renderInline(parseInline(entry.text));
-              if (Array.isArray(entry.sub) && entry.sub.length > 0) {
-                bodyChildren.push(h(
-                  "ul",
-                  { key: "sub", className: "dsh-comfyui-md-list dsh-comfyui-md-sublist" },
-                  ...entry.sub.map((subItem, subIndex) => h("li", { key: subIndex }, ...renderInline(parseInline(subItem))))
-                ));
-              }
-              const kids = [];
-              if (isTask) kids.push(h("span", { key: "check", className: "dsh-comfyui-md-check", "aria-hidden": true }, entry.checked ? "\u2713" : ""));
-              kids.push(h("span", { key: "body", className: isTask ? "dsh-comfyui-md-task-body" : void 0 }, ...bodyChildren));
-              return h("li", {
-                key: itemIndex,
-                className: isTask ? "dsh-comfyui-md-task" : void 0,
-                "data-checked": isTask ? String(entry.checked) : void 0
-              }, ...kids);
-            });
-            return h(block.ordered ? "ol" : "ul", { key, className: "dsh-comfyui-md-list" }, ...children);
-          }
-          if (block.type === "table") {
-            const align = block.align ?? [];
-            const alignStyle = (colIndex) => align[colIndex] ? { textAlign: align[colIndex] } : void 0;
-            const headRow = h("tr", null, ...block.header.map((cell, cellIndex) => h("th", { key: cellIndex, style: alignStyle(cellIndex) }, ...renderInline(parseInline(cell)))));
-            const bodyRows = block.rows.map((row, rowIndex) => h("tr", { key: rowIndex }, ...block.header.map((_, cellIndex) => h("td", { key: cellIndex, style: alignStyle(cellIndex) }, ...renderInline(parseInline(row[cellIndex] ?? ""))))));
-            return h(
-              "div",
-              { key, className: "dsh-comfyui-md-table-wrap" },
-              h("table", { className: "dsh-comfyui-md-table" }, h("thead", null, headRow), h("tbody", null, ...bodyRows))
-            );
-          }
-          return h("p", { key, className: "dsh-comfyui-md-p" }, ...renderInline(parseInline(block.text)));
-        }));
-      }
-      function CopyRow({ text, t }) {
-        const [copied, setCopied] = useState(false);
-        return h("button", {
-          type: "button",
-          className: "dsh-comfyui-dock-action",
-          "aria-label": copied ? t("copied") : t("copy"),
-          onClick: () => {
-            void copyText(text).then((ok) => {
-              if (!ok) return;
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1400);
-            });
-          }
-        }, copied ? t("copied") : t("copy"));
-      }
       function formatClock(at) {
         const date = new Date(at);
         return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
@@ -7476,724 +8484,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         if (ms < 1e3) return Math.round(ms) + "ms";
         if (ms < 6e4) return (ms / 1e3).toFixed(ms < 1e4 ? 1 : 0) + "s";
         return Math.round(ms / 6e4) + "m";
-      }
-      const HIDDEN_COMMANDS = /* @__PURE__ */ new Set(["feedback", "permission", "model"]);
-      const COMMAND_FACES = {
-        goal: { label: "commandGoal", detail: "commandGoalDetail", glyph: "goal" },
-        plan: { label: "commandPlan", detail: "commandPlanDetail", glyph: "plan" },
-        compact: { label: "commandCompact", detail: "commandCompactDetail", glyph: "compact" },
-        export: { label: "commandExport", detail: "commandExportDetail", glyph: "export" }
-      };
-      function commandSections(commands, t) {
-        if (!Array.isArray(commands)) return [];
-        const add = [];
-        const run = [];
-        for (const command of commands) {
-          const name = typeof command?.name === "string" ? command.name : "";
-          if (name.length === 0 || HIDDEN_COMMANDS.has(name)) continue;
-          const face = COMMAND_FACES[name];
-          const row = {
-            name,
-            label: face === void 0 ? name : t(face.label),
-            detail: face === void 0 ? typeof command?.description === "string" ? command.description : "" : t(face.detail),
-            glyph: face === void 0 ? null : face.glyph,
-            // Only the native menu's own rule sends a row to Add: it puts something
-            // into the line. A declared input is that rule's signal.
-            /** @type {'claim' | 'run'} */
-            action: command?.input !== void 0 && command?.input !== null ? "claim" : "run",
-            more: command?.input !== void 0 && command?.input !== null
-          };
-          if (row.action === "claim") add.push(row);
-          else run.push(row);
-        }
-        return [
-          { title: t("sectionAdd"), rows: add },
-          { title: t("sectionCommands"), rows: run }
-        ].filter((section) => section.rows.length > 0);
-      }
-      function slashMenu(commands, query, t) {
-        const sections = commandSections(commands, t);
-        if (query.length === 0) return sections;
-        const needle = query.toLowerCase();
-        const ranked = [];
-        for (const row of sections.flatMap((section) => section.rows)) {
-          const name = row.name.toLowerCase();
-          const label = row.label.toLowerCase();
-          const rank = name.startsWith(needle) ? 0 : label.includes(needle) ? 1 : name.includes(needle) ? 2 : -1;
-          if (rank >= 0) ranked.push({ row, rank });
-        }
-        return ranked.length === 0 ? [] : [{ title: null, rows: ranked.sort((left, right) => left.rank - right.rank).map((entry) => entry.row) }];
-      }
-      function commandGlyph(kind) {
-        const paths = {
-          goal: ["M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Z", "M8 4.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4Z", "M8 7.4v1.2"],
-          plan: ["M3 4.4h10", "M3 8h10", "M3 11.6h5.5"],
-          compact: ["M2.6 6h10.8", "M2.6 10h10.8"],
-          export: ["M8 2.6v7.2", "M5.2 7.2 8 10l2.8-2.8", "M3 12.4h10"]
-        };
-        const list = paths[kind];
-        if (list === void 0) return null;
-        return h("svg", {
-          width: 16,
-          height: 16,
-          viewBox: "0 0 16 16",
-          fill: "none",
-          stroke: "currentColor",
-          strokeWidth: 1.2,
-          strokeLinecap: "round",
-          strokeLinejoin: "round",
-          "aria-hidden": "true"
-        }, ...list.map((d, index) => h("path", { key: String(index), d })));
-      }
-      function commandOutcome(result) {
-        if (result?.ok !== true) return null;
-        const value = result.value;
-        const outcome = value?.result ?? value;
-        if (typeof outcome?.text !== "string" || outcome.text.length === 0) return null;
-        return { tone: outcome.kind === "error" ? "error" : "ok", text: outcome.text };
-      }
-      const DOCK_HISTORY_LIMIT = 40;
-      const dockTurnLabels = /* @__PURE__ */ new Map([
-        ["error", "assistantTurnFailed"],
-        ["aborted", "assistantTurnAborted"],
-        ["blocked", "assistantTurnBlocked"],
-        ["interrupted", "assistantTurnInterrupted"],
-        ["max-tokens", "assistantTurnMaxTokens"]
-      ]);
-      function dockText(content) {
-        return Array.isArray(content) ? content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("\n").trim() : "";
-      }
-      function dockImages(content) {
-        if (!Array.isArray(content)) return [];
-        const images = [];
-        for (const block of content) {
-          const attachment = block?.type === "image" ? block.attachment : null;
-          if (attachment === null || typeof attachment !== "object") continue;
-          if (typeof attachment.attachmentId !== "string" || attachment.attachmentId === "") continue;
-          if (typeof attachment.mediaType !== "string" || !attachment.mediaType.startsWith("image/")) continue;
-          images.push(attachment);
-          if (images.length === 4) break;
-        }
-        return images;
-      }
-      const QUESTION_RECOMMENDED = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/iu;
-      function questionRecord(value) {
-        return value !== null && typeof value === "object" && !Array.isArray(value);
-      }
-      function parseClientQuestions(raw) {
-        let parsed2 = raw;
-        if (typeof raw === "string") {
-          try {
-            parsed2 = JSON.parse(raw);
-          } catch {
-            return null;
-          }
-        }
-        const list = Array.isArray(parsed2) ? parsed2 : questionRecord(parsed2) && Array.isArray(parsed2.questions) ? parsed2.questions : null;
-        if (list === null || list.length === 0) return null;
-        const questions = [];
-        const ids = /* @__PURE__ */ new Set();
-        for (const item of list) {
-          if (!questionRecord(item) || typeof item.id !== "string" || item.id === "" || typeof item.question !== "string" || item.question === "") return null;
-          if (ids.has(item.id) || questionRecord(item.intent) && item.intent.kind === "approval") return null;
-          ids.add(item.id);
-          const options = [];
-          if (item.options !== void 0) {
-            if (!Array.isArray(item.options)) return null;
-            for (const option of item.options) {
-              if (!questionRecord(option) || typeof option.label !== "string" || option.label === "") return null;
-              const entry = { label: option.label };
-              if (typeof option.description === "string" && option.description !== "") entry.description = option.description;
-              options.push(entry);
-            }
-          }
-          const question = {
-            id: item.id,
-            question: item.question,
-            multi: item.multi_select === true || item.multiSelect === true,
-            options
-          };
-          if (typeof item.header === "string" && item.header !== "") question.header = item.header;
-          if (typeof item.detail === "string" && item.detail !== "") question.detail = item.detail;
-          questions.push(question);
-        }
-        return questions;
-      }
-      function questionRecommendedLabel(label) {
-        return QUESTION_RECOMMENDED.test(label) ? label.replace(QUESTION_RECOMMENDED, "") : label;
-      }
-      function questionSubmittedLabel(question, label) {
-        const stripped = questionRecommendedLabel(label);
-        return (question.options ?? []).some((option) => option.label === stripped) ? label : stripped;
-      }
-      function questionRecordedLabel(question, value) {
-        const options = question.options ?? [];
-        return options.find((option) => option.label === value)?.label ?? options.find((option) => questionRecommendedLabel(option.label) === value)?.label ?? value;
-      }
-      function questionDraftBatch(questions, drafts) {
-        if (!Array.isArray(questions) || !Array.isArray(drafts) || drafts.length !== questions.length) {
-          return { ok: false, code: "INCOMPLETE" };
-        }
-        const answers = [];
-        for (let index = 0; index < questions.length; index += 1) {
-          const question = questions[index];
-          const draft = questionRecord(drafts[index]) ? drafts[index] : {};
-          const custom = typeof draft.custom === "string" ? draft.custom.trim() : "";
-          if (draft.skipped === true) {
-            answers.push({ id: question.id, selected: [] });
-            continue;
-          }
-          const selected = Array.isArray(draft.selected) ? draft.selected.filter((item) => typeof item === "string") : [];
-          if (selected.length === 0 && custom === "") return { ok: false, code: "INCOMPLETE" };
-          const answer = {
-            id: question.id,
-            selected: !(question.multi === true || question.multiSelect === true) && custom !== "" ? [] : selected.map((label) => questionSubmittedLabel(question, label))
-          };
-          if (custom !== "") answer.custom = custom;
-          answers.push(answer);
-        }
-        return { ok: true, answers };
-      }
-      function initialQuestionDrafts(questions, answers) {
-        const byId = /* @__PURE__ */ new Map();
-        if (Array.isArray(answers)) {
-          for (const item of answers) {
-            if (questionRecord(item) && typeof item.id === "string") {
-              byId.set(
-                item.id,
-                /** @type {import('./desk.js').DeskAnswer} */
-                item
-              );
-            }
-          }
-        }
-        return questions.map((question) => {
-          const recorded = byId.get(question.id);
-          if (recorded !== void 0) {
-            const custom = typeof recorded.custom === "string" ? recorded.custom : "";
-            const selected = Array.isArray(recorded.selected) ? recorded.selected.filter((item) => typeof item === "string") : [];
-            return {
-              selected: selected.map((value) => questionRecordedLabel(question, value)),
-              custom,
-              skipped: selected.length === 0 && custom.trim() === ""
-            };
-          }
-          const options = question.options ?? [];
-          const pool = question.multi === true || question.multiSelect === true ? options : options.slice(0, 1);
-          return {
-            selected: pool.filter((option) => option.label !== questionRecommendedLabel(option.label)).map((option) => option.label),
-            custom: "",
-            skipped: false
-          };
-        });
-      }
-      function questionAnswersMatching(questions, parsed2) {
-        if (!questionRecord(parsed2) || !Array.isArray(parsed2.answers) || parsed2.answers.length !== questions.length) return null;
-        const ids = new Set(questions.map((question) => question.id));
-        const used = /* @__PURE__ */ new Set();
-        const answers = [];
-        for (const item of parsed2.answers) {
-          if (!questionRecord(item) || typeof item.id !== "string" || !ids.has(item.id) || used.has(item.id)) return null;
-          if (!Array.isArray(item.selected) || !item.selected.every((value) => typeof value === "string")) return null;
-          if (item.custom !== void 0 && typeof item.custom !== "string") return null;
-          used.add(item.id);
-          const answer = { id: item.id, selected: item.selected };
-          if (typeof item.custom === "string" && item.custom !== "") answer.custom = item.custom;
-          answers.push(answer);
-        }
-        return used.size === ids.size ? answers : null;
-      }
-      function questionFeed(ui) {
-        if (ui == null) return null;
-        try {
-          const source = ui.pendingInteractions;
-          if (typeof source?.getSnapshot === "function" && typeof source.subscribe === "function") return source;
-        } catch {
-        }
-        try {
-          const source = ui.sessionStatus;
-          if (typeof source?.getSnapshot === "function" && typeof source.subscribe === "function") return source;
-        } catch {
-        }
-        return null;
-      }
-      function questionEntry(entry) {
-        if (entry == null || typeof entry !== "object") return null;
-        try {
-          if (typeof entry.answer === "function") return entry;
-        } catch {
-          return null;
-        }
-        try {
-          return entry.pendingInteraction ?? null;
-        } catch {
-          return null;
-        }
-      }
-      function questionInteraction(interaction, sessionId) {
-        if (!questionRecord(interaction) || sessionId === null || interaction.sessionId !== sessionId) return null;
-        if (interaction.kind !== "question" && interaction.kind !== "plan-review") return null;
-        if (typeof interaction.answer !== "function" || typeof interaction.subscribe !== "function") return null;
-        if (!Array.isArray(interaction.questions) || interaction.questions.length === 0) return null;
-        const snap = typeof interaction.snapshot === "function" ? interaction.snapshot() : null;
-        if (snap?.closed === true) return null;
-        return interaction;
-      }
-      function readQuestionInteraction(sessionId) {
-        let ui = null;
-        try {
-          ui = deskCtx === null ? null : deskCtx.get("uiSession");
-        } catch {
-          ui = null;
-        }
-        const source = questionFeed(ui);
-        if (source === null) return null;
-        let map = null;
-        try {
-          map = source.getSnapshot();
-        } catch {
-          return null;
-        }
-        const entry = typeof map?.get === "function" ? map.get(sessionId) : null;
-        return questionInteraction(questionEntry(entry), sessionId);
-      }
-      function approvalInteraction(interaction, sessionId) {
-        if (!questionRecord(interaction) || sessionId === null || interaction.sessionId !== sessionId) return null;
-        if (interaction.kind !== "approval") return null;
-        if (typeof interaction.answer !== "function") return null;
-        if (interaction.answerable === false) return null;
-        if (typeof interaction.toolName !== "string" || interaction.toolName === "") return null;
-        return interaction;
-      }
-      function approvalRowFor(rows, approval) {
-        if (!Array.isArray(rows) || approval == null) return null;
-        if (typeof approval.callId !== "string" || approval.callId === "") return null;
-        return rows.find((row) => row?.role === "tool" && typeof row.callId === "string" && row.callId !== "" && row.callId === approval.callId) ?? null;
-      }
-      function shouldOfferStopAssistant(cancelled, assistantRunning) {
-        return cancelled === true && assistantRunning === true;
-      }
-      function confirmedInterrupt(before, after) {
-        return before?.status === "running" && before.cancel === "busy" && !!before.promptId && after?.status === "interrupted" && before.promptId === after.promptId;
-      }
-      function questionRowFor(rows, live) {
-        if (!Array.isArray(rows) || live == null || !Array.isArray(live.questions)) return null;
-        if (typeof live.callId === "string" && live.callId !== "") {
-          return rows.find((row) => row?.callId === live.callId && Array.isArray(row.questions)) ?? null;
-        }
-        const same = (left, right) => left?.id === right?.id && left?.question === right?.question;
-        for (let index = rows.length - 1; index >= 0; index -= 1) {
-          const row = rows[index];
-          if (!Array.isArray(row?.questions) || row.questions.length !== live.questions.length) continue;
-          if (row.questionState === "settled" || row.questionState === "error") continue;
-          if (row.questions.every((item, itemIndex) => same(item, live.questions[itemIndex]))) return row;
-        }
-        return null;
-      }
-      function questionCardFor(sessionId, callId) {
-        const read = () => {
-          const card = readQuestionInteraction(sessionId);
-          if (card === null) return null;
-          if (typeof callId === "string" && typeof card.callId === "string" && card.callId !== "" && card.callId !== callId) return null;
-          return card;
-        };
-        const direct = read();
-        if (direct !== null || typeof callId !== "string" || deskCtx === null) return direct;
-        let panels = null;
-        try {
-          panels = deskCtx.get("userQuestionPanels");
-        } catch {
-          panels = null;
-        }
-        if (typeof panels?.reveal === "function") panels.reveal(sessionId, callId);
-        return read();
-      }
-      function paintClientQuestionResult(row, data) {
-        const message = data.message;
-        const code = data.error?.code ?? message?.error?.code;
-        if (code === "TOOL_OUTCOME_UNKNOWN") {
-          row.questionState = "continued";
-          if (row.status !== "error") row.status = "done";
-          delete row.result;
-          return;
-        }
-        const text = dockText(message?.content);
-        let parsed2 = null;
-        if (text !== "") {
-          try {
-            parsed2 = JSON.parse(text);
-          } catch {
-            parsed2 = null;
-          }
-        }
-        if (questionRecord(parsed2) && parsed2.pending === true) {
-          row.questionState = "continued";
-          if (row.status !== "error") row.status = "done";
-          delete row.result;
-          return;
-        }
-        const errored = data.isError === true || message?.isError === true;
-        if (!errored && Array.isArray(row.questions)) {
-          const answers = questionAnswersMatching(row.questions, parsed2);
-          if (answers !== null) {
-            row.questionState = "settled";
-            row.answers = answers;
-            row.status = "done";
-            delete row.result;
-            return;
-          }
-        }
-        if (errored) row.questionState = "error";
-      }
-      function createDockHistory() {
-        let rows = [];
-        const calls = /* @__PURE__ */ new Map();
-        const observed = /* @__PURE__ */ new Set();
-        let turn = null;
-        let cursor = -1;
-        let truncated = false;
-        let revision;
-        let attempt = null;
-        const remember = (id) => {
-          if (typeof id !== "string") return;
-          observed.add(id);
-          if (observed.size > DOCK_HISTORY_LIMIT) observed.delete(observed.values().next().value);
-        };
-        function append(event) {
-          const { data, seq, time } = event;
-          if (data === null || typeof data !== "object") return;
-          let row;
-          if (event.type === "turn/start" || event.type === "turn/end") {
-            turn = { seq, running: event.type === "turn/start" };
-            const status = typeof data.reason === "string" ? data.reason : data.reason?.kind;
-            if (!turn.running && dockTurnLabels.has(status)) {
-              row = { id: String(seq), role: "turn", status, text: typeof data.reason?.error?.message === "string" ? data.reason.error.message : "" };
-            }
-          } else if (event.type === "agent/inbox/spliced" && Array.isArray(data.inserted)) {
-            for (const item of data.inserted) remember(item?.source?.kind === "user" ? item.source.rpcId : void 0);
-          } else if (event.type === "user/message" || event.type === "assistant/message") {
-            const message = data.message ?? data;
-            const isUser = event.type === "user/message";
-            if (isUser && message.source?.kind === "user-question-reply") {
-              const callId = message.source.callId;
-              if (typeof callId === "string") {
-                const text2 = dockText(message.content);
-                let parsed2 = null;
-                if (text2 !== "") {
-                  try {
-                    parsed2 = JSON.parse(text2);
-                  } catch {
-                    parsed2 = null;
-                  }
-                }
-                rows = rows.map((item) => {
-                  if (item.callId !== callId || !Array.isArray(item.questions)) return item;
-                  const answers = questionAnswersMatching(item.questions, parsed2) ?? [];
-                  return {
-                    ...item,
-                    questionState: "settled",
-                    answers,
-                    status: item.status === "error" ? item.status : "done"
-                  };
-                });
-              }
-              return;
-            }
-            if (isUser && message.source?.kind !== "user") return;
-            const rpcId = isUser ? message.source?.rpcId : void 0;
-            remember(rpcId);
-            const text = dockText(message.content);
-            const images = dockImages(message.content);
-            if (text === "" && !images.length) return;
-            row = { id: String(seq), role: isUser ? "user" : "assistant", text };
-            if (images.length) row.images = images;
-            if (typeof rpcId === "string") row.rpcId = rpcId;
-            if (isUser && typeof message.id === "string") row.messageId = message.id;
-            if (!isUser && typeof data.usage?.outputTokens === "number") row.tokens = data.usage.outputTokens;
-          } else if (event.type === "tool/call") {
-            const name = typeof data.name === "string" && data.name.length > 0 ? data.name : "tool";
-            row = { id: String(seq), role: "tool", name, text: name, status: "running" };
-            if (typeof data.callId === "string" && data.callId !== "") row.callId = data.callId;
-            const args = toolDetail(data.arguments);
-            if (args !== "" && !/^\{\s*\}$/u.test(args)) row.args = args;
-            if (name === "ask_user_question") {
-              const questions = parseClientQuestions(data.arguments);
-              if (questions !== null) {
-                row.questions = questions;
-                row.questionState = "open";
-                delete row.args;
-              }
-            }
-            if (typeof data.callId === "string") calls.set(data.callId, row);
-          } else if (event.type === "tool/result") {
-            const callId = data.toolCallId ?? data.message?.toolCallId ?? data.message?.source?.callId;
-            const call = calls.get(callId);
-            if (call === void 0) return;
-            const result = toolDetail(dockText(data.message?.content) || data.error?.message || data.message?.error?.message || "");
-            const images = dockImages(data.message?.content);
-            const status = data.isError === true || data.message?.isError === true ? "error" : "done";
-            const duration = typeof time === "number" && typeof call.at === "number" && time >= call.at ? { durationMs: time - call.at } : {};
-            const finished = {
-              ...call,
-              ...duration,
-              status,
-              ...result === "" ? {} : { result },
-              ...images.length === 0 ? {} : { images }
-            };
-            if (Array.isArray(finished.questions)) paintClientQuestionResult(finished, data);
-            rows = rows.map((item) => item === call ? finished : item);
-            calls.delete(callId);
-          }
-          if (row === void 0) return;
-          if (typeof time === "number") row.at = time;
-          rows.push(row);
-          if (rows.length > DOCK_HISTORY_LIMIT) {
-            const first = rows.shift();
-            truncated = true;
-            for (const [id, call] of calls) if (call === first) calls.delete(id);
-          }
-        }
-        function accept(frame) {
-          if (frame.type === "snapshot") {
-            rows = [];
-            calls.clear();
-            observed.clear();
-            turn = null;
-            cursor = frame.cursor;
-            truncated = frame.hasMore === true;
-            for (const record of frame.records) if (record.type === "event") append(record.event);
-            revision = frame.assistantStream?.revision;
-            const active = frame.assistantStream?.activeAttempt;
-            attempt = active === void 0 ? null : {
-              id: active.attemptId,
-              turn: active.turn,
-              step: active.step,
-              after: active.startedAfterSeq,
-              next: active.nextIndex,
-              text: active.stream.map((member) => {
-                if (member.type === "text-chunks") return member.texts.join("");
-                return member.type === "chunk" && member.chunk?.type === "text-delta" ? member.chunk.text : "";
-              }).join("")
-            };
-          } else if (frame.type === "event") {
-            const event = frame.event;
-            if (event.seq <= cursor) return;
-            if (event.seq !== cursor + 1) throw new Error("Session event sequence skipped");
-            cursor = event.seq;
-            if (attempt !== null && (event.type === "assistant/attempt" || event.type === "assistant/message") && event.seq > attempt.after && event.data?.turn === attempt.turn && event.data?.step === attempt.step && (event.type !== "assistant/message" || typeof event.surfaceOp !== "object")) {
-              attempt.settlement = { seq: event.seq, type: event.type };
-              attempt.text = "";
-            }
-            append(event);
-          } else if (frame.type === "assistant-stream") {
-            const live = frame.frame;
-            if (live.revision !== (revision ?? 0) + 1) throw new Error("Assistant stream revision skipped");
-            revision = live.revision;
-            if (live.type === "start") {
-              if (attempt !== null) throw new Error("Assistant stream attempt did not end");
-              attempt = { id: live.attemptId, turn: live.turn, step: live.step, after: live.startedAfterSeq, next: 0, text: "" };
-            } else if (attempt !== null && attempt.id === live.attemptId) {
-              if (live.index !== attempt.next) throw new Error("Assistant stream chunk skipped");
-              if (live.type === "chunk") {
-                attempt.next += 1;
-                if (live.chunk?.type === "text-delta") attempt.text += live.chunk.text;
-              } else if (live.type === "end") {
-                if (live.outcome.kind === "committed" && (live.outcome.seq !== attempt.settlement?.seq || live.outcome.eventType !== attempt.settlement?.type)) {
-                  throw new Error("Assistant stream settlement missing");
-                }
-                attempt = null;
-              }
-            }
-          }
-        }
-        return {
-          accept,
-          read: () => ({ cursor, turn, rows: [...rows], truncated, live: attempt?.text.trim() ?? "", observed: new Set(observed) })
-        };
-      }
-      function dockRowsFromRecords(records) {
-        const history = createDockHistory();
-        history.accept({ type: "snapshot", cursor: -1, records: Array.isArray(records) ? records : [] });
-        return history.read().rows;
-      }
-      function dockView(history, state, reconnecting) {
-        const { turn, rows, truncated, live, observed } = history;
-        const admitted = new Set(rows.filter((row) => row.role === "user").flatMap((row) => [row.rpcId, row.messageId].filter(Boolean)));
-        const queue = [];
-        for (const item of state?.queue ?? []) {
-          if (!["queued", "steering"].includes(item.placement) || admitted.has(item.rpcId) || admitted.has(item.id)) continue;
-          const text = dockText(item.content);
-          if (text !== "") queue.push({ id: "queue-" + item.id, role: "user", text, status: "queued", rpcId: item.rpcId });
-        }
-        const running = turn !== null && (state === null || turn.seq > state.cursor) ? turn.running : state?.running === true;
-        return { rows, queue, running, reconnecting, truncated, live, observed };
-      }
-      function watchDesk(sessionId, { lookup, load: load2, publish, adopt, identify, retryMs = 2e3 }, signal) {
-        let history = createDockHistory().read();
-        let remoteState = null;
-        let httpState = null;
-        let remoteStamp = 0;
-        let httpStamp = 0;
-        let stateStamp = 0;
-        let native = false;
-        let openedNative = false;
-        let replaced = false;
-        let polling = false;
-        let identifying = false;
-        const alive = () => !signal.aborted && !replaced;
-        const preferredState = () => {
-          if (remoteState === null) return httpState;
-          if (httpState === null || native) return remoteState;
-          const remoteCursor = typeof remoteState.cursor === "number" ? remoteState.cursor : -1;
-          const httpCursor = typeof httpState.cursor === "number" ? httpState.cursor : -1;
-          if (httpCursor !== remoteCursor) return httpCursor > remoteCursor ? httpState : remoteState;
-          return httpStamp >= remoteStamp ? httpState : remoteState;
-        };
-        const show = () => {
-          if (alive()) publish(dockView(history, preferredState(), openedNative && !native));
-        };
-        const rememberRemote = (state) => {
-          remoteState = state;
-          remoteStamp = ++stateStamp;
-        };
-        const rememberHttp = (state) => {
-          httpState = state;
-          httpStamp = ++stateStamp;
-        };
-        const pause = () => new Promise((resolve) => {
-          if (signal.aborted) {
-            resolve(void 0);
-            return;
-          }
-          const finish = () => {
-            clearTimeout(timer);
-            signal.removeEventListener("abort", finish);
-            resolve(void 0);
-          };
-          const timer = setTimeout(finish, retryMs);
-          signal.addEventListener("abort", finish, { once: true });
-        });
-        const poll = async () => {
-          if (!alive() || native || polling) return;
-          polling = true;
-          try {
-            const body = await load2(signal);
-            if (!alive() || native || body?.ok !== true) return;
-            if (typeof body.sessionId === "string" && body.sessionId !== sessionId) {
-              if (adopt(body.sessionId) === false) return;
-              replaced = true;
-              return;
-            }
-            if (!Array.isArray(body.rows)) return;
-            const cursor = typeof body.cursor === "number" ? body.cursor : history.cursor;
-            if (cursor < history.cursor) return;
-            history = {
-              cursor,
-              rows: body.rows,
-              truncated: body.truncated === true,
-              turn: body.turn ?? null,
-              live: "",
-              observed: new Set(body.rows.map((row) => row.rpcId).filter((id) => typeof id === "string"))
-            };
-            rememberHttp(body.state ?? null);
-            show();
-          } catch {
-          } finally {
-            polling = false;
-          }
-        };
-        const checkIdentity = async () => {
-          if (!alive() || !native || identifying || typeof identify !== "function") return;
-          identifying = true;
-          try {
-            const found = await identify(signal);
-            if (!alive() || !native) return;
-            if (typeof found === "string" && found.length > 0 && found !== sessionId) {
-              if (adopt(found) === false) return;
-              replaced = true;
-            }
-          } catch {
-          } finally {
-            identifying = false;
-          }
-        };
-        const watchIdentity = async () => {
-          if (typeof identify !== "function") return;
-          while (alive()) {
-            if (native) await checkIdentity();
-            if (alive()) await pause();
-          }
-        };
-        const follow = async () => {
-          let assistantStream = true;
-          while (alive()) {
-            const remote = lookup();
-            if (typeof remote?.follow === "function") {
-              const journal = createDockHistory();
-              try {
-                const request = { address: { kind: "session", sessionId }, maxMessages: DOCK_HISTORY_LIMIT };
-                const frames = remote.follow(assistantStream ? { ...request, assistantStream: true } : request, signal);
-                for await (const frame of frames) {
-                  if (!alive()) return;
-                  if (!native && frame.type !== "snapshot") throw new Error("Session follow did not open with a snapshot");
-                  journal.accept(frame);
-                  native = true;
-                  openedNative = true;
-                  httpState = null;
-                  history = journal.read();
-                  show();
-                }
-              } catch (error) {
-                const code = (
-                  /** @type {{ code?: string } | null} */
-                  error?.code
-                );
-                if (assistantStream && !native && (code === "gateway/input-invalid" || code === "gateway/arguments-invalid")) {
-                  assistantStream = false;
-                  continue;
-                }
-              }
-              native = false;
-              history = { ...history, live: "" };
-              show();
-            }
-            await poll();
-            if (alive()) await pause();
-          }
-        };
-        const observeState = async () => {
-          let useStream = true;
-          while (alive()) {
-            const remote = lookup();
-            try {
-              if (useStream && typeof remote?.observeState === "function") {
-                for await (const state of remote.observeState({ sessionId }, signal)) {
-                  if (!alive()) return;
-                  rememberRemote(state);
-                  show();
-                }
-              } else if (typeof remote?.state === "function") {
-                const result = await remote.state({ sessionId }, signal);
-                if (!alive()) return;
-                rememberRemote(result?.ok === true ? result.value : null);
-                show();
-              }
-            } catch (error) {
-              const code = (
-                /** @type {{ code?: string } | null} */
-                error?.code
-              );
-              if (code === "gateway/method-unavailable" || code === "gateway/lookup-not-found" || code === "gateway/invocation-unavailable") useStream = false;
-              remoteState = null;
-              show();
-            }
-            if (alive()) await pause();
-          }
-        };
-        void follow();
-        void observeState();
-        void watchIdentity();
-        return { refresh: poll };
       }
       function DockImages({ images, sessionId, t }) {
         const [srcs, setSrcs] = useState(null);
@@ -8275,7 +8565,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             setFault(t("questionIncomplete"));
             return;
           }
-          const card = (asked && typeof asked.answer === "function" ? asked : null) ?? questionCardFor(sessionId, callId);
+          const card = (asked && typeof asked.answer === "function" ? asked : null) ?? questionCardFor(sessionId, callId, deskCtx);
           if (card === null) {
             setFault(t("questionUnavailable"));
             return;
@@ -9775,9 +10065,17 @@ ${fence}`;
           uiSession: { required: false },
           userQuestionPanels: { required: false }
         },
-        // Editor operations, dictionaries, and the bar/stage rules, exposed for
-        // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
+        // test/client/harness.mjs exposes these operations to the feature tests.
+        // The Host loader reads only `inject` and `apply`.
         __ops: {
+          libraryRequest,
+          deletableMediaName,
+          deleteConfirmMessage,
+          deleteOutputArgs,
+          outputRunAfterDelete,
+          outputPageAfterEmpty,
+          inputPageAfterDelete,
+          shouldReloadAfterClear,
           confirmedInterrupt,
           createEditorAdapter,
           getCapabilities,

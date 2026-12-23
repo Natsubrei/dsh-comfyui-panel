@@ -1,0 +1,468 @@
+/**
+ * The sync loop: the request body, the name rule, the generation guard and
+ * the Host's revision in one place, driven here by a fake editor and a fake
+ * `post`.
+ */
+import assert from 'node:assert/strict'
+import { mod } from './harness.mjs'
+
+// The sync loop used to be a 127-line callback reachable only through a
+// browser: the request body, the name rule, the generation guard and the
+// Host's revision all met there and nothing covered them. `createSync` takes
+// the editor adapter and the POST transport, so a fake editor and a fake
+// `post` drive the same decisions here.
+{
+  const { createSync } = mod.__ops
+
+  const makeState = (workflow = {
+    nodes: [{ id: 1, type: 'Test' }],
+    links: [],
+    extra: { ds: { scale: 1, offset: [0, 0] } },
+  }) => ({
+    workflow,
+    selection: [],
+    name: null,
+    tabs: [],
+    clientId: '0123456789abcdef',
+    prompt: { output: { 1: { class_type: 'Test' } } },
+  })
+
+  const makeSync = (state, responses = []) => {
+    const calls = []
+    const sync = createSync({
+      sessionId: 'session-1',
+      debounceMs: 0,
+      editor: () => ({
+        graph: () => ({ serialize: () => state.workflow }),
+        serialize: () => state.workflow,
+        selection: () => state.selection,
+        name: () => state.name,
+        tabs: () => state.tabs ?? [],
+        clientId: () => state.clientId,
+        project: () => ({ nodes: [], linkCount: 0, selection: state.selection }),
+        toPrompt: () => Promise.resolve(state.prompt),
+        activeTabId: () => state.activeTabId ?? null,
+      }),
+      post: async payload => {
+        calls.push(payload)
+        const next = responses.shift()
+        if (next instanceof Error) throw next
+        return next ?? { revision: payload.revision, name: state.name }
+      },
+      now: () => 1700000000000,
+    })
+    return { sync, calls }
+  }
+
+  // A quiet tick posts nothing. An unchanged graph and name must not bump the
+  // revision, and the zoom/pan the frontend stamps into `extra.ds` is not an
+  // edit: that is the difference between a panel that sits still and one that
+  // grows the rev every 1.2 s.
+  {
+    const state = makeState()
+    const { sync, calls } = makeSync(state)
+    assert.equal((await sync.push(true)).posted, true)
+    assert.equal(calls.length, 1)
+    assert.equal((await sync.push(false)).posted, false)
+    state.workflow.extra.ds.scale = 3
+    assert.equal((await sync.push(false)).posted, false)
+    assert.equal(calls.length, 1, 'an unchanged graph and name post nothing')
+    state.selection = [1]
+    assert.equal((await sync.push(false)).posted, true, 'a selection change is still a sync')
+  }
+
+  // A rename lives outside the graph JSON, so it needs its own post: this is
+  // the regression where saving a workflow under a new name never reached the
+  // Host. Only the change travels, and only once.
+  {
+    const state = makeState()
+    const { sync, calls } = makeSync(state)
+    await sync.push(true)
+    state.name = 'portrait'
+    const renamed = await sync.push(false)
+    assert.equal(renamed.posted, true)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1].name, 'portrait')
+    assert.equal(calls[1].file, 'portrait', 'every body names the file the editor holds')
+    assert.equal(calls[0].file, null, 'a file-less editor reports null, which lets the Host drop a stale name')
+    assert.deepEqual(calls[1].workflow, calls[0].workflow, 'the workflow itself did not change')
+    assert.equal((await sync.push(false)).posted, false, 'a steady name is not sent again')
+    assert.equal(calls.length, 2)
+  }
+
+  // The tab can also lose its file — a load into a temporary workflow, or the
+  // user opening a new canvas. That is reported as `file: null` and no `name`:
+  // the Host drops a name it took from a file and keeps one a tool gave the
+  // session, which is the distinction the two fields exist for.
+  {
+    const state = makeState()
+    const { sync, calls } = makeSync(state, [
+      { revision: 1, name: 'portrait' },
+      { revision: 2, name: 'portrait' },
+    ])
+    state.name = 'portrait'
+    await sync.push(true)
+    state.name = null
+    const dropped = await sync.push(false)
+    assert.equal(dropped.posted, true, 'losing the file is a change worth reporting')
+    assert.equal(calls[1].file, null)
+    assert.equal('name' in calls[1], false, 'no name travels for a canvas that has none')
+  }
+
+  // The tab list travels beside the graph, so a tab switch changes no node and
+  // still has to post — otherwise the Host keeps a list from before the switch.
+  {
+    const state = makeState()
+    state.tabs = [{ name: 'portrait', path: 'workflows/portrait.json', temporary: false, modified: false, active: true }]
+    const { sync, calls } = makeSync(state)
+    await sync.push(true)
+    assert.equal(calls[0].tabs.length, 1)
+    state.tabs = [
+      { name: 'portrait', path: 'workflows/portrait.json', temporary: false, modified: false, active: false },
+      { name: 'Unsaved Workflow', path: 'workflows/Unsaved Workflow.json', temporary: true, modified: false, active: true },
+    ]
+    const moved = await sync.push(false)
+    assert.equal(moved.posted, true, 'a tab switch is worth a sync even when the graph is unchanged')
+    assert.deepEqual(calls[1].tabs.map(tab => tab.name), ['portrait', 'Unsaved Workflow'])
+    assert.deepEqual(calls[1].workflow, calls[0].workflow, 'the graph is still the same graph')
+    assert.equal((await sync.push(false)).posted, false, 'an unchanged tab list is quiet again')
+  }
+
+  // `extra.ds` is the camera. It must never reach the Host or every zoom and
+  // pan would look like a graph edit, and an `extra` it leaves empty must be
+  // dropped rather than posted as `{}`.
+  {
+    const posted = async workflow => {
+      const { sync, calls } = makeSync(makeState(workflow))
+      await sync.push(true)
+      return calls[0]
+    }
+    const kept = await posted({ nodes: [], links: [], extra: { ds: { scale: 2 }, marker: 'keep' } })
+    assert.deepEqual(kept.workflow.extra, { marker: 'keep' })
+    const onlyCamera = await posted({ nodes: [], links: [], extra: { ds: { scale: 2 } } })
+    assert.equal('extra' in onlyCamera.workflow, false, 'an extra with only the camera is dropped')
+    assert.deepEqual(
+      Object.keys(kept).sort(),
+      ['clientId', 'file', 'prompt', 'pushedAt', 'revision', 'semantic', 'sessionId', 'tabs', 'workflow'],
+      'the state body keeps its exact fields; no name is added when it did not change',
+    )
+  }
+
+  // Two pushes overlap while the first is still converting the graph. The
+  // older snapshot must not post once a newer one started, or the Host would
+  // store an older workflow under a higher revision. The older caller waits
+  // for the newer one instead of reporting a miss the newer push is sending.
+  {
+    /** @type {((value: any) => void) | undefined} */
+    let release
+    let blocked = true
+    let calls = 0
+    const state = makeState()
+    const sync = createSync({
+      debounceMs: 0,
+      sessionId: 'session-1',
+      editor: () => ({
+        graph: () => ({ serialize: () => state.workflow }),
+        serialize: () => state.workflow,
+        selection: () => state.selection,
+        name: () => state.name,
+        tabs: () => [],
+        clientId: () => state.clientId,
+        project: () => ({}),
+        toPrompt: () => {
+          if (!blocked) return Promise.resolve(state.prompt)
+          blocked = false
+          return new Promise(resolve => { release = resolve })
+        },
+      }),
+      post: async payload => {
+        calls += 1
+        return { revision: payload.revision, name: null }
+      },
+      now: () => 1,
+    })
+    const older = sync.push(true)
+    const newer = sync.push(true)
+    release?.(state.prompt)
+    assert.equal((await older).posted, true, 'the stale push waits for the snapshot that lands')
+    assert.equal((await newer).posted, true)
+    assert.equal(calls, 1, 'the superseded snapshot never posts')
+  }
+
+  {
+    /** @type {((value: any) => void) | undefined} */
+    let release
+    const bodies = []
+    const state = makeState()
+    const sync = createSync({
+      debounceMs: 0,
+      sessionId: 'session-1',
+      editor: () => ({
+        graph: () => ({ serialize: () => state.workflow }),
+        serialize: () => state.workflow,
+        selection: () => state.selection,
+        name: () => state.name,
+        tabs: () => [],
+        clientId: () => state.clientId,
+        project: () => ({}),
+        toPrompt: () => Promise.resolve(state.prompt),
+      }),
+      post: async payload => {
+        bodies.push(payload)
+        const mine = bodies.length
+        if (mine === 1) await new Promise(resolve => { release = resolve })
+        // The slow response claims a higher revision. Adopting it after the
+        // newer push would move the page counter backwards.
+        return { accepted: mine !== 1, revision: mine === 1 ? 99 : 4, name: null }
+      },
+      now: () => 5,
+    })
+    const older = sync.push(true)
+    await new Promise(resolve => setImmediate(resolve))
+    state.workflow = { nodes: [{ id: 2, type: 'Test' }], links: [], extra: { ds: { scale: 1, offset: [0, 0] } } }
+    const newer = sync.push(true)
+    await new Promise(resolve => setImmediate(resolve))
+    release?.()
+    const stale = await older
+    assert.equal(stale.posted, true, 'the caller renders the newer push')
+    assert.equal(stale.hostRevision, null, 'the newer revision cannot confirm the discarded snapshot')
+    assert.equal((await newer).hostRevision, 4)
+    assert.equal(bodies.length, 2)
+    assert.ok(bodies[1].pushedAt > bodies[0].pushedAt, 'the later snapshot has the later stamp')
+    assert.equal(bodies[1].workflow.nodes[0].id, 2)
+    assert.equal(sync.snapshot().revision, 4, 'the late response does not move the counter backwards')
+  }
+
+  // Another panel's newer graph can win without replacing the local push.
+  {
+    const { sync, calls } = makeSync(makeState(), [
+      { accepted: false, revision: 8, name: 'other panel' },
+      { accepted: true, revision: 9, name: null },
+    ])
+    await assert.rejects(sync.push(true), /already received a newer workflow snapshot/)
+    assert.equal(sync.snapshot().at, 0)
+    assert.equal((await sync.push(false)).hostRevision, 9)
+    assert.equal(calls.length, 2, 'the next tick retries the discarded snapshot')
+  }
+
+  // A new window can sync before its first poll takes edit rights. The Host
+  // rejects that snapshot as not_editor, and an unchanged graph is not posted
+  // again. Once a poll confirms this window is the editor, the owed graph is
+  // posted even though it did not change. A view-only window does not retry.
+  {
+    const { sync, calls } = makeSync(makeState(), [
+      { accepted: false, reason: 'not_editor', revision: 1, name: null },
+      { accepted: true, revision: 2, name: null },
+      { accepted: false, reason: 'not_editor', revision: 2, name: null },
+      { accepted: false, reason: 'not_editor', revision: 2, name: null },
+    ])
+    const rejected = await sync.push(true)
+    assert.equal(rejected.reason, 'not_editor')
+    assert.equal(rejected.accepted, false)
+    assert.equal(sync.owesHost(), true)
+    assert.equal((await sync.push(false)).posted, false, 'an unchanged rejected graph is not reposted by a quiet tick')
+    assert.equal(calls.length, 1)
+
+    sync.setEditing(false)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls.length, 1, 'a view-only confirmation does not repost')
+    assert.equal(sync.owesHost(), true)
+
+    sync.setEditing(true)
+    await new Promise(resolve => setImmediate(resolve))
+    await sync.settled()
+    assert.equal(calls.length, 2, 'becoming the editor posts the owed unchanged graph')
+    assert.equal(sync.owesHost(), false)
+  }
+
+  // The rejection can arrive after the poll already reported editing: true.
+  {
+    const { sync, calls } = makeSync(makeState(), [
+      { accepted: false, reason: 'not_editor', revision: 1, name: null },
+      { accepted: true, revision: 3, name: null },
+    ])
+    sync.setEditing(true)
+    const rejected = await sync.push(true)
+    assert.equal(rejected.reason, 'not_editor')
+    await new Promise(resolve => setImmediate(resolve))
+    await sync.settled()
+    assert.equal(calls.length, 2, 'a late not_editor after editing was confirmed is retried once')
+    assert.equal(sync.owesHost(), false)
+  }
+
+  // A catch-up that is rejected again must not spin while this window stays editor.
+  {
+    const { sync, calls } = makeSync(makeState(), [
+      { accepted: false, reason: 'not_editor', revision: 1, name: null },
+      { accepted: false, reason: 'not_editor', revision: 1, name: null },
+    ])
+    sync.setEditing(true)
+    await sync.push(true)
+    await new Promise(resolve => setImmediate(resolve))
+    await sync.settled()
+    await new Promise(resolve => setImmediate(resolve))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls.length, 2, 'a rejected catch-up does not immediately retry again')
+    assert.equal(sync.owesHost(), true)
+  }
+
+  // A quiet tick used to bump the generation, so a post already in flight threw
+  // its response away and the bar stayed on syncing. The tick posts nothing and
+  // must not cancel the push that is actually sending.
+  {
+    /** @type {((value: any) => void) | undefined} */
+    let release
+    let calls = 0
+    const state = makeState()
+    const sync = createSync({
+      debounceMs: 0,
+      sessionId: 'session-1',
+      editor: () => ({
+        graph: () => ({ serialize: () => state.workflow }),
+        serialize: () => state.workflow,
+        selection: () => state.selection,
+        name: () => state.name,
+        tabs: () => [],
+        clientId: () => state.clientId,
+        project: () => ({}),
+        toPrompt: () => Promise.resolve(state.prompt),
+      }),
+      post: async payload => {
+        calls += 1
+        if (calls === 1) await new Promise(resolve => { release = resolve })
+        return { revision: payload.revision, name: null }
+      },
+      now: () => 7,
+    })
+    const older = sync.push(true)
+    await new Promise(resolve => setImmediate(resolve))
+    const quiet = await sync.push(false)
+    assert.equal(quiet.posted, false, 'a quiet tick does not take over an in-flight post')
+    release?.()
+    assert.equal((await older).posted, true)
+    assert.equal(calls, 1)
+    assert.equal(sync.snapshot().at, 7, 'the landed post still records its sync time')
+  }
+
+  // A tick can send a different graph while the edit's snapshot is still
+  // converting. The bar follows the tick, and the edit has no revision receipt.
+  {
+    /** @type {((value: any) => void) | undefined} */
+    let release
+    let blocked = true
+    const bodies = []
+    const state = makeState()
+    const sync = createSync({
+      debounceMs: 0,
+      sessionId: 'session-1',
+      editor: () => ({
+        graph: () => ({ serialize: () => state.workflow }),
+        serialize: () => state.workflow,
+        selection: () => state.selection,
+        name: () => state.name,
+        tabs: () => [],
+        clientId: () => state.clientId,
+        project: () => ({}),
+        toPrompt: () => {
+          if (!blocked) return Promise.resolve(state.prompt)
+          blocked = false
+          return new Promise(resolve => { release = resolve })
+        },
+      }),
+      post: async payload => {
+        bodies.push(payload)
+        return { accepted: true, revision: payload.revision, name: null }
+      },
+      now: () => 1,
+    })
+    const older = sync.push(true)
+    state.workflow = { nodes: [{ id: 2, type: 'Test' }], links: [], extra: { ds: { scale: 1, offset: [0, 0] } } }
+    const newer = sync.push(false)
+    release?.(state.prompt)
+    const skipped = await older
+    assert.equal(skipped.posted, true, 'the bar observes the push that lands')
+    assert.equal(skipped.hostRevision, null, 'the edit snapshot was never posted')
+    assert.equal((await newer).hostRevision, 1)
+    assert.equal(bodies.length, 1, 'the superseded conversion does not post the old graph')
+    assert.equal(bodies[0].workflow.nodes[0].id, 2)
+  }
+
+  // The winner's POST failed. Both callers see that failure, and the signature
+  // is forgotten so the next tick retries instead of treating the graph as synced.
+  {
+    /** @type {((value: any) => void) | undefined} */
+    let release
+    let blocked = true
+    const state = makeState()
+    let posts = 0
+    const sync = createSync({
+      debounceMs: 0,
+      sessionId: 'session-1',
+      editor: () => ({
+        graph: () => ({ serialize: () => state.workflow }),
+        serialize: () => state.workflow,
+        selection: () => state.selection,
+        name: () => state.name,
+        tabs: () => [],
+        clientId: () => state.clientId,
+        project: () => ({}),
+        toPrompt: () => {
+          if (!blocked) return Promise.resolve(state.prompt)
+          blocked = false
+          return new Promise(resolve => { release = resolve })
+        },
+      }),
+      post: async payload => {
+        posts += 1
+        if (posts === 1) throw new Error('Could not send the workflow to the Host. HTTP 500')
+        return { revision: payload.revision, name: null }
+      },
+      now: () => 1,
+    })
+    const older = sync.push(true)
+    const newer = sync.push(true)
+    release?.(state.prompt)
+    const settled = await Promise.allSettled([older, newer])
+    assert.equal(settled[0].status, 'rejected')
+    assert.equal(settled[1].status, 'rejected')
+    if (settled[0].status === 'rejected') assert.match(settled[0].reason?.message ?? '', /HTTP 500/)
+    assert.equal(posts, 1, 'the superseded conversion does not post')
+    assert.equal((await sync.push(false)).posted, true, 'the forgotten signature makes the next tick retry')
+  }
+
+  // The Host keeps the revision monotonic across page reloads, and the panel
+  // has to adopt it: a page-local counter once showed rev 14 while the same
+  // workflow read rev 49 from the model side.
+  {
+    const state = makeState()
+    const { sync, calls } = makeSync(state, [
+      { revision: 49, name: null },
+      { accepted: true, revision: 49, name: null },
+    ])
+    const first = await sync.push(true)
+    assert.equal(first.revision, 49)
+    assert.equal(first.hostRevision, null, 'an older Host revision does not prove acceptance')
+    assert.equal(sync.snapshot().revision, 49)
+    const second = await sync.push(true)
+    assert.equal(second.hostRevision, 49, 'a no-op sync keeps the acknowledged Host revision in the edit receipt')
+    assert.equal(calls[1].revision, 50, 'the next body grows from the adopted number')
+    assert.equal(sync.snapshot().revision, 50)
+  }
+
+  // A rejected POST is not a successful sync: it reports no sync time or
+  // name, and the signature is forgotten so the next tick retries the same
+  // graph instead of skipping it as unchanged.
+  {
+    const state = makeState()
+    const { sync, calls } = makeSync(state, [
+      new Error('Could not send the workflow to the Host. HTTP 500'),
+      { revision: 3, name: null },
+    ])
+    await assert.rejects(sync.push(true), /HTTP 500/)
+    assert.equal(sync.snapshot().at, 0, 'a rejected post claims no sync time')
+    assert.equal(sync.snapshot().name, null, 'or a name it never got back')
+    assert.equal(sync.snapshot().revision, 1, 'the local counter still advances before the POST, as before')
+    assert.equal((await sync.push(false)).posted, true, 'the forgotten signature makes the next tick retry')
+    assert.equal(calls.length, 2)
+  }
+}

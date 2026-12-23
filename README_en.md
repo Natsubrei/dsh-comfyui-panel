@@ -84,9 +84,11 @@ Choose **Preview** to download and check a workflow. If a download requires a lo
 
 ## Inputs, Outputs, and Models
 
-- **Inputs** lists top-level PNG, JPEG, and WebP files available to `LoadImage`. Uploads can be up to 20 MiB each. If a filter hides a new image, choose **Show upload**. Click a thumbnail to enlarge it, or choose **Add to canvas** to create a `LoadImage` node and return to the canvas.
+- **Inputs** lists top-level PNG, JPEG, and WebP files available to `LoadImage`. Uploads can be up to 20 MiB each. If a filter hides a new image, choose **Show upload** to clear filters. Click a thumbnail to enlarge it, or choose **Add to canvas** to create a `LoadImage` node and return to the canvas.
 - **Models** lets you search installed models by category and filename. Hover a row and click the copy icon on the right to copy its relative path. For an empty category, check `models/<category>` on the server.
-- **Outputs** shows the ten most recent runs in this session. Select a run by time and short ID, or choose **Follow latest** to see new results automatically. Each page shows up to eight saved images or videos. Download the originals or choose **Copy to inputs** for PNG, JPEG, and WebP images. Failed runs show the node and the reason when available.
+- **Outputs** shows the 10 most recent runs in this session. Use the dropdown to switch runs and **Follow latest** to return to the latest results. Each page shows up to 8 files, and you can filter the current page by filename. You can also download the originals, choose **Copy to inputs** for PNG, JPEG, and WebP images, or inspect the node and reason when a run fails.
+
+**Deleting files** is available only when the panel started a local ComfyUI, its folder is confirmed, and the current settings apply. Only supported media files at the top level of the input or output directory can be deleted. Confirming permanently deletes the file, and this cannot be undone.
 
 ![The generated DeepSeek sticker in Outputs with Download and Copy to inputs controls](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 
@@ -117,7 +119,7 @@ In your DSH profile’s `cordis.patch.yml`, use the same `id` to override the pl
         prefix: /comfyui
 ```
 
-For a custom start command, health checks, or a restart policy, see the [supervise guide](docs/supervise.md). With supervision enabled, Settings shows **Managed by profile** and hides the startup form.
+For a custom start command, health checks, or a restart policy, see the [supervise guide](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md). With supervision enabled, Settings shows **Managed by profile** and hides the startup form.
 
 ![Connection details and process controls in Settings with profile supervision enabled](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
 
@@ -160,4 +162,4 @@ Reading or saving the canvas requires a synced or restored workflow in the curre
 
 - The panel was verified with `comfyui-frontend-package` 1.61.13. `comfyui_status` flags a different or unknown version.
 - Tools use workflow names relative to `workflows/` without the `.json` extension.
-- The ComfyUI frontend and custom node interfaces run in an iframe on the DSH origin. Use trusted node packs and a trusted `upstream`. See the [security policy](SECURITY.md) for proxy credentials and access controls.
+- The ComfyUI frontend and custom node interfaces run in an iframe on the DSH origin. Use trusted node packs and a trusted `upstream`. See the [security policy](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/SECURITY.md) for proxy credentials and access controls.

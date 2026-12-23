@@ -16,6 +16,17 @@ const MEDIA_TYPES = new Map([
   ['.avi', 'video/x-msvideo'],
 ])
 
+/**
+ * The MIME type one saved output filename stands for, if any. This is the one
+ * list that decides both which history entries are shown and which filenames
+ * the Outputs page may delete.
+ * @param {unknown} filename - a bare filename or path from a history descriptor.
+ * @returns {string | undefined} the media type, or undefined for non-media names.
+ */
+export function outputMediaType(filename) {
+  return typeof filename === 'string' ? MEDIA_TYPES.get(extname(filename).toLowerCase()) : undefined
+}
+
 /** @typedef {{ id: string, filename: string, subfolder: string, type: 'output' | 'temp', kind: 'image' | 'video', mediaType: string }} RunOutput */
 
 /**
@@ -39,7 +50,7 @@ export function listRunOutputs(history) {
         const { filename, type } = descriptor ?? {}
         if (type !== 'output' && type !== 'temp') continue
         if (typeof filename !== 'string') continue
-        const mediaType = MEDIA_TYPES.get(extname(filename).toLowerCase())
+        const mediaType = outputMediaType(filename)
         if (!mediaType) continue
         const subfolder = typeof descriptor.subfolder === 'string' ? descriptor.subfolder : ''
         const key = JSON.stringify([type, subfolder, filename])

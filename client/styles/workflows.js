@@ -8,7 +8,7 @@ export const workflowStyles = `
   .dsh-comfyui-flow-sort select { min-width: 0; max-width: min(100%, 22em); text-overflow: ellipsis; }
   .dsh-comfyui-flow-note { flex-basis: 100%; }
   .dsh-comfyui-flow-list .dsh-comfyui-library-item {
-    position: relative; border-radius: var(--r-md); background: var(--elev);
+    position: relative; border-radius: var(--r-lg); background: var(--elev);
   }
   .dsh-comfyui-flow-list .dsh-comfyui-library-item:is(:hover, :focus-within) {
     border-color: color-mix(in srgb, var(--ink) 18%, transparent); background: var(--elev);
@@ -16,7 +16,7 @@ export const workflowStyles = `
   /* One keyboard target per preview. Keep the source link above its hit area. */
   .dsh-comfyui-flow-list article .dsh-comfyui-button { position: static; }
   .dsh-comfyui-flow-list article .dsh-comfyui-button::after {
-    content: ''; position: absolute; inset: 0; border-radius: var(--radius); cursor: pointer;
+    content: ''; position: absolute; inset: 0; border-radius: inherit; cursor: pointer;
   }
   .dsh-comfyui-flow-list article .dsh-comfyui-button:disabled::after { cursor: progress; }
   .dsh-comfyui-flow-list article a { position: relative; z-index: 1; min-height: 30px; }
@@ -81,29 +81,35 @@ export const workflowStyles = `
   .dsh-comfyui-flow-list[data-kind=search] > button { justify-self: center; min-width: 140px; }
   .dsh-comfyui-flow-empty {
     grid-column: 1 / -1; display: grid; justify-items: center; text-align: center;
-    gap: 12px; color: var(--ink2); padding: clamp(24px, 7cqw, 80px) 16px;
+    gap: 10px; color: var(--ink2); padding: 36px 20px;
   }
   .dsh-comfyui-flow-empty svg { color: var(--ink3); }
   .dsh-comfyui-flow-source { color: var(--ink2); display: inline-flex; gap: 5px; align-items: center; }
-  .dsh-comfyui-flow-review summary { cursor: pointer; font-weight: 500; }
-  .dsh-comfyui-flow-review .dsh-comfyui-library-result { padding: 16px; border-radius: var(--radius); }
-  .dsh-comfyui-flow-review .dsh-comfyui-library-result > div { margin-block-start: 8px; }
+  .dsh-comfyui-flow-review-card summary, .dsh-comfyui-flow-actions-card summary { cursor: pointer; font-weight: 500; }
+  .dsh-comfyui-flow-review-card .dsh-comfyui-library-result { padding: 16px 18px; border-radius: var(--r-md); }
+  .dsh-comfyui-flow-review-card .dsh-comfyui-library-result > div { margin-block-start: 8px; }
+  .dsh-comfyui-flow-review-card .dsh-comfyui-card-fold, .dsh-comfyui-flow-actions-card > details {
+    border-top: 1px solid var(--divider); padding-top: 14px;
+  }
   .dsh-comfyui-flow-types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .dsh-comfyui-flow-types span { padding: 3px 8px; color: var(--ink2); background: var(--hover); border-radius: 5px; font-size: var(--small); }
-  .dsh-comfyui-flow-actions { gap: 8px; border-top: 1px solid var(--line); padding-top: 16px; }
-  .dsh-comfyui-flow-actions form.dsh-comfyui-library-row { border: 0; padding: 0; }
-  .dsh-comfyui-flow-actions summary { color: var(--ink2); cursor: pointer; }
-  .dsh-comfyui-flow-actions details form { margin-block: 12px 6px; }
-  .dsh-comfyui-flow-actions > div { justify-content: flex-end; margin-top: 8px; }
-  .dsh-comfyui-flow-actions > div > span { flex: 1 1 200px; }
+  .dsh-comfyui-flow-actions-card { gap: 12px; }
+  .dsh-comfyui-flow-actions-card form.dsh-comfyui-library-row { border: 0; padding: 0; }
+  .dsh-comfyui-flow-actions-card summary { color: var(--ink); }
+  .dsh-comfyui-flow-actions-card details form { margin-block: 12px 6px; }
+  .dsh-comfyui-flow-actions-card > div { justify-content: flex-end; margin-top: 0; gap: 10px; }
+  .dsh-comfyui-flow-actions-card > div > span { flex: 1 1 200px; }
+  .dsh-comfyui-flow-actions-card > div:last-child { justify-content: flex-start; }
+  .dsh-comfyui-flow-actions-card > div:last-child .dsh-comfyui-button { margin-inline-start: auto; }
   @container (max-width: 620px) {
     .dsh-comfyui-flow-tools > .dsh-comfyui-library-row:first-child > :first-child { flex-basis: 100%; }
-    .dsh-comfyui-flow-sort > [role=status], .dsh-comfyui-flow-actions > div > span { flex-basis: 100%; }
+    .dsh-comfyui-flow-sort > [role=status], .dsh-comfyui-flow-actions-card > div > span { flex-basis: 100%; }
     .dsh-comfyui-flow-sort select { flex: 1 1 0; }
     .dsh-comfyui-flow-tools .dsh-comfyui-library-row:first-child > button { flex: 1 1 auto; justify-content: center; }
   }
   @container (max-width: 480px) {
-    .dsh-comfyui-flow-actions form.dsh-comfyui-library-row > input { flex-basis: 100%; }
+    .dsh-comfyui-flow-actions-card form.dsh-comfyui-library-row > input { flex-basis: 100%; }
+    .dsh-comfyui-flow-actions-card > div:last-child .dsh-comfyui-button { flex: 1 1 auto; }
     .dsh-comfyui-flow-list[data-kind=search] article > div { padding: 9px; }
     .dsh-comfyui-flow-list[data-kind=local] article { gap: 8px; padding: 9px; }
     .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-art { width: 30px; height: 30px; }

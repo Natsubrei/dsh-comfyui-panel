@@ -8,6 +8,8 @@ The panel loads ComfyUI in an iframe on the DSH origin without a `sandbox`. This
 
 An authenticated DSH **owner** can start, stop, and restart a managed ComfyUI process through `/api/comfyui/service`. The owner can also select a directory containing `main.py` and sync a graph to a session by specifying its `sessionId`.
 
+Deleting media from **Inputs** or **Outputs** requires an authenticated DSH **owner** and is never available to assistant tools. Deleting a run output also checks that the run belongs to the session. The panel itself must have started the local ComfyUI, with a confirmed folder and active settings. Only supported media files at the top level of the input or output directory can be deleted. Subfolders and symbolic links are refused. Deletion runs directly on the DSH host with no recycle bin, so deleted files cannot be recovered. The confirmation prompt is a browser dialog.
+
 The panel accepts a startup directory. A `supervise` block in the profile’s `cordis.patch.yml` can run any command, so restrict write access to that file. Remote servers, HTTPS addresses, and URLs with a path prefix stay in **Connection only** mode.
 
 ## Upstream

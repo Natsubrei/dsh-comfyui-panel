@@ -3,11 +3,15 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { WORKFLOW_DOMAIN } from '../storage.js'
+import { WORKFLOW_DOMAIN } from '../server/storage.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = rel => readFileSync(join(ROOT, rel), 'utf8')
 const topJs = readdirSync(ROOT).filter(name => name.endsWith('.js'))
+const modulesIn = dir => readdirSync(join(ROOT, dir), { recursive: true, encoding: 'utf8' })
+  .filter(name => /\.m?js$/u.test(name))
+  .map(name => `${dir}/${name.replaceAll('\\', '/')}`)
+const runtimeJs = [...topJs, ...modulesIn('server')]
 
 assert.equal(WORKFLOW_DOMAIN.name, 'dsh_comfyui', 'Keep plugin state in dsh_comfyui')
 
@@ -15,12 +19,7 @@ const pkg = JSON.parse(read('package.json'))
 assert.equal(pkg.scripts.check, 'node scripts/check-syntax.mjs', 'scripts.check delegates to scripts/check-syntax.mjs')
 const { syntaxTargets } = await import('../scripts/check-syntax.mjs')
 const covered = new Set(syntaxTargets())
-const expected = [...topJs]
-for (const dir of ['test', 'test/ui', 'scripts', 'client', 'client/styles', 'client/editor', 'client/assistant']) {
-  for (const name of readdirSync(join(ROOT, dir))) {
-    if (name.endsWith('.mjs') || name.endsWith('.js')) expected.push(`${dir}/${name}`)
-  }
-}
+const expected = [...runtimeJs, ...['test', 'scripts', 'client'].flatMap(modulesIn)]
 for (const file of expected) {
   assert.ok(covered.has(file), `syntaxTargets() is missing ${file}`)
 }
@@ -105,11 +104,11 @@ function checkSources(ts) {
     return literal(ts.isComputedPropertyName(name) ? name.expression : name)
   }
 
-  const workflow = parse('workflow-tools.js')
-  for (const file of topJs) {
-    const source = file === 'workflow-tools.js' ? workflow : parse(file)
+  const workflow = parse('server/workflow-tools.js')
+  for (const file of runtimeJs) {
+    const source = file === 'server/workflow-tools.js' ? workflow : parse(file)
     walk(source, node => {
-      if (file === 'storage.js') {
+      if (file === 'server/storage.js') {
         if (ts.isPropertyAssignment(node) && ['name', 'domain'].includes(propertyName(node.name))) {
           const value = literal(node.initializer)
           if (value?.startsWith('dsh_')) assert.equal(value, WORKFLOW_DOMAIN.name, 'Unexpected storage domain')
@@ -117,7 +116,7 @@ function checkSources(ts) {
         return
       }
       if (ts.isIdentifier(node) || ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
-        assert.doesNotMatch(node.text, /\bstorageDomain\b/u, `${file} must use storage.js for durable state`)
+        assert.doesNotMatch(node.text, /\bstorageDomain\b/u, `${file} must use server/storage.js for durable state`)
       }
     })
   }
@@ -163,8 +162,8 @@ function checkSources(ts) {
     if (!isCommand(node, 'ask')) return
     checkCaller(node)
   })
-  assert.ok(toolCount > 0, 'Expected comfyui_* tools in workflow-tools.js')
-  assert.deepEqual(seen, directCallers, 'Review direct commands.ask callers in workflow-tools.js')
+  assert.ok(toolCount > 0, 'Expected comfyui_* tools in server/workflow-tools.js')
+  assert.deepEqual(seen, directCallers, 'Review direct commands.ask callers in server/workflow-tools.js')
 
   /** @param {import('typescript').Node} node */
   function checkCaller(node) {

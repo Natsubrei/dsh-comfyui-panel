@@ -9,13 +9,14 @@
  * Release: the package, the docs, and the market index. Not a product layer.
  */
 import { spawnSync } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 
 /** @type {readonly [string, readonly string[]][]} */
 const LAYERS = [
   ['unit', [
     'test/assistant-tools.mjs',
     'test/desk.mjs',
+    'test/file-delete.mjs',
     'test/service-plan.mjs',
     'test/projection.mjs',
     'test/submission-unknown.mjs',
@@ -57,6 +58,21 @@ const scheduled = new Set(LAYERS.flatMap(([, files]) => files))
 for (const name of readdirSync(new URL('.', import.meta.url))) {
   if (name.endsWith('.mjs') && !helpers.has(name) && !scheduled.has(`test/${name}`)) {
     throw new Error(`Add test/${name} to LAYERS in test/run.mjs`)
+  }
+}
+
+// Keep new feature tests on the schedule. Shared helpers can load indirectly.
+for (const [dir, entry] of [
+  ['client', 'client-ops.mjs'],
+  ['host', 'host-smoke.mjs'],
+]) {
+  const source = readFileSync(new URL(entry, import.meta.url), 'utf8')
+  const imports = new Set([...source.matchAll(/\b(?:from|import)\s*\(?\s*['"](\.\/[^'"]+)['"]/gu)].map(match => match[1]))
+  for (const name of readdirSync(new URL(`./${dir}/`, import.meta.url))) {
+    if (name === 'harness.mjs' || /(?:^|-)fixtures\.mjs$/u.test(name)) continue
+    if (name.endsWith('.mjs') && !imports.has(`./${dir}/${name}`)) {
+      throw new Error(`Import test/${dir}/${name} in test/${entry}`)
+    }
   }
 }
 

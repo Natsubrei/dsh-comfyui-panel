@@ -3,6 +3,17 @@
 Standards a reviewer checks on a diff. Mechanical checks belong in `npm test`
 (see `test/css.mjs` and `scripts/check-syntax.mjs`) and are not repeated here.
 
+## Where code lives
+
+- `index.js` registers the plugin. Host modules live in `server/`.
+- `client/main.js` wires up the panel. Under `client/`, `editor/` handles
+  ComfyUI access, `bridge/` syncs with the Host, `assistant/` handles
+  conversations, and `styles/` contains the CSS. Run `npm run build:client`
+  to regenerate the root `client.js` bundle.
+- `test/run.mjs` schedules the suites. The client and Host suites group cases
+  by feature in `test/client/` and `test/host/`. Run either suite directly with
+  `node test/client-ops.mjs` or `node test/host-smoke.mjs`.
+
 ## UI state and feedback
 
 - **List loading is not action loading.** A page-level `busy` flag from a search
@@ -30,6 +41,11 @@ Standards a reviewer checks on a diff. Mechanical checks belong in `npm test`
   `--dsw-alias-brand-primary` is near-white and `--dsw-alias-bg-layer-1` vs
   `--dsw-alias-bg-layer-2` differ subtly) and that wrapped toolbars and
   navigation grids keep aligned columns and stay inside the viewport.
+- **Sub-pages share a full-width layout.** Use the same horizontal padding and
+  `pageHeading` for every `.dsh-comfyui-page`. Align Settings labels and controls
+  in two columns on wide screens. In Outputs, keep search and run history above
+  the gallery, with run details in a collapsible section. Center empty prompts
+  without a border.
 
 ## Cleanup and exports
 

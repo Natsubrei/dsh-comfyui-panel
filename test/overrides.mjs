@@ -12,7 +12,7 @@ import {
   executionFromQueue,
   findObjectInfoInputSpec,
   overrideSchemaReason,
-} from '../execution.js'
+} from '../server/execution.js'
 
 const OBJECT_INFO = {
   KSampler: {

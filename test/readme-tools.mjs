@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const READMES = ['README.md', 'README_en.md']
 /** Host modules that define `name: 'comfyui_…'` tool registrations. */
-const HOST_TOOL_SOURCES = ['index.js', 'execution.js', 'workflow-tools.js']
+const HOST_TOOL_SOURCES = ['index.js', 'server/execution.js', 'server/workflow-tools.js']
 
 /**
  * Every name captured by a pattern's first group in one file.

@@ -162,7 +162,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 .dsh-comfyui-desk .dsh-comfyui-filter input[type=search] { padding-inline: 32px; }
 .dsh-comfyui-filter button { top: 50%; translate: 0 -50%; inset-inline-end: 2px; }
 .dsh-comfyui-page .dsh-comfyui-sheet-hint { font-size: var(--small); line-height: 18px; }
-.dsh-comfyui-settings-sheet { gap: 14px; }
+.dsh-comfyui-settings-sheet { gap: 16px; }
 .dsh-comfyui-server-card strong { font-size: var(--section); }
 .dsh-comfyui-server-card summary { padding: 4px 0; }
 .dsh-comfyui-server-card .dsh-comfyui-sheet-foot { padding-block: 2px 0; background: transparent; }

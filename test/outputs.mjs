@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { listRunOutputs } from '../outputs.js'
+import { listRunOutputs } from '../server/outputs.js'
 
 const savedImage = { filename: 'frame.PNG', subfolder: 'demo', type: 'output' }
 // SaveVideo returns images and animated, including metadata on current ComfyUI.

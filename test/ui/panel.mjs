@@ -850,7 +850,9 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
         const title = page.querySelector('.dsh-comfyui-page-head h2')
         const left = page.getBoundingClientRect().left + page.clientLeft + parseFloat(getComputedStyle(page).paddingLeft)
         const subtitle = page.querySelector('.dsh-comfyui-page-head p')
-        const context = page.classList.contains('dsh-comfyui-library') ? subtitle?.textContent.includes('workflows/') : !subtitle
+        const context = page.classList.contains('dsh-comfyui-library')
+          ? subtitle?.textContent.includes('workflows/')
+          : !subtitle?.textContent.includes('workflows/')
         return context && Math.abs(title.getBoundingClientRect().left - left) < 1
       })()`)
       record(`${tool} heading aligns with page content and only the library names its source folder`, aligned === true)
@@ -943,18 +945,24 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   record('latest run opens and reads the session', runSheetReady === true, '')
   const runControls = await browser.evaluate(`(() => {
     const sheet = document.querySelector('.dsh-comfyui-run-sheet')
-    const history = sheet?.querySelector('.dsh-comfyui-run-list select')
-    if (!history) return sheet?.querySelector('.dsh-comfyui-run-empty button') ? 'empty' : 'missing'
+    if (sheet === null) return 'missing'
+    const history = sheet.querySelector('.dsh-comfyui-run-list select')
     const first = sheet.querySelector('.dsh-comfyui-run-images')
-    return history.value && history.getAttribute('aria-label') && (!first || history.getBoundingClientRect().bottom <= first.getBoundingClientRect().top) ? 'history' : 'missing'
+    if (history !== null) {
+      return history.value && history.getAttribute('aria-label') && (first === null || history.getBoundingClientRect().bottom <= first.getBoundingClientRect().top) ? 'history' : 'missing'
+    }
+    const empty = sheet.querySelector('.dsh-comfyui-run-empty')
+    if (empty !== null) {
+      return empty.querySelector('[role="status"]') !== null && empty.querySelector('button') === null ? 'empty' : 'missing'
+    }
+    // One run renders no chooser. It is loaded only when a run status exists;
+    // a run with previews must still expose filename search.
+    const status = sheet.querySelector('strong[role="status"][data-status], .dsh-comfyui-page-empty [role="status"]')
+    const search = sheet.querySelector('.dsh-comfyui-run-list input[type="search"]')
+    return status !== null && (first === null || search !== null) ? 'single' : 'missing'
   })()`)
-  record('outputs offers run selection above previews or a path to the canvas', runControls === 'history' || runControls === 'empty', runControls)
-  if (runControls === 'empty') {
-    await browser.click('.dsh-comfyui-run-empty button')
-    const fromEmpty = await readPages()
-    record('the empty state returns to the same canvas', pageFocused(fromEmpty, 'canvas'), pageDetail(fromEmpty))
-    await openPage('latest-run')
-  }
+  record('outputs offers run selection when runs differ, or a quiet single/empty state',
+    ['history', 'single', 'empty'].includes(runControls), runControls)
   await pressEscape()
   await browser.waitFor(
     `document.querySelector(${JSON.stringify(navButton('canvas'))})?.getAttribute('aria-current') === 'page'`,

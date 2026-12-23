@@ -202,7 +202,7 @@ if (treeHits.length === 0 && historyHits.length === 0) {
   if (historyHits.length > 0) {
     console.error(`machine-specific content in the history (${String(historyHits.length)}):`)
     for (const hit of historyHits.slice(0, 20)) console.error(`  ${hit}`)
-    console.error('  rewrite the affected commits before publishing; see AGENTS.md')
+    console.error('  Remove machine-specific details from the affected commits before publishing.')
   }
   if (STRICT) console.error('  DSH_HYGIENE_STRICT=1 also rejects this machine account and hostname as bare words. Unset it for the portable path check.')
   process.exitCode = 1

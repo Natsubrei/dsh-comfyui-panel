@@ -9,8 +9,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mock } from 'node:test'
-import { createServiceController } from '../service.js'
-import { createSupervisor } from '../supervisor.js'
+import { resolveDeleteRoots } from '../server/file-delete.js'
+import { createServiceController } from '../server/service.js'
+import { createSupervisor } from '../server/supervisor.js'
 
 /** A supervisor stand-in that records what the controller asked it to do. */
 function fakeSupervisor() {
@@ -26,6 +27,7 @@ function fakeSupervisor() {
       state.attached = true
     },
     async start() { calls.start += 1; state.state = 'starting' },
+    ready() { state.state = 'running'; state.pid = 4242 },
     async stop() { calls.stop += 1; state.state = 'stopped'; state.pid = null; state.attached = false },
   }
 }
@@ -250,6 +252,29 @@ for (const enabled of [true, false]) {
   answers.healthy = false
   assert.equal((await controller.start()).restartRequired, false)
   await controller.shutdown()
+}
+
+// Saving a directory changes the next launch, not the server showing the files.
+{
+  const { controller, supervisor, answers } = makeController()
+  const outputDir = join(cwd, 'next-output')
+  for (const dir of [join(cwd, 'input'), join(cwd, 'output'), outputDir]) mkdirSync(dir)
+  const roots = () => resolveDeleteRoots({ upstream: 'http://127.0.0.1:8188', serviceFacts: controller.snapshot(false) })
+  await controller.adopt(true)
+  assert.equal(roots().allowed, false, 'adoption cannot verify the original directory flags')
+  await controller.stop()
+  answers.healthy = false
+  await controller.start()
+  assert.equal(roots().allowed, false)
+  supervisor.ready()
+  assert.equal(roots().outputDir, join(cwd, 'output'))
+  assert.equal(controller.save({ cwd, outputDir }).restartRequired, true)
+  assert.equal(roots().allowed, false, 'do not delete a namesake in the pending directory')
+  await controller.restart()
+  supervisor.ready()
+  assert.equal(roots().outputDir, outputDir)
+  await controller.stop()
+  assert.equal(roots().allowed, false)
 }
 
 // No supervisor may be created once a pending startup or adoption was cancelled.

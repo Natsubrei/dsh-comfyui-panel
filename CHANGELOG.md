@@ -13,9 +13,16 @@ the version bump.
 
 ### Added
 
+- **Inputs** and **Outputs** can permanently delete supported top-level media files after confirmation when the panel started the local ComfyUI and its folder and settings are confirmed. Assistant tools cannot delete files.
+
+- **Outputs** adds a filename search box to filter the files on the current page.
+
 - The Assistant sidebar's model menu now offers a **thinking-effort** selector when the selected model exposes reasoning levels, and the model chip shows the active effort (for example `deepseek-flash · High`).
 
 ### Changed
+
+- Sub-pages now fill the panel width with consistent spacing, aligned settings rows, matching preview cards, and simpler empty states.
+- **Outputs** replaces the status sidebar with a full-width gallery, a compact status line with collapsible details, and **Go to canvas** in the page header.
 
 - **New session** now starts only a new conversation and leaves the open workflow tab untouched. Conversations are decoupled from editor tabs: switching or creating a conversation syncs the currently visible canvas into that session, so the assistant always reads and edits the graph you have open instead of opening blank tabs or restoring old per-session tabs.
 

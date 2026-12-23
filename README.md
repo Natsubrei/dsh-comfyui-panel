@@ -84,9 +84,11 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 
 ## 输入、输出和模型
 
-- **输入** 列出 `LoadImage` 可用的 PNG、JPEG 和 WebP 图片。单张上传上限为 20 MiB。如果新图不符合当前筛选条件，点 **查看新图** 清除筛选。点缩略图可放大，点 **添加到画布** 会新增一个 `LoadImage` 节点并返回画布。
+- **输入** 列出 `LoadImage` 可用的顶层 PNG、JPEG 和 WebP 图片。单张上传上限为 20 MiB。如果新图不符合当前筛选条件，点 **查看新图** 清除筛选。点缩略图可放大，点 **添加到画布** 会新增一个 `LoadImage` 节点并返回画布。
 - **模型** 可以按分类和文件名查找已安装的模型。悬停模型行后点右侧的复制图标，即可复制模型相对路径。分类为空时，检查服务所在机器的 `models/<分类>` 目录。
-- **输出** 显示当前会话最近十次运行。按时间和短 ID 切换任务，或点 **跟随最新运行** 自动显示新结果。每页最多八个已保存的图片或视频。可以下载原文件，也可以把 PNG、JPEG 或 WebP 图片 **复制到输入**。运行失败时可查看出错节点和原因。
+- **输出** 可查看当前会话最近 10 次运行。用下拉列表切换记录，点 **跟随最新运行** 回到最新结果。每页最多显示 8 个文件，可按文件名筛选当前页。还可以下载原文件、把 PNG、JPEG 或 WebP 图片 **复制到输入**，或在运行失败时查看出错节点和原因。
+
+**删除文件** 仅在面板启动了本机 ComfyUI、目录可确认且配置已生效时可用。只能删除输入或输出目录顶层支持的媒体文件。确认后文件将永久删除，无法撤销。
 
 ![输出页显示生成的 DeepSeek 角色表情图，可下载原图或复制到输入目录](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 
@@ -117,7 +119,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
         prefix: /comfyui
 ```
 
-如果需要自定义启动命令、健康检查或重启策略，请参考 [supervise 配置](docs/supervise.md)。启用后，设置页显示 **由 profile 管理**，启动表单会隐藏。
+如果需要自定义启动命令、健康检查或重启策略，请参考 [supervise 配置](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md)。启用后，设置页显示 **由 profile 管理**，启动表单会隐藏。
 
 ![启用 supervise 后的设置页，显示连接地址、进程状态和启停按钮](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/settings.png)
 
@@ -160,4 +162,4 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 
 - 已验证的 ComfyUI 前端版本为 `comfyui-frontend-package` 1.61.13。版本不同或无法读取时，`comfyui_status` 会提示。
 - 工具使用的工作流名称是相对于 `workflows/` 的路径，省略 `.json` 后缀。
-- ComfyUI 前端和自定义节点界面在与 DSH 同源的 iframe 中运行。请仅使用可信的节点包和 `upstream`。代理凭据和访问权限详见[安全说明](SECURITY.md)。
+- ComfyUI 前端和自定义节点界面在与 DSH 同源的 iframe 中运行。请仅使用可信的节点包和 `upstream`。代理凭据和访问权限详见[安全说明](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/SECURITY.md)。

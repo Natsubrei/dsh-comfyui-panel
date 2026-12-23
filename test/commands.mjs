@@ -2,7 +2,7 @@
  * The command channel, through its own interface. No Host and no panel.
  */
 import assert from 'node:assert/strict'
-import { createCommandChannel, takeCommand } from '../commands.js'
+import { createCommandChannel, takeCommand } from '../server/commands.js'
 
 {
   const now = Date.now()

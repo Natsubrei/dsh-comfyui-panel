@@ -21,7 +21,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import { Browser, findBrowser, sleep } from '../test/ui/browser.mjs'
-import { layoutReport } from '../projection.js'
+import { layoutReport } from '../server/projection.js'
 
 const USAGE = `usage: node scripts/graph-shot.mjs <workflow.json> [--out shot.png] [--url http://127.0.0.1:8188/] [--size 1600x900] [--chrome PATH]`
 

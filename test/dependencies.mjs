@@ -2,7 +2,7 @@
  * Dependency decisions from workflow JSON and one upstream node lookup.
  */
 import assert from 'node:assert/strict'
-import { checkWorkflowDependencies, FRONTEND_NODE_INFO } from '../dependencies.js'
+import { checkWorkflowDependencies, FRONTEND_NODE_INFO } from '../server/dependencies.js'
 
 const checkpoint = {
   python_module: 'nodes',

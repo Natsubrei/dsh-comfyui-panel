@@ -4,7 +4,7 @@
  * store's own read-then-save, not the desk module.
  */
 import assert from 'node:assert/strict'
-import { OPEN_BOUND_MS, RunOwnerNotDurable, WORKFLOW_DOMAIN, createWorkflowStore } from '../storage.js'
+import { OPEN_BOUND_MS, RunOwnerNotDurable, WORKFLOW_DOMAIN, createWorkflowStore } from '../server/storage.js'
 
 const wait = ms => new Promise(resolve => { setTimeout(resolve, ms) })
 

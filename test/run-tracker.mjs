@@ -4,7 +4,7 @@
  * test advances fake time instead of sleeping.
  */
 import assert from 'node:assert/strict'
-import { createRunTracker, queueHas } from '../run-tracker.js'
+import { createRunTracker, queueHas } from '../server/run-tracker.js'
 
 /** Let every promise the timer callback started run to completion. */
 const flush = () => new Promise(resolve => setImmediate(resolve))

@@ -29,9 +29,10 @@ function page(names, { query = '', offset = 0 }) {
  *   localGraph: (name: string) => Promise<any>,
  *   save: (name: string, workflow: any, signal: AbortSignal) => Promise<{name: string}>,
  *   ownedRun: (sessionId: string, promptId: string) => Promise<{outputs?: unknown} | null>,
- *   downloadOutputImage: (item: import('./outputs.js').RunOutput, signal: AbortSignal) => Promise<{reason: string} | {bytes: Uint8Array, mediaType: string}>
+ *   downloadOutputImage: (item: import('./outputs.js').RunOutput, signal: AbortSignal) => Promise<{reason: string} | {bytes: Uint8Array, mediaType: string}>,
+ *   deleteMedia?: (scope: unknown, name: unknown) => { deleted: true, scope: string, name: string }
  * }} services */
-export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLocal, localGraph, save, ownedRun, downloadOutputImage }) {
+export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLocal, localGraph, save, ownedRun, downloadOutputImage, deleteMedia }) {
   /** @param {string} path @param {AbortSignal} signal @param {RequestInit} [init] */
   async function upstream(path, signal, init = {}) {
     const response = await fetchJson(path, 15_000, { ...init, signal })
@@ -130,6 +131,26 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
         return { workflow, ...await preview(workflow, signal) }
       }
       case 'save': return save(args.name, args.workflow, signal)
+      case 'delete-input':
+      case 'delete-output': {
+        // Local file deletion is a panel-only action and is never exposed to the assistant tool.
+        if (typeof deleteMedia !== 'function') throw new Error('Deleting files is unavailable on this server')
+        const scope = args.action === 'delete-input' ? 'input' : 'output'
+        if (scope === 'output') {
+          // Deleting by bare filename would also hit another run's file or a
+          // subfolder item sharing that name. Require the exact top-level
+          // output descriptor belonging to this session's run.
+          const run = typeof args.promptId === 'string' && args.promptId.length > 0
+            && typeof args.outputId === 'string' && args.outputId.length > 0
+            && typeof args.name === 'string'
+            ? await ownedRun(sessionId, args.promptId)
+            : null
+          const item = listRunOutputs(run).find(file =>
+            file.id === args.outputId && file.type === 'output' && file.subfolder === '' && file.filename === args.name)
+          if (!item) throw new Error('Select a top-level output from this session to delete')
+        }
+        return deleteMedia(scope, args.name)
+      }
       default: return execute(sessionId, args, signal)
     }
   }

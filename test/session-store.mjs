@@ -4,8 +4,8 @@
  * would only restate the callback.
  */
 import assert from 'node:assert/strict'
-import { createCommandChannel } from '../commands.js'
-import { createSessionStore } from '../session-store.js'
+import { createCommandChannel } from '../server/commands.js'
+import { createSessionStore } from '../server/session-store.js'
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 

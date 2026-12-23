@@ -10,7 +10,7 @@ export const mediaStyles = `
 }
 .dsh-comfyui-gallery[data-kind="inputs"] article.dsh-comfyui-media-card,
 .dsh-comfyui-gallery li.dsh-comfyui-media-card {
-  min-width: 0; display: grid; gap: 8px; padding: 6px 6px 8px; border-radius: var(--r-md);
+  min-width: 0; display: grid; gap: 8px; padding: 8px; border-radius: var(--r-lg); box-sizing: border-box;
   border: 1px solid var(--card-stroke); background: var(--elev); box-shadow: var(--card-shadow);
   transition: box-shadow var(--ease), border-color var(--ease), transform var(--ease);
 }
@@ -92,6 +92,19 @@ export const mediaStyles = `
   width: 30px; min-height: 30px; height: 30px; padding: 0; color: var(--ink2); box-shadow: none;
 }
 .dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button:hover:not(:disabled) { color: var(--ink); }
+/* The card trash is the one red control in the action row: red ink on a
+   transparent frame, a red wash on hover, and pinned to the trailing edge. */
+.dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button.dsh-comfyui-media-delete {
+  --btn-bg: transparent; --btn-fg: var(--error);
+  --btn-bd: transparent; --btn-bd-hover: transparent;
+  --btn-bg-hover: color-mix(in srgb, var(--error) 10%, transparent);
+  --btn-bg-active: color-mix(in srgb, var(--error) 16%, transparent);
+  flex: 0 0 32px; width: 32px; min-height: var(--control); height: auto;
+  margin-inline-start: auto; color: var(--error); box-shadow: none;
+}
+.dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button.dsh-comfyui-media-delete:hover:not(:disabled) {
+  color: var(--error);
+}
 .dsh-comfyui-models .dsh-comfyui-model-copy { opacity: 0; transition: opacity var(--ease); }
 .dsh-comfyui-model-row:is(:hover, :focus-within) .dsh-comfyui-model-copy,
 .dsh-comfyui-model-copy:focus-visible { opacity: 1; }

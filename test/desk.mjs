@@ -3,7 +3,7 @@
  * into it are the whole interface. The Host services are fakes.
  */
 import assert from 'node:assert/strict'
-import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from '../desk.js'
+import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from '../server/desk.js'
 
 {
   const calls = []

@@ -17,7 +17,7 @@ import {
   prunePendingSubmissions,
   putPendingSubmission,
   submissionUnknownBody,
-} from '../execution.js'
+} from '../server/execution.js'
 
 {
   const body = submissionUnknownBody('sub-1', { sessionId: 's1' })
