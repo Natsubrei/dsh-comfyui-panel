@@ -106,7 +106,6 @@ function makeProps(overrides = {}) {
     onSession: id => sessions.push(id),
     onClose: () => {},
     draftRef: { current: null },
-    panelDirtyRef: { current: () => { throw new Error('panelDirtyRef must not be read by the dock') } },
     followRef: { current: null },
     assistantRef: { current: null },
     onApprovalChange: () => {},

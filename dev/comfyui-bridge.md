@@ -30,8 +30,7 @@ The editor runs in a same-origin iframe under `/comfyui/`. Access the app throug
 - Programmatic edits can bypass the change tracker’s mouse and keyboard listeners. The panel calls `activeWorkflow.changeTracker.captureCanvasState()` after edits and before checking `isModified` in the workflow library. Older frontends use `checkState()`.
 - **Open workflow** in the library reuses a tab with the path `workflows/<name>.json` and preserves unsaved edits. The `comfyui_workflow_load` tool reloads the file from disk. Use `comfyui_workflow_switch` to resume editing an open tab.
 - A blank draft tab is closed after a load only if it was empty before, is still empty afterwards, is inactive, and uniquely owns its path.
-- Before switching sessions, the panel checks `isModified` on every open tab. An active temporary graph with nodes also counts as unsaved.
-- **New session** snapshots the live graph with `serialize()` and opens a blank tab. Sync pauses until that tab is active and empty. If opening fails, the panel restores the snapshot and keeps the original session.
+- Conversations are decoupled from editor tabs. **New session** and switching conversations never open or close editor tabs. Switching sessions resets the sync loop and pushes the currently visible canvas into the new session's Host mirror.
 - Closing the active tab switches to a neighbor first. In `dirtyClose`, confirm saves, deny discards, and cancel keeps the tab open.
 
 ## Workflow names and switching
@@ -50,7 +49,7 @@ When connected, the editor supplies `app.api.clientId` for `comfyui_run`. Using 
 1. In a disposable session, read `__COMFYUI_FRONTEND_VERSION__` in the iframe console and check the APIs above. Run `node test/ui/panel.mjs` (see `--help` for setup). Avoid `--reuse-session` on a live project because it changes the canvas and session state.
 2. Pan and zoom. Confirm `revision` stays the same. Check that every node fits after loading and that empty graphs trigger no notification.
 3. Edit a node with `comfyui_edit`. Without clicking the canvas, reopen the file from **Workflows**. Check that both the edit and the modified indicator remain.
-4. Choose **New session**. Check that the previous tab stays open and the new tab is empty. Delay `/object_info` and edit a blank draft while definitions refresh. Verify that the edit survives.
+4. Choose **New session**. Check that the open tabs and the canvas on screen stay unchanged, and that the assistant in the new conversation still reads that canvas. Delay `/object_info` and edit a blank draft while opening a saved workflow. Verify that the edit survives.
 5. Ask the assistant to run a workflow. Check progress for the same prompt in the editor. Switch to **Models** and back. Verify that the iframe, socket, draft, and camera are unchanged.
 
 If a member moved, search `comfyui_frontend_package/static/assets/` by symbol.

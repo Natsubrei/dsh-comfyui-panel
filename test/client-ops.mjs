@@ -1594,23 +1594,9 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.deepEqual(readTabs({}), [], 'a frontend without the store reports no tabs rather than failing')
 }
 
-// New session still asks while a tab is dirty. The iframe stays mounted.
+// IME composition guard for Enter.
 {
-  const { hasUnsavedWorkflow, isComposingKey } = mod.__ops
-  const active = { isTemporary: true, isModified: false, path: 'workflows/Unsaved Workflow.json' }
-  const other = { path: 'workflows/example.json', isModified: false }
-  const app = { extensionManager: { workflow: { activeWorkflow: active, openWorkflows: [other] } }, graph: { _nodes: [] } }
-  assert.equal(hasUnsavedWorkflow(null), false)
-  assert.equal(hasUnsavedWorkflow(app), false, 'an untouched blank tab needs no prompt')
-  app.graph._nodes.push({ id: 1 })
-  assert.equal(hasUnsavedWorkflow(app), true, 'a temporary graph still needs saving')
-  active.isTemporary = false
-  assert.equal(hasUnsavedWorkflow(app), false)
-  other.isModified = true
-  assert.equal(hasUnsavedWorkflow(app), true, 'a modified inactive tab needs a prompt')
-  other.isModified = false
-  active.isModified = true
-  assert.equal(hasUnsavedWorkflow(app), true, 'check the active tab even when omitted by the tab list')
+  const { isComposingKey } = mod.__ops
   assert.equal(isComposingKey({ isComposing: true, keyCode: 13 }), true)
   assert.equal(isComposingKey({ isComposing: false, keyCode: 229 }), true)
   assert.equal(isComposingKey({ isComposing: false, keyCode: 13 }), false)

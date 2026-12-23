@@ -2,7 +2,7 @@
 
 Use **Settings** in the panel for everyday startup. For a custom command, environment, or restart policy, add `supervise` under the plugin’s `config` in your profile’s `cordis.patch.yml`. With `supervise.enabled` set to `true`, the panel hides its startup form and uses the profile for every start and restart. Anyone who can edit this file can run commands on the DSH host. See the [security policy](../SECURITY.md).
 
-Process management requires an HTTP root URL on `127.0.0.1`, `localhost` or `[::1]` with an explicit nonzero, non-default port and no credentials, query or fragment. Other URLs use **Connection only** mode, even with `supervise.enabled`. Start and stop those servers where they run.
+Process management requires an HTTP root URL on `127.0.0.1`, `localhost` or `[::1]` with an explicit port other than HTTP's default 80 (such as `8188`) and no credentials, query or fragment. Other URLs use **Connection only** mode, even with `supervise.enabled`. Start and stop those servers where they run.
 
 ```yaml
 - insert:

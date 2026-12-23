@@ -12,7 +12,7 @@ import {
   findNode, coerceWidgetValue, projectValue, projectGraph, applyOperation, describeOperation,
   visibleRect, nodeBounds, viewShowsAll, fitCanvas, fitCanvasByBounds, frameGraphNow, frameLoadedGraph, flashNodes,
   captureEditorState, captureGraph,
-  applyWorkflowGraph, fileWorkflow, isDraftTab, hasUnsavedWorkflow,
+  applyWorkflowGraph, fileWorkflow, isDraftTab,
   namedOpenTab, loadTarget, closeReplacedDraft, loadWorkflow, activateTab, switchTab, closeTab, closeModifiedTab, performClose,
   EditBatchError, WorkflowChangedError, AtomicSnapshotUnavailableError, liveGraphSignature, activeTabIdFromApp, assertEditTarget,
   executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, applyEdits,
@@ -1332,7 +1332,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
+    function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading }) {
       const { run, busy, feedback, error, errorCode, setError } = useLibraryTask(t)
       const [blockedItem, setBlockedItem] = useState(null)
       const fileInputRef = useRef(null)
@@ -1349,10 +1349,6 @@ window.__ModuleLoader__.load({
       const [notes, setNotes] = useState(null)
       const [saveTarget, setSaveTarget] = useState(null)
       const [savedName, setSavedName] = useState('')
-      useLayoutEffect(() => {
-        previewRef.current = selection !== null || saveTarget !== null
-        return () => { previewRef.current = false }
-      }, [previewRef, selection, saveTarget])
       const list = useRef(null)
       const scroll = useRef(previous?.scroll ?? 0)
       useLayoutEffect(() => () => {
@@ -1841,7 +1837,7 @@ window.__ModuleLoader__.load({
         h('div', null, h('h2', null, title), subtitle ? h('p', null, subtitle) : null), actions)
     }
 
-    function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery, previewRef }) {
+    function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery }) {
       const [title, hint] = {
         inputs: ['inputTitle', 'inputHint'], models: ['modelTitle', 'modelHint'],
         civitai: ['findFlows', 'discoverIntro'], library: ['myFlows', 'localFolder'],
@@ -1850,7 +1846,7 @@ window.__ModuleLoader__.load({
       return h('section', { className: 'dsh-comfyui-page dsh-comfyui-library', 'aria-label': t(title) },
         ['inputs', 'models'].includes(page)
           ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === 'inputs', start, serverReady, addImage, onDraft }))
-          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading, previewRef }),
+          : h(WorkflowBrowser, { t, sessionId, online: page === 'civitai', start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading }),
       )
     }
 
@@ -2213,7 +2209,7 @@ window.__ModuleLoader__.load({
 
 
 
-    function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, panelDirtyRef, onSession }) {
+    function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession }) {
       const iframeRef = useRef(null)
       const appRef = useRef(null)
       const lastForcedAtRef = useRef(0)
@@ -2308,12 +2304,6 @@ window.__ModuleLoader__.load({
         const app = readApp()
         return app === null ? null : createEditorAdapter(app, iframeRef.current?.contentWindow)
       }, [readApp])
-
-      const previewRef = useRef(false)
-      useLayoutEffect(() => {
-        panelDirtyRef.current = () => settingsDirty || previewRef.current || hasUnsavedWorkflow(readApp())
-        return () => { panelDirtyRef.current = null }
-      }, [panelDirtyRef, settingsDirty, readApp])
 
       // One loop per session: it owns the last signature, both names and the
       // revision, which have to survive every re-render.
@@ -3217,7 +3207,7 @@ window.__ModuleLoader__.load({
           settingsPage,
           page === 'latest-run' ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate('canvas') }) : null,
           ['library', 'civitai', 'inputs', 'models'].includes(page) ? h(LibraryPage, {
-            key: `${sessionId}:${frameKey}:${page}`, page, sessionId, t, start: libraryStart, serverReady, canvasName: stats.name, discovery, onDraft, previewRef,
+            key: `${sessionId}:${frameKey}:${page}`, page, sessionId, t, start: libraryStart, serverReady, canvasName: stats.name, discovery, onDraft,
             readCanvas: () => {
               const app = readApp()
               const graph = app?.rootGraph ?? app?.graph
@@ -5122,10 +5112,10 @@ window.__ModuleLoader__.load({
 
     /**
      * The session's composer. A line is admitted to the desk session, not answered here.
-     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, panelDirtyRef: { current: (() => boolean) | null }, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void, onApprovalChange: (pending: boolean) => void, assistantRef?: { current: { running: boolean, stop: (() => Promise<void>) | null } | null } | null, interruptHint?: boolean, onDismissInterruptHint?: () => void }} props - the dock's session and layout controls.
+     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void, onApprovalChange: (pending: boolean) => void, assistantRef?: { current: { running: boolean, stop: (() => Promise<void>) | null } | null } | null, interruptHint?: boolean, onDismissInterruptHint?: () => void }} props - the dock's session and layout controls.
      * @returns {any} the column.
      */
-    function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
+    function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
       /** @type {[DockView, (view: DockView) => void]} */
       const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
       /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
@@ -5231,7 +5221,7 @@ window.__ModuleLoader__.load({
           return true
         }
         return () => { followRef.current = null }
-      }, [busy, draft, attachment, attaching, followRef, onSession, panelDirtyRef, sessionId])
+      }, [busy, draft, attachment, attaching, followRef, onSession, sessionId])
       if (boundSession !== sessionId) {
         const previous = boundSession
         setOtherSession(null)
@@ -6080,7 +6070,6 @@ window.__ModuleLoader__.load({
     function Desk() {
       const [{ sessionId, carry }, setSession] = useState({ sessionId: null, carry: null })
       const draftRef = useRef(null)
-      const panelDirtyRef = useRef(null)
       const followRef = useRef(null)
       const assistantRef = useRef({ running: false, stop: null })
       const [approvalPending, setApprovalPending] = useState(false)
@@ -6211,7 +6200,7 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'dsh-comfyui-panel' },
             h('div', { className: 'dsh-comfyui-notice' }, failed ?? deskT('loading')),
           )
-          : h(ComfyPanel, { sessionId, t: deskT, compact, assistantOpen: open, approvalPending, onToggleAssistant: toggleAssistant, panelDirtyRef, onSession,
+          : h(ComfyPanel, { sessionId, t: deskT, compact, assistantOpen: open, approvalPending, onToggleAssistant: toggleAssistant, onSession,
             onRunCancelled: () => {
               if (shouldOfferStopAssistant(true, assistantRef.current?.running === true)) setInterruptHint(true)
             },
@@ -6244,7 +6233,7 @@ window.__ModuleLoader__.load({
           onKeyDown: resizeWithKey,
         }) : null,
         h(AssistantDock, {
-          draftRef, panelDirtyRef, followRef, assistantRef, interruptHint, onApprovalChange: setApprovalPending,
+          draftRef, followRef, assistantRef, interruptHint, onApprovalChange: setApprovalPending,
           onDismissInterruptHint: dismissInterruptHint,
           t: deskT,
           sessionId,
@@ -6276,7 +6265,7 @@ window.__ModuleLoader__.load({
         TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay,
         projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync,
         parseMarkdown, parseInline, renderInline, renderMarkdown, modelEffortChoices, resolveProjectedModel, commandOutcome, AssistantDock,
-        ComfyPanel, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey,
+        ComfyPanel, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, isComposingKey,
         QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction,
         approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank,
       },

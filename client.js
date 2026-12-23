@@ -793,11 +793,6 @@
     if (active) return emptyGraph(app?.rootGraphOrUndefined ?? app?.rootGraph ?? app?.graph);
     return state != null && (tab.graph == null || emptyGraph(tab.graph));
   }
-  function hasUnsavedWorkflow(app) {
-    const active = app?.extensionManager?.workflow?.activeWorkflow;
-    if (active?.isModified === true || openTabEntries(app).some((tab) => tab.isModified === true)) return true;
-    return isDraftTab(active) && (app.rootGraph ?? app.graph)?._nodes?.length > 0;
-  }
   function namedOpenTab(app, name) {
     if (typeof name !== "string" || name.length === 0) return null;
     const matches = openTabEntries(app).filter((workflow) => tabLabel(workflow) === name);
@@ -5061,7 +5056,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           )
         );
       }
-      function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading, previewRef }) {
+      function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading }) {
         const { run, busy, feedback, error, errorCode, setError } = useLibraryTask(t);
         const [blockedItem, setBlockedItem] = useState(null);
         const fileInputRef = useRef(null);
@@ -5077,12 +5072,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const [notes, setNotes] = useState(null);
         const [saveTarget, setSaveTarget] = useState(null);
         const [savedName, setSavedName] = useState("");
-        useLayoutEffect(() => {
-          previewRef.current = selection !== null || saveTarget !== null;
-          return () => {
-            previewRef.current = false;
-          };
-        }, [previewRef, selection, saveTarget]);
         const list = useRef(null);
         const scroll = useRef(previous?.scroll ?? 0);
         useLayoutEffect(() => () => {
@@ -5781,7 +5770,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           actions2
         );
       }
-      function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery, previewRef }) {
+      function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery }) {
         const [title, hint] = {
           inputs: ["inputTitle", "inputHint"],
           models: ["modelTitle", "modelHint"],
@@ -5792,7 +5781,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         return h(
           "section",
           { className: "dsh-comfyui-page dsh-comfyui-library", "aria-label": t(title) },
-          ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addImage, onDraft })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading, previewRef })
+          ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addImage, onDraft })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading })
         );
       }
       function workflowKey(name) {
@@ -6052,7 +6041,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t })
         );
       }
-      function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, panelDirtyRef, onSession }) {
+      function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession }) {
         const iframeRef = useRef(null);
         const appRef = useRef(null);
         const lastForcedAtRef = useRef(0);
@@ -6135,13 +6124,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           const app = readApp();
           return app === null ? null : createEditorAdapter(app, iframeRef.current?.contentWindow);
         }, [readApp]);
-        const previewRef = useRef(false);
-        useLayoutEffect(() => {
-          panelDirtyRef.current = () => settingsDirty || previewRef.current || hasUnsavedWorkflow(readApp());
-          return () => {
-            panelDirtyRef.current = null;
-          };
-        }, [panelDirtyRef, settingsDirty, readApp]);
         const loopRef = useRef(null);
         const tRef = useRef(t);
         tRef.current = t;
@@ -6988,7 +6970,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               canvasName: stats.name,
               discovery,
               onDraft,
-              previewRef,
               readCanvas: () => {
                 const app = readApp();
                 const graph = app?.rootGraph ?? app?.graph;
@@ -8617,7 +8598,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       function isComposingKey(event) {
         return event.isComposing === true || event.keyCode === 229;
       }
-      function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
+      function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
         const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false));
         const [pending, setPending] = useState([]);
         const [draft, setDraft] = useState(carry?.text ?? "");
@@ -8730,7 +8711,7 @@ ${text}` : text);
           return () => {
             followRef.current = null;
           };
-        }, [busy, draft, attachment, attaching, followRef, onSession, panelDirtyRef, sessionId]);
+        }, [busy, draft, attachment, attaching, followRef, onSession, sessionId]);
         if (boundSession !== sessionId) {
           const previous = boundSession;
           setOtherSession(null);
@@ -9589,7 +9570,6 @@ ${fence}`;
       function Desk() {
         const [{ sessionId, carry }, setSession] = useState({ sessionId: null, carry: null });
         const draftRef = useRef(null);
-        const panelDirtyRef = useRef(null);
         const followRef = useRef(null);
         const assistantRef = useRef({ running: false, stop: null });
         const [approvalPending, setApprovalPending] = useState(false);
@@ -9738,7 +9718,6 @@ ${fence}`;
             assistantOpen: open,
             approvalPending,
             onToggleAssistant: toggleAssistant,
-            panelDirtyRef,
             onSession,
             onRunCancelled: () => {
               if (shouldOfferStopAssistant(true, assistantRef.current?.running === true)) setInterruptHint(true);
@@ -9773,7 +9752,6 @@ ${fence}`;
           }) : null,
           h(AssistantDock, {
             draftRef,
-            panelDirtyRef,
             followRef,
             assistantRef,
             interruptHint,
@@ -9870,7 +9848,6 @@ ${fence}`;
           slashMenu,
           watchDesk,
           dockWidthBounds,
-          hasUnsavedWorkflow,
           isComposingKey,
           QuestionCard,
           questionFeed,

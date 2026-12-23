@@ -41,7 +41,6 @@ export {
   applyWorkflowGraph,
   fileWorkflow,
   isDraftTab,
-  hasUnsavedWorkflow,
   namedOpenTab,
   loadTarget,
   closeReplacedDraft,

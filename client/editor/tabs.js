@@ -155,22 +155,6 @@ export function isUntouchedBlank(app, tab) {
   if (active) return emptyGraph(app?.rootGraphOrUndefined ?? app?.rootGraph ?? app?.graph)
   return state != null && (tab.graph == null || emptyGraph(tab.graph))
 }
-export function hasUnsavedWorkflow(app) {
-  const active = app?.extensionManager?.workflow?.activeWorkflow
-  if (active?.isModified === true || openTabEntries(app).some(tab => tab.isModified === true)) return true
-  // A newly imported graph can be temporary before the first edit.
-  return isDraftTab(active) && (app.rootGraph ?? app.graph)?._nodes?.length > 0
-}
-/**
- * How many nodes the live graph has, or null when the graph is not readable.
- * @param {any} app - the editor's `comfyAPI.app.app`.
- * @returns {number | null}
- */
-export function liveNodeCount(app) {
-  const graph = app?.rootGraphOrUndefined ?? app?.rootGraph ?? app?.graph
-  const nodes = graph?._nodes
-  return Array.isArray(nodes) ? nodes.length : null
-}
 /**
  * The open tab whose label is exactly `name`, when only one tab has it.
  *

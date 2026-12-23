@@ -36,7 +36,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 1. Open **ComfyUI** from the DSH sidebar. The panel connects to `http://127.0.0.1:8188` by default. **Server online** or **External** in the top bar means it’s ready.
 2. If your local server is stopped, open **Settings**, enter the ComfyUI directory, and choose **Check directory**, then **Save and start**. If you’ve already saved the directory, click **Start** on the canvas. For a different port or a remote server, [change the connection address](#change-the-connection-address) first.
 3. In **Workflows**, choose **Preview** beside a file, then **Open workflow**. For a file on your computer, choose **Import JSON / ZIP**, review the results, then choose **Open as draft**.
-4. In the **Assistant** sidebar, try “How does this workflow process the image? Walk me through it before making any changes.” For a workflow like the one above, try “Resize the image to 900 × 600, run it once, and show me the result.”
+4. In the **Assistant** sidebar, try “How does this workflow generate the image? Walk me through it before making any changes.” For a workflow like the one above, try “Change the character’s pose in the prompt to a heart gesture, run it once, and show me the result.”
 
 Select the workflow name in the top bar to see the node count, revision, and last sync time. Switching pages preserves your edits and camera position. Esc closes the preview or file name form first. Press it again to return to the canvas. The panel follows your DSH theme. Choose the canvas colors in ComfyUI’s appearance settings.
 
@@ -48,7 +48,7 @@ Click the Assistant icon at the right end of the top bar to show or hide the con
 - **Model and permissions** — Click either label above the input to change the model, its thinking effort, or permissions. Enabling `danger-full-access` requires confirmation.
 - **Tool approvals** — A dot on the Assistant icon means a request is waiting. Open the sidebar, review the tool and its arguments, and choose **Allow once** or **Reject**.
 - **Cancelling a run** — **Cancel** in the top bar applies to the ComfyUI job. Once ComfyUI confirms the interruption, you can choose **Stop assistant** in the banner if the assistant is still working.
-- **New session** — Starts a new conversation only; the canvas tab on screen stays unchanged. Switching between conversations never changes your open workflow: every conversation reads and edits the canvas you currently have open. Choose a different workflow yourself when you want a different graph. If the composer has unsent text, the panel asks before clearing it.
+- **New session** — Starts a new conversation only; the canvas tab on screen stays unchanged. Switching between conversations never changes your open workflow: every conversation reads and edits the canvas you currently have open. Choose a different workflow yourself when you want a different graph. If the composer has unsent text or an attachment, the panel asks before clearing it.
 
 Type `/` to see the commands available in this session. Use the arrow keys to select a command, Enter to confirm, or Esc to close the menu. Commands that need arguments appear in the input for you to complete. Others run immediately.
 
