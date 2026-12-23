@@ -39,6 +39,14 @@ const INSTALLS = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
 ]
+if (process.platform === 'win32') {
+  BINARIES.push('msedge')
+  for (const root of [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]) {
+    if (!root) continue
+    INSTALLS.push(join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+    INSTALLS.push(join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
+  }
+}
 
 /**
  * Browsers Playwright downloaded, newest first. Its cache is where a machine
@@ -70,6 +78,7 @@ function playwrightBrowsers() {
         join(directory, 'chrome-linux64', 'chrome'),
         join(directory, 'chrome-headless-shell-linux64', 'chrome-headless-shell'),
         join(directory, 'chrome-win', 'chrome.exe'),
+        join(directory, 'chrome-win64', 'chrome.exe'),
         join(directory, 'chrome-mac-arm64', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
         join(directory, 'chrome-mac-x64', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
       ]) {
@@ -111,7 +120,7 @@ export function findBrowser(explicit) {
   for (const name of BINARIES) {
     for (const directory of path.split(delimiter)) {
       if (directory === '') continue
-      const candidate = join(directory, name)
+      const candidate = join(directory, process.platform === 'win32' ? `${name}.exe` : name)
       if (executable(candidate)) return candidate
     }
   }
