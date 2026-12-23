@@ -275,11 +275,16 @@ function main() {
     return
   }
 
-  // The release commit: version and changelog only, so the index can pin it.
+  // Keep both root version fields in npm's lockfile in the release commit.
+  const lockPath = resolve(ROOT, 'package-lock.json')
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'))
+  lock.version = label
+  lock.packages[''].version = label
   pkg.version = label
   writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)
+  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
   writeFileSync(changelogPath, renamed)
-  run('git', ['add', 'package.json', 'CHANGELOG.md'])
+  run('git', ['add', 'package.json', 'package-lock.json', 'CHANGELOG.md'])
   run('git', ['commit', '--no-verify', '-m', releaseCommitMessage(label)])
   const releaseCommit = output('git', ['rev-parse', 'HEAD'])
 
