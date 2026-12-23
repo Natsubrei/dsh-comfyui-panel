@@ -11,6 +11,8 @@ the version bump.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-24
+
 ### Added
 
 - **Inputs** and **Outputs** can permanently delete supported top-level media files after confirmation when the panel started the local ComfyUI and its folder and settings are confirmed. Assistant tools cannot delete files.
@@ -962,7 +964,8 @@ the version bump.
 - First working panel: `/comfyui` HTTP + WebSocket proxy, same-origin iframe,
   workflow and event bridges, run tools, and hashed asset caching.
 
-[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.17.0...v0.17.1
