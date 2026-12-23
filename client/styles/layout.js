@@ -22,7 +22,7 @@ export const layoutStyles = (DOCK_DEFAULT_WIDTH) => `
 }
 .dsh-comfyui-dock-resize::after {
   content: ''; width: 1px; height: 100%;
-  background: var(--edge);
+  background: var(--divider, var(--edge));
 }
 .dsh-comfyui-dock-resize::before {
   content: ''; position: absolute; z-index: 1; width: 3px; height: 32px; border-radius: 2px;
@@ -45,8 +45,7 @@ export const layoutStyles = (DOCK_DEFAULT_WIDTH) => `
   box-sizing: border-box;
   grid-area: 2 / 3; min-width: 0; min-height: 0;
   display: flex; flex-direction: column;
-
-  background: var(--surface);
+  background: var(--chrome, var(--surface));
 }
 .dsh-comfyui-dock[hidden] { display: none; }
 .dsh-comfyui-desk[data-compact] > .dsh-comfyui-dock {
@@ -100,7 +99,7 @@ export const layoutStyles = (DOCK_DEFAULT_WIDTH) => `
   flex: 1 1 auto; min-height: 0; display: flex;
   overflow: clip;
   border: 0;
-  background: var(--surface);
+  background: var(--base);
 }
 .dsh-comfyui-frame { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; background: var(--dsw-alias-bg-base); }
 .dsh-comfyui-overlay {
@@ -113,27 +112,27 @@ export const layoutStyles = (DOCK_DEFAULT_WIDTH) => `
 .dsh-comfyui-toast {
   position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
   z-index: 2; max-width: calc(100% - 32px);
-  padding: 8px 14px; border-radius: var(--radius);
-  border: 1px solid var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-bg-overlay);
-  color: var(--dsw-alias-label-primary);
+  padding: 8px 16px; border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l2, var(--dsw-alias-border-l1));
+  background: var(--dsw-alias-toast-bg, var(--dsw-alias-bg-layer-2));
+  color: var(--dsw-alias-toast-label, var(--dsw-alias-label-primary));
   font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  pointer-events: none;
+  pointer-events: none; box-shadow: var(--dsw-elevation-soft);
 }
 .dsh-comfyui-empty { padding: 12px; }
 .dsh-comfyui-empty-card {
   box-sizing: border-box;
-  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
   width: min(420px, 100%); max-height: 100%; overflow: auto;
-  padding: 20px 16px;
-  border: 1px solid var(--line); border-radius: var(--r-lg);
-  background: var(--surface);
+  padding: 28px 24px 24px;
+  border: 1px solid var(--card-stroke, var(--line)); border-radius: 16px;
+  background: var(--elev, var(--surface)); box-shadow: var(--card-shadow, none);
   text-align: center;
 }
 .dsh-comfyui-empty-mark {
   display: grid; place-items: center; flex: 0 0 auto;
-  width: 34px; height: 34px; border-radius: var(--r-md);
-  color: var(--ink); background: var(--card);
+  width: 44px; height: 44px; margin-bottom: 2px; border-radius: 12px;
+  color: var(--focus, var(--accent)); background: color-mix(in srgb, var(--focus, var(--accent)) 9%, transparent);
 }
 .dsh-comfyui-empty-title {
   margin: 0; color: var(--ink);

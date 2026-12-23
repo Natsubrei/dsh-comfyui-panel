@@ -10,15 +10,16 @@ export const mediaStyles = `
 }
 .dsh-comfyui-gallery[data-kind="inputs"] article.dsh-comfyui-media-card,
 .dsh-comfyui-gallery li.dsh-comfyui-media-card {
-  min-width: 0; display: grid; gap: 6px; padding: 5px; border-radius: var(--radius); border: 1px solid transparent;
-  transition: background-color var(--ease), border-color var(--ease);
+  min-width: 0; display: grid; gap: 8px; padding: 6px 6px 8px; border-radius: var(--r-md);
+  border: 1px solid var(--card-stroke); background: var(--elev); box-shadow: var(--card-shadow);
+  transition: box-shadow var(--ease), border-color var(--ease), transform var(--ease);
 }
 .dsh-comfyui-gallery[data-kind="inputs"] article.dsh-comfyui-media-card:only-child { grid-column: auto; max-width: none; }
-.dsh-comfyui-page .dsh-comfyui-gallery .dsh-comfyui-media-card:hover { background: var(--hover); border-color: var(--line); }
+.dsh-comfyui-page .dsh-comfyui-gallery .dsh-comfyui-media-card:hover { border-color: color-mix(in srgb, var(--ink) 18%, transparent); box-shadow: var(--card-shadow-hover); transform: translateY(-1px); }
 .dsh-comfyui-page .dsh-comfyui-gallery .dsh-comfyui-media-card:is(:focus-within, [data-recent]) {
-  border-color: var(--accent); background: var(--active);
+  border-color: var(--focus); box-shadow: var(--card-shadow-hover), 0 0 0 1px var(--focus);
 }
-.dsh-comfyui-media-card > .dsh-comfyui-button { width: 100%; margin: 0; justify-content: center; }
+.dsh-comfyui-media-card > .dsh-comfyui-button { width: calc(100% - 4px); margin: 0 2px; justify-content: center; }
 .dsh-comfyui-media-tile { position: relative; min-width: 0; }
 .dsh-comfyui-media-tile[data-size]:is(:hover, :focus-within)::after {
   content: attr(data-size); position: absolute; inset: 7px auto auto 7px; pointer-events: none;
@@ -69,18 +70,26 @@ export const mediaStyles = `
 .dsh-comfyui-media-stage[data-actual="true"] > img { width: auto; height: auto; }
 .dsh-comfyui-media-dialog > p { place-self: center; color: var(--error); }
 .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  padding: 9px 10px; border-bottom: 1px solid var(--line); color: var(--ink2); font-size: var(--small);
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 9px 10px; border-bottom: 1px solid var(--divider); color: var(--ink2); font-size: var(--small);
 }
 .dsh-comfyui-models .dsh-comfyui-model-row:is(:hover, :focus-within) { background: var(--hover); }
+.dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row > svg {
+  width: 15px; height: 15px; padding: 7px; border-radius: 8px;
+  background: var(--module); color: var(--ink2); box-sizing: content-box;
+}
+.dsh-comfyui-models .dsh-comfyui-model-row:hover > svg { color: var(--focus); background: color-mix(in srgb, var(--focus) 8%, var(--elev)); }
 .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row > div { display: grid; min-width: 0; gap: 2px; user-select: text; }
-.dsh-comfyui-model-row strong { font-size: var(--body); color: var(--ink); font-weight: 500; }
-.dsh-comfyui-model-row span { color: var(--ink2); }
-.dsh-comfyui-model-count { margin: 12px 0 4px; }
+.dsh-comfyui-model-row strong {
+  font-family: inherit;
+  font-size: 13px; letter-spacing: 0; color: var(--ink); font-weight: 500;
+}
+.dsh-comfyui-model-row span { color: var(--ink3); font-size: var(--small); }
+.dsh-comfyui-model-count { margin: -8px 2px -8px; font-size: var(--small); color: var(--ink2); font-variant-numeric: tabular-nums; }
 .dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button {
   --btn-bg: transparent; --btn-bd: transparent; --btn-fg: var(--ink2);
-  --btn-bg-hover: var(--active); --btn-bg-active: var(--active); --btn-bd-hover: transparent;
-  width: 28px; min-height: 28px; height: 28px; padding: 0; color: var(--ink2);
+  --btn-bg-hover: var(--hover); --btn-bg-active: var(--active); --btn-bd-hover: transparent;
+  width: 30px; min-height: 30px; height: 30px; padding: 0; color: var(--ink2); box-shadow: none;
 }
 .dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button:hover:not(:disabled) { color: var(--ink); }
 .dsh-comfyui-models .dsh-comfyui-model-copy { opacity: 0; transition: opacity var(--ease); }

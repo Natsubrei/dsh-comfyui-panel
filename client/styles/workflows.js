@@ -3,16 +3,15 @@ export const workflowStyles = `
     display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; flex: none;
   }
   .dsh-comfyui-flow-tools > .dsh-comfyui-library-row:first-child > :first-child { flex: 1 1 220px; min-width: 0; }
-  .dsh-comfyui-flow-sort { border-top: 1px solid var(--line); padding-top: 12px; }
+  .dsh-comfyui-flow-sort { gap: 8px; }
   .dsh-comfyui-flow-sort > [role=status] { flex: 1 1 120px; min-width: 0; font-variant-numeric: tabular-nums; }
   .dsh-comfyui-flow-sort select { min-width: 0; max-width: min(100%, 22em); text-overflow: ellipsis; }
   .dsh-comfyui-flow-note { flex-basis: 100%; }
   .dsh-comfyui-flow-list .dsh-comfyui-library-item {
-    position: relative; border-radius: var(--radius); background: var(--card);
-    transition: border-color var(--ease), background var(--ease);
+    position: relative; border-radius: var(--r-md); background: var(--elev);
   }
   .dsh-comfyui-flow-list .dsh-comfyui-library-item:is(:hover, :focus-within) {
-    border-color: color-mix(in srgb, var(--ink3) 48%, var(--line)); background: var(--hover);
+    border-color: color-mix(in srgb, var(--ink) 18%, transparent); background: var(--elev);
   }
   /* One keyboard target per preview. Keep the source link above its hit area. */
   .dsh-comfyui-flow-list article .dsh-comfyui-button { position: static; }
@@ -22,23 +21,26 @@ export const workflowStyles = `
   .dsh-comfyui-flow-list article .dsh-comfyui-button:disabled::after { cursor: progress; }
   .dsh-comfyui-flow-list article a { position: relative; z-index: 1; min-height: 30px; }
   .dsh-comfyui-flow-list[data-kind=local] { gap: 10px; }
-  .dsh-comfyui-flow-list[data-kind=local] article { padding: 13px; }
+  .dsh-comfyui-flow-list[data-kind=local] article { padding: 13px 14px; }
   .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-art,
   .dsh-comfyui-flow-list[data-kind=search] .dsh-comfyui-art {
-    color: var(--ink3); background: var(--hover); border-radius: var(--radius);
+    color: var(--focus); background: color-mix(in srgb, var(--focus) 8%, var(--elev)); border-radius: 10px;
   }
   .dsh-comfyui-flow-list[data-kind=local] strong, .dsh-comfyui-flow-list[data-kind=local] .dsh-comfyui-sheet-hint,
   .dsh-comfyui-flow-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dsh-comfyui-library-list.dsh-comfyui-flow-list[data-kind=search] { align-items: start; grid-auto-rows: max-content; }
   .dsh-comfyui-library-list.dsh-comfyui-flow-list[data-kind=search] article {
     display: flex; flex-direction: column; align-items: stretch; height: auto; gap: 0; padding: 0;
-    overflow: hidden; background: var(--surface);
+    overflow: hidden; background: var(--elev); border-radius: var(--r-lg);
   }
   .dsh-comfyui-library-list.dsh-comfyui-flow-list[data-kind=search] .dsh-comfyui-art {
     flex: none; width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 0;
+    background: var(--module); color: var(--ink3);
+    background-image: radial-gradient(color-mix(in srgb, currentColor 14%, transparent) 1px, transparent 1px);
+    background-size: 14px 14px;
   }
   .dsh-comfyui-flow-list[data-kind=search] article > div {
-    flex: none; width: 100%; min-height: min-content; box-sizing: border-box; padding: 12px; gap: 4px;
+    flex: none; width: 100%; min-height: min-content; box-sizing: border-box; padding: 13px 14px 14px; gap: 6px;
   }
   .dsh-comfyui-flow-list[data-kind=search] article .dsh-comfyui-library-row { margin-top: auto; }
   .dsh-comfyui-author-notes { position: relative; z-index: 1; color: var(--ink2); font-size: var(--small); line-height: 18px; }

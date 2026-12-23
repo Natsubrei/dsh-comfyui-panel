@@ -38,8 +38,8 @@ export const conversationStyles = `
 .dsh-comfyui-dock-images { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .dsh-comfyui-md-file { overflow-wrap: anywhere; }
 .dsh-comfyui-dock-row[data-role="user"] .dsh-comfyui-dock-msg {
-  max-width: 88%; padding: 9px 13px; border-radius: var(--r-lg);
-  background: var(--active); color: var(--ink);
+  max-width: 88%; padding: 9px 13px; border-radius: 14px;
+  background: var(--dsw-specific-bubble, var(--active)); color: var(--ink);
 }
 .dsh-comfyui-dock-row[data-role="tool"] { padding-left: 2px; }
 .dsh-comfyui-dock-tool {
@@ -67,8 +67,8 @@ export const conversationStyles = `
 .dsh-comfyui-dock-action:hover { color: var(--ink); }
 .dsh-comfyui-dock-card {
   max-width: 100%; min-width: 0;
-  border: .5px solid var(--line); border-radius: 10px;
-  background: color-mix(in srgb, var(--card) 70%, transparent);
+  border: 1px solid var(--card-stroke); border-radius: var(--r-md);
+  background: var(--elev);
   overflow: hidden;
 }
 .dsh-comfyui-dock-card-head {
@@ -197,7 +197,8 @@ export const conversationStyles = `
 .dsh-comfyui-md-table th,
 .dsh-comfyui-md-table td { padding: 4px 9px; border: .5px solid var(--line); text-align: left; }
 .dsh-comfyui-md-table th { font-weight: 600; }
-.dsh-comfyui-md a { color: var(--dsw-alias-brand-primary); text-decoration: underline; text-underline-offset: 2px; }
+.dsh-comfyui-md a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent); }
+.dsh-comfyui-md a:hover { text-decoration-color: var(--link); }
 .dsh-comfyui-dock-row[data-role="user"] .dsh-comfyui-md-p { white-space: pre-wrap; }
 .dsh-comfyui-dock-menu {
   position: absolute; left: 0; right: 0; bottom: calc(100% + 38px);
@@ -253,7 +254,7 @@ export const conversationStyles = `
 }
 .dsh-comfyui-dock-chip[data-kind="model"] { max-width: 65%; }
 .dsh-comfyui-dock-chip:hover { color: var(--ink); background: var(--hover); }
-.dsh-comfyui-dock-chip:focus-visible { outline: 1px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dsh-comfyui-dock-chip:focus-visible { outline: 2px solid var(--focus, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 .dsh-comfyui-dock-form {
   position: relative;
   /* Centred, not bottom-aligned: an empty field is one line tall, and
@@ -283,7 +284,7 @@ export const conversationStyles = `
 .dsh-comfyui-send:not(:disabled):hover { background: var(--primary-hover); }
 .dsh-comfyui-send:disabled { background: var(--card); color: var(--ink3); cursor: default; }
 .dsh-comfyui-send:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px;
+  outline: 2px solid var(--focus, var(--dsw-alias-state-business-primary)); outline-offset: 2px;
 }
 .dsh-comfyui-question {
   width: 100%; box-sizing: border-box;

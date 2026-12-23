@@ -1,13 +1,14 @@
 export const assistantStyles = `
-.dsh-comfyui-dock-head { margin: 0 12px; padding: 10px 0; }
-.dsh-comfyui-dock-head strong { font-size: var(--body); font-weight: 600; }
+.dsh-comfyui-dock-head { margin: 0 14px; padding: 12px 0 11px; border-bottom-color: var(--divider); }
+.dsh-comfyui-dock-head strong { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
 .dsh-comfyui-dock-badge { flex: 0 0 auto; max-width: 52%; }
 .dsh-comfyui-dock-head .dsh-comfyui-dock-new { color: var(--ink2); }
 .dsh-comfyui-dock-log { overscroll-behavior: contain; padding: 14px 12px; }
 .dsh-comfyui-dock-content { display: flex; flex: none; min-width: 0; flex-direction: column; gap: 14px; }
 .dsh-comfyui-dock-empty { text-align: center; margin: 16px 8px; color: var(--ink3); font-size: var(--body); line-height: 1.65; }
 .dsh-comfyui-dock-row[data-role=user] .dsh-comfyui-dock-msg {
-  box-sizing: border-box; max-width: 91%; background: var(--active); border-radius: 12px 12px 3px 12px; padding: 8px 12px;
+  box-sizing: border-box; max-width: 90%; background: var(--dsw-specific-bubble, var(--active));
+  border-radius: 14px 14px 4px 14px; padding: 8px 12px; line-height: 21px;
 }
 .dsh-comfyui-dock-row[data-role=assistant] .dsh-comfyui-dock-msg { width: 100%; color: var(--ink); }
 .dsh-comfyui-dock-row[data-status=streaming] .dsh-comfyui-md > p:last-child::after {
@@ -15,14 +16,18 @@ export const assistantStyles = `
 }
 .dsh-comfyui-dock-meta { margin-top: 5px; gap: 7px; font-size: var(--small); }
 .dsh-comfyui-dock-row[data-role=tool] + .dsh-comfyui-dock-row[data-role=tool] { margin-top: -10px; }
-.dsh-comfyui-dock-card { width: 100%; border: 0; background: transparent; border-radius: var(--radius); overflow-wrap: anywhere; }
-.dsh-comfyui-dock-card-head { padding: 6px; transition: background var(--ease); }
+.dsh-comfyui-dock-card {
+  width: 100%; border: 1px solid var(--card-stroke); background: var(--elev);
+  border-radius: var(--r-md); overflow-wrap: anywhere; box-shadow: 0 1px 2px rgb(0 0 0 / 2%);
+}
+.dsh-comfyui-dock-card-head { padding: 7px 9px; border-radius: calc(var(--r-md) - 1px); transition: background var(--ease); }
+.dsh-comfyui-dock-card-head[aria-expanded=true] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .dsh-comfyui-dock-card-head:hover, .dsh-comfyui-dock-card-head[aria-expanded=true] { background: var(--hover); }
-.dsh-comfyui-dock-card-head:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.dsh-comfyui-dock-card-head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .dsh-comfyui-dock-card-name { font: inherit; white-space: normal; }
 .dsh-comfyui-dock-card[data-status=error] .dsh-comfyui-dock-card-head, .dsh-comfyui-dock-error { color: var(--error); }
 .dsh-comfyui-dock-card[data-status=running] .dsh-comfyui-dock-card-status { color: var(--accent); }
-.dsh-comfyui-dock-card-body, .dsh-comfyui-dock-diff { background: var(--card); color: var(--ink2); font-size: var(--small); line-height: 1.6; padding: 8px 10px; }
+.dsh-comfyui-dock-card-body, .dsh-comfyui-dock-diff { background: color-mix(in srgb, var(--ink) 3.5%, var(--elev)); color: var(--ink2); font-size: var(--small); line-height: 1.6; padding: 8px 10px; }
 .dsh-comfyui-dock-card-pre { max-height: min(32vh, 300px); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dsh-comfyui-dock-diff { border-radius: var(--radius); max-height: 148px; overflow: auto; }
 .dsh-comfyui-dock-diff del { color: var(--ink3); }
@@ -37,15 +42,15 @@ export const assistantStyles = `
 .dsh-comfyui-dock .dsh-comfyui-md-list { padding-inline-start: 1.55em; }
 .dsh-comfyui-dock .dsh-comfyui-md-list li + li { margin-top: 4px; }
 .dsh-comfyui-dock .dsh-comfyui-md-pre, .dsh-comfyui-dock .dsh-comfyui-md-table-wrap { max-width: 100%; max-height: 40vh; overflow: auto; box-sizing: border-box; }
-.dsh-comfyui-dock .dsh-comfyui-md-pre { font-size: var(--small); line-height: 1.6; white-space: pre; tab-size: 2; background: var(--card); }
+.dsh-comfyui-dock .dsh-comfyui-md-pre { font-size: var(--small); line-height: 1.6; white-space: pre; tab-size: 2; background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .dsh-comfyui-dock .dsh-comfyui-md-inline-code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dsh-comfyui-dock-chip {
   font-size: var(--small); padding: 2px 8px;
   border-color: var(--field-border); background: var(--field-background);
 }
 .dsh-comfyui-dock-chip:hover { border-color: var(--field-hover-border); }
-.dsh-comfyui-dock-form { padding: 6px; border-radius: 12px; background: var(--field-background); }
-.dsh-comfyui-desk .dsh-comfyui-dock-form:focus-within { border-color: var(--field-border); }
+.dsh-comfyui-dock-form { padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--field-background); }
+.dsh-comfyui-desk .dsh-comfyui-dock-form:focus-within { border-color: var(--focus); box-shadow: var(--focus-halo); }
 .dsh-comfyui-dock-input { font-size: var(--body); border: 0; }
 .dsh-comfyui-desk .dsh-comfyui-dock-input:focus,
 .dsh-comfyui-desk .dsh-comfyui-dock-input:focus-visible { outline: none; box-shadow: none; }
