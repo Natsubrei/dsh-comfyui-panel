@@ -11,7 +11,7 @@
 
 在 DeepSeek Harness（DSH）里打开 ComfyUI，边看画布边和助手对话。你可以让助手解释节点、调整参数、检查缺少的模型，或运行当前工作流并把结果发到对话里。
 
-![ComfyUI 画布上的图片缩放和锐化工作流，右侧是助手栏](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
+![ComfyUI 画布上的 DeepSeek 角色表情工作流，右侧是助手栏](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
 
 ## 安装
 
@@ -88,7 +88,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 - **模型** 可以按分类和文件名查找已安装的模型。悬停模型行后点右侧的复制图标，即可复制模型相对路径。分类为空时，检查服务所在机器的 `models/<分类>` 目录。
 - **输出** 显示当前会话最近十次运行。按时间和短 ID 切换任务，或点 **跟随最新运行** 自动显示新结果。每页最多八个已保存的图片或视频。可以下载原文件，也可以把 PNG、JPEG 或 WebP 图片 **复制到输入**。运行失败时可查看出错节点和原因。
 
-![输出页显示处理后的风景图，可下载原图或复制到输入目录](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
+![输出页显示生成的 DeepSeek 角色表情图，可下载原图或复制到输入目录](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 
 ## 设置
 

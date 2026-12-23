@@ -11,7 +11,7 @@
 
 Open ComfyUI in DeepSeek Harness (DSH) and chat with the assistant beside your canvas. Ask it to explain a node, adjust settings, check for missing models, or run the workflow and show you the result.
 
-![A workflow that resizes and sharpens an image, with the Assistant beside the ComfyUI canvas](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
+![The DeepSeek sticker workflow on the ComfyUI canvas, with the Assistant beside it](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/panel.png)
 
 ## Install
 
@@ -88,7 +88,7 @@ Choose **Preview** to download and check a workflow. If a download requires a lo
 - **Models** lets you search installed models by category and filename. Hover a row and click the copy icon on the right to copy its relative path. For an empty category, check `models/<category>` on the server.
 - **Outputs** shows the ten most recent runs in this session. Select a run by time and short ID, or choose **Follow latest** to see new results automatically. Each page shows up to eight saved images or videos. Download the originals or choose **Copy to inputs** for PNG, JPEG, and WebP images. Failed runs show the node and the reason when available.
 
-![The processed landscape in Outputs with Download and Copy to inputs controls](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
+![The generated DeepSeek sticker in Outputs with Download and Copy to inputs controls](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)
 
 ## Settings
 

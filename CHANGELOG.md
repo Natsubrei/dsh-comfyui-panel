@@ -13,6 +13,10 @@ the version bump.
 
 ### Changed
 
+- Added `npm run preview:ui` (`scripts/ui-preview.mjs`), which boots a throwaway DSH Host on its own home directory (never touching a live GUI session) and captures real panel screenshots in light/dark themes and optional narrow widths without requiring ComfyUI. Stylesheets must now contain no hardcoded hex colours and no bare list-container box chrome (`test/css.mjs` checks Chromium CSSOM parsing plus token and empty-state rules), `npm run check` discovers JavaScript files automatically instead of listing files by hand, and `CODING_STANDARDS.md` records UI review rules for reviewers.
+
+- Removed the redundant **Explore Civitai** button from the **Workflows** heading; the top-bar **Discover** tab already navigates there.
+
 - Removed the always-on **Import JSON / ZIP** button from the **Discover** toolbar and stopped import buttons spinning during list searches. **Workflows** keeps **Import JSON / ZIP** (spinner shown only while importing), and **Discover**'s sign-in prompt still offers **Import local file**.
 
 - Visual polish across the panel using Harness theme tokens for light and dark themes: segmented top-bar navigation with a raised active pill and an explicit open state on the Assistant toggle, layered page backgrounds with elevated cards and softer borders, grouped model list container, consistent custom select chevrons and focus rings, blue focus halos on inputs, card-based server settings sections, and native bubble colours in the Assistant sidebar. Also fixes an invalid narrow-width toolbar grid track and a 4 px nav overflow below 520 px.
