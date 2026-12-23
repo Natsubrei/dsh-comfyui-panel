@@ -35,13 +35,16 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Browser, sleep } from '../test/ui/browser.mjs'
 import { DOM, cookieFromLaunchUrl, openPanel, parseCookiePair } from '../test/ui/panel.mjs'
+import {
+  chooseWorkspace, clickVisibleButton, collapseSidebar, dismissNotices,
+} from './throwaway-host.mjs'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const USAGE = `usage: node scripts/capture-readme.mjs [--workflow workflow.json] [--comfyui DIR]
@@ -133,100 +136,6 @@ async function freePort() {
   await new Promise(resolveClose => { server.close(() => { resolveClose(undefined) }) })
   if (port === 0) throw new Error('could not reserve a local port')
   return port
-}
-
-/** @param {Browser} browser - the page. @param {string} label - what is being clicked. */
-async function clickVisibleButton(browser, label) {
-  const point = await browser.evaluate(`(() => {
-    const isVisible = element => {
-      const rect = element.getBoundingClientRect()
-      const style = getComputedStyle(element)
-      return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
-    }
-    const name = ${JSON.stringify(label)}
-    const button = [...document.querySelectorAll('button, [role="dialog"] button')].find(item =>
-      isVisible(item) && (item.getAttribute('aria-label') ?? item.textContent ?? '').trim() === name)
-    if (button === undefined) return null
-    const rect = button.getBoundingClientRect()
-    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-  })()`)
-  if (point === null) throw new Error(`no visible button labelled "${label}"`)
-  await browser.clickAt(point.x, point.y)
-}
-
-/**
- * A fresh DSH home shows the preview notice first. Dismiss it so the workspace
- * picker and the panel can be clicked.
- * @param {Browser} browser - the page.
- */
-async function dismissNotices(browser) {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const clicked = await browser.evaluate(`(() => {
-      const isVisible = element => {
-        const rect = element.getBoundingClientRect()
-        const style = getComputedStyle(element)
-        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
-      }
-      const button = [...document.querySelectorAll('button')].find(item =>
-        isVisible(item) && /^(continue|got it|继续|开始使用|知道了|我知道了)$/iu
-          .test((item.getAttribute('aria-label') ?? item.textContent ?? '').trim()))
-      if (button === undefined) return false
-      button.click()
-      return true
-    })()`)
-    if (clicked !== true) return
-    await sleep(600)
-  }
-}
-
-/**
- * Choose the workspace the throwaway session opens.
- *
- * A brand-new home has no workspace, and the composer stays disabled until one
- * is picked, which leaves the panel without a session to sync against. The
- * picker starts at the home directory and lists its folders, so walk the
- * remaining path segments and confirm.
- * @param {Browser} browser - the page.
- * @param {string} workspace - directory to pick.
- */
-async function chooseWorkspace(browser, workspace) {
-  const home = homedir()
-  const target = resolve(workspace)
-  if (!target.startsWith(`${home}${sep}`)) {
-    throw new Error(`--workspace must be inside ${home}; the picker lists home folders`)
-  }
-  await clickVisibleButton(browser, 'Choose workspace')
-  await browser.waitFor(`[...document.querySelectorAll('[role="dialog"] button')].some(item => (item.getAttribute('aria-label') ?? item.textContent ?? '').trim() === 'Open')`, { label: 'the workspace picker', timeout: 10_000 })
-  await sleep(500)
-  for (const segment of relative(home, target).split(sep).filter(Boolean)) {
-    await clickVisibleButton(browser, segment)
-    await sleep(500)
-  }
-  await clickVisibleButton(browser, 'Open')
-  await browser.waitFor(`document.querySelector('${DOM.session}') !== null`, { label: 'the throwaway draft session', timeout: 20_000 })
-  await sleep(1200)
-}
-
-/**
- * Collapse the workspace rail so the picture shows the panel, not the session
- * list, the way the README describes the layout.
- * @param {Browser} browser - the page.
- */
-async function collapseSidebar(browser) {
-  const clicked = await browser.evaluate(`(() => {
-    const isVisible = element => {
-      const rect = element.getBoundingClientRect()
-      const style = getComputedStyle(element)
-      return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
-    }
-    const button = [...document.querySelectorAll('button')].find(item => isVisible(item)
-      && /^collapse (left )?sidebar$/iu.test(item.getAttribute('aria-label') ?? ''))
-    if (button === undefined) return false
-    button.click()
-    return true
-  })()`)
-  if (clicked !== true) throw new Error('the DSH sidebar has no collapse button')
-  await sleep(700)
 }
 
 /**

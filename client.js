@@ -2963,14 +2963,14 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   --card-stroke: color-mix(in srgb, var(--ink) 9%, transparent);
   --card-shadow: 0 1px 2px rgb(0 0 0 / 3.5%), 0 1px 3px rgb(0 0 0 / 2.5%);
   --card-shadow-hover: 0 8px 24px -6px rgb(0 0 0 / 10%), 0 2px 6px -2px rgb(0 0 0 / 5%);
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23666d78' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --small: 12px; --body: 13px; --section: 15px; --title: 20px; --leading: 20px; --semibold: 600;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
   --radius: 7px; --r-md: 10px; --r-lg: 14px; --control: 32px; --major: 36px; --icon: 16px;
   --ease: 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 body[data-ds-dark-theme] .dsh-comfyui-desk {
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b8bec7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 @media (prefers-reduced-motion: reduce) { .dsh-comfyui-desk { --ease: 0s linear; } }
 .dsh-comfyui-desk :where(button, input, select, summary, textarea, a) {

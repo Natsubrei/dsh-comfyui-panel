@@ -12,15 +12,17 @@ const topJs = readdirSync(ROOT).filter(name => name.endsWith('.js'))
 assert.equal(WORKFLOW_DOMAIN.name, 'dsh_comfyui', 'Keep plugin state in dsh_comfyui')
 
 const pkg = JSON.parse(read('package.json'))
-const checked = new Set([...pkg.scripts.check.matchAll(/node --check ([^\s&]+)/gu)].map(m => m[1]))
+assert.equal(pkg.scripts.check, 'node scripts/check-syntax.mjs', 'scripts.check delegates to scripts/check-syntax.mjs')
+const { syntaxTargets } = await import('../scripts/check-syntax.mjs')
+const covered = new Set(syntaxTargets())
 const expected = [...topJs]
-for (const dir of ['test', 'test/ui', 'scripts']) {
+for (const dir of ['test', 'test/ui', 'scripts', 'client', 'client/styles', 'client/editor', 'client/assistant']) {
   for (const name of readdirSync(join(ROOT, dir))) {
-    if (name.endsWith('.mjs')) expected.push(`${dir}/${name}`)
+    if (name.endsWith('.mjs') || name.endsWith('.js')) expected.push(`${dir}/${name}`)
   }
 }
 for (const file of expected) {
-  assert.ok(checked.has(file), `package.json scripts.check is missing node --check ${file}`)
+  assert.ok(covered.has(file), `syntaxTargets() is missing ${file}`)
 }
 
 // A remote namespace can be mounted after apply(). Capturing it here would
