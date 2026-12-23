@@ -12,8 +12,7 @@ import {
   findNode, coerceWidgetValue, projectValue, projectGraph, applyOperation, describeOperation,
   visibleRect, nodeBounds, viewShowsAll, fitCanvas, fitCanvasByBounds, frameGraphNow, frameLoadedGraph, flashNodes,
   captureEditorState, captureGraph,
-  applyWorkflowGraph, fileWorkflow, isDraftTab, hasUnsavedWorkflow, blankWorkflowGraph, liveNodeCount,
-  sessionCanvasAction, readSessionMirror, showOpenTab, closeIdleTab, openBlankTab, adoptSessionCanvas,
+  applyWorkflowGraph, fileWorkflow, isDraftTab, hasUnsavedWorkflow,
   namedOpenTab, loadTarget, closeReplacedDraft, loadWorkflow, activateTab, switchTab, closeTab, closeModifiedTab, performClose,
   EditBatchError, WorkflowChangedError, AtomicSnapshotUnavailableError, liveGraphSignature, activeTabIdFromApp, assertEditTarget,
   executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, applyEdits,
@@ -262,7 +261,7 @@ window.__ModuleLoader__.load({
       listingGraphs: 'Listing workflows', listedGraphs: 'Listed workflows', checkingGraph: 'Checking workflow', checkedGraph: 'Checked workflow',
       switchingGraph: 'Switching workflow', switchedGraph: 'Switched workflow', closingGraph: 'Closing workflow', closedGraph: 'Closed workflow',
       exportingGraph: 'Exporting workflow', exportedGraph: 'Exported workflow', importingGraph: 'Importing workflow', importedGraph: 'Imported workflow',
-      assistantNewConfirm: 'A new session opens a blank canvas tab and a new conversation. The current tab stays open. An unsent message is cleared. Continue?',
+      assistantNewConfirm: 'Starting a new conversation clears your unsent draft. The canvas stays unchanged. Continue?',
       assistantPlaceholder: 'Say what to change',
       assistantSend: 'Send',
       assistantSending: 'Sending…',
@@ -536,7 +535,7 @@ window.__ModuleLoader__.load({
       listingGraphs: '正在读取工作流列表', listedGraphs: '已读取工作流列表', checkingGraph: '正在检查工作流', checkedGraph: '已检查工作流',
       switchingGraph: '正在切换工作流', switchedGraph: '已切换工作流', closingGraph: '正在关闭工作流', closedGraph: '已关闭工作流',
       exportingGraph: '正在导出工作流', exportedGraph: '已导出工作流', importingGraph: '正在导入工作流', importedGraph: '已导入工作流',
-      assistantNewConfirm: '新建会话会打开空白画布和新对话，当前标签仍保留。未发送的消息会被清空。确定继续吗？',
+      assistantNewConfirm: '新建对话会清空输入框里未发送的内容，当前画布保持不变。确定继续吗？',
       assistantPlaceholder: '说要改什么',
       assistantSend: '发送',
       assistantSending: '发送中…',
@@ -2214,17 +2213,8 @@ window.__ModuleLoader__.load({
 
 
 
-    function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, panelDirtyRef, panelSessionRef, onSession }) {
+    function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, panelDirtyRef, onSession }) {
       const iframeRef = useRef(null)
-      /** Tabs this document has shown, keyed by the session that was mirroring them. */
-      const canvasBox = useRef({
-        tabs: /** @type {Map<string, any>} */ (new Map()),
-        hold: false,
-        ready: /** @type {string | null} */ (null),
-        pending: /** @type {any} */ (null),
-        from: /** @type {string | null} */ (null),
-        deferred: false,
-      })
       const appRef = useRef(null)
       const lastForcedAtRef = useRef(0)
       /** Set by an iframe load: the next tick must post even if it looks unchanged. */
@@ -2346,13 +2336,14 @@ window.__ModuleLoader__.load({
         return response.json().catch(() => null)
       }, [sessionId, t])
       postRef.current = post
-      // The first session adopts whatever the iframe restored. A later id holds
-      // the mirror until that session's own tab is the one on screen.
-      if (canvasBox.current.ready === null && typeof sessionId === 'string' && sessionId.length > 0) {
-        canvasBox.current.ready = sessionId
-      }
-      if (canvasBox.current.ready !== sessionId) canvasBox.current.hold = true
       if (loopRef.current === null || loopRef.current.sessionId !== sessionId) {
+        const previous = loopRef.current?.sync ?? null
+        if (previous !== null) {
+          // Carry the last pushed signature into the new session's loop so
+          // switching conversations re-posts the visible canvas to it, rather
+          // than pausing or opening tabs.
+          previous.reset?.()
+        }
         loopRef.current = {
           sessionId,
           sync: createSync({
@@ -2369,7 +2360,6 @@ window.__ModuleLoader__.load({
               setMessage('')
             },
             bridgeError: () => tRef.current('bridgeUnavailable'),
-            allow: () => canvasBox.current.hold !== true && canvasBox.current.ready === sessionId,
           }),
         }
       }
@@ -2532,170 +2522,23 @@ window.__ModuleLoader__.load({
         }
       }, [pushNow])
 
-      const sessionCanvasRef = useRef({ pushNow, readApp, onSession })
-      sessionCanvasRef.current = { pushNow, readApp, onSession }
-
-      /**
-       * Open a 0-node tab for a new session while this session is still current.
-       *
-       * Returns true when that tab is showing and the mirror is held. Returns
-       * null when the editor is not up yet: the conversation may still switch,
-       * and sync stays held until a blank tab exists. Returns false when the
-       * editor was up but the blank tab failed; the previous tab is back and
-       * the caller must not change sessions.
-       * @returns {Promise<true | false | null>}
-       */
-      const prepareNew = useCallback(async () => {
-        const box = canvasBox.current
-        const app = readApp()
-        if (app === null) {
-          box.deferred = true
-          return null
-        }
-        box.deferred = false
-        if (box.pending != null) return false
-        const from = sessionId
-        const active = app.extensionManager?.workflow?.activeWorkflow ?? null
-        box.hold = true
-        box.from = from
-        if (active != null) box.tabs.set(from, active)
-        try {
-          await loop.settled()
-          const opened = await openBlankTab(app, blankWorkflowGraph(iframeRef.current?.contentWindow))
-          if (canvasBox.current.from !== from) throw new Error('The session changed while opening a blank tab')
-          box.pending = opened.active
-          return true
-        } catch (error) {
-          box.pending = null
-          const previous = typeof from === 'string' ? box.tabs.get(from) : null
-          const restored = previous == null || await showOpenTab(app, previous).catch(() => false)
-          box.from = null
-          box.hold = restored === true ? false : true
-          if (restored === true && typeof from === 'string') box.ready = from
-          if (restored === true) {
-            loop.reset()
-            try { await pushNow(true) } catch { /* the tick retries the restored graph */ }
-          }
-          setStatus('error')
-          setMessage(error instanceof Error ? error.message : String(error))
-          return false
-        }
-      }, [loop, pushNow, readApp, sessionId])
-
-      /** Drop a prepared blank tab and mirror the session that is still current. */
-      const abortNew = useCallback(async () => {
-        const box = canvasBox.current
-        const app = readApp()
-        const blank = box.pending
-        const from = box.from ?? box.ready
-        const previous = typeof from === 'string' ? box.tabs.get(from) : null
-        box.pending = null
-        box.from = null
-        box.deferred = false
-        const restored = previous == null || await showOpenTab(app, previous).catch(() => false)
-        if (app != null && blank != null) await closeIdleTab(app, blank, previous)
-        if (restored !== true) {
-          box.hold = true
-          return
-        }
-        box.hold = false
-        if (typeof from === 'string') box.ready = from
-        loop.reset()
-        try { await pushNow(true) } catch { /* the tick retries */ }
-      }, [loop, pushNow, readApp])
-
-      useLayoutEffect(() => {
-        if (panelSessionRef == null) return undefined
-        panelSessionRef.current = { prepareNew, abortNew }
-        return () => {
-          if (panelSessionRef.current?.prepareNew === prepareNew) panelSessionRef.current = null
-        }
-      }, [abortNew, panelSessionRef, prepareNew])
-
-      // Bind the open editor to the session id without posting the previous graph.
+      // Conversations share the visible canvas: switching or creating a session
+      // never opens or switches editor tabs. Push the current canvas into the new
+      // session's mirror right away so its assistant reads and edits this graph.
       useEffect(() => {
-        const box = canvasBox.current
-        if (box.ready === sessionId && box.pending == null && box.hold !== true) return undefined
+        loop.reset()
         let cancelled = false
-        /** @type {ReturnType<typeof setTimeout> | undefined} */
-        let timer
-        const target = sessionId
-        const attempt = async () => {
-          if (cancelled) return
-          const app = sessionCanvasRef.current.readApp()
-          if (app === null) {
-            timer = setTimeout(() => { void attempt() }, 400)
-            return
-          }
-          const sync = loopRef.current?.sync
+        void (async () => {
           try {
-            await sync?.settled?.()
+            await loop.settled()
             if (cancelled) return
-            if (box.pending != null) {
-              const active = app.extensionManager?.workflow?.activeWorkflow ?? null
-              if (active !== box.pending || liveNodeCount(app) !== 0) {
-                throw new Error('The new tab is not an empty graph')
-              }
-              box.tabs.set(target, box.pending)
-              box.pending = null
-              box.from = null
-            } else {
-              const known = box.tabs.get(target)
-              const knownOpen = known != null && openTabEntries(app).includes(known)
-              if (!knownOpen) {
-                const summary = await readSessionMirror(target)
-                if (cancelled) return
-                if (sessionCanvasAction(false, summary) === 'occupied') {
-                  setStatus('error')
-                  setMessage('This session already has a graph. This page will not overwrite it.')
-                  return
-                }
-              }
-              box.from = box.ready
-              await adoptSessionCanvas(app, {
-                sessionId: target,
-                from: box.ready,
-                tabs: box.tabs,
-                blank: blankWorkflowGraph(iframeRef.current?.contentWindow),
-              })
-              if (cancelled) return
-              box.from = null
-            }
-            if (cancelled) return
-            box.deferred = false
-            box.ready = target
-            box.hold = false
-            sync?.reset()
-            try {
-              await sessionCanvasRef.current.pushNow(true)
-            } catch {
-              // The canvas is already this session's graph. The tick retries the post.
-            }
-          } catch (error) {
-            if (cancelled) return
-            const back = typeof box.from === 'string' ? box.from : box.ready
-            const deferred = box.deferred === true
-            box.pending = null
-            box.from = null
-            box.deferred = false
-            if (!deferred && typeof back === 'string' && back !== target) {
-              await showOpenTab(app, box.tabs.get(back)).catch(() => {})
-              box.ready = back
-              box.hold = false
-              sessionCanvasRef.current.onSession?.(back)
-            } else {
-              box.hold = true
-            }
-            setStatus('error')
-            setMessage(error instanceof Error ? error.message : String(error))
+            await pushNow(true)
+          } catch {
+            // The 1.2s tick retries while the editor is reachable.
           }
-        }
-        void attempt()
-        return () => {
-          cancelled = true
-          clearTimeout(timer)
-        }
-      }, [sessionId])
+        })()
+        return () => { cancelled = true }
+      }, [sessionId, loop, pushNow])
 
       const editorHooks = useCallback(() => ({
         liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
@@ -3132,15 +2975,7 @@ window.__ModuleLoader__.load({
       const reload = useCallback(() => {
         if (iframeRef.current === null) return
         // The new page fetches its own autosaved graph, so the signature and
-        // the name the old one carried say nothing about it. Tabs remembered
-        // from the previous document are not that graph. A switch that is
-        // still waiting keeps the hold, so the autosave is not posted as the
-        // new session.
-        const box = canvasBox.current
-        box.tabs.clear()
-        box.pending = null
-        box.from = null
-        if (box.hold !== true && typeof sessionId === 'string' && sessionId.length > 0) box.ready = sessionId
+        // the name the old one carried say nothing about it.
         loopRef.current?.sync.reset()
         appRef.current = null
         fittedRef.current = false
@@ -3360,11 +3195,7 @@ window.__ModuleLoader__.load({
               src: PANEL_URL,
               allow: 'clipboard-read; clipboard-write; fullscreen',
               onLoad: () => {
-                const box = canvasBox.current
-                box.tabs.clear()
-                box.pending = null
-                box.from = null
-                if (box.hold !== true && typeof sessionId === 'string' && sessionId.length > 0) box.ready = sessionId
+                loopRef.current?.sync.reset()
                 forceNextRef.current = true
                 appRef.current = null
                 fittedRef.current = false
@@ -5291,10 +5122,10 @@ window.__ModuleLoader__.load({
 
     /**
      * The session's composer. A line is admitted to the desk session, not answered here.
-     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, panelDirtyRef: { current: (() => boolean) | null }, panelSessionRef: { current: { prepareNew?: () => Promise<true | false | null>, abortNew?: () => Promise<void> } | null } | null, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void, onApprovalChange: (pending: boolean) => void, assistantRef?: { current: { running: boolean, stop: (() => Promise<void>) | null } | null } | null, interruptHint?: boolean, onDismissInterruptHint?: () => void }} props - the dock's session and layout controls.
+     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, panelDirtyRef: { current: (() => boolean) | null }, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void, onApprovalChange: (pending: boolean) => void, assistantRef?: { current: { running: boolean, stop: (() => Promise<void>) | null } | null } | null, interruptHint?: boolean, onDismissInterruptHint?: () => void }} props - the dock's session and layout controls.
      * @returns {any} the column.
      */
-    function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, panelSessionRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
+    function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
       /** @type {[DockView, (view: DockView) => void]} */
       const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
       /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
@@ -5392,7 +5223,7 @@ window.__ModuleLoader__.load({
         followRef.current = id => {
           if (id === sessionId) { setOtherSession(null); return false }
           if (busy) return false
-          if (draft.trim() || attachment || attaching || panelDirtyRef.current?.()) {
+          if (draft.trim() || attachment || attaching) {
             setOtherSession(id)
             return false
           }
@@ -5566,7 +5397,7 @@ window.__ModuleLoader__.load({
             setPending(current => current.filter(item => item.id !== id))
             setDraft(current => current === '' ? message : current)
             setError({ message: t('assistantSessionChanged'), text: '' })
-            if (panelDirtyRef.current?.() || inputRef.current?.value?.trim()) {
+            if (inputRef.current?.value?.trim()) {
               setError(null)
               setOtherSession(body.sessionId)
             } else onSession(body.sessionId, { text: message, message: t('assistantSessionChanged') })
@@ -5967,7 +5798,7 @@ window.__ModuleLoader__.load({
       }, [interruptHint, view.running, onDismissInterruptHint])
       const startNew = () => {
         if (busy) return
-        if ((draft.trim() || attachment || attaching || panelDirtyRef.current?.()) && !window.confirm(t('assistantNewConfirm'))) return
+        if ((draft.trim() || attachment || attaching) && !window.confirm(t('assistantNewConfirm'))) return
         const generation = epoch.current
         setBusy(true)
         setError(null)
@@ -5976,36 +5807,20 @@ window.__ModuleLoader__.load({
           setError({ message: message || t('assistantFailed'), text: '' })
         }
         void (async () => {
-          let prepared = null
           try {
-            const prepare = panelSessionRef?.current?.prepareNew
-            prepared = typeof prepare === 'function' ? await prepare() : null
-            if (epoch.current !== generation) {
-              if (prepared === true) await panelSessionRef?.current?.abortNew?.()
-              return
-            }
-            // false: the editor was up and the blank tab failed. Stay here.
-            if (prepared === false) {
-              fail(t('assistantFailed'))
-              return
-            }
+            // New conversation only: the canvas on screen stays exactly as it is.
             const response = await fetch(DESK_URL, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ action: 'new' }),
             })
             const body = await response.json().catch(() => null)
-            if (epoch.current !== generation) {
-              if (prepared === true) await panelSessionRef?.current?.abortNew?.()
-              return
-            }
+            if (epoch.current !== generation) return
             if (body?.ok === true && typeof body.sessionId === 'string') onSession(body.sessionId)
             else {
-              if (prepared === true) await panelSessionRef?.current?.abortNew?.()
               fail(typeof body?.error === 'string' && body.error.length > 0 ? body.error : t('assistantFailed'))
             }
           } catch {
-            if (prepared === true) await panelSessionRef?.current?.abortNew?.().catch(() => {})
             fail(t('assistantFailed'))
           } finally {
             if (epoch.current === generation) setBusy(false)
@@ -6266,7 +6081,6 @@ window.__ModuleLoader__.load({
       const [{ sessionId, carry }, setSession] = useState({ sessionId: null, carry: null })
       const draftRef = useRef(null)
       const panelDirtyRef = useRef(null)
-      const panelSessionRef = useRef(null)
       const followRef = useRef(null)
       const assistantRef = useRef({ running: false, stop: null })
       const [approvalPending, setApprovalPending] = useState(false)
@@ -6397,7 +6211,7 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'dsh-comfyui-panel' },
             h('div', { className: 'dsh-comfyui-notice' }, failed ?? deskT('loading')),
           )
-          : h(ComfyPanel, { sessionId, t: deskT, compact, assistantOpen: open, approvalPending, onToggleAssistant: toggleAssistant, panelDirtyRef, panelSessionRef, onSession,
+          : h(ComfyPanel, { sessionId, t: deskT, compact, assistantOpen: open, approvalPending, onToggleAssistant: toggleAssistant, panelDirtyRef, onSession,
             onRunCancelled: () => {
               if (shouldOfferStopAssistant(true, assistantRef.current?.running === true)) setInterruptHint(true)
             },
@@ -6430,7 +6244,7 @@ window.__ModuleLoader__.load({
           onKeyDown: resizeWithKey,
         }) : null,
         h(AssistantDock, {
-          draftRef, panelDirtyRef, panelSessionRef, followRef, assistantRef, interruptHint, onApprovalChange: setApprovalPending,
+          draftRef, panelDirtyRef, followRef, assistantRef, interruptHint, onApprovalChange: setApprovalPending,
           onDismissInterruptHint: dismissInterruptHint,
           t: deskT,
           sessionId,
@@ -6453,7 +6267,19 @@ window.__ModuleLoader__.load({
       },
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { confirmedInterrupt, createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, modelEffortChoices, resolveProjectedModel, commandOutcome, AssistantDock, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction, approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank },
+      __ops: {
+        confirmedInterrupt, createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow,
+        applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp,
+        assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab,
+        closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel,
+        mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel,
+        TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay,
+        projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync,
+        parseMarkdown, parseInline, renderInline, renderMarkdown, modelEffortChoices, resolveProjectedModel, commandOutcome, AssistantDock,
+        ComfyPanel, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey,
+        QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction,
+        approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank,
+      },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that

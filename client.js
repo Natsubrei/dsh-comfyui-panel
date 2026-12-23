@@ -716,7 +716,6 @@
   }
 
   // client/editor/tabs.js
-  var STATE_URL = "/api/comfyui/state";
   var DraftChangedError = class extends Error {
   };
   async function refreshWorkflowFiles(app) {
@@ -798,146 +797,6 @@
     const active = app?.extensionManager?.workflow?.activeWorkflow;
     if (active?.isModified === true || openTabEntries(app).some((tab) => tab.isModified === true)) return true;
     return isDraftTab(active) && (app.rootGraph ?? app.graph)?._nodes?.length > 0;
-  }
-  var BLANK_WORKFLOW = {
-    last_node_id: 0,
-    last_link_id: 0,
-    nodes: [],
-    links: [],
-    groups: [],
-    config: {},
-    extra: {},
-    version: 0.4
-  };
-  function blankWorkflowGraph(win) {
-    const source = win?.comfyAPI?.defaultGraph?.blankGraph;
-    const candidate = source !== null && typeof source === "object" && !Array.isArray(source) ? source : BLANK_WORKFLOW;
-    let copy;
-    try {
-      copy = JSON.parse(JSON.stringify(candidate));
-    } catch {
-      copy = JSON.parse(JSON.stringify(BLANK_WORKFLOW));
-    }
-    if (!Array.isArray(copy.nodes) || copy.nodes.length !== 0) copy = JSON.parse(JSON.stringify(BLANK_WORKFLOW));
-    if (!Array.isArray(copy.links)) copy.links = [];
-    return copy;
-  }
-  function liveNodeCount(app) {
-    const graph = app?.rootGraphOrUndefined ?? app?.rootGraph ?? app?.graph;
-    const nodes = graph?._nodes;
-    return Array.isArray(nodes) ? nodes.length : null;
-  }
-  function sessionCanvasAction(known, summary) {
-    if (known === true) return "restore";
-    if (summary?.found === false) return "blank";
-    if (summary?.found === true && summary.nodes === 0) return "blank";
-    return "occupied";
-  }
-  async function readSessionMirror(sessionId) {
-    if (typeof sessionId !== "string" || sessionId.length === 0) return null;
-    try {
-      const response = await fetch(`${STATE_URL}?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" });
-      if (!response.ok) return null;
-      const body = await response.json();
-      if (body?.ok !== true) return null;
-      return {
-        found: body.found === true,
-        nodes: typeof body.nodes === "number" ? body.nodes : null
-      };
-    } catch {
-      return null;
-    }
-  }
-  async function showOpenTab(app, tab) {
-    if (app == null || tab == null) return false;
-    if (!openTabEntries(app).includes(tab)) return false;
-    const manager = app.extensionManager?.workflow;
-    if (typeof manager?.isActive === "function" && manager.isActive(tab) === true) return true;
-    await activateTab(app, tab);
-    return typeof manager?.isActive !== "function" || manager.isActive(tab) === true;
-  }
-  async function closeIdleTab(app, tab, current) {
-    if (tab == null || tab === current || tab.isModified === true) return;
-    const manager = app?.extensionManager?.workflow;
-    if (typeof manager?.closeWorkflow !== "function") return;
-    if (typeof manager.isActive === "function" && manager.isActive(tab) === true) return;
-    try {
-      await manager.closeWorkflow(tab);
-    } catch {
-    }
-  }
-  async function openBlankTab(app, graph) {
-    const workflow = graph ?? blankWorkflowGraph(null);
-    if (!Array.isArray(workflow?.nodes) || workflow.nodes.length !== 0) {
-      throw new Error("The blank workflow is not empty");
-    }
-    const manager = app?.extensionManager?.workflow;
-    const previous = manager?.activeWorkflow ?? null;
-    let backup = null;
-    const live = app?.rootGraph ?? app?.graph;
-    if (typeof live?.serialize === "function") {
-      try {
-        backup = JSON.parse(JSON.stringify(live.serialize()));
-      } catch {
-        backup = null;
-      }
-    }
-    if (backup == null) {
-      const state = previous?.activeState ?? (previous?.isModified === true ? null : previous?.initialState);
-      if (state !== null && typeof state === "object") {
-        try {
-          backup = JSON.parse(JSON.stringify(state));
-        } catch {
-          backup = null;
-        }
-      }
-    }
-    const restore = async () => {
-      if (previous != null && backup != null) {
-        try {
-          await applyWorkflowGraph(app, backup, previous);
-        } catch {
-        }
-      }
-    };
-    let loaded;
-    try {
-      const managerCreate = manager?.createNewTemporary;
-      const target = typeof managerCreate === "function" ? managerCreate.call(manager, void 0, workflow) : null;
-      loaded = await applyWorkflowGraph(app, workflow, target ?? null);
-    } catch (error) {
-      if (!(error instanceof DraftChangedError)) await restore();
-      throw error;
-    }
-    const nodes = liveNodeCount(app);
-    const active = manager?.activeWorkflow ?? null;
-    const previousKept = previous == null || openTabEntries(app).includes(previous);
-    const openedNew = previous == null || active != null && active !== previous;
-    if (nodes !== 0 || loaded.nodes !== 0 || !previousKept || !openedNew) {
-      await restore();
-      throw new Error(nodes !== 0 || loaded.nodes !== 0 ? "The new tab is not an empty graph" : "The current tab could not be kept");
-    }
-    return { previous, active, nodes: 0 };
-  }
-  async function adoptSessionCanvas(app, { sessionId, from, tabs, blank }) {
-    const manager = app?.extensionManager?.workflow;
-    const active = manager?.activeWorkflow ?? null;
-    if (typeof from === "string" && from.length > 0 && from !== sessionId && active != null) tabs.set(from, active);
-    const known = tabs.get(sessionId);
-    try {
-      if (known != null && openTabEntries(app).includes(known)) {
-        if (await showOpenTab(app, known) !== true) throw new Error("The session tab did not become active");
-        return { action: "restore", tab: known, nodes: liveNodeCount(app) ?? 0 };
-      }
-      const opened = await openBlankTab(app, blank ?? blankWorkflowGraph(null));
-      if (opened.active != null) tabs.set(sessionId, opened.active);
-      return { action: "blank", tab: opened.active, nodes: 0 };
-    } catch (error) {
-      const back = typeof from === "string" ? tabs.get(from) : null;
-      if (back != null) await showOpenTab(app, back).catch(() => {
-      });
-      throw error;
-    }
   }
   function namedOpenTab(app, name) {
     if (typeof name !== "string" || name.length === 0) return null;
@@ -3598,7 +3457,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
       const DESK_TRANSCRIPT_URL = "/api/comfyui/desk/transcript";
       const INTERRUPT_URL = `${PANEL_URL}interrupt`;
       const CANCEL_FALLBACK_MS = 1e4;
-      const STATE_URL2 = "/api/comfyui/state";
+      const STATE_URL = "/api/comfyui/state";
       const EVENT_URL = "/api/comfyui/events";
       const COMMAND_POLL_URL = "/api/comfyui/commands/poll";
       const COMMAND_RESULT_URL = "/api/comfyui/commands/result";
@@ -3931,7 +3790,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         exportedGraph: "Exported workflow",
         importingGraph: "Importing workflow",
         importedGraph: "Imported workflow",
-        assistantNewConfirm: "A new session opens a blank canvas tab and a new conversation. The current tab stays open. An unsent message is cleared. Continue?",
+        assistantNewConfirm: "Starting a new conversation clears your unsent draft. The canvas stays unchanged. Continue?",
         assistantPlaceholder: "Say what to change",
         assistantSend: "Send",
         assistantSending: "Sending\u2026",
@@ -4353,7 +4212,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         exportedGraph: "\u5DF2\u5BFC\u51FA\u5DE5\u4F5C\u6D41",
         importingGraph: "\u6B63\u5728\u5BFC\u5165\u5DE5\u4F5C\u6D41",
         importedGraph: "\u5DF2\u5BFC\u5165\u5DE5\u4F5C\u6D41",
-        assistantNewConfirm: "\u65B0\u5EFA\u4F1A\u8BDD\u4F1A\u6253\u5F00\u7A7A\u767D\u753B\u5E03\u548C\u65B0\u5BF9\u8BDD\uFF0C\u5F53\u524D\u6807\u7B7E\u4ECD\u4FDD\u7559\u3002\u672A\u53D1\u9001\u7684\u6D88\u606F\u4F1A\u88AB\u6E05\u7A7A\u3002\u786E\u5B9A\u7EE7\u7EED\u5417\uFF1F",
+        assistantNewConfirm: "\u65B0\u5EFA\u5BF9\u8BDD\u4F1A\u6E05\u7A7A\u8F93\u5165\u6846\u91CC\u672A\u53D1\u9001\u7684\u5185\u5BB9\uFF0C\u5F53\u524D\u753B\u5E03\u4FDD\u6301\u4E0D\u53D8\u3002\u786E\u5B9A\u7EE7\u7EED\u5417\uFF1F",
         assistantPlaceholder: "\u8BF4\u8981\u6539\u4EC0\u4E48",
         assistantSend: "\u53D1\u9001",
         assistantSending: "\u53D1\u9001\u4E2D\u2026",
@@ -6133,7 +5992,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 params.set("pageFor", page.promptId);
               }
               const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5e3)]);
-              const response = await fetch(`${STATE_URL2}?${params}`, { cache: "no-store", signal });
+              const response = await fetch(`${STATE_URL}?${params}`, { cache: "no-store", signal });
               if (!response.ok) throw new Error(`HTTP ${response.status}`);
               const next = await response.json();
               if (next?.ok !== true || !Array.isArray(next.runs) || next.run !== null && !Array.isArray(next.run?.items)) {
@@ -6193,28 +6052,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t })
         );
       }
-      function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, panelDirtyRef, panelSessionRef, onSession }) {
+      function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, panelDirtyRef, onSession }) {
         const iframeRef = useRef(null);
-        const canvasBox = useRef({
-          tabs: (
-            /** @type {Map<string, any>} */
-            /* @__PURE__ */ new Map()
-          ),
-          hold: false,
-          ready: (
-            /** @type {string | null} */
-            null
-          ),
-          pending: (
-            /** @type {any} */
-            null
-          ),
-          from: (
-            /** @type {string | null} */
-            null
-          ),
-          deferred: false
-        });
         const appRef = useRef(null);
         const lastForcedAtRef = useRef(0);
         const forceNextRef = useRef(false);
@@ -6309,7 +6148,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const postRef = useRef(null);
         const post = useCallback(async (payload) => {
           const id = typeof payload?.sessionId === "string" && payload.sessionId.length > 0 ? payload.sessionId : sessionId;
-          const response = await fetch(`${STATE_URL2}?sessionId=${encodeURIComponent(id)}`, {
+          const response = await fetch(`${STATE_URL}?sessionId=${encodeURIComponent(id)}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify(payload)
@@ -6318,11 +6157,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           return response.json().catch(() => null);
         }, [sessionId, t]);
         postRef.current = post;
-        if (canvasBox.current.ready === null && typeof sessionId === "string" && sessionId.length > 0) {
-          canvasBox.current.ready = sessionId;
-        }
-        if (canvasBox.current.ready !== sessionId) canvasBox.current.hold = true;
         if (loopRef.current === null || loopRef.current.sessionId !== sessionId) {
+          const previous = loopRef.current?.sync ?? null;
+          if (previous !== null) {
+            previous.reset?.();
+          }
           loopRef.current = {
             sessionId,
             sync: createSync({
@@ -6336,8 +6175,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 setStatus("syncing");
                 setMessage("");
               },
-              bridgeError: () => tRef.current("bridgeUnavailable"),
-              allow: () => canvasBox.current.hold !== true && canvasBox.current.ready === sessionId
+              bridgeError: () => tRef.current("bridgeUnavailable")
             })
           };
         }
@@ -6463,161 +6301,21 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             return false;
           }
         }, [pushNow]);
-        const sessionCanvasRef = useRef({ pushNow, readApp, onSession });
-        sessionCanvasRef.current = { pushNow, readApp, onSession };
-        const prepareNew = useCallback(async () => {
-          const box = canvasBox.current;
-          const app = readApp();
-          if (app === null) {
-            box.deferred = true;
-            return null;
-          }
-          box.deferred = false;
-          if (box.pending != null) return false;
-          const from = sessionId;
-          const active = app.extensionManager?.workflow?.activeWorkflow ?? null;
-          box.hold = true;
-          box.from = from;
-          if (active != null) box.tabs.set(from, active);
-          try {
-            await loop.settled();
-            const opened = await openBlankTab(app, blankWorkflowGraph(iframeRef.current?.contentWindow));
-            if (canvasBox.current.from !== from) throw new Error("The session changed while opening a blank tab");
-            box.pending = opened.active;
-            return true;
-          } catch (error) {
-            box.pending = null;
-            const previous = typeof from === "string" ? box.tabs.get(from) : null;
-            const restored = previous == null || await showOpenTab(app, previous).catch(() => false);
-            box.from = null;
-            box.hold = restored === true ? false : true;
-            if (restored === true && typeof from === "string") box.ready = from;
-            if (restored === true) {
-              loop.reset();
-              try {
-                await pushNow(true);
-              } catch {
-              }
-            }
-            setStatus("error");
-            setMessage(error instanceof Error ? error.message : String(error));
-            return false;
-          }
-        }, [loop, pushNow, readApp, sessionId]);
-        const abortNew = useCallback(async () => {
-          const box = canvasBox.current;
-          const app = readApp();
-          const blank = box.pending;
-          const from = box.from ?? box.ready;
-          const previous = typeof from === "string" ? box.tabs.get(from) : null;
-          box.pending = null;
-          box.from = null;
-          box.deferred = false;
-          const restored = previous == null || await showOpenTab(app, previous).catch(() => false);
-          if (app != null && blank != null) await closeIdleTab(app, blank, previous);
-          if (restored !== true) {
-            box.hold = true;
-            return;
-          }
-          box.hold = false;
-          if (typeof from === "string") box.ready = from;
-          loop.reset();
-          try {
-            await pushNow(true);
-          } catch {
-          }
-        }, [loop, pushNow, readApp]);
-        useLayoutEffect(() => {
-          if (panelSessionRef == null) return void 0;
-          panelSessionRef.current = { prepareNew, abortNew };
-          return () => {
-            if (panelSessionRef.current?.prepareNew === prepareNew) panelSessionRef.current = null;
-          };
-        }, [abortNew, panelSessionRef, prepareNew]);
         useEffect(() => {
-          const box = canvasBox.current;
-          if (box.ready === sessionId && box.pending == null && box.hold !== true) return void 0;
+          loop.reset();
           let cancelled = false;
-          let timer;
-          const target = sessionId;
-          const attempt = async () => {
-            if (cancelled) return;
-            const app = sessionCanvasRef.current.readApp();
-            if (app === null) {
-              timer = setTimeout(() => {
-                void attempt();
-              }, 400);
-              return;
-            }
-            const sync = loopRef.current?.sync;
+          void (async () => {
             try {
-              await sync?.settled?.();
+              await loop.settled();
               if (cancelled) return;
-              if (box.pending != null) {
-                const active = app.extensionManager?.workflow?.activeWorkflow ?? null;
-                if (active !== box.pending || liveNodeCount(app) !== 0) {
-                  throw new Error("The new tab is not an empty graph");
-                }
-                box.tabs.set(target, box.pending);
-                box.pending = null;
-                box.from = null;
-              } else {
-                const known = box.tabs.get(target);
-                const knownOpen = known != null && openTabEntries(app).includes(known);
-                if (!knownOpen) {
-                  const summary = await readSessionMirror(target);
-                  if (cancelled) return;
-                  if (sessionCanvasAction(false, summary) === "occupied") {
-                    setStatus("error");
-                    setMessage("This session already has a graph. This page will not overwrite it.");
-                    return;
-                  }
-                }
-                box.from = box.ready;
-                await adoptSessionCanvas(app, {
-                  sessionId: target,
-                  from: box.ready,
-                  tabs: box.tabs,
-                  blank: blankWorkflowGraph(iframeRef.current?.contentWindow)
-                });
-                if (cancelled) return;
-                box.from = null;
-              }
-              if (cancelled) return;
-              box.deferred = false;
-              box.ready = target;
-              box.hold = false;
-              sync?.reset();
-              try {
-                await sessionCanvasRef.current.pushNow(true);
-              } catch {
-              }
-            } catch (error) {
-              if (cancelled) return;
-              const back = typeof box.from === "string" ? box.from : box.ready;
-              const deferred = box.deferred === true;
-              box.pending = null;
-              box.from = null;
-              box.deferred = false;
-              if (!deferred && typeof back === "string" && back !== target) {
-                await showOpenTab(app, box.tabs.get(back)).catch(() => {
-                });
-                box.ready = back;
-                box.hold = false;
-                sessionCanvasRef.current.onSession?.(back);
-              } else {
-                box.hold = true;
-              }
-              setStatus("error");
-              setMessage(error instanceof Error ? error.message : String(error));
+              await pushNow(true);
+            } catch {
             }
-          };
-          void attempt();
+          })();
           return () => {
             cancelled = true;
-            clearTimeout(timer);
           };
-        }, [sessionId]);
+        }, [sessionId, loop, pushNow]);
         const editorHooks = useCallback(() => ({
           liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
           sync: async () => (await pushNow(true)).hostRevision ?? null
@@ -6972,11 +6670,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, [loadService, servicePeriod, serviceBusy]);
         const reload = useCallback(() => {
           if (iframeRef.current === null) return;
-          const box = canvasBox.current;
-          box.tabs.clear();
-          box.pending = null;
-          box.from = null;
-          if (box.hold !== true && typeof sessionId === "string" && sessionId.length > 0) box.ready = sessionId;
           loopRef.current?.sync.reset();
           appRef.current = null;
           fittedRef.current = false;
@@ -7263,11 +6956,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 src: PANEL_URL,
                 allow: "clipboard-read; clipboard-write; fullscreen",
                 onLoad: () => {
-                  const box = canvasBox.current;
-                  box.tabs.clear();
-                  box.pending = null;
-                  box.from = null;
-                  if (box.hold !== true && typeof sessionId === "string" && sessionId.length > 0) box.ready = sessionId;
+                  loopRef.current?.sync.reset();
                   forceNextRef.current = true;
                   appRef.current = null;
                   fittedRef.current = false;
@@ -8928,7 +8617,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       function isComposingKey(event) {
         return event.isComposing === true || event.keyCode === 229;
       }
-      function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, panelSessionRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
+      function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, panelDirtyRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
         const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false));
         const [pending, setPending] = useState([]);
         const [draft, setDraft] = useState(carry?.text ?? "");
@@ -9031,7 +8720,7 @@ ${text}` : text);
               return false;
             }
             if (busy) return false;
-            if (draft.trim() || attachment || attaching || panelDirtyRef.current?.()) {
+            if (draft.trim() || attachment || attaching) {
               setOtherSession(id);
               return false;
             }
@@ -9207,7 +8896,7 @@ ${text}` : text);
               setPending((current2) => current2.filter((item) => item.id !== id));
               setDraft((current2) => current2 === "" ? message : current2);
               setError({ message: t("assistantSessionChanged"), text: "" });
-              if (panelDirtyRef.current?.() || inputRef.current?.value?.trim()) {
+              if (inputRef.current?.value?.trim()) {
                 setError(null);
                 setOtherSession(body.sessionId);
               } else onSession(body.sessionId, { text: message, message: t("assistantSessionChanged") });
@@ -9584,7 +9273,7 @@ ${fence}`;
         }, [interruptHint, view.running, onDismissInterruptHint]);
         const startNew = () => {
           if (busy) return;
-          if ((draft.trim() || attachment || attaching || panelDirtyRef.current?.()) && !window.confirm(t("assistantNewConfirm"))) return;
+          if ((draft.trim() || attachment || attaching) && !window.confirm(t("assistantNewConfirm"))) return;
           const generation = epoch.current;
           setBusy(true);
           setError(null);
@@ -9593,36 +9282,19 @@ ${fence}`;
             setError({ message: message || t("assistantFailed"), text: "" });
           };
           void (async () => {
-            let prepared = null;
             try {
-              const prepare = panelSessionRef?.current?.prepareNew;
-              prepared = typeof prepare === "function" ? await prepare() : null;
-              if (epoch.current !== generation) {
-                if (prepared === true) await panelSessionRef?.current?.abortNew?.();
-                return;
-              }
-              if (prepared === false) {
-                fail(t("assistantFailed"));
-                return;
-              }
               const response = await fetch(DESK_URL, {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({ action: "new" })
               });
               const body = await response.json().catch(() => null);
-              if (epoch.current !== generation) {
-                if (prepared === true) await panelSessionRef?.current?.abortNew?.();
-                return;
-              }
+              if (epoch.current !== generation) return;
               if (body?.ok === true && typeof body.sessionId === "string") onSession(body.sessionId);
               else {
-                if (prepared === true) await panelSessionRef?.current?.abortNew?.();
                 fail(typeof body?.error === "string" && body.error.length > 0 ? body.error : t("assistantFailed"));
               }
             } catch {
-              if (prepared === true) await panelSessionRef?.current?.abortNew?.().catch(() => {
-              });
               fail(t("assistantFailed"));
             } finally {
               if (epoch.current === generation) setBusy(false);
@@ -9918,7 +9590,6 @@ ${fence}`;
         const [{ sessionId, carry }, setSession] = useState({ sessionId: null, carry: null });
         const draftRef = useRef(null);
         const panelDirtyRef = useRef(null);
-        const panelSessionRef = useRef(null);
         const followRef = useRef(null);
         const assistantRef = useRef({ running: false, stop: null });
         const [approvalPending, setApprovalPending] = useState(false);
@@ -10068,7 +9739,6 @@ ${fence}`;
             approvalPending,
             onToggleAssistant: toggleAssistant,
             panelDirtyRef,
-            panelSessionRef,
             onSession,
             onRunCancelled: () => {
               if (shouldOfferStopAssistant(true, assistantRef.current?.running === true)) setInterruptHint(true);
@@ -10104,7 +9774,6 @@ ${fence}`;
           h(AssistantDock, {
             draftRef,
             panelDirtyRef,
-            panelSessionRef,
             followRef,
             assistantRef,
             interruptHint,
@@ -10130,7 +9799,93 @@ ${fence}`;
         },
         // Editor operations, dictionaries, and the bar/stage rules, exposed for
         // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-        __ops: { confirmedInterrupt, createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, modelEffortChoices, resolveProjectedModel, commandOutcome, AssistantDock, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction, approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank },
+        __ops: {
+          confirmedInterrupt,
+          createEditorAdapter,
+          getCapabilities,
+          unacceptedReceipts,
+          flushCommandReceipts,
+          dependencyDraft,
+          openLibraryCopy,
+          openCheckedWorkflow,
+          applyOperation,
+          applyEdits,
+          executeOperations,
+          finalizeEditorState,
+          synchronizeResult,
+          restoreEditSnapshot,
+          liveGraphSignature,
+          activeTabIdFromApp,
+          assertEditTarget,
+          WorkflowChangedError,
+          AtomicSnapshotUnavailableError,
+          EditBatchError,
+          captureGraph,
+          applyWorkflowGraph,
+          loadWorkflow,
+          switchTab,
+          closeTab,
+          readTabs,
+          tabLabel,
+          coerceWidgetValue,
+          frontendClientId,
+          panelApp,
+          workflowNameFromEditor,
+          bindWorkflowLabel,
+          mapApiEvent,
+          offerRelayEvent,
+          relayEditorEvents,
+          readPreview,
+          progressSummary,
+          applyRunEvent,
+          runLabel,
+          cancelLabel,
+          TopBar,
+          RunSummary,
+          barPlan,
+          overlayPlan,
+          serviceForm,
+          servicePollMs,
+          shouldReloadEditor,
+          StageOverlay,
+          projectGraph,
+          fitCanvas,
+          frameLoadedGraph,
+          viewShowsAll,
+          describeOperation,
+          en,
+          zh,
+          createSync,
+          parseMarkdown,
+          parseInline,
+          renderInline,
+          renderMarkdown,
+          modelEffortChoices,
+          resolveProjectedModel,
+          commandOutcome,
+          AssistantDock,
+          ComfyPanel,
+          DockRow,
+          commandSections,
+          slashMenu,
+          watchDesk,
+          dockWidthBounds,
+          hasUnsavedWorkflow,
+          isComposingKey,
+          QuestionCard,
+          questionFeed,
+          questionEntry,
+          questionDraftBatch,
+          dockRowsFromRecords,
+          questionRowFor,
+          ApprovalCard,
+          approvalInteraction,
+          approvalRowFor,
+          shouldOfferStopAssistant,
+          questionInteraction,
+          refreshNodeDefs,
+          isUntouchedBlank
+        },
         apply(ctx) {
           const t = ctx.locale.bind(NS);
           deskCtx = ctx;

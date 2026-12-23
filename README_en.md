@@ -45,10 +45,10 @@ Select the workflow name in the top bar to see the node count, revision, and las
 Click the Assistant icon at the right end of the top bar to show or hide the conversation. On wide screens, drag the divider to resize the sidebar, or focus it with Tab and use the left and right arrow keys. On narrow screens the Assistant starts closed. Esc closes an open menu first, then the Assistant.
 
 - **Messages** — Press Enter to send or Shift+Enter for a new line. You can paste a UTF-8 `.txt`, `.md`, or `.json` file. The message and attachment together can contain up to 4,000 characters. Upload images under **Inputs**.
-- **Model and permissions** — Click either label above the input to change it. Enabling `danger-full-access` requires confirmation.
+- **Model and permissions** — Click either label above the input to change the model, its thinking effort, or permissions. Enabling `danger-full-access` requires confirmation.
 - **Tool approvals** — A dot on the Assistant icon means a request is waiting. Open the sidebar, review the tool and its arguments, and choose **Allow once** or **Reject**.
 - **Cancelling a run** — **Cancel** in the top bar applies to the ComfyUI job. Once ComfyUI confirms the interruption, you can choose **Stop assistant** in the banner if the assistant is still working.
-- **New session** — Start a new conversation with a blank canvas tab. The previous tab stays open and the previous session keeps its history. If you have an unsent message, a workflow preview, or unsaved edits, the panel asks for confirmation. Continuing clears unsent text.
+- **New session** — Starts a new conversation only; the canvas tab on screen stays unchanged. Switching between conversations never changes your open workflow: every conversation reads and edits the canvas you currently have open. Choose a different workflow yourself when you want a different graph. If the composer has unsent text, the panel asks before clearing it.
 
 Type `/` to see the commands available in this session. Use the arrow keys to select a command, Enter to confirm, or Esc to close the menu. Commands that need arguments appear in the input for you to complete. Others run immediately.
 
