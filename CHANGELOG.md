@@ -11,7 +11,13 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- The Assistant sidebar's model menu now offers a **thinking-effort** selector when the selected model exposes reasoning levels, and the model chip shows the active effort (for example `deepseek-flash · High`).
+
 ### Changed
+
+- Improved Assistant Markdown rendering: nested inline formatting (`***bold italic***`, code inside bold, links with formatted labels), bare URLs, soft line wrapping (without breaking Chinese sentences), continuous ordered-list numbering with indented continuations, task-list checkboxes, aligned tables, styled blockquotes, and clearer heading and code-block hierarchy. User messages keep their literal line breaks. Model selection also reads DSH's `{ next, lastUsed }` projection shape so external model changes stay in sync.
 
 - Added `npm run preview:ui` (`scripts/ui-preview.mjs`), which boots a throwaway DSH Host on its own home directory (never touching a live GUI session) and captures real panel screenshots in light/dark themes and optional narrow widths without requiring ComfyUI. Stylesheets must now contain no hardcoded hex colours and no bare list-container box chrome (`test/css.mjs` checks Chromium CSSOM parsing plus token and empty-state rules), `npm run check` discovers JavaScript files automatically instead of listing files by hand, and `CODING_STANDARDS.md` records UI review rules for reviewers.
 

@@ -38,11 +38,12 @@ export const assistantStyles = `
 .dsh-comfyui-dock-images > figure > a { justify-self: end; font-size: var(--small); color: var(--ink2); text-decoration: none; }
 .dsh-comfyui-dock-images > figure > a:hover { color: var(--accent); text-decoration: underline; }
 .dsh-comfyui-dock-image, .dsh-comfyui-dock-msg .dsh-comfyui-md-image { margin: 0 auto; width: 100%; max-height: 55vh; object-fit: contain; cursor: zoom-in; }
-.dsh-comfyui-dock .dsh-comfyui-md { font-size: var(--body); line-height: 1.65; overflow-wrap: anywhere; }
-.dsh-comfyui-dock .dsh-comfyui-md-list { padding-inline-start: 1.55em; }
+.dsh-comfyui-dock .dsh-comfyui-md { font-size: var(--body); line-height: 1.68; overflow-wrap: anywhere; }
+.dsh-comfyui-dock .dsh-comfyui-md-list { padding-inline-start: 1.4em; }
 .dsh-comfyui-dock .dsh-comfyui-md-list li + li { margin-top: 4px; }
+.dsh-comfyui-dock .dsh-comfyui-md-list li.dsh-comfyui-md-task { margin-inline-start: -1.4em; }
 .dsh-comfyui-dock .dsh-comfyui-md-pre, .dsh-comfyui-dock .dsh-comfyui-md-table-wrap { max-width: 100%; max-height: 40vh; overflow: auto; box-sizing: border-box; }
-.dsh-comfyui-dock .dsh-comfyui-md-pre { font-size: var(--small); line-height: 1.6; white-space: pre; tab-size: 2; background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.dsh-comfyui-dock .dsh-comfyui-md-pre { font-size: var(--small); line-height: 1.6; white-space: pre; tab-size: 2; }
 .dsh-comfyui-dock .dsh-comfyui-md-inline-code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dsh-comfyui-dock-chip {
   font-size: var(--small); padding: 2px 8px;

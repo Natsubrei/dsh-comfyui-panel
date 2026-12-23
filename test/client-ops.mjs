@@ -31,7 +31,7 @@ const mod = registered.factory(dependency => {
   if (dependency === 'react') return fakeReact
   throw new Error(`unexpected dependency "${dependency}"`)
 })
-const { applyOperation, coerceWidgetValue, en, zh, parseMarkdown, parseInline, renderInline, renderMarkdown, dockWidthBounds } = mod.__ops
+const { applyOperation, coerceWidgetValue, en, zh, parseMarkdown, parseInline, renderInline, renderMarkdown, modelEffortChoices, resolveProjectedModel, dockWidthBounds } = mod.__ops
 
 // The divider fits the desk, which can be narrower than the browser viewport.
 assert.deepEqual(dockWidthBounds(1200), { min: 280, max: 720 })
@@ -2785,6 +2785,15 @@ const stage = (service, extra = {}) => overlayPlan({
     { type: 'text', text: ' ' },
     { type: 'strike', text: 'before' },
   ])
+  // Bold-italic, bare URLs, double backticks, and snake_case inside bold text.
+  assert.deepEqual(parseInline('***精细***'), [{ type: 'strongEm', text: '精细' }])
+  assert.deepEqual(parseInline('``a`b``'), [{ type: 'code', text: 'a`b' }])
+  assert.deepEqual(parseInline('`a`'), [{ type: 'code', text: 'a' }])
+  assert.deepEqual(parseInline('看 https://example.com/a_(1)。'), [
+    { type: 'text', text: '看 ' },
+    { type: 'link', text: 'https://example.com/a_(1)', href: 'https://example.com/a_(1)' },
+    { type: 'text', text: '。' },
+  ])
 }
 
 {
@@ -2809,6 +2818,50 @@ const stage = (service, extra = {}) => overlayPlan({
     { type: 'paragraph', text: 'Intro' },
     { type: 'list', ordered: false, items: ['one'] },
   ])
+  // CJK soft line wraps join without a spurious space, unlike Latin words.
+  assert.deepEqual(parseMarkdown('第一句\n第二句'), [{ type: 'paragraph', text: '第一句第二句' }])
+  assert.deepEqual(parseMarkdown('soft\nwrap'), [{ type: 'paragraph', text: 'soft wrap' }])
+  // An indented continuation belongs to its numbered item, so numbering never restarts.
+  const cont = parseMarkdown('1. one\n   continued here\n2. two')
+  assert.equal(cont.length, 1)
+  assert.deepEqual(cont[0].items, ['one', 'two'])
+  assert.equal(cont[0].details[0].text, 'one continued here')
+  // Task lists carry checked state on non-enumerable details.
+  const tasks = parseMarkdown('- [x] done\n- [ ] todo')
+  assert.deepEqual(tasks[0].items, ['done', 'todo'])
+  assert.deepEqual(tasks[0].details, [{ text: 'done', checked: true }, { text: 'todo', checked: false }])
+  // Table alignment rides along on non-enumerable align.
+  const aligned = parseMarkdown('| a | b |\n| :--- | ---: |\n| 1 | 2 |')
+  assert.deepEqual(aligned[0].header, ['a', 'b'])
+  assert.deepEqual(aligned[0].align, ['left', 'right'])
+  // User messages keep literal newlines.
+  const plain = renderMarkdown('line 1\nline 2', key => key, true)
+  assert.equal(plain.props.className, 'dsh-comfyui-md dsh-comfyui-md-plain')
+  assert.equal(plain.children.length, 2)
+}
+
+{
+  // Model reasoning effort resolution and offered levels.
+  assert.deepEqual(
+    resolveProjectedModel({ next: { provider: 'p', model: 'm1', reasoningEffort: 'high' }, lastUsed: { provider: 'p', model: 'm0' } }),
+    { provider: 'p', model: 'm1', reasoningEffort: 'high' },
+  )
+  assert.deepEqual(resolveProjectedModel({ lastUsed: { provider: 'p', model: 'm0' } }), { provider: 'p', model: 'm0' })
+  assert.equal(resolveProjectedModel({ next: null, lastUsed: null }), null)
+  const efforts = [
+    { id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' },
+  ]
+  const zhLabel = key => zh[key] ?? key
+  // Official DeepSeek routes hide `off` in the picker; other providers offer it.
+  assert.deepEqual(
+    modelEffortChoices({ reasoning: { defaultEffort: 'high', efforts } }, 'deepseek-official', zhLabel),
+    [{ id: 'low', label: '低' }, { id: 'high', label: '高' }],
+  )
+  assert.deepEqual(
+    modelEffortChoices({ reasoning: { efforts } }, 'custom', zhLabel).map(item => item.id),
+    [undefined, 'off', 'low', 'high'],
+  )
+  assert.deepEqual(modelEffortChoices({}, 'p', zhLabel), [])
 }
 
 {

@@ -288,6 +288,8 @@ window.__ModuleLoader__.load({
       undo: 'Undo',
       commandFailed: 'The command did not run',
       model: 'Model',
+      effort: 'Effort', effortDefault: 'Default',
+      effortOff: 'Off', effortLow: 'Low', effortMedium: 'Medium', effortHigh: 'High', effortMax: 'Max',
       permissions: 'Permissions',
       'preset.readOnly': 'Read only',
       'preset.readOnlyDetail': 'Look, but do not change files unless you approve it.',
@@ -560,6 +562,8 @@ window.__ModuleLoader__.load({
       undo: '撤销',
       commandFailed: '命令没有执行',
       model: '模型',
+      effort: '思考强度', effortDefault: '默认',
+      effortOff: '关闭', effortLow: '低', effortMedium: '中', effortHigh: '高', effortMax: '极高',
       permissions: '访问权限',
       'preset.readOnly': '仅可查看',
       'preset.readOnlyDetail': '不能直接改文件，改动都要先批准。',
@@ -3494,12 +3498,59 @@ window.__ModuleLoader__.load({
     // below builds React children, never HTML: a graph title or a tool result
     // cannot inject markup into the DSH page.
 
+    /** Human label for a reasoning effort id; falls back to the adapter name. */
+    function effortLabel(id, fallback, t) {
+      const map = {
+        off: 'effortOff', low: 'effortLow', medium: 'effortMedium', high: 'effortHigh', max: 'effortMax',
+      }
+      const key = id === undefined || id === '' ? 'effortDefault' : map[id]
+      return key !== undefined ? t(key) : (fallback || String(id || t('effortDefault')))
+    }
+
+    /** Providers whose own routes accept `off` but do not offer it in their picker. */
+    const OFF_HIDDEN_PROVIDERS = new Set(['deepseek-account', 'deepseek-official'])
+
+    /**
+     * Current model selection from a session projection's `modelSelection`
+     * value. DSH versions expose `{ next, lastUsed }` (older ones a bare
+     * `{ provider, model }`); the pending `next` wins when present.
+     * @param {any} value - the `values.modelSelection` projection value.
+     * @returns {any | null} the resolved selection, or null.
+     */
+    function resolveProjectedModel(value) {
+      const candidate = value?.next ?? value?.lastUsed ?? value
+      return candidate !== null && typeof candidate === 'object' && typeof candidate.provider === 'string'
+        ? candidate
+        : null
+    }
+
+    /**
+     * The effort choices offered for the current model entry.
+     * @param {any} entry - the model catalog item (`item.reasoning` optional).
+     * @param {string} provider - provider route id.
+     * @param {(key: string) => string} t - locale.
+     * @returns {{ id?: string, label: string }[]} choices; empty when the model has no effort levels.
+     */
+    function modelEffortChoices(entry, provider, t) {
+      const efforts = Array.isArray(entry?.reasoning?.efforts) ? entry.reasoning.efforts : []
+      if (efforts.length === 0) return []
+      const defaultEffort = entry.reasoning.defaultEffort
+      const hideOff = OFF_HIDDEN_PROVIDERS.has(String(provider))
+      /** @type {{ id?: string, label: string }[]} */
+      const rows = defaultEffort === undefined ? [{ id: undefined, label: t('effortDefault') }] : []
+      for (const effort of efforts) {
+        if (hideOff && effort?.id === 'off' && effort.id !== defaultEffort) continue
+        rows.push({ id: String(effort.id), label: effortLabel(String(effort.id), effort?.name, t) })
+      }
+      return rows
+    }
+
     /** Link schemes the column renders; anything else stays plain text. */
     const SAFE_LINK = /^(?:https?:|mailto:)/iu
     /** A fenced block's opening line: three backticks or three tildes, then a language. */
     const FENCE_OPEN = /^\s*(```|~~~)\s*([^\s`]*)\s*$/u
-    /** An inline code span. */
-    const INLINE_CODE = new RegExp('^`([^`]+)`', 'u')
+    /** An inline code span: single or double backticks. */
+    const INLINE_CODE = new RegExp('^(?:(``)([\\s\\S]+?)\\1|`([^`\\n]+)`)', 'u')
     /** A heading: one to six hashes and a space. */
     const HEADING = /^(#{1,6})\s+(.*)$/u
     /** A horizontal rule: three or more of one marker. */
@@ -3507,17 +3558,34 @@ window.__ModuleLoader__.load({
     /** A blockquote line. */
     const QUOTE = /^\s*>\s?(.*)$/u
     /** A list item: a bullet, or "1." / "1)". */
-    const LIST_ITEM = /^\s*([-*+]|\d+[.)])\s+(.*)$/u
+    const LIST_ITEM = /^( *)([-*+]|\d+[.)])\s+(.*)$/u
     /** A table's separator row, under a header row. */
     const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/u
+    /** A bare http(s) URL in running text; trailing unmatched parens are stripped below. */
+    const BARE_URL = /^https?:\/\/[^\s<>"'`]+/iu
+
+    /** Join soft-wrapped lines: no space between CJK characters, one space otherwise. */
+    function joinSoftLines(lines) {
+      let out = ''
+      for (const raw of lines) {
+        const line = String(raw).trim()
+        if (line === '') continue
+        if (out === '') { out = line; continue }
+        const prev = out.at(-1)
+        const next = line[0]
+        const cjk = /[⺀-鿿豈-﫿＀-￯]/u
+        out += (cjk.test(prev) && cjk.test(next)) ? line : ' ' + line
+      }
+      return out
+    }
 
     /**
      * Split one line into inline tokens.
      *
-     * Only the five spans a reply uses are recognised — code, strong,
-     * emphasis, strike, and links — and the underscore is deliberately not an
-     * emphasis marker: tool names and paths are full of snake_case, and a
-     * renderer that italicises them makes every tool name look broken.
+     * Code, strong, bold-italic, emphasis, strike, images, links and bare URLs
+     * are recognised; the underscore is deliberately not an emphasis marker:
+     * tool names and paths are full of snake_case, and a renderer that
+     * italicises them makes every tool name look broken.
      *
      * @param {string} line - one line of markdown.
      * @returns {{ type: string, text: string, href?: string }[]} tokens in order.
@@ -3529,7 +3597,7 @@ window.__ModuleLoader__.load({
       while (rest.length > 0) {
         const code = INLINE_CODE.exec(rest)
         if (code !== null) {
-          tokens.push({ type: 'code', text: code[1] })
+          tokens.push({ type: 'code', text: (code[2] ?? code[3] ?? '').trim() })
           rest = rest.slice(code[0].length)
           continue
         }
@@ -3545,6 +3613,27 @@ window.__ModuleLoader__.load({
         if (link !== null) {
           tokens.push({ type: 'link', text: link[1].length > 0 ? link[1] : link[2], href: link[2] })
           rest = rest.slice(link[0].length)
+          continue
+        }
+        const bare = BARE_URL.exec(rest)
+        if (bare !== null) {
+          let url = bare[0]
+          // Strip punctuation wrapping or punctuating the URL, keeping balanced parens.
+          url = url.replace(/[，。；：！？、.,;:!?]+$/u, '')
+          while (url.endsWith(')')) {
+            const opens = (url.match(/\(/gu) ?? []).length
+            const closes = (url.match(/\)/gu) ?? []).length
+            if (closes > opens) url = url.slice(0, -1).replace(/[.,;:!?，。]+$/u, '')
+            else break
+          }
+          tokens.push({ type: 'link', text: url, href: url })
+          rest = bare[0].slice(url.length) + rest.slice(bare[0].length)
+          continue
+        }
+        const boldEm = /^\*\*\*([^*]+)\*\*\*/u.exec(rest)
+        if (boldEm !== null) {
+          tokens.push({ type: 'strongEm', text: boldEm[1] })
+          rest = rest.slice(boldEm[0].length)
           continue
         }
         const strong = /^\*\*([^*]+)\*\*/u.exec(rest) ?? /^__([^_]+)__/u.exec(rest)
@@ -3565,10 +3654,16 @@ window.__ModuleLoader__.load({
           rest = rest.slice(em[0].length)
           continue
         }
-        const plain = /^[^`\[\]*_~\n]+/u.exec(rest)
+        const plain = /^[^`\[\]*_~hH\n]+/u.exec(rest)
         if (plain !== null) {
           tokens.push({ type: 'text', text: plain[0] })
           rest = rest.slice(plain[0].length)
+          continue
+        }
+        const nonUrl = /^https?:?(?!\/\/)./iu.exec(rest)
+        if (nonUrl !== null) {
+          tokens.push({ type: 'text', text: nonUrl[0] })
+          rest = rest.slice(nonUrl[0].length)
           continue
         }
         tokens.push({ type: 'text', text: rest[0] })
@@ -3642,37 +3737,102 @@ window.__ModuleLoader__.load({
           const body = []
           while (index < lines.length) {
             const quoted = QUOTE.exec(lines[index])
-            if (quoted === null) break
-            body.push(quoted[1])
-            index += 1
+            if (quoted !== null) { body.push(quoted[1]); index += 1; continue }
+            // Lazy continuation of a quoted paragraph and blank quote separators.
+            if (/^\s*$/u.test(lines[index]) && QUOTE.test(lines[index + 1] ?? '')) {
+              body.push(''); index += 1; continue
+            }
+            break
           }
           blocks.push({ type: 'quote', text: body.join('\n') })
           continue
         }
         if (line.includes('|') && index + 1 < lines.length && TABLE_RULE.test(lines[index + 1])) {
-          const cells = value => value.replace(/^\s*\|/u, '').replace(/\|\s*$/u, '').split('|').map(cell => cell.trim())
+          const splitRow = value => {
+            const clean = value.trim().replace(/^\|/u, '').replace(/(?<!\\)\|$/u, '').replace(/\\\|/gu, '\u0000')
+            return clean.split('|').map(cell => cell.trim().replace(/\u0000/gu, '|'))
+          }
+          const align = splitRow(lines[index + 1]).map(cell => {
+            const left = cell.startsWith(':'), right = cell.endsWith(':')
+            return left && right ? 'center' : right ? 'right' : left ? 'left' : undefined
+          })
+          const header = splitRow(line)
           /** @type {string[][]} */
           const rows = []
           index += 2
           while (index < lines.length && lines[index].includes('|') && !/^\s*$/u.test(lines[index])) {
-            rows.push(cells(lines[index]))
+            rows.push(splitRow(lines[index]))
             index += 1
           }
-          blocks.push({ type: 'table', header: cells(line), rows })
+          const block = { type: 'table', header, rows }
+          if (align.some(value => value !== undefined)) {
+            Object.defineProperty(block, 'align', { value: align, enumerable: false })
+          }
+          blocks.push(block)
           continue
         }
         const item = LIST_ITEM.exec(line)
         if (item !== null) {
-          const ordered = /^\d/u.test(item[1])
+          const ordered = /^\d/u.test(item[2])
           /** @type {string[]} */
           const items = []
-          while (index < lines.length) {
-            const next = LIST_ITEM.exec(lines[index])
-            if (next === null || /^\d/u.test(next[1]) !== ordered) break
-            items.push(next[2])
-            index += 1
+          /** @type {{ text: string, checked?: boolean, sub?: string[] }[]} */
+          const details = []
+          const nextItemIndex = from => {
+            let cursor = from
+            while (cursor < lines.length && /^\s*$/u.test(lines[cursor])) cursor += 1
+            return cursor
           }
-          blocks.push({ type: 'list', ordered, items })
+          while (index < lines.length) {
+            index = nextItemIndex(index)
+            const next = index < lines.length ? LIST_ITEM.exec(lines[index]) : null
+            if (next === null || /^\d/u.test(next[2]) !== ordered || next[1].length >= 2) break
+            let bodyText = next[3]
+            let checked
+            const task = /^\[([ xX])\]\s+(.*)$/u.exec(bodyText)
+            if (task !== null) { checked = task[1].toLowerCase() === 'x'; bodyText = task[2] }
+            items.push(bodyText)
+            details.push(checked === undefined ? { text: bodyText } : { text: bodyText, checked })
+            index += 1
+            // Indented continuation lines and nested bullets stay on this item.
+            while (index < lines.length) {
+              const raw = lines[index]
+              if (/^\s*$/u.test(raw)) {
+                const ahead = nextItemIndex(index)
+                const after = ahead < lines.length ? LIST_ITEM.exec(lines[ahead]) : null
+                if (after !== null && after[1].length >= 2 && /^\d/u.test(after[2]) === ordered) {
+                  index = ahead
+                  continue
+                }
+                break
+              }
+              const indent = /^( *)/u.exec(raw)[1].length
+              const sub = LIST_ITEM.exec(raw)
+              if (indent >= 2 && sub !== null) {
+                details[details.length - 1].sub = details[details.length - 1].sub ?? []
+                details[details.length - 1].sub.push(sub[3])
+                index += 1
+              } else if (indent >= 2) {
+                details[details.length - 1].text = joinSoftLines([details[details.length - 1].text, raw])
+                index += 1
+              } else {
+                break
+              }
+            }
+            // Stop at blank lines unless another same-kind item follows.
+            const ahead = nextItemIndex(index)
+            const after = ahead < lines.length ? LIST_ITEM.exec(lines[ahead]) : null
+            if (after !== null && after[1].length === 0 && /^\d/u.test(after[2]) === ordered) {
+              index = ahead
+              continue
+            }
+            break
+          }
+          const block = { type: 'list', ordered, items }
+          if (details.some((entry, i) => entry.checked !== undefined || entry.text !== items[i] || (entry.sub && entry.sub.length))) {
+            Object.defineProperty(block, 'details', { value: details, enumerable: false })
+          }
+          blocks.push(block)
           continue
         }
         /** @type {string[]} */
@@ -3682,7 +3842,7 @@ window.__ModuleLoader__.load({
           paragraph.push(lines[index])
           index += 1
         }
-        blocks.push({ type: 'paragraph', text: paragraph.join('\n') })
+        blocks.push({ type: 'paragraph', text: joinSoftLines(paragraph) })
       }
       return blocks
     }
@@ -3692,12 +3852,14 @@ window.__ModuleLoader__.load({
      * @param {{ type: string, text: string, href?: string }[]} tokens - from parseInline.
      * @returns {any[]} children in order.
      */
-    function renderInline(tokens) {
+    function renderInline(tokens, depth = 0) {
+      const nested = text => depth >= 4 ? [text] : renderInline(parseInline(text), depth + 1)
       return tokens.map((token, index) => {
         const key = 'i' + index
         if (token.type === 'code') return h('code', { key, className: 'dsh-comfyui-md-inline-code' }, token.text)
-        if (token.type === 'strong') return h('strong', { key }, token.text)
-        if (token.type === 'em') return h('em', { key }, token.text)
+        if (token.type === 'strong') return h('strong', { key }, ...nested(token.text))
+        if (token.type === 'strongEm') return h('strong', { key, className: 'dsh-comfyui-md-strongem' }, h('em', null, ...nested(token.text)))
+        if (token.type === 'em') return h('em', { key }, ...nested(token.text))
         if (token.type === 'strike') return h('del', { key }, token.text)
         if (token.type === 'image') {
           const href = typeof token.href === 'string' ? token.href : ''
@@ -3711,7 +3873,8 @@ window.__ModuleLoader__.load({
           // A non-http scheme stays text: a reply must not be able to ship a
           // javascript: link onto the DSH page.
           if (typeof token.href !== 'string' || !SAFE_LINK.test(token.href)) return h('span', { key }, token.text)
-          return h('a', { key, href: token.href, target: '_blank', rel: 'noreferrer noopener' }, token.text)
+          const label = token.text === token.href ? [token.text] : nested(token.text)
+          return h('a', { key, href: token.href, target: '_blank', rel: 'noreferrer noopener' }, ...label)
         }
         return token.text
       })
@@ -3764,29 +3927,60 @@ window.__ModuleLoader__.load({
      * Render a message as markdown.
      * @param {string} text - the message body.
      * @param {(key: string) => string} t - the locale bound in apply.
+     * @param {boolean} [preserveLines] - keep literal line breaks (user messages).
      * @returns {any} one element wrapping the blocks.
      */
-    function renderMarkdown(text, t) {
+    function renderMarkdown(text, t, preserveLines = false) {
+      if (preserveLines) {
+        const lines = String(text ?? '').replace(/\r\n?/gu, '\n').split('\n')
+        return h('div', { className: 'dsh-comfyui-md dsh-comfyui-md-plain' }, ...lines.map((line, index) =>
+          h('div', { key: 'l' + index, className: 'dsh-comfyui-md-line' },
+            line.length > 0 ? renderInline(parseInline(line)) : ' ')))
+      }
       return h('div', { className: 'dsh-comfyui-md' }, ...parseMarkdown(text).map((block, index) => {
         const key = 'b' + index
         if (block.type === 'code') return h(CodeBlock, { key, lang: block.lang, text: block.text, t })
         // A reply's own headings are never document headings: keep them one
         // step down so a single "#" cannot out-size the column's title.
-        if (block.type === 'heading') return h('h' + Math.min(4, block.level + 1), { key, className: 'dsh-comfyui-md-heading' }, renderInline(parseInline(block.text)))
+        if (block.type === 'heading') return h('h' + Math.min(4, block.level + 1), { key, className: 'dsh-comfyui-md-heading', 'data-level': Math.min(4, block.level + 1) }, ...renderInline(parseInline(block.text)))
         if (block.type === 'hr') return h('hr', { key, className: 'dsh-comfyui-md-rule' })
-        if (block.type === 'quote') return h('blockquote', { key, className: 'dsh-comfyui-md-quote' }, renderInline(parseInline(block.text)))
+        if (block.type === 'quote') {
+          return h('blockquote', { key, className: 'dsh-comfyui-md-quote' },
+            ...parseMarkdown(block.text).map((inner, innerIndex) => h('p', { key: 'q' + innerIndex, className: 'dsh-comfyui-md-quote-p' },
+              ...renderInline(parseInline(inner.text ?? '')))))
+        }
         if (block.type === 'list') {
-          return h(block.ordered ? 'ol' : 'ul', { key, className: 'dsh-comfyui-md-list' },
-            block.items.map((item, itemIndex) => h('li', { key: itemIndex }, renderInline(parseInline(item)))))
+          const items = block.details ?? block.items.map(item => ({ text: item }))
+          const children = items.map((entry, itemIndex) => {
+            const isTask = entry.checked !== undefined
+            const bodyChildren = renderInline(parseInline(entry.text))
+            if (Array.isArray(entry.sub) && entry.sub.length > 0) {
+              bodyChildren.push(h('ul', { key: 'sub', className: 'dsh-comfyui-md-list dsh-comfyui-md-sublist' },
+                ...entry.sub.map((subItem, subIndex) => h('li', { key: subIndex }, ...renderInline(parseInline(subItem))))))
+            }
+            const kids = []
+            if (isTask) kids.push(h('span', { key: 'check', className: 'dsh-comfyui-md-check', 'aria-hidden': true }, entry.checked ? '✓' : ''))
+            kids.push(h('span', { key: 'body', className: isTask ? 'dsh-comfyui-md-task-body' : undefined }, ...bodyChildren))
+            return h('li', {
+              key: itemIndex,
+              className: isTask ? 'dsh-comfyui-md-task' : undefined,
+              'data-checked': isTask ? String(entry.checked) : undefined,
+            }, ...kids)
+          })
+          return h(block.ordered ? 'ol' : 'ul', { key, className: 'dsh-comfyui-md-list' }, ...children)
         }
         if (block.type === 'table') {
+          const align = block.align ?? []
+          const alignStyle = colIndex => align[colIndex] ? { textAlign: align[colIndex] } : undefined
+          const headRow = h('tr', null, ...block.header.map((cell, cellIndex) =>
+            h('th', { key: cellIndex, style: alignStyle(cellIndex) }, ...renderInline(parseInline(cell)))))
+          const bodyRows = block.rows.map((row, rowIndex) =>
+            h('tr', { key: rowIndex }, ...block.header.map((_, cellIndex) =>
+              h('td', { key: cellIndex, style: alignStyle(cellIndex) }, ...renderInline(parseInline(row[cellIndex] ?? ''))))))
           return h('div', { key, className: 'dsh-comfyui-md-table-wrap' },
-            h('table', { className: 'dsh-comfyui-md-table' },
-              h('thead', null, h('tr', null, block.header.map((cell, cellIndex) => h('th', { key: cellIndex }, renderInline(parseInline(cell)))))),
-              h('tbody', null, block.rows.map((row, rowIndex) => h('tr', { key: rowIndex },
-                row.map((cell, cellIndex) => h('td', { key: cellIndex }, renderInline(parseInline(cell)))))))))
+            h('table', { className: 'dsh-comfyui-md-table' }, h('thead', null, headRow), h('tbody', null, ...bodyRows)))
         }
-        return h('p', { key, className: 'dsh-comfyui-md-p' }, renderInline(parseInline(block.text)))
+        return h('p', { key, className: 'dsh-comfyui-md-p' }, ...renderInline(parseInline(block.text)))
       }))
     }
 
@@ -5075,7 +5269,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-comfyui-dock-msg', onClick: event => {
           const image = event.target
           if (image.matches?.('img.dsh-comfyui-md-image')) setPreview({ src: image.src, name: image.alt })
-        } }, row.text ? renderMarkdown(row.text, t) : null, images),
+        } }, row.text ? renderMarkdown(row.text, t, row.role === 'user') : null, images),
         preview ? h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }) : null,
         h("div", { className: "dsh-comfyui-dock-meta" },
           stamp.length > 0 ? h("span", null, stamp) : null,
@@ -5414,13 +5608,15 @@ window.__ModuleLoader__.load({
         const values = projected?.ok === true && projected.value?.kind === 'sequenced'
           ? projected.value.values
           : null
-        const projectedModel = values?.modelSelection
-        let model = projectedModel !== null && typeof projectedModel === 'object' && typeof projectedModel.provider === 'string'
+        const projectedModel = resolveProjectedModel(values?.modelSelection)
+        let model = projectedModel !== null
           ? projectedModel
           : (catalog?.ok === true ? catalog.value?.default ?? null : null)
         const heldModel = held.current.model
         if (heldModel !== null) {
-          if (model?.provider === heldModel.provider && model?.model === heldModel.model) held.current.model = null
+          const same = model?.provider === heldModel.provider && model?.model === heldModel.model
+            && (model?.reasoningEffort ?? undefined) === (heldModel.reasoningEffort ?? undefined)
+          if (same) held.current.model = null
           else model = heldModel
         }
         let preset = typeof values?.permissions?.currentValue === 'string' ? values.permissions.currentValue : null
@@ -5471,7 +5667,7 @@ window.__ModuleLoader__.load({
       /**
        * Render one choice's result.
        * @param {any} result - the remote's `{ ok, value }`.
-       * @param {'menu' | 'note'} where - a picker keeps its list open and reports
+       * @param {'menu' | 'note' | 'stay'} where - a picker keeps its list open and reports
        *   inside it; a command that ran has closed its menu, so its answer and
        *   its refusal belong on the column's own line.
        * @returns {void}
@@ -5488,10 +5684,10 @@ window.__ModuleLoader__.load({
         // outside it or the reader sees a menu vanish and nothing else.
         const outcome = commandOutcome(result)
         if (outcome !== null) setNote(outcome)
-        setMenu(null)
+        if (where !== 'stay') setMenu(null)
         void loadOptions()
       }
-      const chooseModel = (provider, model) => {
+      const chooseModel = (provider, model, reasoningEffort = undefined, keepMenuOpen = false) => {
         setMenuBusy(true)
         setMenuError("")
         const session = deskRemote('session')
@@ -5500,16 +5696,40 @@ window.__ModuleLoader__.load({
           finishOption(null)
           return
         }
-        void remoteCall(() => session.selectModel({ sessionId, provider, model }))
+        void remoteCall(() => session.selectModel({
+          sessionId, provider, model,
+          ...(typeof reasoningEffort === 'string' && reasoningEffort !== '' ? { reasoningEffort } : {}),
+        }))
           .then(result => {
             const selected = result?.ok === true ? (result.value?.selected ?? { provider, model }) : null
             if (selected !== null && typeof selected.provider === 'string') {
               held.current.model = selected
               setOptions(current => current === null ? current : { ...current, model: selected, modelFailed: false })
             }
-            finishOption(result)
+            finishOption(result, keepMenuOpen ? 'stay' : 'menu')
           })
           .finally(() => setMenuBusy(false))
+      }
+      const selectedModelEntry = () => {
+        if (options?.model == null) return null
+        for (const group of options.models) {
+          if (group?.id !== options.model.provider || !Array.isArray(group.models)) continue
+          const entry = group.models.find(item => item?.id === options.model.model)
+          if (entry) return entry
+        }
+        return null
+      }
+      const effortChoices = () => {
+        if (options?.model == null) return []
+        return modelEffortChoices(selectedModelEntry(), String(options.model.provider), t)
+      }
+      const currentEffortId = () => {
+        const entry = selectedModelEntry()
+        return options?.model?.reasoningEffort ?? entry?.reasoning?.defaultEffort
+      }
+      const chooseEffort = effortId => {
+        if (options?.model == null) return
+        chooseModel(options.model.provider, options.model.model, effortId, true)
       }
       const choosePreset = value => {
         setMenuBusy(true)
@@ -5615,6 +5835,31 @@ window.__ModuleLoader__.load({
           if (options === null) return [h("p", { key: "load", className: "dsh-comfyui-dock-menu-empty" }, t("loading"))]
           if (options.modelFailed) return [h("p", { key: "fail", className: "dsh-comfyui-dock-menu-empty" }, t("optionsFailed"))]
           const rows = []
+          const efforts = effortChoices()
+          if (efforts.length > 0) {
+            const activeEffort = currentEffortId()
+            rows.push(h('div', { key: 'effort-box', className: 'dsh-comfyui-effort-section' },
+              h('div', { className: 'dsh-comfyui-effort-head' },
+                h('span', { className: 'dsh-comfyui-dock-menu-head' }, t('effort')),
+                h('span', { className: 'dsh-comfyui-effort-current' },
+                  effortLabel(activeEffort ?? '', efforts.find(item => item.id === activeEffort)?.label, t)),
+              ),
+              h('div', { className: 'dsh-comfyui-effort-segments', role: 'radiogroup', 'aria-label': t('effort') },
+                efforts.map(item => h('button', {
+                  key: item.id ?? 'default',
+                  type: 'button',
+                  role: 'radio',
+                  className: 'dsh-comfyui-effort-option',
+                  'aria-checked': activeEffort === item.id ? 'true' : 'false',
+                  'data-active': activeEffort === item.id,
+                  title: item.id === undefined ? t('effortDefault') : item.label,
+                  disabled: menuBusy,
+                  onClick: () => chooseEffort(item.id),
+                }, item.label)),
+              ),
+            ))
+          }
+          rows.push(h('p', { key: 'models-head', className: 'dsh-comfyui-dock-menu-head' }, t('model')))
           for (const group of options.models) {
             const name = typeof group?.name === 'string' ? group.name : String(group?.id ?? '')
             rows.push(h('p', { key: 'g-' + String(group?.id), className: 'dsh-comfyui-dock-menu-head' }, name))
@@ -5919,8 +6164,13 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'dsh-comfyui-dock-chip',
             'data-kind': 'model',
+            title: effortChoices().length > 0 ? `${options.model.model} · ${effortLabel(currentEffortId(), undefined, t)}` : undefined,
             onClick: () => { setOptions(null); void loadOptions(); setMenu('model') },
-          }, typeof options?.model?.model === 'string' ? options.model.model : t('model')),
+          }, typeof options?.model?.model === 'string'
+            ? (effortChoices().length > 0
+              ? `${options.model.model} · ${effortLabel(currentEffortId(), undefined, t)}`
+              : options.model.model)
+            : t('model')),
         ) : null,
         open && attachment ? h('div', { className: 'dsh-comfyui-dock-file' }, h('span', null, attachment.name),
           h('button', { type: 'button', 'aria-label': t('dockRemove'), className: 'dsh-comfyui-dock-action', onClick: () => setAttachment(null) }, icon('clear', 14))) : null,
@@ -6203,7 +6453,7 @@ window.__ModuleLoader__.load({
       },
       // Editor operations, dictionaries, and the bar/stage rules, exposed for
       // test/client-ops.mjs. The Host loader reads only `inject` and `apply`.
-      __ops: { confirmedInterrupt, createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, commandOutcome, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction, approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank },
+      __ops: { confirmedInterrupt, createEditorAdapter, getCapabilities, unacceptedReceipts, flushCommandReceipts, dependencyDraft, openLibraryCopy, openCheckedWorkflow, applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp, assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab, closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel, mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay, projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync, parseMarkdown, parseInline, renderInline, renderMarkdown, modelEffortChoices, resolveProjectedModel, commandOutcome, AssistantDock, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, hasUnsavedWorkflow, isComposingKey, blankWorkflowGraph, openBlankTab, adoptSessionCanvas, sessionCanvasAction, liveNodeCount, QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction, approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         // A cordis context throws on an uninjected service property, and that
