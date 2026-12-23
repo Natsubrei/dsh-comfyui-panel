@@ -2366,7 +2366,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-library-item a { display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); text-decoration: none; font-size: 12px; }
 .dsh-comfyui-library-item a:hover { text-decoration: underline; }
 .dsh-comfyui-library-list[data-kind="models"] { gap: 0; }
-.dsh-comfyui-library-list[data-kind="models"] article { border-width: 0 0 1px; border-radius: 0; padding: 14px 0; flex-wrap: wrap; }
+.dsh-comfyui-library-list[data-kind="models"] article { border-width: 0 0 1px; border-radius: 0; }
 .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: min(150px, 100%); }
 .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) article { flex-direction: column; align-items: stretch; padding: 12px; }
 .dsh-comfyui-library-list[data-kind="inputs"] img { width: 100%; height: 182px; object-fit: contain; border-radius: var(--radius); background: var(--hover); }
@@ -3240,18 +3240,31 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-media-stage[data-actual="true"] > img { width: auto; height: auto; }
 .dsh-comfyui-media-dialog > p { place-self: center; color: var(--error); }
 .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
-  padding: 8px; border-bottom: 1px solid var(--line); color: var(--ink2); font-size: var(--small);
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 9px 10px; border-bottom: 1px solid var(--line); color: var(--ink2); font-size: var(--small);
 }
 .dsh-comfyui-models .dsh-comfyui-model-row:is(:hover, :focus-within) { background: var(--hover); }
 .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row > div { display: grid; min-width: 0; gap: 2px; user-select: text; }
-.dsh-comfyui-model-row strong { font-size: var(--body); color: var(--ink); }
+.dsh-comfyui-model-row strong { font-size: var(--body); color: var(--ink); font-weight: 500; }
 .dsh-comfyui-model-row span { color: var(--ink2); }
+.dsh-comfyui-model-count { margin: 12px 0 4px; }
+.dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button {
+  --btn-bg: transparent; --btn-bd: transparent; --btn-fg: var(--ink2);
+  --btn-bg-hover: var(--active); --btn-bg-active: var(--active); --btn-bd-hover: transparent;
+  width: 28px; min-height: 28px; height: 28px; padding: 0; color: var(--ink2);
+}
+.dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button:hover:not(:disabled) { color: var(--ink); }
+.dsh-comfyui-models .dsh-comfyui-model-copy { opacity: 0; transition: opacity var(--ease); }
+.dsh-comfyui-model-row:is(:hover, :focus-within) .dsh-comfyui-model-copy,
+.dsh-comfyui-model-copy:focus-visible { opacity: 1; }
+@media (hover: none) {
+  .dsh-comfyui-models .dsh-comfyui-model-copy { opacity: 1; }
+}
 @container (max-width: 450px) {
   .dsh-comfyui-library-list.dsh-comfyui-gallery[data-kind="inputs"], .dsh-comfyui-run-images.dsh-comfyui-gallery {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 142px), 1fr)); gap: 6px;
   }
-  .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; padding-inline: 2px; }
+  .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding-inline: 2px; }
   .dsh-comfyui-model-row > svg { display: none; }
 }
 `;
@@ -3615,10 +3628,11 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         copiedInput: "Available in Inputs",
         addImage: "Add to canvas",
         copyName: "Copy name",
+        copiedName: "Copied",
+        modelRefresh: "Refresh models",
         pickFolder: "Model category",
         inputHint: "Add a LoadImage node to the canvas with the selected image.",
         modelHint: "Installed on the connected ComfyUI server.",
-        modelAskHint: "Ask Assistant adds the name to your draft.",
         copyFailed: "Could not copy. Select the filename to copy it manually.",
         editorNeeded: "Wait for the ComfyUI editor to connect.",
         tabFailed: "Could not verify the new tab. Check the canvas before retrying.",
@@ -4032,10 +4046,11 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         copiedInput: "\u5DF2\u52A0\u5165\u8F93\u5165",
         addImage: "\u6DFB\u52A0\u5230\u753B\u5E03",
         copyName: "\u590D\u5236\u540D\u79F0",
+        copiedName: "\u5DF2\u590D\u5236",
+        modelRefresh: "\u5237\u65B0\u6A21\u578B",
         pickFolder: "\u6A21\u578B\u5206\u7C7B",
         inputHint: "\u9009\u62E9\u56FE\u7247\uFF0C\u4E3A\u5F53\u524D\u753B\u5E03\u6DFB\u52A0\u4E00\u4E2A LoadImage \u8282\u70B9\u3002",
         modelHint: "\u8FD9\u91CC\u663E\u793A\u5DF2\u8FDE\u63A5\u7684 ComfyUI \u4E0A\u5B89\u88C5\u7684\u6A21\u578B\u3002",
-        modelAskHint: "\u70B9\u300C\u8BE2\u95EE\u52A9\u624B\u300D\u53EF\u5C06\u540D\u79F0\u586B\u5165\u8349\u7A3F\u3002",
         copyFailed: "\u672A\u80FD\u590D\u5236\uFF0C\u8BF7\u9009\u4E2D\u6587\u4EF6\u540D\u624B\u52A8\u590D\u5236\u3002",
         editorNeeded: "\u8BF7\u7B49\u5F85 ComfyUI \u7F16\u8F91\u5668\u8FDE\u63A5\u3002",
         tabFailed: "\u65E0\u6CD5\u786E\u8BA4\u65B0\u6807\u7B7E\u662F\u5426\u6253\u5F00\uFF0C\u8BF7\u68C0\u67E5\u753B\u5E03\u540E\u518D\u8BD5\u3002",
@@ -4567,6 +4582,9 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
         server: "M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
         assistant: "M5 3.5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM15 4v16",
         chat: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h5",
+        copy: "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3",
+        refresh: "M20 11a8 8 0 0 0-14.9-3M4 5v4h4M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4",
+        check: "m5 12 4.5 4.5L19 7",
         external: "M14 4h6v6m0-6-9 9m-1-8H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4",
         back: "M14.5 5 7.5 12l7 7",
         right: "m9 5 7 7-7 7",
@@ -5561,6 +5579,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const [categories, setCategories] = useState(null);
         const [data, setData] = useState(null);
         const [notice, setNotice] = useState("");
+        const [copied, setCopied] = useState("");
         const [uploads, setUploads] = useState([]);
         const [preview, setPreview] = useState(null);
         const [uploading, setUploading] = useState("");
@@ -5589,6 +5608,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           setQuery("");
           void search(folder, false, "", !!uploaded);
         };
+        useEffect(() => {
+          if (!copied) return void 0;
+          const timer = setTimeout(() => setCopied(""), 1600);
+          return () => clearTimeout(timer);
+        }, [copied]);
         const pinned = data ? uploads.filter((name) => name.toLowerCase().includes(data.query.trim().toLowerCase())) : [];
         const rows = pinned.length ? [.../* @__PURE__ */ new Set([...pinned, ...data.items])] : data?.items;
         const initialError = !data && error && !busy ? error : "";
@@ -5634,6 +5658,16 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               if (!value && !uploading && data?.query) clear();
             } }),
             h("button", { className: "dsh-comfyui-button", type: "submit", disabled: busy, "aria-busy": busy ? "true" : void 0, "data-primary": !images ? "true" : void 0 }, icon("search"), t("search")),
+            !images ? h("button", {
+              className: "dsh-comfyui-button dsh-comfyui-icon-button",
+              type: "button",
+              disabled: busy,
+              title: t("modelRefresh"),
+              "aria-label": t("modelRefresh"),
+              onClick: () => {
+                void search(folder);
+              }
+            }, icon("refresh")) : null,
             images ? h(FilePicker, { images, busy, label: t("uploadInput"), onFile: upload }) : null
           ),
           uploading ? h(
@@ -5659,13 +5693,12 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           data && !rows.length && !busy ? h(
             "p",
             { className: "dsh-comfyui-sheet-hint" },
-            data.query.trim() ? t("noMatches") : images ? t("emptyInputs") : [t("emptyModels"), folder ? t("emptyModelsPath").replace("{{folder}}", folder) : null].filter(Boolean).join(" "),
-            !images && !data.query.trim() && h(React.Fragment, null, " ", libraryButton(t("serverRefresh"), () => search(folder)))
+            data.query.trim() ? t("noMatches") : images ? t("emptyInputs") : [t("emptyModels"), folder ? t("emptyModelsPath").replace("{{folder}}", folder) : null].filter(Boolean).join(" ")
           ) : null,
           !images && rows?.length ? h(
             "p",
-            { className: "dsh-comfyui-sheet-hint" },
-            `${t("mediaInstalled")} (${data.total ?? rows.length}) \xB7 ${t("modelAskHint")}`
+            { className: "dsh-comfyui-sheet-hint dsh-comfyui-model-count" },
+            `${t("mediaInstalled")} ${data.total ?? rows.length}`
           ) : null,
           h(
             "div",
@@ -5680,24 +5713,24 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               const parts = name.split(/[\\/]/);
               const filename = parts.pop();
               const path = [data.folder, ...parts].join("/");
+              const isCopied = copied === name;
               return h(
                 "article",
                 { className: "dsh-comfyui-model-row", key: name },
                 icon("models", 17),
                 h("div", { title: `${data.folder}/${name}` }, h("strong", null, filename), h("span", null, path)),
                 h("button", {
-                  className: "dsh-comfyui-button",
+                  className: "dsh-comfyui-button dsh-comfyui-icon-button dsh-comfyui-model-copy",
                   type: "button",
-                  title: t("askLibrary"),
-                  "aria-label": `${t("askLibrary")} \xB7 ${filename}`,
-                  onClick: () => onDraft(`${t("draftModel")} ${JSON.stringify({ folder: data.folder, name })}`)
-                }, icon("assistant")),
-                libraryButton(t("copyName"), async () => {
-                  setNotice("");
-                  setError("");
-                  if (await copyText(name)) setNotice(`${t("copied")} \xB7 ${name}`);
-                  else setError(t("copyFailed"));
-                })
+                  title: isCopied ? t("copiedName") : `${t("copyName")} \xB7 ${name}`,
+                  "aria-label": `${t("copyName")} \xB7 ${filename}`,
+                  onClick: async () => {
+                    setNotice("");
+                    setError("");
+                    if (await copyText(name)) setCopied(name);
+                    else setError(t("copyFailed"));
+                  }
+                }, icon(isCopied ? "check" : "copy"))
               );
             }),
             data?.nextOffset != null ? libraryButton(t("moreResults"), () => search(folder, true), busy) : null

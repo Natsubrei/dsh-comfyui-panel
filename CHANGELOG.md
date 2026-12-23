@@ -11,6 +11,10 @@ the version bump.
 
 ## [Unreleased]
 
+### Changed
+
+- **Installed models** drops the per-row **Ask Assistant** icon and the separate **Copy name** button. Each row shows a compact copy icon on the right (revealed on hover or keyboard focus) with brief copied feedback. The empty-category hint drops its inline **Refresh status** button; refresh now sits beside **Search** as an icon for both empty and non-empty categories.
+
 ## [0.19.0] - 2026-12-22
 
 ### Added

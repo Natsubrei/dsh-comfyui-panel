@@ -85,7 +85,7 @@ Both **Workflows** and **Discover** offer **Import JSON / ZIP**. Choose a ComfyU
 ## Inputs, Outputs, and Models
 
 - **Inputs** lists top-level PNG, JPEG, and WebP files available to `LoadImage`. Uploads can be up to 20 MiB each. If a filter hides a new image, choose **Show upload**. Click a thumbnail to enlarge it, or choose **Add to canvas** to create a `LoadImage` node and return to the canvas.
-- **Models** lets you search installed models by category and filename. **Copy name** copies the relative path. **Ask Assistant** adds the category and filename to your message draft. For an empty category, check `models/<category>` on the server.
+- **Models** lets you search installed models by category and filename. Hover a row and click the copy icon on the right to copy its relative path. For an empty category, check `models/<category>` on the server.
 - **Outputs** shows the ten most recent runs in this session. Select a run by time and short ID, or choose **Follow latest** to see new results automatically. Each page shows up to eight saved images or videos. Download the originals or choose **Copy to inputs** for PNG, JPEG, and WebP images. Failed runs show the node and the reason when available.
 
 ![The processed landscape in Outputs with Download and Copy to inputs controls](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)

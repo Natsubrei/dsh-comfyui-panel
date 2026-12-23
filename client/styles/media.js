@@ -69,18 +69,31 @@ export const mediaStyles = `
 .dsh-comfyui-media-stage[data-actual="true"] > img { width: auto; height: auto; }
 .dsh-comfyui-media-dialog > p { place-self: center; color: var(--error); }
 .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
-  padding: 8px; border-bottom: 1px solid var(--line); color: var(--ink2); font-size: var(--small);
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 9px 10px; border-bottom: 1px solid var(--line); color: var(--ink2); font-size: var(--small);
 }
 .dsh-comfyui-models .dsh-comfyui-model-row:is(:hover, :focus-within) { background: var(--hover); }
 .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row > div { display: grid; min-width: 0; gap: 2px; user-select: text; }
-.dsh-comfyui-model-row strong { font-size: var(--body); color: var(--ink); }
+.dsh-comfyui-model-row strong { font-size: var(--body); color: var(--ink); font-weight: 500; }
 .dsh-comfyui-model-row span { color: var(--ink2); }
+.dsh-comfyui-model-count { margin: 12px 0 4px; }
+.dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button {
+  --btn-bg: transparent; --btn-bd: transparent; --btn-fg: var(--ink2);
+  --btn-bg-hover: var(--active); --btn-bg-active: var(--active); --btn-bd-hover: transparent;
+  width: 28px; min-height: 28px; height: 28px; padding: 0; color: var(--ink2);
+}
+.dsh-comfyui-desk .dsh-comfyui-button.dsh-comfyui-icon-button:hover:not(:disabled) { color: var(--ink); }
+.dsh-comfyui-models .dsh-comfyui-model-copy { opacity: 0; transition: opacity var(--ease); }
+.dsh-comfyui-model-row:is(:hover, :focus-within) .dsh-comfyui-model-copy,
+.dsh-comfyui-model-copy:focus-visible { opacity: 1; }
+@media (hover: none) {
+  .dsh-comfyui-models .dsh-comfyui-model-copy { opacity: 1; }
+}
 @container (max-width: 450px) {
   .dsh-comfyui-library-list.dsh-comfyui-gallery[data-kind="inputs"], .dsh-comfyui-run-images.dsh-comfyui-gallery {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 142px), 1fr)); gap: 6px;
   }
-  .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; padding-inline: 2px; }
+  .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding-inline: 2px; }
   .dsh-comfyui-model-row > svg { display: none; }
 }
 `

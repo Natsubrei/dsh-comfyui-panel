@@ -85,7 +85,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 ## 输入、输出和模型
 
 - **输入** 列出 `LoadImage` 可用的 PNG、JPEG 和 WebP 图片。单张上传上限为 20 MiB。如果新图不符合当前筛选条件，点 **查看新图** 清除筛选。点缩略图可放大，点 **添加到画布** 会新增一个 `LoadImage` 节点并返回画布。
-- **模型** 可以按分类和文件名查找已安装的模型。点 **复制名称** 可复制相对路径，点 **询问助手** 可把分类和名称填入消息草稿。分类为空时，检查服务所在机器的 `models/<分类>` 目录。
+- **模型** 可以按分类和文件名查找已安装的模型。悬停模型行后点右侧的复制图标，即可复制模型相对路径。分类为空时，检查服务所在机器的 `models/<分类>` 目录。
 - **输出** 显示当前会话最近十次运行。按时间和短 ID 切换任务，或点 **跟随最新运行** 自动显示新结果。每页最多八个已保存的图片或视频。可以下载原文件，也可以把 PNG、JPEG 或 WebP 图片 **复制到输入**。运行失败时可查看出错节点和原因。
 
 ![输出页显示处理后的风景图，可下载原图或复制到输入目录](https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/docs/latest-run.png)

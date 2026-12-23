@@ -81,7 +81,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-library-item a { display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); text-decoration: none; font-size: 12px; }
 .dsh-comfyui-library-item a:hover { text-decoration: underline; }
 .dsh-comfyui-library-list[data-kind="models"] { gap: 0; }
-.dsh-comfyui-library-list[data-kind="models"] article { border-width: 0 0 1px; border-radius: 0; padding: 14px 0; flex-wrap: wrap; }
+.dsh-comfyui-library-list[data-kind="models"] article { border-width: 0 0 1px; border-radius: 0; }
 .dsh-comfyui-library-list[data-kind="models"] article > div { min-width: min(150px, 100%); }
 .dsh-comfyui-library-list:is([data-kind="search"], [data-kind="inputs"]) article { flex-direction: column; align-items: stretch; padding: 12px; }
 .dsh-comfyui-library-list[data-kind="inputs"] img { width: 100%; height: 182px; object-fit: contain; border-radius: var(--radius); background: var(--hover); }

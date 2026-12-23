@@ -146,8 +146,8 @@ window.__ModuleLoader__.load({
       duplicateWorkflow: 'A file with that name already exists. Choose a different name.', loginDownload: 'This download needs access. Set CIVITAI_API_KEY in DSH or use Source and import the downloaded file.',
       offlineLibrary: 'Server unavailable. Check the connection and retry.', invalidGraph: 'Select a ComfyUI UI workflow JSON, or a ZIP containing one.',
       localWarning: 'Could not read the workflow directory. Check the ComfyUI connection.',
-      copyInput: 'Copy to inputs', copiedInput: 'Available in Inputs', addImage: 'Add to canvas', copyName: 'Copy name', pickFolder: 'Model category',
-      inputHint: 'Add a LoadImage node to the canvas with the selected image.', modelHint: 'Installed on the connected ComfyUI server.', modelAskHint: 'Ask Assistant adds the name to your draft.',
+      copyInput: 'Copy to inputs', copiedInput: 'Available in Inputs', addImage: 'Add to canvas', copyName: 'Copy name', copiedName: 'Copied', modelRefresh: 'Refresh models', pickFolder: 'Model category',
+      inputHint: 'Add a LoadImage node to the canvas with the selected image.', modelHint: 'Installed on the connected ComfyUI server.',
       copyFailed: 'Could not copy. Select the filename to copy it manually.', editorNeeded: 'Wait for the ComfyUI editor to connect.',
       tabFailed: 'Could not verify the new tab. Check the canvas before retrying.',
       title: 'ComfyUI',
@@ -420,8 +420,8 @@ window.__ModuleLoader__.load({
       duplicateWorkflow: '已有同名文件，未覆盖。请换一个名称。', loginDownload: '下载需要授权。可在 DSH 配置 CIVITAI_API_KEY，或前往原页下载后导入本地文件。',
       offlineLibrary: '服务暂时不可用，请检查连接后重试。', invalidGraph: '请选择 ComfyUI 画布工作流 JSON，或包含它的 ZIP。',
       localWarning: '无法读取工作流目录，请检查 ComfyUI 连接。',
-      copyInput: '复制到输入', copiedInput: '已加入输入', addImage: '添加到画布', copyName: '复制名称', pickFolder: '模型分类',
-      inputHint: '选择图片，为当前画布添加一个 LoadImage 节点。', modelHint: '这里显示已连接的 ComfyUI 上安装的模型。', modelAskHint: '点「询问助手」可将名称填入草稿。',
+      copyInput: '复制到输入', copiedInput: '已加入输入', addImage: '添加到画布', copyName: '复制名称', copiedName: '已复制', modelRefresh: '刷新模型', pickFolder: '模型分类',
+      inputHint: '选择图片，为当前画布添加一个 LoadImage 节点。', modelHint: '这里显示已连接的 ComfyUI 上安装的模型。',
       copyFailed: '未能复制，请选中文件名手动复制。', editorNeeded: '请等待 ComfyUI 编辑器连接。',
       tabFailed: '无法确认新标签是否打开，请检查画布后再试。',
       title: 'ComfyUI',
@@ -974,6 +974,9 @@ window.__ModuleLoader__.load({
       server: 'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
       assistant: 'M5 3.5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM15 4v16',
       chat: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h5',
+      copy: 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3',
+      refresh: 'M20 11a8 8 0 0 0-14.9-3M4 5v4h4M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4',
+      check: 'm5 12 4.5 4.5L19 7',
       external: 'M14 4h6v6m0-6-9 9m-1-8H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4',
       back: 'M14.5 5 7.5 12l7 7', right: 'm9 5 7 7-7 7', down: 'm5 9 7 7 7-7',
       send: 'M21 3 3 10.5l7 3.5 3.5 7L21 3Zm0 0L10 14',
@@ -1697,6 +1700,7 @@ window.__ModuleLoader__.load({
       const [categories, setCategories] = useState(null)
       const [data, setData] = useState(null)
       const [notice, setNotice] = useState('')
+      const [copied, setCopied] = useState('')
       const [uploads, setUploads] = useState([])
       const [preview, setPreview] = useState(null)
       const [uploading, setUploading] = useState('')
@@ -1720,6 +1724,11 @@ window.__ModuleLoader__.load({
       })
       useEffect(() => { void search() }, [])
       const clear = () => { setQuery(''); void search(folder, false, '', !!uploaded) }
+      useEffect(() => {
+        if (!copied) return undefined
+        const timer = setTimeout(() => setCopied(''), 1600)
+        return () => clearTimeout(timer)
+      }, [copied])
       const pinned = data ? uploads.filter(name => name.toLowerCase().includes(data.query.trim().toLowerCase())) : []
       const rows = pinned.length ? [...new Set([...pinned, ...data.items])] : data?.items
       const initialError = !data && error && !busy ? error : ''
@@ -1756,6 +1765,11 @@ window.__ModuleLoader__.load({
             if (!value && !uploading && data?.query) clear()
           } }),
           h('button', { className: 'dsh-comfyui-button', type: 'submit', disabled: busy, 'aria-busy': busy ? 'true' : undefined, 'data-primary': !images ? 'true' : undefined }, icon('search'), t('search')),
+          !images ? h('button', {
+            className: 'dsh-comfyui-button dsh-comfyui-icon-button', type: 'button', disabled: busy,
+            title: t('modelRefresh'), 'aria-label': t('modelRefresh'),
+            onClick: () => { void search(folder) },
+          }, icon('refresh')) : null,
           images ? h(FilePicker, { images, busy, label: t('uploadInput'), onFile: upload }) : null,
         ),
         uploading ? h('div', { className: 'dsh-comfyui-media-upload', role: 'status' },
@@ -1772,10 +1786,9 @@ window.__ModuleLoader__.load({
         data && !rows.length && !busy ? h('p', { className: 'dsh-comfyui-sheet-hint' },
           data.query.trim() ? t('noMatches')
             : images ? t('emptyInputs')
-              : [t('emptyModels'), folder ? t('emptyModelsPath').replace('{{folder}}', folder) : null].filter(Boolean).join(' '),
-          !images && !data.query.trim() && h(React.Fragment, null, ' ', libraryButton(t('serverRefresh'), () => search(folder)))) : null,
-        !images && rows?.length ? h('p', { className: 'dsh-comfyui-sheet-hint' },
-          `${t('mediaInstalled')} (${data.total ?? rows.length}) · ${t('modelAskHint')}`) : null,
+              : [t('emptyModels'), folder ? t('emptyModelsPath').replace('{{folder}}', folder) : null].filter(Boolean).join(' ')) : null,
+        !images && rows?.length ? h('p', { className: 'dsh-comfyui-sheet-hint dsh-comfyui-model-count' },
+          `${t('mediaInstalled')} ${data.total ?? rows.length}`) : null,
         h('div', { ref: results, className: `dsh-comfyui-library-list ${images ? 'dsh-comfyui-gallery' : 'dsh-comfyui-models'}`, 'data-kind': images ? 'inputs' : 'models' },
           rows?.map(name => {
             if (images) return h('article', { className: 'dsh-comfyui-media-card', key: name, 'data-recent': notice && name === uploaded ? '' : undefined },
@@ -1784,17 +1797,21 @@ window.__ModuleLoader__.load({
             const parts = name.split(/[\\/]/)
             const filename = parts.pop()
             const path = [data.folder, ...parts].join('/')
+            const isCopied = copied === name
             return h('article', { className: 'dsh-comfyui-model-row', key: name },
               icon('models', 17),
               h('div', { title: `${data.folder}/${name}` }, h('strong', null, filename), h('span', null, path)),
-              h('button', { className: 'dsh-comfyui-button', type: 'button', title: t('askLibrary'), 'aria-label': `${t('askLibrary')} · ${filename}`,
-                onClick: () => onDraft(`${t('draftModel')} ${JSON.stringify({ folder: data.folder, name })}`) }, icon('assistant')),
-              libraryButton(t('copyName'), async () => {
-                setNotice('')
-                setError('')
-                if (await copyText(name)) setNotice(`${t('copied')} · ${name}`)
-                else setError(t('copyFailed'))
-              }))
+              h('button', {
+                className: 'dsh-comfyui-button dsh-comfyui-icon-button dsh-comfyui-model-copy', type: 'button',
+                title: isCopied ? t('copiedName') : `${t('copyName')} · ${name}`,
+                'aria-label': `${t('copyName')} · ${filename}`,
+                onClick: async () => {
+                  setNotice('')
+                  setError('')
+                  if (await copyText(name)) setCopied(name)
+                  else setError(t('copyFailed'))
+                },
+              }, icon(isCopied ? 'check' : 'copy')))
           }),
           data?.nextOffset != null ? libraryButton(t('moreResults'), () => search(folder, true), busy) : null,
         ),
