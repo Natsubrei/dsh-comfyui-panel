@@ -114,7 +114,7 @@ window.__ModuleLoader__.load({
       serverConfirmRestart: 'Restart ComfyUI with the saved settings? This interrupts active jobs and reloads the canvas. Save your work first.',
       serverReading: 'Checking the connection…', serverReadError: 'Could not read server status. Retrying…',
       serverRefreshed: 'Status refreshed', serverCheckFailed: 'Could not verify the startup settings',
-      exploreCivitai: 'Explore Civitai', canvasHint: 'Checks nodes, supported model loaders and input images. Other requirements can still affect a run.',
+      canvasHint: 'Checks nodes, supported model loaders and input images. Other requirements can still affect a run.',
       local: 'Workflows', discover: 'Civitai', inputs: 'Inputs', outputs: 'Outputs', models: 'Models',
       discoverIntro: 'Explore public workflows from Civitai. Read the author’s notes and check dependencies before opening a workflow.',
       authorNotes: 'Author’s description',
@@ -388,7 +388,7 @@ window.__ModuleLoader__.load({
       serverConfirmRestart: '按已保存的配置重启 ComfyUI 会中断所有用户正在运行的任务并重新加载画布。请先保存工作。确定重启吗？',
       serverReading: '正在检查连接…', serverReadError: '暂时无法读取服务状态，正在重试…',
       serverRefreshed: '状态已刷新', serverCheckFailed: '无法验证启动配置',
-      exploreCivitai: '浏览 Civitai', canvasHint: '检查节点、支持的模型加载器和输入图片。实际运行仍可能受其他依赖、显存等因素影响。',
+      canvasHint: '检查节点、支持的模型加载器和输入图片。实际运行仍可能受其他依赖、显存等因素影响。',
       local: '工作流', discover: 'Civitai', inputs: '输入', outputs: '输出', models: '模型',
       discoverIntro: '浏览 Civitai 上的公开工作流。先看作者介绍，再预检所需的节点和模型。',
       authorNotes: '作者介绍',
@@ -1838,14 +1838,12 @@ window.__ModuleLoader__.load({
         h('div', null, h('h2', null, title), subtitle ? h('p', null, subtitle) : null), actions)
     }
 
-    function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
+    function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery, previewRef }) {
       const [title, hint] = {
         inputs: ['inputTitle', 'inputHint'], models: ['modelTitle', 'modelHint'],
         civitai: ['findFlows', 'discoverIntro'], library: ['myFlows', 'localFolder'],
       }[page]
-      const heading = pageHeading(t(title), hint && t(hint), page === 'library' ? h('button', {
-        className: 'dsh-comfyui-button', type: 'button', onClick: onDiscover,
-      }, icon('civitai'), t('exploreCivitai')) : null)
+      const heading = pageHeading(t(title), hint && t(hint))
       return h('section', { className: 'dsh-comfyui-page dsh-comfyui-library', 'aria-label': t(title) },
         ['inputs', 'models'].includes(page)
           ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === 'inputs', start, serverReady, addImage, onDraft }))
@@ -3385,7 +3383,6 @@ window.__ModuleLoader__.load({
           page === 'latest-run' ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate('canvas') }) : null,
           ['library', 'civitai', 'inputs', 'models'].includes(page) ? h(LibraryPage, {
             key: `${sessionId}:${frameKey}:${page}`, page, sessionId, t, start: libraryStart, serverReady, canvasName: stats.name, discovery, onDraft, previewRef,
-            onDiscover: () => navigate('civitai'),
             readCanvas: () => {
               const app = readApp()
               const graph = app?.rootGraph ?? app?.graph

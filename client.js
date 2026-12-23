@@ -3624,7 +3624,6 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         serverReadError: "Could not read server status. Retrying\u2026",
         serverRefreshed: "Status refreshed",
         serverCheckFailed: "Could not verify the startup settings",
-        exploreCivitai: "Explore Civitai",
         canvasHint: "Checks nodes, supported model loaders and input images. Other requirements can still affect a run.",
         local: "Workflows",
         discover: "Civitai",
@@ -4042,7 +4041,6 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         serverReadError: "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u670D\u52A1\u72B6\u6001\uFF0C\u6B63\u5728\u91CD\u8BD5\u2026",
         serverRefreshed: "\u72B6\u6001\u5DF2\u5237\u65B0",
         serverCheckFailed: "\u65E0\u6CD5\u9A8C\u8BC1\u542F\u52A8\u914D\u7F6E",
-        exploreCivitai: "\u6D4F\u89C8 Civitai",
         canvasHint: "\u68C0\u67E5\u8282\u70B9\u3001\u652F\u6301\u7684\u6A21\u578B\u52A0\u8F7D\u5668\u548C\u8F93\u5165\u56FE\u7247\u3002\u5B9E\u9645\u8FD0\u884C\u4ECD\u53EF\u80FD\u53D7\u5176\u4ED6\u4F9D\u8D56\u3001\u663E\u5B58\u7B49\u56E0\u7D20\u5F71\u54CD\u3002",
         local: "\u5DE5\u4F5C\u6D41",
         discover: "Civitai",
@@ -5850,18 +5848,14 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           actions2
         );
       }
-      function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, onDiscover, discovery, previewRef }) {
+      function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery, previewRef }) {
         const [title, hint] = {
           inputs: ["inputTitle", "inputHint"],
           models: ["modelTitle", "modelHint"],
           civitai: ["findFlows", "discoverIntro"],
           library: ["myFlows", "localFolder"]
         }[page];
-        const heading = pageHeading(t(title), hint && t(hint), page === "library" ? h("button", {
-          className: "dsh-comfyui-button",
-          type: "button",
-          onClick: onDiscover
-        }, icon("civitai"), t("exploreCivitai")) : null);
+        const heading = pageHeading(t(title), hint && t(hint));
         return h(
           "section",
           { className: "dsh-comfyui-page dsh-comfyui-library", "aria-label": t(title) },
@@ -7232,7 +7226,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               discovery,
               onDraft,
               previewRef,
-              onDiscover: () => navigate("civitai"),
               readCanvas: () => {
                 const app = readApp();
                 const graph = app?.rootGraph ?? app?.graph;
