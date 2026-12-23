@@ -322,10 +322,10 @@ export class Browser {
    * Evaluate an expression in the page and return its value.
    * @param {string} expression - JavaScript source.
    * @param {object} [options] - evaluation options.
-   * @param {boolean} [options.awaitPromise] - wait for a returned promise.
+   * @param {boolean} [options.awaitPromise] - whether to wait for a returned promise (default true; pass false to read a promise object).
    * @returns {Promise<any>} the JSON-serializable result.
    */
-  async evaluate(expression, { awaitPromise = false } = {}) {
+  async evaluate(expression, { awaitPromise = true } = {}) {
     const result = await this.send('Runtime.evaluate', {
       expression,
       returnByValue: true,

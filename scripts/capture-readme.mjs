@@ -17,19 +17,24 @@
  *   panel.png      the whole page at the native viewport (1440x900 by default)
  *   commands.png   the Assistant's slash menu when the sidebar is open
  *   library.png    the current canvas dependency preview
- *   settings.png   the server settings page
+ *   settings.png   the server settings page (skipped with --upstream unless --settings)
  *   latest-run.png the outputs page
+ *   social-preview.png the 1280x640 share card built from panel.png
  *
  * Usage:
  *   node scripts/capture-readme.mjs --workflow path/to/workflow.json \
  *     [--comfyui DIR] [--out docs] [--size 1440x900] [--upstream URL]
- *     [--workspace DIR] [--dsh PATH] [--chrome PATH] [--keep] [--log FILE]
+ *     [--workspace DIR] [--dsh PATH] [--chrome PATH] [--keep] [--log FILE] [--settings]
  *
  * `--comfyui` defaults to a sibling `../ComfyUI` checkout when one exists. The
  * workflow is a ComfyUI *UI* workflow (not the API prompt) and is loaded into
  * the editor. With `--comfyui`, its outputs page is filled by running that
  * workflow once; its saved files go to the throwaway home and disappear with
- * it. With `--upstream`, the script skips the run and the outputs picture.
+ * it. With `--upstream`, the script skips the run and the outputs picture, and
+ * leaves settings.png alone unless `--settings` is also passed.
+ * Node labels on the canvas look simplified at low zoom because ComfyUI's
+ * level-of-detail rendering drops node text below its zoom threshold; fit
+ * the view (or pass a compact workflow) before expecting readable labels.
  * `--keep` keeps the throwaway home for debugging.
  */
 import assert from 'node:assert/strict'
@@ -49,7 +54,7 @@ import {
 const ROOT = resolve(import.meta.dirname, '..')
 const USAGE = `usage: node scripts/capture-readme.mjs [--workflow workflow.json] [--comfyui DIR]
   [--out docs] [--size 1440x900] [--upstream http://127.0.0.1:8188/]
-  [--workspace DIR] [--dsh PATH] [--chrome PATH] [--keep] [--log FILE]`
+  [--workspace DIR] [--dsh PATH] [--chrome PATH] [--keep] [--log FILE] [--settings]`
 
 /** Where the settings page's example directory points; never a real path. */
 const EXAMPLE_DIRECTORY = '/opt/ComfyUI'
@@ -69,6 +74,7 @@ const RUN_TIMEOUT_MS = 240_000
  * @property {boolean} keep - keep the throwaway home and its ComfyUI output.
  * @property {string} [log] - file that keeps the throwaway Host's output.
  * @property {boolean} upstreamGiven - `--upstream` was passed, so do not start ComfyUI.
+ * @property {boolean} settings - write settings.png even when `--upstream` was given.
  */
 
 /** @param {string[]} argv - process arguments after the script name. @returns {Options} the options. */
@@ -86,6 +92,7 @@ function parseArgs(argv) {
     keep: false,
     log: undefined,
     upstreamGiven: false,
+    settings: false,
   }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
@@ -107,6 +114,7 @@ function parseArgs(argv) {
     else if (arg === '--chrome') options.chrome = take()
     else if (arg === '--log') options.log = take()
     else if (arg === '--keep') options.keep = true
+    else if (arg === '--settings') options.settings = true
     else if (arg === '--size') {
       const parts = take().split('x').map(Number)
       if (parts.length !== 2 || !parts.every(value => Number.isSafeInteger(value) && value > 0)) {
@@ -119,6 +127,25 @@ function parseArgs(argv) {
     } else throw new Error(`unknown argument ${arg}\n${USAGE}`)
   }
   return options
+}
+
+/**
+ * Render `social-preview.png` from the template in `scripts/` and the
+ * `panel.png` just captured, so the share card never drifts behind the panel.
+ * Runs on a data: URL after all live-panel captures, leaving them untouched.
+ * @param {Browser} browser - the page.
+ * @param {string} outDir - directory holding `panel.png` and receiving `social-preview.png`.
+ */
+export async function captureSocialPreview(browser, outDir) {
+  const template = await readFile(join(ROOT, 'scripts', 'social-preview.html'), 'utf8')
+  const panelPng = await readFile(join(outDir, 'panel.png'))
+  const html = template.replaceAll('__PANEL_IMAGE__', `data:image/png;base64,${panelPng.toString('base64')}`)
+  await browser.viewport(1280, 640)
+  await browser.goto('about:blank')
+  await browser.evaluate(`document.open(), document.write(${JSON.stringify(html)}), document.close()`)
+  await browser.waitFor(`(document.querySelector('.shot img')?.naturalWidth ?? 0) > 0`, { label: 'the social preview screenshot' })
+  await sleep(200)
+  await browser.screenshot(join(outDir, 'social-preview.png'))
 }
 
 /**
@@ -389,16 +416,22 @@ async function main() {
       await clickVisibleButton(browser, 'Assistant')
       await browser.waitFor(`document.querySelector('.dsh-comfyui-dock[hidden]') !== null`, { label: 'the collapsed Assistant' })
     }
-    await clickVisibleButton(browser, 'Settings')
     const settingsSelector = '.dsh-comfyui-settings-sheet'
-    await browser.waitFor(`document.querySelector('${settingsSelector}') !== null`, { label: 'the settings page', timeout: 10_000 })
-    await fillExampleDirectory(browser)
-    await browser.move(200, 700)
-    await sleep(900)
-    await browser.screenshot(join(options.out, 'settings.png'))
-    console.log('settings.png: server settings')
-    await browser.click('[data-tool="canvas"]')
-    await browser.waitFor(`document.querySelector('${settingsSelector}') === null`, { label: 'the settings page to close', timeout: 5000 })
+    let wroteSettings = false
+    if (options.upstreamGiven && !options.settings) {
+      console.log('settings.png was not refreshed with --upstream (pass --settings to overwrite it)')
+    } else {
+      await clickVisibleButton(browser, 'Settings')
+      await browser.waitFor(`document.querySelector('${settingsSelector}') !== null`, { label: 'the settings page', timeout: 10_000 })
+      await fillExampleDirectory(browser)
+      await browser.move(200, 700)
+      await sleep(900)
+      await browser.screenshot(join(options.out, 'settings.png'))
+      wroteSettings = true
+      console.log('settings.png: server settings')
+      await browser.click('[data-tool="canvas"]')
+      await browser.waitFor(`document.querySelector('${settingsSelector}') === null`, { label: 'the settings page to close', timeout: 5000 })
+    }
 
     if (state.workflowLoaded && state.managed) {
       let promptId = ''
@@ -426,7 +459,9 @@ async function main() {
     if (!state.latestRun) {
       console.log('latest-run.png was not refreshed; run again once the workflow completes')
     }
-    console.log(`wrote ${3 + Number(showCommands) + Number(state.latestRun)} picture(s) to ${resolve(options.out)}`)
+    await captureSocialPreview(browser, options.out)
+    console.log('social-preview.png: share card')
+    console.log(`wrote ${2 + Number(showCommands) + Number(wroteSettings) + Number(state.latestRun) + 1} picture(s) to ${resolve(options.out)}`)
     if (options.log !== undefined) await writeFile(resolve(options.log), log)
   } finally {
     await browser?.close().catch(() => {})

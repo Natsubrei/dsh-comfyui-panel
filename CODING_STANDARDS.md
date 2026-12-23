@@ -30,3 +30,11 @@ Standards a reviewer checks on a diff. Mechanical checks belong in `npm test`
   `--dsw-alias-brand-primary` is near-white and `--dsw-alias-bg-layer-1` vs
   `--dsw-alias-bg-layer-2` differ subtly) and that wrapped toolbars and
   navigation grids keep aligned columns and stay inside the viewport.
+
+## Cleanup and exports
+
+- **Delete orphaned exports with the feature path that owned them.** When a
+  feature path or UI action is removed, remove the functions it alone called
+  and drop their `__ops` / module exports in the same change. Do not keep dead
+  exports only so their old tests still compile; rewrite or delete the tests
+  alongside the behaviour they covered.

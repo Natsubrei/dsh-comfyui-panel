@@ -50,16 +50,77 @@ export async function dismissNotices(browser) {
         const style = getComputedStyle(element)
         return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
       }
+      const labelOf = item => (item.getAttribute('aria-label') ?? item.textContent ?? '').trim()
       const button = [...document.querySelectorAll('button')].find(item =>
-        isVisible(item) && /^(continue|got it|继续|开始使用|知道了|我知道了)$/iu
-          .test((item.getAttribute('aria-label') ?? item.textContent ?? '').trim()))
+        isVisible(item) && /^(continue|got it|close|close dialog|继续|开始使用|知道了|我知道了|关闭)$/iu
+          .test(labelOf(item)))
       if (button === undefined) return false
       button.click()
       return true
     })()`)
-    if (clicked !== true) return
+    if (clicked !== true) break
     await sleep(600)
   }
+  // Fresh homes also show a "Get started" sign-in card whose only action is
+  // signing in. Escape first, then hide its mask so the picker behind it is
+  // reachable in this throwaway browser only.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const dismissed = await browser.evaluate(`(() => {
+      const isVisible = element => {
+        const rect = element.getBoundingClientRect()
+        const style = getComputedStyle(element)
+        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
+      }
+      const modalText = element => element.innerText ?? element.textContent ?? ''
+      const masks = [...document.querySelectorAll('div[class*="mask"], [role="dialog"]')].filter(isVisible)
+      const signInMask = masks.find(item => /get started|sign in|log in|登录|开始使用/iu.test(modalText(item)))
+      if (!signInMask) return 'clear'
+      const close = [...signInMask.querySelectorAll('button')].find(item => {
+        if (!isVisible(item)) return false
+        const label = (item.getAttribute('aria-label') ?? '').trim()
+        return /close|关闭|not now|稍后/iu.test(label) || item.className.includes('close')
+      })
+      if (close) { close.click(); return 'clicked' }
+      return 'blocked'
+    })()`)
+    if (dismissed === 'clear') return
+    if (dismissed === 'clicked') {
+      await sleep(500)
+      continue
+    }
+    for (const type of ['rawKeyDown', 'keyUp']) {
+      await browser.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    }
+    await sleep(400)
+    const stillBlocking = await browser.evaluate(`(() => {
+      const mask = [...document.querySelectorAll('div[class*="mask"], [role="dialog"]')].find(item => {
+        const rect = item.getBoundingClientRect()
+        return rect.width > 0 && rect.height > 0 && /get started|sign in|log in|登录|开始使用/iu.test(item.innerText ?? item.textContent ?? '')
+      })
+      if (!mask) return false
+      const fixed = mask.closest('div[class*="mask"]') ?? mask
+      fixed.style.display = 'none'
+      return true
+    })()`)
+    if (!stillBlocking) return
+    await sleep(200)
+  }
+}
+
+/**
+ * Trigger a DOM click on the first element matching `selector`, bypassing
+ * overlapping overlays or off-viewport positions. Throws when nothing matches.
+ * @param {Browser} browser - the page.
+ * @param {string} selector - CSS selector.
+ */
+export async function domClick(browser, selector) {
+  const clicked = await browser.evaluate(`(() => {
+    const element = document.querySelector(${JSON.stringify(selector)})
+    if (!(element instanceof HTMLElement)) return false
+    element.click()
+    return true
+  })()`)
+  if (clicked !== true) throw new Error(`no element matching ${selector} to click`)
 }
 
 /**

@@ -28,6 +28,7 @@ const LAYERS = [
     'test/run-tracker.mjs',
     'test/service-controller.mjs',
     'test/client-ops.mjs',
+    'test/dock-hooks.mjs',
     'test/css.mjs',
     'test/client-bundle.mjs',
     'test/dependencies.mjs',
