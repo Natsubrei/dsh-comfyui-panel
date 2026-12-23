@@ -1333,6 +1333,7 @@ window.__ModuleLoader__.load({
       const { run, busy, feedback, error, errorCode, setError } = useLibraryTask(t)
       const [blockedItem, setBlockedItem] = useState(null)
       const fileInputRef = useRef(null)
+      const [importing, setImporting] = useState(false)
       const invalid = error === t('duplicateWorkflow') || error === t('invalidName')
       // Retain public search results when comparing a workflow with installed models.
       const previous = online ? discovery.current : null
@@ -1412,7 +1413,7 @@ window.__ModuleLoader__.load({
         trigger.current = document.activeElement
         setSavedName('')
         setBlockedItem(null)
-        void run(async signal => {
+        return run(async signal => {
           try {
             const files = await loadFiles(signal)
             signal.throwIfAborted()
@@ -1474,9 +1475,18 @@ window.__ModuleLoader__.load({
       }, [serverReady])
       const pick = file => {
         if (file.size > 12_000_000) return setError(t('fileLimit'))
-        choose(async signal => (await request({ action: 'file' }, signal, file)).files)
+        setImporting(true)
+        void choose(async signal => (await request({ action: 'file' }, signal, file)).files)
+          .then(() => setImporting(false))
       }
       return h(React.Fragment, null,
+        h('input', { type: 'file', hidden: true, ref: fileInputRef, accept: '.json,.zip',
+          onChange: event => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) pick(file)
+          },
+        }),
         h('div', { style: { display: selection ? 'none' : 'contents' } },
           heading,
           saveTarget ? h('form', { key: 'save', className: 'dsh-comfyui-library-row dsh-comfyui-callout', onSubmit: saveFile },
@@ -1495,7 +1505,9 @@ window.__ModuleLoader__.load({
                 : h('button', { className: 'dsh-comfyui-button', type: 'button', 'data-check-canvas': true, disabled: busy, 'aria-busy': busy ? 'true' : undefined,
                   onClick: () => choose(() => [{ name: canvasName || t('title'), workflow: readCanvas() }], true),
                 }, icon('canvas'), t('checkCanvas')),
-              h(FilePicker, { label: t('selectFile'), images: false, onFile: pick, busy, primary: false, inputRef: fileInputRef }),
+              !online && h('button', { type: 'button', className: 'dsh-comfyui-button',
+                disabled: importing, 'aria-busy': importing ? 'true' : undefined,
+                onClick: () => fileInputRef.current?.click() }, icon('upload'), t('selectFile')),
               !online && h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-primary': 'true', 'data-save-canvas': true,
                 ref: saveButton, disabled: busy, 'aria-busy': busy ? 'true' : undefined, onClick: startSave }, icon('save'), t('saveCanvas')),
             ),
@@ -1532,7 +1544,8 @@ window.__ModuleLoader__.load({
               h('p', { className: 'dsh-comfyui-civitai-access-title' }, t('civitaiLoginTitle'), ' · ', h('bdi', null, blockedItem.name)),
               h('div', { className: 'dsh-comfyui-civitai-access-actions' },
                 h('a', { className: 'dsh-comfyui-button', 'data-primary': 'true', href: blockedItem.url, target: '_blank', rel: 'noopener noreferrer' }, t('openSourcePage'), icon('external', 14)),
-                h('button', { type: 'button', className: 'dsh-comfyui-button', onClick: () => fileInputRef.current?.click() }, icon('upload'), t('importLocalFile')),
+                h('button', { type: 'button', className: 'dsh-comfyui-button', disabled: importing, 'aria-busy': importing ? 'true' : undefined,
+                  onClick: () => fileInputRef.current?.click() }, icon('upload'), t('importLocalFile')),
               ),
               h('details', null,
                 h('summary', null, t('civitaiKeySummary')),

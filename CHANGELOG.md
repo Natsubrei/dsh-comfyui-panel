@@ -13,8 +13,9 @@ the version bump.
 
 ### Changed
 
-- Visual polish across the panel using Harness theme tokens for light and dark themes: segmented top-bar navigation with a raised active pill and an explicit open state on the Assistant toggle, layered page backgrounds with elevated cards and softer borders, grouped model list container, consistent custom select chevrons and focus rings, blue focus halos on inputs, card-based server settings sections, and native bubble colours in the Assistant sidebar. Also fixes an invalid narrow-width toolbar grid track and a 4 px nav overflow below 520 px.
+- Removed the always-on **Import JSON / ZIP** button from the **Discover** toolbar and stopped import buttons spinning during list searches. **Workflows** keeps **Import JSON / ZIP** (spinner shown only while importing), and **Discover**'s sign-in prompt still offers **Import local file**.
 
+- Visual polish across the panel using Harness theme tokens for light and dark themes: segmented top-bar navigation with a raised active pill and an explicit open state on the Assistant toggle, layered page backgrounds with elevated cards and softer borders, grouped model list container, consistent custom select chevrons and focus rings, blue focus halos on inputs, card-based server settings sections, and native bubble colours in the Assistant sidebar. Also fixes an invalid narrow-width toolbar grid track and a 4 px nav overflow below 520 px.
 - **Installed models** drops the per-row **Ask Assistant** icon and the separate **Copy name** button. Each row shows a compact copy icon on the right (revealed on hover or keyboard focus) with brief copied feedback. The empty-category hint drops its inline **Refresh status** button; refresh now sits beside **Search** as an icon for both empty and non-empty categories.
 
 ## [0.19.0] - 2026-12-22

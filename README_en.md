@@ -80,7 +80,7 @@ Click a card’s description to read the author’s full notes. You can switch t
 
 Choose **Preview** to download and check a workflow. If a download requires a login, choose **Open source page**, sign in and download the file, then choose **Import local file**. You can also set `CIVITAI_API_KEY` before starting DSH to download directly. Inspect third-party workflows before running them.
 
-Both **Workflows** and **Discover** offer **Import JSON / ZIP**. Choose a ComfyUI canvas workflow. API prompts lack the data needed to restore the canvas. If a ZIP contains multiple workflows, you can switch between them. Uploads and downloads are limited to 12 MB per file. The extracted JSON files together must also fit within 12 MB. For larger archives, extract them locally and import one JSON file at a time.
+**Workflows** offers **Import JSON / ZIP**. On **Discover**, when a file requires a signed-in download, the prompt also offers **Import local file**. Choose a ComfyUI canvas workflow. API prompts lack the data needed to restore the canvas. If a ZIP contains multiple workflows, you can switch between them. Uploads and downloads are limited to 12 MB per file. The extracted JSON files together must also fit within 12 MB. For larger archives, extract them locally and import one JSON file at a time.
 
 ## Inputs, Outputs, and Models
 

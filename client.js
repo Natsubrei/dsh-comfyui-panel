@@ -5134,6 +5134,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const { run, busy, feedback, error, errorCode, setError } = useLibraryTask(t);
         const [blockedItem, setBlockedItem] = useState(null);
         const fileInputRef = useRef(null);
+        const [importing, setImporting] = useState(false);
         const invalid = error === t("duplicateWorkflow") || error === t("invalidName");
         const previous = online ? discovery.current : null;
         const [query, setQuery] = useState(previous?.query ?? "");
@@ -5213,7 +5214,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           trigger.current = document.activeElement;
           setSavedName("");
           setBlockedItem(null);
-          void run(async (signal) => {
+          return run(async (signal) => {
             try {
               const files = await loadFiles(signal);
               signal.throwIfAborted();
@@ -5268,11 +5269,23 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         }, [serverReady]);
         const pick = (file) => {
           if (file.size > 12e6) return setError(t("fileLimit"));
-          choose(async (signal) => (await request({ action: "file" }, signal, file)).files);
+          setImporting(true);
+          void choose(async (signal) => (await request({ action: "file" }, signal, file)).files).then(() => setImporting(false));
         };
         return h(
           React.Fragment,
           null,
+          h("input", {
+            type: "file",
+            hidden: true,
+            ref: fileInputRef,
+            accept: ".json,.zip",
+            onChange: (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) pick(file);
+            }
+          }),
           h(
             "div",
             { style: { display: selection ? "none" : "contents" } },
@@ -5317,7 +5330,13 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                   "aria-busy": busy ? "true" : void 0,
                   onClick: () => choose(() => [{ name: canvasName || t("title"), workflow: readCanvas() }], true)
                 }, icon("canvas"), t("checkCanvas")),
-                h(FilePicker, { label: t("selectFile"), images: false, onFile: pick, busy, primary: false, inputRef: fileInputRef }),
+                !online && h("button", {
+                  type: "button",
+                  className: "dsh-comfyui-button",
+                  disabled: importing,
+                  "aria-busy": importing ? "true" : void 0,
+                  onClick: () => fileInputRef.current?.click()
+                }, icon("upload"), t("selectFile")),
                 !online && h("button", {
                   type: "button",
                   className: "dsh-comfyui-button",
@@ -5390,7 +5409,13 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 "div",
                 { className: "dsh-comfyui-civitai-access-actions" },
                 h("a", { className: "dsh-comfyui-button", "data-primary": "true", href: blockedItem.url, target: "_blank", rel: "noopener noreferrer" }, t("openSourcePage"), icon("external", 14)),
-                h("button", { type: "button", className: "dsh-comfyui-button", onClick: () => fileInputRef.current?.click() }, icon("upload"), t("importLocalFile"))
+                h("button", {
+                  type: "button",
+                  className: "dsh-comfyui-button",
+                  disabled: importing,
+                  "aria-busy": importing ? "true" : void 0,
+                  onClick: () => fileInputRef.current?.click()
+                }, icon("upload"), t("importLocalFile"))
               ),
               h(
                 "details",
