@@ -409,10 +409,11 @@ export class DeskSessionMissing extends Error {
  *   save: (sessionId: string) => Promise<void>,
  *   create: () => Promise<string>,
  *   resume: (sessionId: string) => Promise<void>,
+ *   discard?: ((sessionId: string) => Promise<void> | void) | undefined,
  * }} adapters - stored id, persistence, session creation, and agent resume.
  * @returns {Promise<string>} the session id the page syncs under.
  */
-export async function ensureDeskSession({ read, save, create, resume }) {
+export async function ensureDeskSession({ read, save, create, resume, discard }) {
   const stored = await read()
   if (typeof stored === 'string' && stored.length > 0) {
     try {
@@ -426,8 +427,18 @@ export async function ensureDeskSession({ read, save, create, resume }) {
   if (typeof sessionId !== 'string' || sessionId.length === 0) {
     throw new Error('The desk session was not created')
   }
-  await resume(sessionId)
-  await save(sessionId)
+  try {
+    await resume(sessionId)
+    await save(sessionId)
+  } catch (error) {
+    // A session created here that never became usable would stay in the
+    // sidebar as an orphan titled "ComfyUI". Archive only this fresh id, never
+    // a reused stored session, and keep the original failure.
+    try {
+      await discard?.(sessionId)
+    } catch {}
+    throw error
+  }
   return sessionId
 }
 

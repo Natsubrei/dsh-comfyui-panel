@@ -287,6 +287,39 @@ for (const enabled of [true, false]) {
   await controller.shutdown()
 }
 
+// One bad optional directory in a stored record drops only that field, never
+// the other valid directory or the rest of the settings.
+{
+  const inputDir = join(cwd, 'restore-input')
+  const outputDir = join(cwd, 'restore-output')
+  {
+    const { controller } = makeController()
+    for (const badInput of ['not-absolute', 123]) {
+      controller.restore({ cwd, autoStart: true, inputDir: badInput, outputDir })
+      assert.deepEqual(controller.settings, { cwd, autoStart: true, outputDir })
+    }
+  }
+  {
+    const { controller } = makeController()
+    for (const badOutput of ['relative/output', 123]) {
+      controller.restore({ cwd, autoStart: false, inputDir, outputDir: badOutput })
+      assert.deepEqual(controller.settings, { cwd, autoStart: false, inputDir })
+    }
+  }
+  {
+    const { controller } = makeController()
+    controller.restore({ cwd, autoStart: true, inputDir, outputDir })
+    assert.deepEqual(controller.settings, { cwd, autoStart: true, inputDir, outputDir })
+    const before = controller.settings
+    for (const badCwd of ['not-absolute-cwd', 123, '']) {
+      assert.doesNotThrow(() => controller.restore({ cwd: badCwd, autoStart: false, inputDir, outputDir }))
+      assert.equal(controller.settings, before, 'an invalid cwd keeps the current settings')
+    }
+    assert.doesNotThrow(() => controller.restore(null))
+    assert.equal(controller.settings, before)
+  }
+}
+
 // Saving a directory changes the next launch, not the server showing the files.
 {
   const { controller, supervisor, answers } = makeController()

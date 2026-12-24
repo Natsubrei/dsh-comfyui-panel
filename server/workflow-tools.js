@@ -7,7 +7,7 @@ import { validWorkflowName } from './session-store.js'
 import { MAX_WORKFLOW_BYTES, validateWorkflow } from './workflow-file.js'
 import { mkdir, mkdtemp, readFile, writeFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 function isObject(value) {
@@ -20,7 +20,7 @@ function isObject(value) {
 export function createWorkflowTools(deps) {
   const {
     sessionStore, commands, store, fetchJson, fetchBytes,
-    clientId, ctx, json, delay, BODY_SIZE_LIMITS,
+    clientId, ctx, json, delay,
     objectInfoCache,
     workflowWritesRef,
     textOutput, clamp,
@@ -418,8 +418,8 @@ export function createWorkflowTools(deps) {
         }
         const data = await objectInfo()
         if (wanted !== '') {
-          const entry = data[wanted]
-          if (entry === undefined) throw new Error(`Unknown node type "${wanted}". Use search to find the right class_type.`)
+          const entry = Object.hasOwn(data, wanted) ? data[wanted] : undefined
+          if (!isObject(entry)) throw new Error(`Unknown node type "${wanted}". Use search to find the right class_type.`)
           return {
             text: JSON.stringify({
               type: wanted,
@@ -587,7 +587,7 @@ export function createWorkflowTools(deps) {
     const root = resolve(sessionDirectory(exec))
     const target = resolve(root, value)
     const edge = relative(root, target)
-    if (edge.startsWith('..') || isAbsolute(edge)) {
+    if (edge === '..' || edge.startsWith(`..${sep}`) || isAbsolute(edge)) {
       throw new Error(`path must stay inside the session workspace (${root})`)
     }
     return target

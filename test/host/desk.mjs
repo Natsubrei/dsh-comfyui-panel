@@ -7,6 +7,7 @@ import { host, storage } from './fixtures.mjs'
 export async function runDesk() {
   const deskPrompts = []
   const deskRenames = []
+  const deskArchives = []
   let deskCreated = 0
   let deskHasMore = false
   /** @type {any[]} */
@@ -128,13 +129,22 @@ export async function runDesk() {
     body: JSON.stringify({ action: 'other' }),
   }))
   assert.equal(deskUnknown.status, 400)
-  host.services.set('workspaceRegistry', { archivedSessionIds: ['desk-session'] })
+  const workspaceRegistry = {
+    archivedSessionIds: [],
+    async archiveSession(sessionId, options) {
+      deskArchives.push([sessionId, options])
+      if (!this.archivedSessionIds.includes(sessionId)) this.archivedSessionIds.push(sessionId)
+    },
+  }
+  host.services.set('workspaceRegistry', workspaceRegistry)
+  workspaceRegistry.archivedSessionIds.push('desk-session')
   const deskArchived = await (await readDesk()).json()
   assert.equal(deskArchived.sessionId, 'desk-session-2')
   assert.equal(storage.state.desk.get('session').sessionId, 'desk-session-2')
-  host.services.set('workspaceRegistry', { archivedSessionIds: [] })
+  workspaceRegistry.archivedSessionIds.length = 0
 
-  // Keep the existing session when a replacement cannot start its agent.
+  // Keep the existing session when a replacement cannot start its agent, and
+  // archive the orphan session that New just created.
   beforeDeskResume = sessionId => {
     if (sessionId === 'desk-session-3') throw new Error('desk agent could not start')
   }
@@ -143,6 +153,9 @@ export async function runDesk() {
   assert.match((await deskFailed.json()).error, /desk agent could not start/)
   assert.equal(storage.state.desk.get('session').sessionId, 'desk-session-2')
   assert.equal((await (await readDesk()).json()).sessionId, 'desk-session-2')
+  assert.deepEqual(deskArchives, [['desk-session-3', { stopActivity: true }]])
+  assert.ok(workspaceRegistry.archivedSessionIds.includes('desk-session-3'), 'the failed fresh session is archived')
+  assert.ok(!workspaceRegistry.archivedSessionIds.includes('desk-session-2'), 'the previous desk session stays unarchived')
 
   // A transcript requested during New follows the switch to the resumed session.
   /** @type {() => void} */

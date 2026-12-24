@@ -67,6 +67,141 @@ import { createDockHistory } from '../client/assistant/history.js'
 }
 
 {
+  // A freshly created session whose agent fails to start is discarded once,
+  // and the original resume error is rethrown unchanged.
+  const resumeError = new Error('fresh resume failed')
+  const discarded = []
+  const saved = []
+  await assert.rejects(
+    () => ensureDeskSession({
+      read: async () => null,
+      save: async sessionId => { saved.push(sessionId) },
+      create: async () => 'ses-fresh',
+      resume: async () => { throw resumeError },
+      discard: async sessionId => { discarded.push(sessionId) },
+    }),
+    error => error === resumeError,
+  )
+  assert.deepEqual(discarded, ['ses-fresh'])
+  assert.deepEqual(saved, [], 'a session that failed to resume is never saved')
+}
+
+{
+  // Resume succeeded but persisting the binding failed: discard the new id.
+  const saveError = new Error('desk binding write failed')
+  const discarded = []
+  const calls = []
+  await assert.rejects(
+    () => ensureDeskSession({
+      read: async () => null,
+      save: async sessionId => { calls.push(['save', sessionId]); throw saveError },
+      create: async () => { calls.push(['create']); return 'ses-unsaved' },
+      resume: async sessionId => { calls.push(['resume', sessionId]) },
+      discard: async sessionId => { discarded.push(sessionId) },
+    }),
+    error => error === saveError,
+  )
+  assert.deepEqual(calls, [['create'], ['resume', 'ses-unsaved'], ['save', 'ses-unsaved']])
+  assert.deepEqual(discarded, ['ses-unsaved'])
+}
+
+{
+  // A stored session failing with an ordinary error is never discarded or replaced.
+  const busyError = new Error('stored session is busy')
+  const discarded = []
+  const created = []
+  await assert.rejects(
+    () => ensureDeskSession({
+      read: async () => 'ses-stored',
+      save: async () => assert.fail('a stored session is not re-saved'),
+      create: async () => { created.push('create'); return 'ses-should-not-exist' },
+      resume: async () => { throw busyError },
+      discard: async sessionId => { discarded.push(sessionId) },
+    }),
+    error => error === busyError,
+  )
+  assert.deepEqual(discarded, [])
+  assert.deepEqual(created, [])
+}
+
+{
+  // A failing discard never masks the original failure, on either resume or save.
+  const resumeError = new Error('resume blew up')
+  const discardError = new Error('archive blew up')
+  await assert.rejects(
+    () => ensureDeskSession({
+      read: async () => null,
+      save: async () => assert.fail('save must not run'),
+      create: async () => 'ses-resume-fail',
+      resume: async () => { throw resumeError },
+      discard: async () => { throw discardError },
+    }),
+    error => error === resumeError,
+  )
+  const saveError = new Error('save blew up')
+  await assert.rejects(
+    () => ensureDeskSession({
+      read: async () => null,
+      save: async () => { throw saveError },
+      create: async () => 'ses-save-fail',
+      resume: async () => {},
+      discard: () => { throw discardError },
+    }),
+    error => error === saveError,
+  )
+}
+
+{
+  // Only the new session is discarded after a stored DeskSessionMissing; success and create failures never discard.
+  const discarded = []
+  const saveError = new Error('save after replacement failed')
+  await assert.rejects(
+    () => ensureDeskSession({
+      read: async () => 'ses-gone',
+      save: async () => { throw saveError },
+      create: async () => 'ses-replacement',
+      resume: async sessionId => { if (sessionId === 'ses-gone') throw new DeskSessionMissing() },
+      discard: async sessionId => { discarded.push(sessionId) },
+    }),
+    error => error === saveError,
+  )
+  assert.deepEqual(discarded, ['ses-replacement'], 'only the freshly created id is discarded, not the missing stored id')
+
+  const kept = await ensureDeskSession({
+    read: async () => null,
+    save: async () => {},
+    create: async () => 'ses-ok',
+    resume: async () => {},
+    discard: async sessionId => { discarded.push(sessionId) },
+  })
+  assert.equal(kept, 'ses-ok')
+  assert.deepEqual(discarded, ['ses-replacement'], 'a successful creation does not discard')
+
+  const reused = await ensureDeskSession({
+    read: async () => 'ses-existing',
+    save: async () => assert.fail('reused sessions are not saved'),
+    create: async () => assert.fail('reused sessions are not created'),
+    resume: async () => {},
+    discard: async sessionId => { discarded.push(sessionId) },
+  })
+  assert.equal(reused, 'ses-existing')
+  assert.deepEqual(discarded, ['ses-replacement'], 'a reused stored session does not discard')
+
+  const createError = new Error('create failed before an id existed')
+  await assert.rejects(
+    () => ensureDeskSession({
+      read: async () => null,
+      save: async () => {},
+      create: async () => { throw createError },
+      resume: async () => assert.fail('resume must not run without a session id'),
+      discard: async sessionId => { discarded.push(sessionId) },
+    }),
+    error => error === createError,
+  )
+  assert.deepEqual(discarded, ['ses-replacement'], 'create() failing has no new session id to discard')
+}
+
+{
   const sent = []
   const turn = await sendDeskMessage('  set steps to 20  ', {
     sessionId: async () => 'ses-1',

@@ -45,6 +45,41 @@ export async function runNodeInfo() {
     assert.ok(noteSearch.matches.includes('Note'))
     assert.ok(noteSearch.matches.includes('MarkdownNote'))
 
+    // Prototype-chain keys and non-object entries in /object_info must not fake a hit.
+    for (const type of ['__proto__', 'constructor', 'toString']) {
+      await assert.rejects(
+        bScope.tools.get('comfyui_node_info').execute({ type }, execOf(bSession)),
+        /Unknown node type/,
+      )
+    }
+    host.__comfyuiObjectInfoCache.at = Date.now()
+    host.__comfyuiObjectInfoCache.data = {
+      NullEntry: null,
+      ArrayEntry: [],
+      StringEntry: 'not a node',
+      RealNode: { category: 'testing', input: { required: {} }, output: ['INT'] },
+    }
+    try {
+      for (const type of ['NullEntry', 'ArrayEntry', 'StringEntry']) {
+        await assert.rejects(
+          bScope.tools.get('comfyui_node_info').execute({ type }, execOf(bSession)),
+          /Unknown node type/,
+        )
+      }
+      const realInfo = parse(await bScope.tools.get('comfyui_node_info').execute({ type: 'RealNode' }, execOf(bSession)))
+      assert.equal(realInfo.type, 'RealNode')
+      assert.equal(realInfo.category, 'testing')
+      assert.deepEqual(realInfo.output, ['INT'])
+    } finally {
+      host.__comfyuiObjectInfoCache.at = 0
+      host.__comfyuiObjectInfoCache.data = null
+    }
+    const ksamplerInfo = parse(await bScope.tools.get('comfyui_node_info').execute({ type: 'KSampler' }, execOf(bSession)))
+    assert.equal(ksamplerInfo.type, 'KSampler')
+    assert.equal(ksamplerInfo.category, 'sampling')
+    assert.deepEqual(ksamplerInfo.output, ['LATENT'])
+    assert.equal(ksamplerInfo.input.required.steps[0], 'INT')
+
     // 2. comfyui_edit schema ops & properties
     const editOps = bScope.tools.get('comfyui_edit').parameters.properties.operations.items
     for (const op of ['set_title', 'set_mode', 'add_group', 'update_group', 'remove_group']) {

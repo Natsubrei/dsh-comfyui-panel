@@ -1539,6 +1539,7 @@
     let lastClientId = null;
     let lastEditorName;
     let lastHostName;
+    let pendingAdopt = null;
     let displayName = null;
     let lastNodes = 0;
     let lastLinks = 0;
@@ -1549,6 +1550,7 @@
     let catchUpScheduled = false;
     let catchUpRunning = false;
     let generation = 0;
+    let epoch = 0;
     let latest = Promise.resolve({ posted: false });
     let debounceHandle = null;
     let debounceWait = null;
@@ -1556,13 +1558,25 @@
       return { revision, name: displayName, nodes: lastNodes, links: lastLinks, tabs: lastTabs, at: lastAt };
     }
     function reset() {
+      epoch += 1;
+      generation += 1;
       lastJson = "";
       lastTabsJson = "";
       lastEditorName = void 0;
       lastHostName = void 0;
+      pendingAdopt = null;
     }
     function adopt(name) {
       lastEditorName = name;
+      if (pendingAdopt !== null && pendingAdopt.name === name) pendingAdopt = null;
+    }
+    function noteEditorName(editorName, hostName) {
+      if (typeof hostName !== "string" || hostName.length === 0 || editorName === hostName) {
+        pendingAdopt = null;
+      } else if (pendingAdopt === null || pendingAdopt.name !== hostName) {
+        pendingAdopt = { name: hostName, tries: 0, nextAt: 0 };
+      }
+      return pendingAdopt;
     }
     function normalizeWorkflow(workflow) {
       if (workflow?.extra !== null && typeof workflow?.extra === "object" && !Array.isArray(workflow.extra)) {
@@ -1609,7 +1623,12 @@
         debounceHandle = null;
       }
     }
+    function adoptRetryDueNow() {
+      const pending = noteEditorName(lastEditorName, lastHostName);
+      return pending !== null && pending.tries > 0 && now() >= pending.nextAt;
+    }
     function hasPendingChange() {
+      if (adoptRetryDueNow()) return true;
       const view = editor();
       if (view === null || view === void 0) return false;
       const graph = view.graph();
@@ -1710,10 +1729,13 @@
       const tabsJsonPeek = JSON.stringify(tabsPeek);
       const firstSync = lastEditorName === void 0;
       const renamedPeek = firstSync ? editorNamePeek !== null : lastEditorName !== editorNamePeek;
-      if (!force && jsonPeek === lastJson && !renamedPeek && tabsJsonPeek === lastTabsJson) {
+      const adoptRetry = noteEditorName(editorNamePeek, lastHostName);
+      const adoptRetryDue = adoptRetry !== null && adoptRetry.tries > 0 && now() >= adoptRetry.nextAt;
+      if (!force && !adoptRetryDue && jsonPeek === lastJson && !renamedPeek && tabsJsonPeek === lastTabsJson) {
         return { posted: false, ...snapshot() };
       }
       const started = ++generation;
+      const startedEpoch = epoch;
       const pushedAt = now() * 1e3 + pushSeq % 1e3;
       pushSeq += 1;
       let finish = () => {
@@ -1725,7 +1747,10 @@
         fail = reject;
       });
       latest = run;
-      const latestView = async (hostRevision = null) => ({ ...await latest, hostRevision });
+      const latestView = async (hostRevision = null) => {
+        if (epoch !== startedEpoch) return { posted: false, ...snapshot(), hostRevision: null };
+        return { ...await latest, hostRevision };
+      };
       void send().then(finish, fail);
       return run;
       async function send() {
@@ -1733,7 +1758,9 @@
         let { workflow, prompt, selection, editorName, tabs, clientId: capturedClientId, semantic, json, tabsJson } = captured;
         if (capturedClientId !== lastClientId) lastClientId = capturedClientId;
         const renamed = lastEditorName === void 0 ? editorName !== null : lastEditorName !== editorName;
-        if (!force && json === lastJson && !renamed && tabsJson === lastTabsJson) {
+        const adoptRetry2 = noteEditorName(editorName, lastHostName);
+        const adoptRetryDue2 = adoptRetry2 !== null && adoptRetry2.tries > 0 && now() >= adoptRetry2.nextAt;
+        if (!force && !adoptRetryDue2 && json === lastJson && !renamed && tabsJson === lastTabsJson) {
           return { posted: false, ...snapshot() };
         }
         if (started !== generation) return latestView();
@@ -1761,6 +1788,9 @@
           const savedRevision = Number.isSafeInteger(saved?.revision) ? saved.revision : null;
           const hostRevision = saved?.accepted === true ? savedRevision : null;
           if (started !== generation) return latestView(hostRevision);
+          if (saved === null || saved === void 0 || saved?.ok === false) {
+            throw new Error(typeof saved?.error === "string" && saved.error !== "" ? saved.error : "The Host returned an unreadable workflow sync response");
+          }
           if (saved?.accepted === false) {
             if (saved?.reason === "not_editor") {
               owedToHost = true;
@@ -1793,6 +1823,16 @@
           lastTabs = tabs.length;
           lastAt = now();
           owedToHost = false;
+          const pending = noteEditorName(editorName, hostName);
+          let adoptName = null;
+          if (pending !== null) {
+            const stamp = now();
+            if (pending.tries === 0 || stamp >= pending.nextAt) {
+              adoptName = pending.name;
+              pending.tries += 1;
+              pending.nextAt = stamp + Math.min(2e3 * 2 ** (pending.tries - 1), 15e3);
+            }
+          }
           return {
             posted: true,
             revision,
@@ -1802,12 +1842,13 @@
             links,
             tabs: lastTabs,
             at: lastAt,
-            adoptName: hostRenamed && hostName !== null && hostName !== editorName ? hostName : null,
+            adoptName,
             snapshotAttempts: captured.attempts
           };
         } catch (error) {
           if (started !== generation) return latestView();
           lastJson = "";
+          lastTabsJson = "";
           throw error;
         }
       }
@@ -4243,13 +4284,18 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         if (!Array.isArray(body.rows)) return;
         const cursor = typeof body.cursor === "number" ? body.cursor : history.cursor;
         if (cursor < history.cursor) return;
+        const rows = body.rows.map((row, index) => {
+          const previous = history.rows[index];
+          return previous !== void 0 && JSON.stringify(row) === JSON.stringify(previous) ? previous : row;
+        });
+        const sameRows = rows.length === history.rows.length && rows.every((row, index) => row === history.rows[index]);
         history = {
           cursor,
-          rows: body.rows,
+          rows: sameRows ? history.rows : rows,
           truncated: body.truncated === true,
           turn: body.turn ?? null,
           live: "",
-          observed: new Set(body.rows.map((row) => row.rpcId).filter((id) => typeof id === "string"))
+          observed: sameRows ? history.observed : new Set(rows.map((row) => row.rpcId).filter((id) => typeof id === "string"))
         };
         rememberHttp(body.state ?? null);
         show();
@@ -5930,6 +5976,88 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 `;
 
   // client/main.js
+  var WORKFLOW_FILE_NEGATIVE_TTL_MS = 4e3;
+  var DOCK_IMAGE_CACHE_MAX = 160;
+  function createWorkflowFileChecker({ check, negativeTtlMs = WORKFLOW_FILE_NEGATIVE_TTL_MS, now = () => Date.now(), maxEntries = 200 }) {
+    const cache = /* @__PURE__ */ new Map();
+    const inflight = /* @__PURE__ */ new Map();
+    return {
+      clear() {
+        cache.clear();
+      },
+      /**
+       * @param {any} win - the editor iframe's window.
+       * @param {string} name - workflow name relative to `workflows/`, without `.json`.
+       * @returns {Promise<boolean>}
+       */
+      async exists(win, name) {
+        if (win === null || win === void 0 || typeof name !== "string" || name.length === 0) return false;
+        const entry = cache.get(name);
+        if (entry !== void 0 && (entry.exists || now() < entry.expiresAt)) return entry.exists;
+        const pending = inflight.get(name);
+        if (pending !== void 0) return pending;
+        const run = (async () => {
+          const exists = await check(win, name) === true;
+          cache.set(name, { exists, expiresAt: exists ? Infinity : now() + negativeTtlMs });
+          while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
+          return exists;
+        })().finally(() => {
+          inflight.delete(name);
+        });
+        inflight.set(name, run);
+        return run;
+      }
+    };
+  }
+  async function adoptWorkflowFileName({ checker, win, app, name, isCurrent = () => true, onAdopt }) {
+    if (win === null || win === void 0 || typeof name !== "string" || name.length === 0) return false;
+    if (!isCurrent()) return false;
+    const exists = await checker.exists(win, name);
+    if (!exists || !isCurrent()) return false;
+    if (!bindWorkflowLabel(app, name)) return false;
+    onAdopt?.(name);
+    return true;
+  }
+  function dockImageKey(attachment) {
+    if (attachment !== null && typeof attachment === "object" && typeof attachment.attachmentId === "string" && attachment.attachmentId !== "") {
+      return attachment.attachmentId;
+    }
+    return JSON.stringify(attachment ?? null);
+  }
+  function dockImagesKey(images) {
+    return JSON.stringify(Array.isArray(images) ? images.map(dockImageKey) : []);
+  }
+  var dockImageCache = /* @__PURE__ */ new Map();
+  async function loadDockImages({ images, sessionId, fetchAttachment, cache = dockImageCache, maxEntries = DOCK_IMAGE_CACHE_MAX, force = false }) {
+    if (!Array.isArray(images)) return [];
+    return Promise.all(images.map(async (attachment, index) => {
+      const key = sessionId === null || sessionId === void 0 ? null : `${sessionId}\0${dockImageKey(attachment)}`;
+      if (!force && key !== null) {
+        const cached = cache.get(key);
+        if (typeof cached === "string" && cached !== "") {
+          cache.delete(key);
+          cache.set(key, cached);
+          return cached;
+        }
+      }
+      try {
+        const result = await fetchAttachment(attachment, index);
+        const value = result?.ok === true ? result.value : result;
+        const data = value?.data;
+        const media = value?.attachment?.mediaType ?? attachment?.mediaType;
+        if (typeof data !== "string" || data === "" || !/^image\/(?:png|jpeg|webp|gif)$/u.test(String(media ?? ""))) return "";
+        const src = `data:${media};base64,${data}`;
+        if (key !== null && maxEntries > 0) {
+          cache.delete(key);
+          cache.set(key, src);
+          while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
+        }
+        return src;
+      } catch {
+        return "";
+      }
+    }));
+  }
   window.__ModuleLoader__.load({
     id: "dsh-comfyui-panel",
     /**
@@ -7506,7 +7634,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const lastForcedAtRef = useRef(0);
         const forceNextRef = useRef(false);
         const fittedRef = useRef(false);
-        const workflowFileCacheRef = useRef(/* @__PURE__ */ new Map());
+        const workflowFileCheckerRef = useRef(createWorkflowFileChecker({ check: workflowFileExists }));
         const [status, setStatus] = useState("loading");
         const [bootSeconds, setBootSeconds] = useState(0);
         const [stats, setStats] = useState({ nodes: 0, links: 0, revision: 0, name: null, tabs: 0 });
@@ -7691,18 +7819,22 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         };
         const adoptWorkflowName = useCallback(async (app, name) => {
           const win = iframeRef.current?.contentWindow;
-          if (win === null || win === void 0) return false;
-          if (typeof name !== "string" || name.length === 0) return false;
-          const cache = workflowFileCacheRef.current;
-          let exists = cache.get(name);
-          if (exists === void 0) {
-            exists = await workflowFileExists(win, name);
-            cache.set(name, exists);
-          }
-          if (!exists) return false;
-          if (!bindWorkflowLabel(app, name)) return false;
-          loopRef.current?.sync.adopt(name);
-          return true;
+          const startedSession = sessionRef.current;
+          const startedLoop = loopRef.current?.sync;
+          return adoptWorkflowFileName({
+            checker: workflowFileCheckerRef.current,
+            win,
+            app,
+            name,
+            // The lookup is async: by the time it resolves the session, loop, or
+            // iframe document may already belong to someone else.
+            isCurrent: () => sessionRef.current === startedSession && loopRef.current?.sync === startedLoop && startedLoop !== void 0 && iframeRef.current?.contentWindow === win && panelApp(win) === app,
+            // The editor now carries the name, so the next sync must not report
+            // it back as if it were a rename the user just made.
+            onAdopt: (adoptedName) => {
+              startedLoop.adopt(adoptedName);
+            }
+          });
         }, []);
         const applySync = useCallback((app, result) => {
           if (result.posted !== true) return;
@@ -8182,7 +8314,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           loopRef.current?.sync.reset();
           appRef.current = null;
           fittedRef.current = false;
-          workflowFileCacheRef.current.clear();
+          workflowFileCheckerRef.current.clear();
           setRun(null);
           setStatus("loading");
           setMessage("");
@@ -8572,6 +8704,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const [srcs, setSrcs] = useState(null);
         const [preview, setPreview] = useState(null);
         const [attempt, setAttempt] = useState(0);
+        const imagesKey = dockImagesKey(images);
         useEffect(() => {
           let cancelled = false;
           const session = deskRemote("session");
@@ -8579,24 +8712,19 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
             setSrcs([]);
             return void 0;
           }
-          void Promise.all(images.map(async (attachment) => {
-            try {
-              const result = await session.attachment({ sessionId, attachment });
-              const value = result?.ok === true ? result.value : result;
-              const data = value?.data;
-              const media = value?.attachment?.mediaType;
-              if (typeof data !== "string" || data === "" || !/^image\/(?:png|jpeg|webp|gif)$/u.test(String(media ?? ""))) return "";
-              return `data:${media};base64,${data}`;
-            } catch {
-              return "";
-            }
-          })).then((loaded) => {
+          void loadDockImages({
+            images,
+            sessionId,
+            // Successful URLs are cached by session + attachment; failures are
+            // not cached, so `attempt` retries only the failed entries.
+            fetchAttachment: (attachment) => session.attachment({ sessionId, attachment })
+          }).then((loaded) => {
             if (!cancelled) setSrcs(loaded);
           });
           return () => {
             cancelled = true;
           };
-        }, [images, sessionId, attempt]);
+        }, [imagesKey, sessionId, attempt]);
         if (srcs === null) return h("div", { className: "dsh-comfyui-dock-meta", role: "status" }, t("loading"));
         const shown = srcs.flatMap((src, index) => {
           if (!src) return [];
@@ -10261,7 +10389,13 @@ ${fence}`;
           shouldOfferStopAssistant,
           questionInteraction,
           refreshNodeDefs,
-          isUntouchedBlank
+          isUntouchedBlank,
+          createWorkflowFileChecker,
+          adoptWorkflowFileName,
+          dockImageKey,
+          dockImagesKey,
+          loadDockImages,
+          DockImages
         },
         apply(ctx) {
           const t = ctx.locale.bind(NS);

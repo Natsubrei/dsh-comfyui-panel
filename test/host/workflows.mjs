@@ -156,6 +156,27 @@ export async function runWorkflows() {
         importWorkflow({ path: '../escape.json' }),
         /inside the session workspace/,
       )
+      // A dot-prefixed name like `..notes.json` is a file inside the workspace,
+      // not a parent-directory escape (`..` or `../...`).
+      const dotName = '..notes.json'
+      const dotTarget = join(dir, '..notes.json')
+      const dotExported = parse(await s1.tools.get('comfyui_workflow_export').execute({ name: 'checked', path: dotName }, workflowExec))
+      assert.equal(dotExported.path, dotTarget)
+      assert.deepEqual(JSON.parse(readFileSync(dotTarget, 'utf8')), checkedGraph)
+      // Import resolves `path` through workspaceFile (saveNamedWorkflow still
+      // enforces visible workflow names, so give it an explicit destination name).
+      const dotImportName = 'notes-from-dotfile'
+      const dotImported = parse(await importWorkflow({ path: dotName, name: dotImportName }))
+      assert.equal(dotImported.path, dotTarget)
+      assert.equal(dotImported.imported, dotImportName)
+      assert.equal(dotImported.nodes, 1)
+      assert.deepEqual(JSON.parse(userdataFiles.get(`workflows/${dotImportName}.json`).body), checkedGraph)
+      await assert.rejects(importWorkflow({ path: dotName, name: '../escape' }), /\.\./u)
+      const parentEscape = join(dir, '..', 'escape.json')
+      await assert.rejects(
+        s1.tools.get('comfyui_workflow_export').execute({ path: parentEscape }, workflowExec),
+        /inside the session workspace/,
+      )
 
       const pollLoad = startPoll()
       await delay(30)

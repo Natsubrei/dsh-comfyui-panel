@@ -31,6 +31,13 @@ the version bump.
 - The Host transcript for the Assistant sidebar (desk session) now folds queued user messages, image-only messages, and tool error fallbacks the same way as the client history, so settled questions are not re-asked or misread.
 - Closing a tab from an assistant close command no longer pops a second save dialog and only syncs after the close actually succeeds.
 - The run bar now shows only runs confirmed to belong to the current session, and top-bar **Cancel** goes through the Host's ownership check instead of calling ComfyUI `/interrupt` directly, which could stop another session's job.
+- Workflow import/export paths inside the workspace such as `..notes.json` are accepted instead of being mistaken for `..` parent traversal.
+- `comfyui_node_info` rejects prototype-chain names like `__proto__` and `constructor` (and non-object entries) as unknown node types instead of returning an empty record.
+- Restoring saved service settings keeps a valid input or output directory when the other one is invalid, dropping and warning about only the bad field.
+- A desk session newly created while recovering the Assistant sidebar is archived if resuming or saving it fails, instead of leaving an orphan "ComfyUI" session in the sidebar.
+- `scripts/release.mjs` now checks that `--notes-file` is writable before changing any files or git state, stages the notes alongside the target, and rolls back its commits, tag, and file edits on failure so a rerun starts clean.
+- A workflow name the assistant just saved is adopted into the editor tab with bounded retries instead of caching "file missing" forever (and a stale lookup never renames a different session's tab), and a failed sync retries tab-only changes (`lastTabsJson` is cleared alongside `lastJson`).
+- The Assistant sidebar's fallback polling reuses unchanged rows and caches decoded attachment images, so polling every 2s no longer re-downloads every image in the transcript or re-renders the whole list.
 
 ## [0.20.0] - 2026-12-24
 

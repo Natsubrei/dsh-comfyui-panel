@@ -227,6 +227,41 @@ assert.equal(WORKFLOW_DOMAIN.tables.workflows.valueSchema.parse(historicalWorkfl
 }
 
 {
+  // Durable save prunes the sessions table to MAX_RECORDS (20) by updatedAt,
+  // independent of Map insertion order, keeping the just-saved newest record.
+  const sessions = new Map()
+  // Insert s1..s23 in a rotated order so insertion position disagrees with updatedAt.
+  const insertionOrder = Array.from({ length: 23 }, (_, i) => (i * 7 + 6) % 23)
+  for (const i of insertionOrder) {
+    sessions.set(`s${i + 1}`, session(`s${i + 1}`, i + 1))
+  }
+  assert.deepEqual([...sessions.values()].slice(0, 3).map(r => r.updatedAt), [7, 14, 21], 'precondition: insertion order is rotated, not sorted by updatedAt')
+  const facility = createFacility({ sessions })
+  const store = createWorkflowStore(mounted(facility), warningsOf().logger, () => {})
+  await until(() => store.backend === 'storage')
+
+  // 23 pre-existing durable rows, one new save with the newest updatedAt -> 24 rows pruned to 20.
+  await store.save(session('s24-fresh', 100))
+  assert.equal(store.backend, 'storage')
+  assert.equal(sessions.size, 20, 'durable table is pruned to MAX_RECORDS (20)')
+  for (const id of ['s1', 's2', 's3', 's4']) {
+    assert.equal(sessions.has(id), false, `${id} has one of the four oldest updatedAt values and is evicted`)
+  }
+  assert.ok(sessions.has('s24-fresh'), 'the just-written record survives')
+  assert.ok(sessions.has('s5'), 'the oldest surviving updatedAt (5) stays')
+
+  // Re-saving an existing key keeps its old Map insertion slot, so eviction must follow updatedAt, not insertion order.
+  await store.save(session('s5', 200))
+  assert.equal(sessions.size, 20, 'updating an existing durable row does not grow the table')
+  await store.save(session('s25-fresh', 201))
+  assert.equal(sessions.size, 20)
+  assert.ok(sessions.has('s5'), 's5 was updated to updatedAt=200 and is not evicted despite its old insertion position')
+  assert.ok(sessions.has('s25-fresh'), 'the newly saved record with newest updatedAt survives')
+  assert.equal(sessions.has('s6'), false, 's6 now has the smallest updatedAt (6) and is evicted')
+  await store.close()
+}
+
+{
   // One bad buffered put must not close the domain or drop the other records.
   const { warnings, logger } = warningsOf()
   /** @type {any} */

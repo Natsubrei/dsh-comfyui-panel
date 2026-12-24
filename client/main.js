@@ -58,6 +58,136 @@ import { mediaStyles } from './styles/media.js'
 import { workflowStyles } from './styles/workflows.js'
 import { assistantStyles } from './styles/assistant.js'
 
+/** How long a "file missing" answer is reused before checking userdata again. */
+const WORKFLOW_FILE_NEGATIVE_TTL_MS = 4_000
+/** How many decoded dock images (keyed by session + attachment) to keep. */
+const DOCK_IMAGE_CACHE_MAX = 160
+
+/**
+ * Cache answers to `workflowFileExists` without turning a transient miss into
+ * a permanent verdict: positive answers are reused, negative answers expire
+ * after a short TTL so a file saved moments later is still found, and a burst
+ * of pushes inside the TTL makes at most one userdata request per name.
+ * @param {{ check: (win: any, name: string) => Promise<boolean>, negativeTtlMs?: number, now?: () => number, maxEntries?: number }} options - lookup and clock.
+ */
+function createWorkflowFileChecker({ check, negativeTtlMs = WORKFLOW_FILE_NEGATIVE_TTL_MS, now = () => Date.now(), maxEntries = 200 }) {
+  /** @type {Map<string, { exists: boolean, expiresAt: number }>} */
+  const cache = new Map()
+  /** @type {Map<string, Promise<boolean>>} */
+  const inflight = new Map()
+  return {
+    clear() {
+      cache.clear()
+    },
+    /**
+     * @param {any} win - the editor iframe's window.
+     * @param {string} name - workflow name relative to `workflows/`, without `.json`.
+     * @returns {Promise<boolean>}
+     */
+    async exists(win, name) {
+      if (win === null || win === undefined || typeof name !== 'string' || name.length === 0) return false
+      const entry = cache.get(name)
+      if (entry !== undefined && (entry.exists || now() < entry.expiresAt)) return entry.exists
+      const pending = inflight.get(name)
+      if (pending !== undefined) return pending
+      const run = (async () => {
+        const exists = (await check(win, name)) === true
+        cache.set(name, { exists, expiresAt: exists ? Infinity : now() + negativeTtlMs })
+        while (cache.size > maxEntries) cache.delete(cache.keys().next().value)
+        return exists
+      })().finally(() => { inflight.delete(name) })
+      inflight.set(name, run)
+      return run
+    },
+  }
+}
+
+/**
+ * Adopt a Host-held workflow name into the editor tab once its file exists.
+ * `isCurrent` is re-checked after the async file lookup so an answer arriving
+ * after a session switch or iframe reload never renames (or adopts into) the
+ * new session's editor.
+ * @param {{ checker: ReturnType<typeof createWorkflowFileChecker>, win: any, app: any, name: string, isCurrent?: () => boolean, onAdopt?: (name: string) => void }} options - lookup and guards.
+ * @returns {Promise<boolean>} whether the editor's label changed.
+ */
+async function adoptWorkflowFileName({ checker, win, app, name, isCurrent = () => true, onAdopt }) {
+  if (win === null || win === undefined || typeof name !== 'string' || name.length === 0) return false
+  if (!isCurrent()) return false
+  const exists = await checker.exists(win, name)
+  if (!exists || !isCurrent()) return false
+  if (!bindWorkflowLabel(app, name)) return false
+  onAdopt?.(name)
+  return true
+}
+
+/**
+ * Stable identity of one image attachment (`ImageAttachmentRef` carries
+ * `attachmentId`, plus shape fields used when an id is absent).
+ * @param {any} attachment - one entry of `row.images`.
+ * @returns {string}
+ */
+function dockImageKey(attachment) {
+  if (attachment !== null && typeof attachment === 'object' && typeof attachment.attachmentId === 'string' && attachment.attachmentId !== '') {
+    return attachment.attachmentId
+  }
+  return JSON.stringify(attachment ?? null)
+}
+
+/**
+ * Content key for a `row.images` list. Polling rebuilds the row and image
+ * objects every 2s; depending on this key (not the array reference) keeps
+ * unchanged images from re-running the attachment effect.
+ * @param {readonly any[] | null | undefined} images - row image references.
+ * @returns {string}
+ */
+function dockImagesKey(images) {
+  return JSON.stringify(Array.isArray(images) ? images.map(dockImageKey) : [])
+}
+
+/** Shared across mounted `DockImages` instances; keys include `sessionId`. */
+const dockImageCache = new Map()
+
+/**
+ * Resolve `row.images` into `data:` URLs through the session attachment RPC.
+ * Only non-empty image data URLs are cached (keyed by session + attachment
+ * identity, bounded by `maxEntries` with LRU eviction), so a failed read is
+ * retried on the next attempt while already-loaded images are not fetched
+ * again. `force: true` bypasses cache hits for callers that must re-read all.
+ * @param {{ images?: readonly any[] | null, sessionId: string | null, fetchAttachment: (attachment: any, index: number) => Promise<any>, cache?: Map<string, string>, maxEntries?: number, force?: boolean }} options - inputs and transport.
+ * @returns {Promise<string[]>} one entry per input image (`''` when unread).
+ */
+async function loadDockImages({ images, sessionId, fetchAttachment, cache = dockImageCache, maxEntries = DOCK_IMAGE_CACHE_MAX, force = false }) {
+  if (!Array.isArray(images)) return []
+  return Promise.all(images.map(async (attachment, index) => {
+    const key = sessionId === null || sessionId === undefined ? null : `${sessionId}\u0000${dockImageKey(attachment)}`
+    if (!force && key !== null) {
+      const cached = cache.get(key)
+      if (typeof cached === 'string' && cached !== '') {
+        // Touch for LRU order.
+        cache.delete(key)
+        cache.set(key, cached)
+        return cached
+      }
+    }
+    try {
+      const result = await fetchAttachment(attachment, index)
+      const value = result?.ok === true ? result.value : result
+      const data = value?.data
+      const media = value?.attachment?.mediaType ?? attachment?.mediaType
+      if (typeof data !== 'string' || data === '' || !/^image\/(?:png|jpeg|webp|gif)$/u.test(String(media ?? ''))) return ''
+      const src = `data:${media};base64,${data}`
+      if (key !== null && maxEntries > 0) {
+        cache.delete(key)
+        cache.set(key, src)
+        while (cache.size > maxEntries) cache.delete(cache.keys().next().value)
+      }
+      return src
+    } catch {
+      return ''
+    }
+  }))
+}
+
 window.__ModuleLoader__.load({
   id: 'dsh-comfyui-panel',
   /**
@@ -1344,8 +1474,8 @@ window.__ModuleLoader__.load({
       /** Set by an iframe load: the next tick must post even if it looks unchanged. */
       const forceNextRef = useRef(false)
       const fittedRef = useRef(false)
-      /** `name -> whether workflows/<name>.json exists`, so each name is asked once. */
-      const workflowFileCacheRef = useRef(new Map())
+      /** Caches workflow file existence (positive answers sticky, misses on a short TTL). */
+      const workflowFileCheckerRef = useRef(createWorkflowFileChecker({ check: workflowFileExists }))
       const [status, setStatus] = useState('loading')
       const [bootSeconds, setBootSeconds] = useState(0)
       const [stats, setStats] = useState({ nodes: 0, links: 0, revision: 0, name: null, tabs: 0 })
@@ -1573,20 +1703,24 @@ window.__ModuleLoader__.load({
        */
       const adoptWorkflowName = useCallback(async (app, name) => {
         const win = iframeRef.current?.contentWindow
-        if (win === null || win === undefined) return false
-        if (typeof name !== 'string' || name.length === 0) return false
-        const cache = workflowFileCacheRef.current
-        let exists = cache.get(name)
-        if (exists === undefined) {
-          exists = await workflowFileExists(win, name)
-          cache.set(name, exists)
-        }
-        if (!exists) return false
-        if (!bindWorkflowLabel(app, name)) return false
-        // The editor now carries the name, so the next sync must not report it
-        // back as if it were a rename the user just made.
-        loopRef.current?.sync.adopt(name)
-        return true
+        const startedSession = sessionRef.current
+        const startedLoop = loopRef.current?.sync
+        return adoptWorkflowFileName({
+          checker: workflowFileCheckerRef.current,
+          win,
+          app,
+          name,
+          // The lookup is async: by the time it resolves the session, loop, or
+          // iframe document may already belong to someone else.
+          isCurrent: () => sessionRef.current === startedSession
+            && loopRef.current?.sync === startedLoop
+            && startedLoop !== undefined
+            && iframeRef.current?.contentWindow === win
+            && panelApp(win) === app,
+          // The editor now carries the name, so the next sync must not report
+          // it back as if it were a rename the user just made.
+          onAdopt: adoptedName => { startedLoop.adopt(adoptedName) },
+        })
       }, [])
 
       /**
@@ -2202,7 +2336,7 @@ window.__ModuleLoader__.load({
         loopRef.current?.sync.reset()
         appRef.current = null
         fittedRef.current = false
-        workflowFileCacheRef.current.clear()
+        workflowFileCheckerRef.current.clear()
         setRun(null)
         setStatus('loading')
         setMessage('')
@@ -2557,26 +2691,24 @@ window.__ModuleLoader__.load({
       const [srcs, setSrcs] = useState(null)
       const [preview, setPreview] = useState(null)
       const [attempt, setAttempt] = useState(0)
+      // Polling rebuilds `row.images` on every response; only a content change
+      // (or a manual retry) should read attachments again.
+      const imagesKey = dockImagesKey(images)
       useEffect(() => {
         let cancelled = false
         const session = deskRemote('session')
         if (sessionId === null || session === null || typeof session.attachment !== 'function') { setSrcs([]); return undefined }
-        void Promise.all(images.map(async attachment => {
-          try {
-            const result = await session.attachment({ sessionId, attachment })
-            const value = result?.ok === true ? result.value : result
-            const data = value?.data
-            const media = value?.attachment?.mediaType
-            if (typeof data !== 'string' || data === '' || !/^image\/(?:png|jpeg|webp|gif)$/u.test(String(media ?? ''))) return ''
-            return `data:${media};base64,${data}`
-          } catch {
-            return ''
-          }
-        })).then(loaded => {
+        void loadDockImages({
+          images,
+          sessionId,
+          // Successful URLs are cached by session + attachment; failures are
+          // not cached, so `attempt` retries only the failed entries.
+          fetchAttachment: attachment => session.attachment({ sessionId, attachment }),
+        }).then(loaded => {
           if (!cancelled) setSrcs(loaded)
         })
         return () => { cancelled = true }
-      }, [images, sessionId, attempt])
+      }, [imagesKey, sessionId, attempt])
       if (srcs === null) return h('div', { className: 'dsh-comfyui-dock-meta', role: 'status' }, t('loading'))
       const shown = srcs.flatMap((src, index) => {
         if (!src) return []
@@ -4082,6 +4214,7 @@ window.__ModuleLoader__.load({
         ComfyPanel, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, isComposingKey,
         QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction,
         approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank,
+        createWorkflowFileChecker, adoptWorkflowFileName, dockImageKey, dockImagesKey, loadDockImages, DockImages,
       },
       apply(ctx) {
         const t = ctx.locale.bind(NS)

@@ -143,7 +143,7 @@ export function apply(ctx, rawConfig = {}) {
 
   const workflow = createWorkflowTools({
     sessionStore, commands, store, fetchJson, fetchBytes,
-    clientId, ctx, json, delay, BODY_SIZE_LIMITS,
+    clientId, ctx, json, delay,
     objectInfoCache, workflowWritesRef,
     textOutput, clamp,
     checkDependencies,
@@ -801,6 +801,11 @@ export function apply(ctx, rawConfig = {}) {
         save: sessionId => store.saveDeskSession(sessionId),
         create: createDeskSession,
         resume: resumeDeskSession,
+        discard: async sessionId => {
+          try {
+            await ctx.get('workspaceRegistry')?.archiveSession?.(sessionId, { stopActivity: true })
+          } catch {}
+        },
       })
       deskId = sessionId
       registerSessionTools(sessionId)

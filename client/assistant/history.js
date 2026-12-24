@@ -369,9 +369,18 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
       if (!Array.isArray(body.rows)) return
       const cursor = typeof body.cursor === 'number' ? body.cursor : history.cursor
       if (cursor < history.cursor) return
+      // An unchanged poll must keep the previous row objects (and array), so
+      // memoized rows — and their loaded images — do not re-render every 2s.
+      const rows = body.rows.map((row, index) => {
+        const previous = history.rows[index]
+        return previous !== undefined && JSON.stringify(row) === JSON.stringify(previous) ? previous : row
+      })
+      const sameRows = rows.length === history.rows.length && rows.every((row, index) => row === history.rows[index])
       history = {
-        cursor, rows: body.rows, truncated: body.truncated === true, turn: body.turn ?? null, live: '',
-        observed: new Set(body.rows.map(row => row.rpcId).filter(id => typeof id === 'string')),
+        cursor,
+        rows: sameRows ? history.rows : rows,
+        truncated: body.truncated === true, turn: body.turn ?? null, live: '',
+        observed: sameRows ? history.observed : new Set(rows.map(row => row.rpcId).filter(id => typeof id === 'string')),
       }
       rememberHttp(body.state ?? null)
       show()

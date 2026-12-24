@@ -465,4 +465,188 @@ import { mod } from './harness.mjs'
     assert.equal((await sync.push(false)).posted, true, 'the forgotten signature makes the next tick retry')
     assert.equal(calls.length, 2)
   }
+
+  // Regression: a tabs-only change had written `lastTabsJson` before `post`
+  // failed, so `lastJson` stayed equal and the next `push(false)` skipped the
+  // retry forever. Both signatures must be forgotten together.
+  {
+    const state = makeState()
+    const { sync, calls } = makeSync(state, [
+      { revision: 1, name: null, accepted: true },
+      new Error('Could not send the workflow to the Host. HTTP 500'),
+      { revision: 2, name: null, accepted: true },
+    ])
+    await sync.push(true)
+    state.tabs = [
+      { name: 'portrait', path: 'workflows/portrait.json', temporary: false, modified: false, active: true },
+      { name: 'Unsaved Workflow', path: 'workflows/Unsaved Workflow.json', temporary: true, modified: false, active: false },
+    ]
+    await assert.rejects(sync.push(false), /HTTP 500/)
+    assert.equal(calls.length, 2)
+    assert.equal((await sync.push(false)).posted, true, 'the next non-forced push resends tabs after a failed tabs-only post')
+    assert.deepEqual(calls[2].tabs.map(tab => tab.name), ['portrait', 'Unsaved Workflow'], 'the Host receives the new tabs on retry')
+    assert.deepEqual(calls[2].workflow, calls[0].workflow, 'only tabs changed')
+    assert.equal((await sync.push(false)).posted, false, 'and a quiet tick after success stays quiet')
+  }
+
+  // Graph-change failures already forgot `lastJson`; keep that regression pinned.
+  {
+    const state = makeState()
+    const { sync, calls } = makeSync(state, [
+      { revision: 1, name: null, accepted: true },
+      new Error('Could not send the workflow to the Host. HTTP 502'),
+      { revision: 2, name: null, accepted: true },
+    ])
+    await sync.push(true)
+    state.workflow = { ...state.workflow, nodes: [{ id: 1, type: 'Test' }, { id: 2, type: 'KSampler' }], links: [] }
+    await assert.rejects(sync.push(false), /HTTP 502/)
+    assert.equal((await sync.push(false)).posted, true, 'the next non-forced push resends after a failed graph change')
+    assert.equal(calls[2].workflow.nodes.length, 2)
+  }
+
+  // Host non-acceptance (`accepted: false`, non-`not_editor` reason) must also
+  // forget `lastTabsJson` so tabs-only state is not stuck.
+  {
+    const state = makeState()
+    const { sync, calls } = makeSync(state, [
+      { revision: 1, name: null, accepted: true },
+      { ok: true, accepted: false, reason: 'stale', revision: 9, name: null },
+      { ok: true, accepted: true, revision: 10, name: null },
+    ])
+    await sync.push(true)
+    state.tabs = [{ name: 'portrait', path: 'workflows/portrait.json', temporary: false, modified: false, active: true }]
+    await assert.rejects(sync.push(false), /already received a newer workflow snapshot/)
+    assert.equal((await sync.push(false)).posted, true, 'a refused tabs update is retried')
+    assert.deepEqual(calls[2].tabs.map(tab => tab.name), ['portrait'])
+  }
+
+  // A resolved `null` (unparseable 2xx body in `main.js` `post`) or `{ ok: false }`
+  // is not an accepted sync either: it must reject and retry on the next tick.
+  {
+    const state = makeState()
+    state.tabs = [{ name: 'first', path: 'workflows/first.json', temporary: false, modified: false, active: true }]
+    const calls = []
+    const replies = [
+      null,
+      { ok: false, error: 'proxy rejected body' },
+      { ok: true, accepted: true, revision: 3, name: null },
+    ]
+    const sync = createSync({
+      sessionId: 'session-1',
+      debounceMs: 0,
+      editor: () => ({
+        graph: () => ({ serialize: () => state.workflow }),
+        serialize: () => state.workflow,
+        selection: () => state.selection,
+        name: () => state.name,
+        tabs: () => state.tabs ?? [],
+        clientId: () => state.clientId,
+        project: () => ({}),
+        toPrompt: () => Promise.resolve(state.prompt),
+      }),
+      post: async payload => {
+        calls.push(payload)
+        return replies.shift()
+      },
+      now: () => 1700000000000,
+    })
+    await assert.rejects(sync.push(true), /unreadable workflow sync response/)
+    assert.equal(sync.snapshot().at, 0, 'an unreadable response claims no sync time')
+    state.tabs = [{ name: 'second', path: 'workflows/second.json', temporary: false, modified: false, active: true }]
+    await assert.rejects(sync.push(false), /proxy rejected body/)
+    assert.equal((await sync.push(false)).posted, true, 'a non-accepted resolved body is retried on push(false)')
+    assert.deepEqual(calls[2].tabs.map(tab => tab.name), ['second'])
+    assert.equal(sync.snapshot().at > 0, true)
+  }
+
+  // `reset()` (session switch / iframe reload) invalidates in-flight work from
+  // the old loop state: a failure landing after reset must not reject the new
+  // epoch's callers, and must not clear signatures written after reset.
+  {
+    /** @type {((error: Error) => void) | undefined} */
+    let failOld
+    const state = makeState()
+    let posts = 0
+    const sync = createSync({
+      debounceMs: 0,
+      sessionId: 'session-1',
+      editor: () => ({
+        graph: () => ({ serialize: () => state.workflow }),
+        serialize: () => state.workflow,
+        selection: () => state.selection,
+        name: () => state.name,
+        tabs: () => state.tabs ?? [],
+        clientId: () => state.clientId,
+        project: () => ({}),
+        toPrompt: () => Promise.resolve(state.prompt),
+      }),
+      post: async payload => {
+        posts += 1
+        if (posts === 1) return new Promise((resolve, reject) => { failOld = reject })
+        return { accepted: true, revision: payload.revision, name: null }
+      },
+      now: () => 3,
+    })
+    const oldPush = sync.push(true)
+    await new Promise(resolve => setImmediate(resolve))
+    sync.reset()
+    const fresh = sync.push(true)
+    await new Promise(resolve => setImmediate(resolve))
+    failOld?.(new Error('late network failure from previous session'))
+    assert.deepEqual(await oldPush, { posted: false, ...sync.snapshot(), hostRevision: null }, 'an old-epoch failure after reset reports a quiet skip, not an error or in-flight view')
+    assert.equal((await fresh).posted, true, 'the post-reset push still completes on its own')
+  }
+
+  // A Host name whose workflow file is not in userdata yet is retried with
+  // backoff instead of being dropped forever after one `adoptName`, and the
+  // pending name stops being offered as soon as the editor carries it.
+  {
+    const state = makeState()
+    let clock = 1_700_000_000_000
+    const responses = []
+    const calls = []
+    const sync = createSync({
+      sessionId: 'session-1',
+      debounceMs: 0,
+      editor: () => ({
+        graph: () => ({ serialize: () => state.workflow }),
+        serialize: () => state.workflow,
+        selection: () => state.selection,
+        name: () => state.name,
+        tabs: () => state.tabs ?? [],
+        clientId: () => state.clientId,
+        project: () => ({ nodes: [], linkCount: 0, selection: state.selection }),
+        toPrompt: () => Promise.resolve(state.prompt),
+        activeTabId: () => state.activeTabId ?? null,
+      }),
+      post: async payload => {
+        calls.push(payload)
+        const next = responses.shift()
+        return next ?? { accepted: true, revision: payload.revision, name: state.name }
+      },
+      now: () => clock,
+    })
+    responses.push({ accepted: true, revision: 1, name: 'portrait' })
+    const first = await sync.push(true)
+    assert.equal(first.adoptName, 'portrait')
+
+    // Inside the first 2s backoff window a quiet tick does not post.
+    clock += 1200
+    assert.equal((await sync.push(false)).posted, false, 'adopt retry waits for its backoff window')
+
+    // After the backoff the unchanged graph posts again and offers the name.
+    clock += 1300
+    responses.push({ accepted: true, revision: 2, name: 'portrait' })
+    const retried = await sync.push(false)
+    assert.equal(retried.posted, true)
+    assert.equal(retried.adoptName, 'portrait', 'the unbound Host name is offered again after the backoff')
+
+    // Binding the name via `adopt()` clears the pending retry without
+    // treating the panel's own label write as a user rename.
+    sync.adopt('portrait')
+    state.name = 'portrait'
+    clock += 30_000
+    assert.equal((await sync.push(false)).posted, false, 'an adopted name leaves no pending retry')
+    assert.equal(calls.length, 2)
+  }
 }

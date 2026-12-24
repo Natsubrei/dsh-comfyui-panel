@@ -54,6 +54,13 @@ export function createSync({
   let lastEditorName
   /** @type {string | null | undefined} */
   let lastHostName
+  /**
+   * A Host name the editor does not carry yet. Retried on a backoff so a file
+   * that appears in userdata a moment after the Host named the session is
+   * still adopted without polling userdata on every quiet tick.
+   * @type {{ name: string, tries: number, nextAt: number } | null}
+   */
+  let pendingAdopt = null
   /** @type {string | null} */
   let displayName = null
   let lastNodes = 0
@@ -67,11 +74,17 @@ export function createSync({
   let catchUpScheduled = false
   let catchUpRunning = false
   /**
-   * Bumped only by a push that will try to post. A quiet tick must not
-   * take a number: it would cancel an in-flight post that the Host is
+   * Bumped only by a push that will try to post (and by `reset`). A quiet tick
+   * must not take a number: it would cancel an in-flight post that the Host is
    * about to accept, and the next tick would then see no change.
    */
   let generation = 0
+  /**
+   * Bumped by `reset()` only. A push from before a session switch or iframe
+   * reload must not report its result (or clear signatures) into the new editor
+   * or the new session's loop.
+   */
+  let epoch = 0
   /**
    * The newest push that has decided to post. An older call waits for this
    * instead of reporting failure while that newer snapshot is on its way.
@@ -99,10 +112,13 @@ export function createSync({
    * @returns {void}
    */
   function reset() {
+    epoch += 1
+    generation += 1
     lastJson = ''
     lastTabsJson = ''
     lastEditorName = undefined
     lastHostName = undefined
+    pendingAdopt = null
   }
 
   /**
@@ -113,6 +129,22 @@ export function createSync({
    */
   function adopt(name) {
     lastEditorName = name
+    if (pendingAdopt !== null && pendingAdopt.name === name) pendingAdopt = null
+  }
+
+  /**
+   * Track whether the editor still needs to adopt the Host's current name.
+   * @param {string | null} editorName - the name the editor carries now.
+   * @param {string | null | undefined} hostName - the last name the Host reported.
+   * @returns {{ name: string, tries: number, nextAt: number } | null}
+   */
+  function noteEditorName(editorName, hostName) {
+    if (typeof hostName !== 'string' || hostName.length === 0 || editorName === hostName) {
+      pendingAdopt = null
+    } else if (pendingAdopt === null || pendingAdopt.name !== hostName) {
+      pendingAdopt = { name: hostName, tries: 0, nextAt: 0 }
+    }
+    return pendingAdopt
   }
 
   /** Strip the camera stamp so zoom/pan is not an edit. */
@@ -181,7 +213,13 @@ export function createSync({
    * Whether the editor differs from the last posted signature without posting.
    * @returns {boolean}
    */
+  function adoptRetryDueNow() {
+    const pending = noteEditorName(lastEditorName, lastHostName)
+    return pending !== null && pending.tries > 0 && now() >= pending.nextAt
+  }
+
   function hasPendingChange() {
+    if (adoptRetryDueNow()) return true
     const view = editor()
     if (view === null || view === undefined) return false
     const graph = view.graph()
@@ -295,10 +333,13 @@ export function createSync({
     const tabsJsonPeek = JSON.stringify(tabsPeek)
     const firstSync = lastEditorName === undefined
     const renamedPeek = firstSync ? editorNamePeek !== null : lastEditorName !== editorNamePeek
-    if (!force && jsonPeek === lastJson && !renamedPeek && tabsJsonPeek === lastTabsJson) {
+    const adoptRetry = noteEditorName(editorNamePeek, lastHostName)
+    const adoptRetryDue = adoptRetry !== null && adoptRetry.tries > 0 && now() >= adoptRetry.nextAt
+    if (!force && !adoptRetryDue && jsonPeek === lastJson && !renamedPeek && tabsJsonPeek === lastTabsJson) {
       return { posted: false, ...snapshot() }
     }
     const started = ++generation
+    const startedEpoch = epoch
     const pushedAt = now() * 1000 + (pushSeq % 1000)
     pushSeq += 1
     /** @type {(value: any) => void} */
@@ -312,7 +353,10 @@ export function createSync({
     // Claim `latest` before any await so `settled()` waits on this push.
     latest = run
     /** @param {number | null} [hostRevision] */
-    const latestView = async (hostRevision = null) => ({ ...await latest, hostRevision })
+    const latestView = async (hostRevision = null) => {
+      if (epoch !== startedEpoch) return { posted: false, ...snapshot(), hostRevision: null }
+      return { ...await latest, hostRevision }
+    }
     void send().then(finish, fail)
     return run
 
@@ -323,7 +367,9 @@ export function createSync({
       const renamed = lastEditorName === undefined ? editorName !== null : lastEditorName !== editorName
       // Re-check after capture: a debounced wait may have seen a change that
       // was undone before the post, or a forced push may still be unchanged.
-      if (!force && json === lastJson && !renamed && tabsJson === lastTabsJson) {
+      const adoptRetry = noteEditorName(editorName, lastHostName)
+      const adoptRetryDue = adoptRetry !== null && adoptRetry.tries > 0 && now() >= adoptRetry.nextAt
+      if (!force && !adoptRetryDue && json === lastJson && !renamed && tabsJson === lastTabsJson) {
         return { posted: false, ...snapshot() }
       }
       if (started !== generation) return latestView()
@@ -351,6 +397,16 @@ export function createSync({
         const savedRevision = Number.isSafeInteger(saved?.revision) ? saved.revision : null
         const hostRevision = saved?.accepted === true ? savedRevision : null
         if (started !== generation) return latestView(hostRevision)
+        // A 2xx whose body is not a sync receipt (`null` from `post`'s JSON
+        // fallback, or `{ ok: false }` from a proxy) did not confirm storage.
+        // Throw so the catch forgets both signatures and the next tick retries.
+        // (Older test doubles omit `ok`/`accepted`; `accepted: undefined` with
+        // a receipt object still counts as before.)
+        if (saved === null || saved === undefined || saved?.ok === false) {
+          throw new Error(typeof saved?.error === 'string' && saved.error !== ''
+            ? saved.error
+            : 'The Host returned an unreadable workflow sync response')
+        }
         if (saved?.accepted === false) {
           // A non-editor window must not keep retrying the same overwrite, and
           // must not clear lastJson (which would force another post).
@@ -388,6 +444,17 @@ export function createSync({
         lastTabs = tabs.length
         lastAt = now()
         owedToHost = false
+        const pending = noteEditorName(editorName, hostName)
+        let adoptName = null
+        if (pending !== null) {
+          const stamp = now()
+          if (pending.tries === 0 || stamp >= pending.nextAt) {
+            adoptName = pending.name
+            pending.tries += 1
+            // Backoff 2s, 4s, 8s, then every 15s until the file can be bound.
+            pending.nextAt = stamp + Math.min(2000 * 2 ** (pending.tries - 1), 15000)
+          }
+        }
         return {
           posted: true,
           revision,
@@ -397,12 +464,15 @@ export function createSync({
           links,
           tabs: lastTabs,
           at: lastAt,
-          adoptName: hostRenamed && hostName !== null && hostName !== editorName ? hostName : null,
+          adoptName,
           snapshotAttempts: captured.attempts,
         }
       } catch (error) {
         if (started !== generation) return latestView()
+        // Both signatures describe the push that failed: a tabs-only (or file/
+        // name-only) change must not stay remembered and skip the retry.
         lastJson = ''
+        lastTabsJson = ''
         throw error
       }
     }

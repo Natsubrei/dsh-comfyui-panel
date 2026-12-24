@@ -20,8 +20,8 @@
  *   node scripts/release.mjs --version 0.8.1 [--dry-run] [--notes-file PATH]
  */
 import { execFileSync } from 'node:child_process'
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { accessSync, constants, existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(import.meta.dirname, '..')
@@ -188,19 +188,21 @@ function option(name, args) {
 /**
  * @param {string} program - binary.
  * @param {string[]} argv - arguments.
+ * @param {string} [cwd] - working directory for the command.
  */
-function run(program, argv) {
+function run(program, argv, cwd = ROOT) {
   process.stdout.write(`$ ${[program, ...argv].join(' ')}\n`)
-  execFileSync(program, argv, { cwd: ROOT, stdio: 'inherit' })
+  execFileSync(program, argv, { cwd, stdio: 'inherit' })
 }
 
 /**
  * @param {string} program - binary.
  * @param {string[]} argv - arguments.
+ * @param {string} [cwd] - working directory for the command.
  * @returns {string} trimmed stdout.
  */
-function output(program, argv) {
-  return execFileSync(program, argv, { cwd: ROOT, encoding: 'utf8' }).trim()
+function output(program, argv, cwd = ROOT) {
+  return execFileSync(program, argv, { cwd, encoding: 'utf8' }).trim()
 }
 
 /**
@@ -246,27 +248,76 @@ export function marketIndexCommitMessage(label) {
   return `chore(release): publish the ${label} market index`
 }
 
-/** Cut the release described by this process's arguments. */
-function main() {
-  const args = process.argv.slice(2)
-  const requested = option('--version', args)
-  if (requested === null) throw new Error('pass --version x.y.z')
-  const dryRun = args.includes('--dry-run')
-  const notesFile = option('--notes-file', args)
-  const version = parts(requested)
-  const label = requested
-  const date = shanghaiDate()
+/**
+ * Verify that the release notes target can be written before any file or git
+ * mutation happens. Checks the parent directory, the target itself, and a real
+ * temporary write probe (so a read-only directory fails even for root).
+ * @param {string} root - repository root.
+ * @param {string} notesFile - notes path, relative to root or absolute.
+ * @returns {string} the resolved notes target path.
+ */
+export function preflightNotesFile(root, notesFile) {
+  const target = resolve(root, notesFile)
+  const dir = dirname(target)
+  let dirStat
+  try {
+    dirStat = statSync(dir)
+  } catch {
+    throw new Error(`notes directory does not exist: ${dir}`)
+  }
+  if (!dirStat.isDirectory()) throw new Error(`notes parent path is not a directory: ${dir}`)
 
-  const branch = output('git', ['rev-parse', '--abbrev-ref', 'HEAD'])
+  if (existsSync(target)) {
+    if (statSync(target).isDirectory()) throw new Error(`notes target is a directory: ${target}`)
+    try {
+      accessSync(target, constants.W_OK)
+    } catch {
+      throw new Error(`notes target is not writable: ${target}`)
+    }
+  } else {
+    try {
+      accessSync(dir, constants.W_OK)
+    } catch {
+      throw new Error(`notes directory is not writable: ${dir}`)
+    }
+  }
+
+  const probe = join(dir, `.release-notes-${process.pid}-${Math.random().toString(36).slice(2)}.tmp`)
+  try {
+    writeFileSync(probe, '')
+  } catch {
+    throw new Error(`notes directory is not writable: ${dir}`)
+  } finally {
+    try { unlinkSync(probe) } catch { /* never created or already removed */ }
+  }
+  return target
+}
+
+/**
+ * Cut a release. Every check that can fail runs before any file write or git
+ * mutation; once mutation starts, any failure rolls the commits, the tag, the
+ * files, and the staged notes back to `startHead` so a rerun starts clean.
+ * @param {{ version: string, dryRun?: boolean, notesFile?: string | null, date?: string }} options - release parameters.
+ * @param {{ root?: string, run?: (program: string, argv: string[]) => void, output?: (program: string, argv: string[]) => string, renameSync?: (from: string, to: string) => void }} [deps] - injectable root and git/fs hooks for tests.
+ */
+export function runRelease({ version: label, dryRun = false, notesFile = null, date = shanghaiDate() }, deps = {}) {
+  const root = deps.root ?? ROOT
+  const runCmd = deps.run ?? ((program, argv) => run(program, argv, root))
+  const outputCmd = deps.output ?? ((program, argv) => output(program, argv, root))
+  const rename = deps.renameSync ?? renameSync
+  const version = parts(label)
+
+  const branch = outputCmd('git', ['rev-parse', '--abbrev-ref', 'HEAD'])
   if (branch !== 'main') throw new Error(`release from main, not "${branch}"`)
-  if (output('git', ['status', '--porcelain']) !== '') throw new Error('the working tree must be clean')
-  if (output('git', ['tag', '-l', `v${label}`]) !== '') throw new Error(`tag v${label} already exists`)
+  if (outputCmd('git', ['status', '--porcelain']) !== '') throw new Error('the working tree must be clean')
+  if (outputCmd('git', ['tag', '-l', `v${label}`]) !== '') throw new Error(`tag v${label} already exists`)
 
-  const pkgPath = resolve(ROOT, 'package.json')
-  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+  const pkgPath = resolve(root, 'package.json')
+  const pkgText = readFileSync(pkgPath, 'utf8')
+  const pkg = JSON.parse(pkgText)
   if (!newer(version, parts(pkg.version))) throw new Error(`v${label} must be newer than v${pkg.version}`)
 
-  const changelogPath = resolve(ROOT, 'CHANGELOG.md')
+  const changelogPath = resolve(root, 'CHANGELOG.md')
   const changelog = readFileSync(changelogPath, 'utf8')
   const renamed = nameUnreleased(changelog, label, date)
 
@@ -275,35 +326,88 @@ function main() {
     return
   }
 
-  // Keep both root version fields in npm's lockfile in the release commit.
-  const lockPath = resolve(ROOT, 'package-lock.json')
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'))
-  lock.version = label
-  lock.packages[''].version = label
-  pkg.version = label
-  writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
-  writeFileSync(changelogPath, renamed)
-  run('git', ['add', 'package.json', 'package-lock.json', 'CHANGELOG.md'])
-  run('git', ['commit', '--no-verify', '-m', releaseCommitMessage(label)])
-  const releaseCommit = output('git', ['rev-parse', 'HEAD'])
+  // Remaining preflight: parse the lockfile and validate/stage the notes target
+  // before touching package files or git state.
+  const lockPath = resolve(root, 'package-lock.json')
+  const lockText = readFileSync(lockPath, 'utf8')
+  const lock = JSON.parse(lockText)
+  const notesContent = notesFile !== null ? releaseNotes(sectionBody(renamed, label), label, date) : null
+  const notesTarget = notesFile !== null ? preflightNotesFile(root, notesFile) : null
+  const marketIndexPath = resolve(root, 'market/index.json')
+  const marketIndexText = existsSync(marketIndexPath) ? readFileSync(marketIndexPath, 'utf8') : null
 
-  // The index commit: generated against the release commit, then validated.
-  run('node', ['scripts/market-index.mjs'])
-  run('node', ['test/market-index.mjs'])
-  run('git', ['add', 'market/index.json'])
-  run('git', ['commit', '--no-verify', '-m', marketIndexCommitMessage(label)])
-  const indexCommit = output('git', ['rev-parse', 'HEAD'])
+  const startHead = outputCmd('git', ['rev-parse', 'HEAD'])
+  const notesTmp = notesTarget === null
+    ? null
+    : join(dirname(notesTarget), `.release-notes-${process.pid}-${Math.random().toString(36).slice(2)}.tmp`)
 
-  // The tag names the commit that carries both, so its CI can pass.
-  run('git', ['tag', `v${label}`])
+  let mutated = false
+  let tagCreated = false
+  try {
+    // Stage the notes on the target's filesystem first so publishing them at
+    // the end is one atomic rename that cannot write half a file.
+    if (notesTmp !== null && notesContent !== null) writeFileSync(notesTmp, notesContent)
 
-  if (notesFile !== null) {
-    writeFileSync(resolve(ROOT, notesFile), releaseNotes(sectionBody(renamed, label), label, date))
+    // Keep both root version fields in npm's lockfile in the release commit.
+    lock.version = label
+    lock.packages[''].version = label
+    pkg.version = label
+    mutated = true
+    writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)
+    writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
+    writeFileSync(changelogPath, renamed)
+    runCmd('git', ['add', 'package.json', 'package-lock.json', 'CHANGELOG.md'])
+    runCmd('git', ['commit', '--no-verify', '-m', releaseCommitMessage(label)])
+    const releaseCommit = outputCmd('git', ['rev-parse', 'HEAD'])
+
+    // The index commit: generated against the release commit, then validated.
+    runCmd('node', ['scripts/market-index.mjs'])
+    runCmd('node', ['test/market-index.mjs'])
+    runCmd('git', ['add', 'market/index.json'])
+    runCmd('git', ['commit', '--no-verify', '-m', marketIndexCommitMessage(label)])
+    const indexCommit = outputCmd('git', ['rev-parse', 'HEAD'])
+
+    // The tag names the commit that carries both, so its CI can pass.
+    runCmd('git', ['tag', `v${label}`])
+    tagCreated = true
+
+    if (notesTmp !== null && notesTarget !== null) rename(notesTmp, notesTarget)
+
+    console.log(`\nreleased ${label}: ${releaseCommit.slice(0, 8)} + index ${indexCommit.slice(0, 8)}, tag v${label}`)
+    console.log('push with: git push origin main --tags')
+  } catch (error) {
+    if (tagCreated) {
+      try { runCmd('git', ['tag', '-d', `v${label}`]) } catch { /* best effort */ }
+    }
+    if (mutated) {
+      try {
+        runCmd('git', ['reset', '--hard', startHead])
+      } catch { /* restore the saved files below either way */ }
+      // Write the original bytes back too: this covers a failed reset and a
+      // simulated `git reset --hard` that only moves a fake HEAD.
+      const saved = [[pkgPath, pkgText], [lockPath, lockText], [changelogPath, changelog]]
+      if (marketIndexText !== null) saved.push([marketIndexPath, marketIndexText])
+      for (const [path, text] of saved) {
+        try { writeFileSync(path, text) } catch { /* keep rolling back */ }
+      }
+    }
+    if (notesTmp !== null) {
+      try { unlinkSync(notesTmp) } catch { /* already renamed or never created */ }
+    }
+    throw error
   }
+}
 
-  console.log(`\nreleased ${label}: ${releaseCommit.slice(0, 8)} + index ${indexCommit.slice(0, 8)}, tag v${label}`)
-  console.log('push with: git push origin main --tags')
+/** Cut the release described by this process's arguments. */
+function main() {
+  const args = process.argv.slice(2)
+  const requested = option('--version', args)
+  if (requested === null) throw new Error('pass --version x.y.z')
+  runRelease({
+    version: requested,
+    dryRun: args.includes('--dry-run'),
+    notesFile: option('--notes-file', args),
+  })
 }
 
 /**
@@ -316,4 +420,11 @@ function isDirectRun() {
   return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url))
 }
 
-if (isDirectRun()) main()
+if (isDirectRun()) {
+  try {
+    main()
+  } catch (error) {
+    console.error(error)
+    process.exitCode = 1
+  }
+}

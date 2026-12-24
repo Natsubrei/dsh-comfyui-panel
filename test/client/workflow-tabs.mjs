@@ -376,3 +376,106 @@ import { mod } from './harness.mjs'
     assert.equal(draft.path, 'workflows/portrait.json')
   }
 }
+
+// `workflowFileExists` answers whether `workflows/<name>.json` is in the
+// userdata listing at that moment. Right after `comfyui_workflow_save` the
+// listing can still miss the file; caching that `false` forever meant the tab
+// never adopted the name the Host already gave the session. Positive answers
+// stay cached, negative answers expire after a short TTL, and a session switch
+// during the lookup must not rename the new session's tab.
+{
+  const { createWorkflowFileChecker, adoptWorkflowFileName } = mod.__ops
+  {
+    let clock = 10_000
+    let queries = 0
+    let onDisk = false
+    const checker = createWorkflowFileChecker({
+      now: () => clock,
+      negativeTtlMs: 4_000,
+      check: async (win, name) => {
+        queries += 1
+        assert.equal(win.tag, 'iframe-win')
+        assert.equal(name, 'portrait')
+        return onDisk
+      },
+    })
+    assert.equal(await checker.exists({ tag: 'iframe-win' }, 'portrait'), false)
+    assert.equal(await checker.exists({ tag: 'iframe-win' }, 'portrait'), false)
+    assert.equal(queries, 1, 'repeated pushes inside the negative TTL do not hammer userdata')
+
+    // File appears before TTL expiry: still inside negative cache window.
+    onDisk = true
+    clock += 3_999
+    assert.equal(await checker.exists({ tag: 'iframe-win' }, 'portrait'), false, 'negative cache holds only for its TTL')
+    clock += 1
+    assert.equal(await checker.exists({ tag: 'iframe-win' }, 'portrait'), true, 'once the TTL expires the new file is found')
+    assert.equal(queries, 2, 'exactly one re-query after expiry')
+
+    // Positive answers are cached without a TTL and never flip back.
+    onDisk = false
+    clock += 60_000
+    assert.equal(await checker.exists({ tag: 'iframe-win' }, 'portrait'), true, 'a confirmed file stays cached')
+    assert.equal(queries, 2)
+
+    // `clear()` drops positive entries too (used on iframe reload).
+    checker.clear()
+    onDisk = true
+    assert.equal(await checker.exists({ tag: 'iframe-win' }, 'portrait'), true)
+    assert.equal(queries, 3)
+
+    // Concurrent callers share one in-flight lookup.
+    checker.clear()
+    const [first, second] = await Promise.all([
+      checker.exists({ tag: 'iframe-win' }, 'portrait'),
+      checker.exists({ tag: 'iframe-win' }, 'portrait'),
+    ])
+    assert.deepEqual([first, second], [true, true])
+    assert.equal(queries, 4, 'in-flight lookups for the same name are deduplicated')
+    assert.equal(await checker.exists({ tag: 'iframe-win' }, ''), false, 'an empty name never queries')
+  }
+
+  {
+    let existsNow = false
+    const checker = createWorkflowFileChecker({
+      negativeTtlMs: 0,
+      check: async () => existsNow,
+    })
+    const active = { filename: 'old.json', path: 'workflows/old.json' }
+    const app = { extensionManager: { workflow: { activeWorkflow: active } } }
+    // First push: file does not exist yet -> not bound.
+    assert.equal(await adoptWorkflowFileName({ checker, win: {}, app, name: 'portrait' }), false)
+    assert.equal(active.filename, 'old.json')
+
+    // File now exists, and `bindWorkflowLabel` binds it + `onAdopt` notifies the
+    // loop that owned the push (not a newer loop that might replace `loopRef`).
+    existsNow = true
+    const adopted = []
+    assert.equal(await adoptWorkflowFileName({
+      checker, win: {}, app, name: 'portrait', onAdopt: name => adopted.push(name),
+    }), true)
+    assert.equal(active.filename, 'portrait')
+    assert.equal(active.path, 'workflows/portrait.json')
+    assert.deepEqual(adopted, ['portrait'])
+
+    // Session switched while the file lookup was in flight: do not touch the
+    // new session's editor and do not call `sync.adopt` on any loop.
+    /** @type {(() => void) | undefined} */
+    let releaseCheck
+    const slowChecker = createWorkflowFileChecker({
+      check: () => new Promise(resolve => { releaseCheck = () => resolve(true) }),
+    })
+    let stillHere = true
+    const lateAdopted = []
+    const pending = adoptWorkflowFileName({
+      checker: slowChecker, win: {}, app, name: 'stale-session-name',
+      isCurrent: () => stillHere,
+      onAdopt: name => lateAdopted.push(name),
+    })
+    await Promise.resolve()
+    stillHere = false
+    releaseCheck?.()
+    assert.equal(await pending, false, 'a stale async lookup does not bind its name')
+    assert.equal(active.filename, 'portrait', 'the label bound earlier is untouched')
+    assert.deepEqual(lateAdopted, [], 'no loop receives `adopt` from a stale lookup')
+  }
+}

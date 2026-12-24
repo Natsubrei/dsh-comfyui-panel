@@ -561,14 +561,25 @@ export function createServiceController({
     restore(saved) {
       if (remote || configured || closed) return
       // A stored record with a bad optional directory must not take the whole
-      // restore down: drop the field and keep the rest of the settings.
+      // restore down: drop only the field that fails and keep the other one.
       try {
         const clean = sanitizeServiceSettings(saved)
         if (clean !== null) settings = clean
+        return
       } catch {
-        const clean = sanitizeServiceSettings({ ...saved, inputDir: undefined, outputDir: undefined })
-        if (clean !== null) settings = clean
+        // One of the optional fields is invalid; restore each on its own below.
       }
+      const clean = sanitizeServiceSettings({ ...(saved ?? {}), inputDir: undefined, outputDir: undefined })
+      if (clean === null) return
+      for (const key of ['inputDir', 'outputDir']) {
+        try {
+          const dir = sanitizeOptionalDir(saved?.[key])
+          if (dir !== null) clean[key] = dir
+        } catch (error) {
+          logger?.warn?.(`dsh-comfyui: ignoring invalid saved ${key}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+      settings = clean
     },
     /** Health plus supervisor state for the panel and `comfyui_status`. */
     async status() {
