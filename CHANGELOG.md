@@ -11,6 +11,27 @@ the version bump.
 
 ## [Unreleased]
 
+### Changed
+
+- `comfyui_run` with `wait=true` and the Host fallback in `comfyui_progress` now return a small summary (status, failing node, error, output image filenames) instead of ComfyUI's raw `/history` entry, so the workflow embedded in `extra_pnginfo` no longer bloats model context.
+- `comfyui_graph_read` with `layout=true` checks at most 600 nodes and caps overlap and tight-spacing lists (200 entries each) with `truncated` flags.
+- Panel bridge routes (`POST /api/comfyui/events`, `POST /api/comfyui/commands/poll`, and `POST /api/comfyui/cancel`) now reject `sessionId`s the Host does not already know, and per-session in-memory state is bounded.
+
+### Fixed
+
+- Pending workflow state is flushed to storage when the panel unloads, and seed increment/decrement cursors now survive conversation clear and compaction instead of re-issuing seeds.
+- When one window parks a poll and another takes over editing, the parked window now gets `editing: false` instead of editing rights that belong to the other window.
+- Run tracking bounds terminal entries in memory (default 50) and drops its unused full-history map.
+- Assistant question cards now show the recorded answers once settled, rather than leaving the initial preselected options frozen on screen.
+- `comfyui_graph_read` with `nodeTypes: []` (or `nodeIds: []`) now matches no nodes instead of ignoring the filter, and `comfyui_edit` rejects non-integer or negative `expectedRevision` values instead of skipping the check.
+- `comfyui_workflow_load` no longer renames a session that switched to a different synced workflow while the editor was loading.
+- Proxy redirects keep query strings (`/comfyui?x=1` now redirects to `/comfyui/?x=1`) and strip the upstream mount path before prefixing `Location` headers, avoiding doubled base paths.
+- In-memory session drafts evicted under pressure pick the oldest `updatedAt` record other than the one just saved.
+- After stopping a panel-started ComfyUI, **Start** can adopt a ComfyUI you started manually. A process adopted by PID is no longer replaced by an automatic launch when its health checks fail while its PID is still alive, and **Stop** verifies the process's start identity before signalling.
+- The Host transcript for the Assistant sidebar (desk session) now folds queued user messages, image-only messages, and tool error fallbacks the same way as the client history, so settled questions are not re-asked or misread.
+- Closing a tab from an assistant close command no longer pops a second save dialog and only syncs after the close actually succeeds.
+- The run bar now shows only runs confirmed to belong to the current session, and top-bar **Cancel** goes through the Host's ownership check instead of calling ComfyUI `/interrupt` directly, which could stop another session's job.
+
 ## [0.20.0] - 2026-12-24
 
 ### Added

@@ -47,7 +47,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 - 按 **Enter** 发送消息，Shift+Enter 换行。也可以粘贴一个 UTF-8 编码的 `.txt`、`.md` 或 `.json` 文件。消息和附件合计最多 4,000 个字符。图片请到 **输入** 页上传。
 - 点输入框上方的标签切换**模型（含思考强度）和权限**。启用 `danger-full-access` 时需要再次确认。
 - 助手图标上出现小圆点时，有工具调用等你审批。展开助手，核对工具和参数后选 **允许本次** 或 **拒绝**。
-- 点顶栏的 **取消** 可以取消 ComfyUI 任务。ComfyUI 确认中断后，如果助手仍在执行操作，可在提示中点 **同时停止助手**。
+- 顶栏的运行进度条只显示属于当前对话的任务。点 **取消** 由 Host 核对任务归属后取消该 ComfyUI 任务，不会中断其他会话正在运行的任务。ComfyUI 确认中断后，如果助手仍在执行操作，可在提示中点 **同时停止助手**。
 - 点 **新建会话** 只新建对话，当前画布标签保持不变。切换不同对话时，所有对话都围绕你眼前这张画布工作；想换画布时自己切换或打开工作流即可。输入框里有未发送的文字或附件时，面板会先请你确认，确认后一并清空。
 
 在输入框里键入 `/` 查看当前会话可用的命令。用上下方向键选择，按 Enter 确认，按 Esc 关闭菜单。需要参数的命令会先填入输入框，其他命令会立即执行。
@@ -130,11 +130,11 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 | 工具 | 用途 | 需要打开面板 |
 | --- | --- | --- |
 | `comfyui_status` | 查看服务、编辑器、标签、工作流、存储和最近一次运行。`diagnostics` 提供排查建议。 | 否 |
-| `comfyui_graph_read` | 读取节点、标题、控件、连线和分组。`layout=true` 检查位置和重叠，`full=true` 返回原始工作流和 API prompt。 | 否 |
+| `comfyui_graph_read` | 读取节点、标题、控件、连线和分组。`layout=true` 检查最多 600 个节点的位置和重叠（结果过多时给出 `truncated` 标记），`full=true` 返回原始工作流和 API prompt。 | 否 |
 | `comfyui_node_info` | 查询节点类型和输入定义，包括前端注释节点 `Note` 和 `MarkdownNote`。 | 否 |
 | `comfyui_edit` | 编辑节点、控件和连线，添加注释，修改标题（`set_title`）和执行模式（`set_mode`），或管理分组（`add_group`、`update_group`、`remove_group`）。 | 是 |
 | `comfyui_screenshot` | 将画布保存为 PNG，返回可用 `read_image` 打开的路径。 | 是 |
-| `comfyui_run` | 提交工作流，返回 `prompt_id` 和实际使用的种子。`wait=true` 等待结果并附上最多四张图片，每张最多 20 MiB。 | 否 |
+| `comfyui_run` | 提交工作流，返回 `prompt_id` 和实际使用的种子。`wait=true` 等待结果并附上最多四张图片（每张最多 20 MiB），同时返回状态、出错节点与错误摘要，不返回原始 history。 | 否 |
 | `comfyui_progress` | 查询本会话的运行进度和输出。关闭面板后，Host 仍跟踪任务，逐节点进度和实时预览会停止。 | 否 |
 | `comfyui_cancel` | 删除排队任务或请求中断正在执行的任务。 | 否 |
 | `comfyui_outputs` | 列出最近十次运行。指定 `promptId` 后，`mode` 可选 `metadata`（查询文件 ID）、`attach`（附上最多四张图片）或 `save`（保存图片或视频）。 | 否 |
@@ -150,8 +150,8 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 
 ### 编辑和运行时的注意事项
 
-- **查找节点**时，可以用 `nodeIds`、`nodeTypes` 或 `search` 筛选，用 `upstreamDepth` 和 `downstreamDepth` 扩展查询。`includeWidgets`、`includeConnections`、`fullWidgets` 和 `limit` 控制返回内容。
-- **编辑或运行前**，将读取到的 `revision` 作为 `expectedRevision` 传给工具。收到 `WORKFLOW_CHANGED` 时请重新读取画布。编辑默认在第一处失败时停止，保留之前的修改。`atomic: true` 会在失败时回滚。`ATOMIC_SNAPSHOT_UNAVAILABLE` 表示未能创建快照，画布未变。遇到 `syncError` 时先检查画布再重试。
+- **查找节点**时，可以用 `nodeIds`、`nodeTypes` 或 `search` 筛选（空数组 `[]` 表示不匹配任何节点），用 `upstreamDepth` 和 `downstreamDepth` 扩展查询。`includeWidgets`、`includeConnections`、`fullWidgets` 和 `limit` 控制返回内容。
+- **编辑或运行前**，将读取到的 `revision` 作为 `expectedRevision` 传给工具。`comfyui_edit` 要求它是非负整数，否则直接报错。收到 `WORKFLOW_CHANGED` 时请重新读取画布。编辑默认在第一处失败时停止，保留之前的修改。`atomic: true` 会在失败时回滚。`ATOMIC_SNAPSHOT_UNAVAILABLE` 表示未能创建快照，画布未变。遇到 `syncError` 时先检查画布再重试。
 - **临时调整参数**可以用 `overrides`，只对本次运行生效。支持数值、文本、布尔值和下拉选项。能获取 `/object_info` 时，工具还会检查类型、范围和可选值。无效参数返回 `INVALID_OVERRIDES`，部分输出未通过校验时返回 `node_errors`。`SaveImage` 写入 PNG 的工作流仍使用画布上的参数。
 - **查询进度或输出**时，将运行结果的 `prompt_id` 作为 `promptId` 传入。面板打开时，Host 收到执行事件后也会跟踪在编辑器中点 **Run** 发起的任务。连续 30 分钟无法确认状态时会显示 `lost`，可再按 `promptId` 查询。
 - **提交结果未知**（`submission_unknown`）时，先将 `submissionId` 传给 `comfyui_progress`，避免重复提交。`recovered` 表示已找回，`expired` 表示记录已过期或本会话没有这条记录。

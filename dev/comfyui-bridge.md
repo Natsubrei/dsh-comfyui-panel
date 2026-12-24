@@ -31,7 +31,7 @@ The editor runs in a same-origin iframe under `/comfyui/`. Access the app throug
 - **Open workflow** in the library reuses a tab with the path `workflows/<name>.json` and preserves unsaved edits. The `comfyui_workflow_load` tool reloads the file from disk. Use `comfyui_workflow_switch` to resume editing an open tab.
 - A blank draft tab is closed after a load only if it was empty before, is still empty afterwards, is inactive, and uniquely owns its path.
 - Conversations are decoupled from editor tabs. **New session** and switching conversations never open or close editor tabs. Switching sessions resets the sync loop and pushes the currently visible canvas into the new session's Host mirror.
-- Closing the active tab switches to a neighbor first. In `dirtyClose`, confirm saves, deny discards, and cancel keeps the tab open.
+- Closing the active tab switches to a neighbor first. In `dirtyClose`, confirm saves, deny discards, and cancel keeps the tab open. Programmatic tab close awaits `closeWorkflow(workflow, { warnIfUnsaved: false })` so its own confirmation does not double-prompt, treats `false` as not closed, and syncs only after the tab has actually closed.
 
 ## Workflow names and switching
 
@@ -43,6 +43,8 @@ The editor runs in a same-origin iframe under `/comfyui/`. Access the app throug
 ## Execution identity
 
 When connected, the editor supplies `app.api.clientId` for `comfyui_run`. Using another ID prevents the editor from receiving progress and previews. A second WebSocket with the same client ID would replace the editor connection.
+
+Because `app.api` shares one WebSocket with other tabs and users of the same ComfyUI server, the run bar never claims events from it directly. The client relays mapped execution events to `POST /api/comfyui/events`, which returns `owned: true` only after checking the prompt against ComfyUI's queue/history metadata (`dsh_session_id` and `client_id`) and this session's ownership records. Only prompts the Host confirms are added to the run bar; previews apply only to that running prompt. Top-bar **Cancel** calls `POST /api/comfyui/cancel` (`{ sessionId, promptId }`) instead of ComfyUI's `/interrupt`, and the Host interrupts only a prompt that belongs to that session.
 
 ## Verify after a frontend upgrade
 

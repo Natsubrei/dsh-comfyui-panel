@@ -47,7 +47,7 @@ Click the Assistant icon at the right end of the top bar to show or hide the con
 - **Messages** — Press Enter to send or Shift+Enter for a new line. You can paste a UTF-8 `.txt`, `.md`, or `.json` file. The message and attachment together can contain up to 4,000 characters. Upload images under **Inputs**.
 - **Model and permissions** — Click either label above the input to change the model, its thinking effort, or permissions. Enabling `danger-full-access` requires confirmation.
 - **Tool approvals** — A dot on the Assistant icon means a request is waiting. Open the sidebar, review the tool and its arguments, and choose **Allow once** or **Reject**.
-- **Cancelling a run** — **Cancel** in the top bar applies to the ComfyUI job. Once ComfyUI confirms the interruption, you can choose **Stop assistant** in the banner if the assistant is still working.
+- **Cancelling a run** — The run bar shows only runs owned by this conversation. **Cancel** goes through the Host, which checks that the job belongs to this session before cancelling it, so it never interrupts another session's running job. Once ComfyUI confirms the interruption, you can choose **Stop assistant** in the banner if the assistant is still working.
 - **New session** — Starts a new conversation only; the canvas tab on screen stays unchanged. Switching between conversations never changes your open workflow: every conversation reads and edits the canvas you currently have open. Choose a different workflow yourself when you want a different graph. If the composer has unsent text or an attachment, the panel asks before clearing it.
 
 Type `/` to see the commands available in this session. Use the arrow keys to select a command, Enter to confirm, or Esc to close the menu. Commands that need arguments appear in the input for you to complete. Others run immediately.
@@ -130,11 +130,11 @@ Reading or saving the canvas requires a synced or restored workflow in the curre
 | Tool | What it does | Panel must be open |
 | --- | --- | --- |
 | `comfyui_status` | Checks the server, editor, tabs, workflow, storage, and latest run. `diagnostics` suggests troubleshooting steps. | No |
-| `comfyui_graph_read` | Reads nodes, titles, widgets, links, and groups. Use `layout=true` for positions and overlaps or `full=true` for the raw workflow and API prompt. | No |
+| `comfyui_graph_read` | Reads nodes, titles, widgets, links, and groups. Use `layout=true` for positions and overlaps (up to 600 nodes, with `truncated` flags when capped) or `full=true` for the raw workflow and API prompt. | No |
 | `comfyui_node_info` | Looks up node types and input definitions, including the frontend-only `Note` and `MarkdownNote` nodes. | No |
 | `comfyui_edit` | Edits nodes, widgets, and links. Adds notes, changes titles (`set_title`) and execution modes (`set_mode`), and manages groups (`add_group`, `update_group`, `remove_group`). | Yes |
 | `comfyui_screenshot` | Saves the canvas as a PNG and returns a path you can open with `read_image`. | Yes |
-| `comfyui_run` | Queues the workflow and returns `prompt_id` and the seeds used. `wait=true` waits for results and attaches up to four images, each up to 20 MiB. | No |
+| `comfyui_run` | Queues the workflow and returns `prompt_id` and the seeds used. `wait=true` waits for results, attaches up to four images (each up to 20 MiB), and returns a compact status, failing node, and error summary instead of raw history. | No |
 | `comfyui_progress` | Checks run status and outputs. The Host keeps tracking the job after the panel closes. Per-node progress and live previews require the panel. | No |
 | `comfyui_cancel` | Removes a queued job or requests an interruption for a running job. | No |
 | `comfyui_outputs` | Lists the ten most recent runs. With `promptId`, set `mode` to `metadata` for file IDs, `attach` for up to four images, or `save` to save images or videos. | No |
@@ -150,8 +150,8 @@ Reading or saving the canvas requires a synced or restored workflow in the curre
 
 ### Editing and running workflows
 
-- **Find nodes** with `nodeIds`, `nodeTypes`, or `search`. Expand the search with `upstreamDepth` and `downstreamDepth`. Control the result with `includeWidgets`, `includeConnections`, `fullWidgets`, and `limit`.
-- **Protect edits** by passing the `revision` you read as `expectedRevision` when editing or running. Read the canvas again after `WORKFLOW_CHANGED`. By default, edits stop at the first failure and keep earlier changes. `atomic: true` rolls back on failure. `ATOMIC_SNAPSHOT_UNAVAILABLE` means the panel couldn’t take a snapshot and left the canvas unchanged. Check the canvas before retrying after `syncError`.
+- **Find nodes** with `nodeIds`, `nodeTypes`, or `search` (an empty array `[]` matches no nodes). Expand the search with `upstreamDepth` and `downstreamDepth`. Control the result with `includeWidgets`, `includeConnections`, `fullWidgets`, and `limit`.
+- **Protect edits** by passing the `revision` you read as `expectedRevision` when editing or running. `comfyui_edit` rejects values that are not non-negative integers. Read the canvas again after `WORKFLOW_CHANGED`. By default, edits stop at the first failure and keep earlier changes. `atomic: true` rolls back on failure. `ATOMIC_SNAPSHOT_UNAVAILABLE` means the panel couldn’t take a snapshot and left the canvas unchanged. Check the canvas before retrying after `syncError`.
 - **Try temporary settings** with `overrides` for numbers, text, booleans, or menu choices. When `/object_info` is available, the tool checks types, ranges, and choices. Invalid overrides return `INVALID_OVERRIDES`. If only some outputs fail validation, the result includes `node_errors`. The workflow embedded in a `SaveImage` PNG still uses the canvas settings.
 - **Check progress or outputs** by passing the returned `prompt_id` as `promptId`. With the panel open, the Host also tracks jobs started with **Run** in the editor once it receives an execution event. After 30 minutes without confirmation, the status becomes `lost`. Check again with `promptId`.
 - **Avoid duplicate runs** if submission returns `submission_unknown`. Pass `submissionId` to `comfyui_progress` before trying again. `recovered` means the job was found. `expired` means the record expired or is unavailable in this session.

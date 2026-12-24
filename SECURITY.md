@@ -6,7 +6,7 @@ Report a vulnerability through [GitHub Security Advisories](https://github.com/N
 
 The panel loads ComfyUI in an iframe on the DSH origin without a `sandbox`. This lets the panel read `window.comfyAPI`. It also lets JavaScript from ComfyUI and third-party node interfaces call DSH routes using your signed-in browser session. Only connect to servers and install node packs you trust.
 
-An authenticated DSH **owner** can start, stop, and restart a managed ComfyUI process through `/api/comfyui/service`. The owner can also select a directory containing `main.py` and sync a graph to a session by specifying its `sessionId`.
+An authenticated DSH **owner** can start, stop, and restart a managed ComfyUI process through `/api/comfyui/service`. The owner can also select a directory containing `main.py` and sync a graph to a session by specifying its `sessionId`. Bridge routes that take a `sessionId` (`POST /api/comfyui/events`, `POST /api/comfyui/commands/poll`, and `POST /api/comfyui/cancel`) reject session ids the Host does not already know. Stopping a run from the top bar (`POST /api/comfyui/cancel`) checks that the prompt belongs to that session before touching ComfyUI's queue or `/interrupt`, and the run bar only applies run events the Host confirms for that session. Stopping a process adopted through its PID also checks the operating system's process start identity before sending `SIGTERM` and `SIGKILL`, so a reused PID is not signalled.
 
 Deleting media from **Inputs** or **Outputs** requires an authenticated DSH **owner** and is never available to assistant tools. Deleting a run output also checks that the run belongs to the session. The panel itself must have started the local ComfyUI, with a confirmed folder and active settings. Only supported media files at the top level of the input or output directory can be deleted. Subfolders and symbolic links are refused. Deletion runs directly on the DSH host with no recycle bin, so deleted files cannot be recovered. The confirmation prompt is a browser dialog.
 
@@ -36,6 +36,7 @@ The Host measures JSON text with JavaScript’s `String.length` and binary uploa
 | Command results (including screenshots) | 1,000,000 UTF-16 code units |
 | Input image upload | 20 MiB |
 | Workflow file save, import, or Civitai download | 12,000,000 bytes (`MAX_WORKFLOW_BYTES`) |
+| Panel event relay (`POST /api/comfyui/events`) | 200,000 UTF-16 code units |
 
 ## Command receipts
 
