@@ -161,6 +161,18 @@ export async function runEdit() {
     assert.equal(stale.expectedRevision, before.revision - 1)
     assert.equal(stale.revision, before.revision)
 
+    // Only an omitted expectedRevision disables the check. A malformed value
+    // must be refused instead of silently becoming "no expected revision".
+    for (const bad of [String(before.revision), before.revision + 0.5, null]) {
+      await assert.rejects(
+        s1.tools.get('comfyui_edit').execute({
+          expectedRevision: bad,
+          operations: [{ op: 'set_widget', id: 7, name: 'steps', value: 9 }],
+        }, exec),
+        /expectedRevision must be a non-negative integer/,
+      )
+    }
+
     const claimPoll = host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
       'http://127.0.0.1/api/comfyui/commands/poll',
       { method: 'POST', body: JSON.stringify({ sessionId: 's1', timeoutMs: 3000, connectionId: 'panel-pr2' }) },

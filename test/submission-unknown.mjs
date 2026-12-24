@@ -7,9 +7,6 @@ import assert from 'node:assert/strict'
 import {
   PENDING_SUBMISSION_MAX,
   PENDING_SUBMISSION_TTL_MS,
-  clearPendingSubmissionsForSession,
-  findSessionPromptsInHistory,
-  findSessionPromptsInQueue,
   findSubmissionInHistory,
   findSubmissionInQueue,
   getPendingSubmission,
@@ -25,37 +22,6 @@ import {
   assert.equal(body.submissionId, 'sub-1')
   assert.equal(body.retryable, false)
   assert.equal(body.sessionId, 's1')
-}
-
-{
-  const empty = findSessionPromptsInQueue({ queue_running: [], queue_pending: [] }, 's1')
-  assert.deepEqual(empty, [])
-  const data = {
-    queue_running: [[1, 'run-1', {}, { dsh_session_id: 's1' }, []]],
-    queue_pending: [
-      [2, 'pend-other', {}, { dsh_session_id: 'other' }, []],
-      [3, 'pend-1', {}, { dsh_session_id: 's1' }, []],
-    ],
-  }
-  assert.deepEqual(findSessionPromptsInQueue(data, 's1'), ['run-1', 'pend-1'])
-  assert.deepEqual(findSessionPromptsInQueue(data, 'missing'), [])
-  assert.deepEqual(findSessionPromptsInQueue(null, 's1'), [])
-}
-
-{
-  const submittedAt = 1_000_000
-  const history = {
-    old: { prompt: [0, 'old', {}, { dsh_session_id: 's1', create_time: submittedAt - 60_000 }] },
-    fresh: { prompt: [1, 'fresh', {}, { dsh_session_id: 's1', create_time: submittedAt + 10 }] },
-    other: { prompt: [2, 'other', {}, { dsh_session_id: 's2', create_time: submittedAt + 10 }] },
-    unstamped: { prompt: [3, 'unstamped', {}, { dsh_session_id: 's1' }] },
-  }
-  assert.deepEqual(findSessionPromptsInHistory(history, 's1', submittedAt), ['fresh'])
-  const queue = {
-    queue_running: [[1, 'old-run', {}, { dsh_session_id: 's1', create_time: submittedAt - 60_000 }]],
-    queue_pending: [[2, 'new-run', {}, { dsh_session_id: 's1', create_time: submittedAt + 5 }]],
-  }
-  assert.deepEqual(findSessionPromptsInQueue(queue, 's1', submittedAt), ['new-run'])
 }
 
 {
@@ -131,7 +97,28 @@ import {
     },
   }
   assert.deepEqual(findSubmissionInHistory(history, 's1', 'sub-missing'), [])
-  assert.deepEqual(findSessionPromptsInQueue(nearby, 's1', submittedAt), ['p-near'])
+}
+
+{
+  // An exact submission id matches regardless of the create_time stamp.
+  const queue = {
+    queue_running: [],
+    queue_pending: [[1, 'p-old', {}, {
+      dsh_session_id: 's1',
+      dsh_submission_id: 'sub-old',
+      create_time: 1,
+    }, []]],
+  }
+  assert.deepEqual(findSubmissionInQueue(queue, 's1', 'sub-old'), ['p-old'])
+  const history = {
+    'p-old': {
+      prompt: [1, 'p-old', {}, {
+        dsh_session_id: 's1',
+        dsh_submission_id: 'sub-old',
+      }],
+    },
+  }
+  assert.deepEqual(findSubmissionInHistory(history, 's1', 'sub-old'), ['p-old'])
 }
 
 {
@@ -194,19 +181,6 @@ import {
   assert.equal(map.has('sub-0'), false)
   assert.equal(map.has('sub-1'), true)
   assert.equal(map.has('sub-new'), true)
-}
-
-{
-  // Helper clear is available for tests; production does not clear on agent/disposed.
-  const map = new Map()
-  const now = 3_000_000
-  putPendingSubmission(map, 'a', { sessionId: 's1', at: now })
-  putPendingSubmission(map, 'b', { sessionId: 's2', at: now })
-  putPendingSubmission(map, 'c', { sessionId: 's1', at: now })
-  clearPendingSubmissionsForSession(map, 's1')
-  assert.equal(map.has('a'), false)
-  assert.equal(map.has('c'), false)
-  assert.equal(map.has('b'), true)
 }
 
 {

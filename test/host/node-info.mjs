@@ -92,4 +92,26 @@ export async function runNodeInfo() {
     delete mock.history['p-interrupted']
     mock.promptId = 'p1'
   }
+
+  // The layout read stops at the same node cap as the semantic read, and says
+  // which lists it truncated instead of emitting a full O(n²) pair report.
+  {
+    const layoutSession = 's-layout-cap'
+    const layoutScope = addAgent(host, layoutSession)
+    const nodes = Array.from({ length: 601 }, (_, index) => ({
+      id: index + 1, type: 'EmptyImage', pos: [index * 1000, 0], size: [100, 50],
+    }))
+    assert.equal((await host.fetches.get('/api/comfyui/state').fetch(new Request(
+      'http://127.0.0.1/api/comfyui/state',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: layoutSession, revision: 1, workflow: { nodes, links: [] }, prompt: null }),
+      },
+    ))).status, 200)
+    const layout = parse(await layoutScope.tools.get('comfyui_graph_read').execute({ layout: true }, execOf(layoutSession)))
+    assert.equal(layout.nodes.length, 600, 'layout nodes are capped at MAX_NODES')
+    assert.equal(layout.matched, 601)
+    assert.deepEqual(layout.truncated, { nodes: true, overlaps: false, tight: false })
+  }
 }

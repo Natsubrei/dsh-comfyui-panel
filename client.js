@@ -901,7 +901,8 @@
       if (neighbour !== void 0) await activateTab(app, neighbour);
       else if (typeof app?.loadGraphData === "function") await app.loadGraphData();
     }
-    manager.closeWorkflow(workflow);
+    const closed = await manager.closeWorkflow(workflow, { warnIfUnsaved: false });
+    if (closed === false) throw new Error("The tab was not closed");
     if (!await sync()) throw new Error("The tab closed, but the Host did not receive it; retry Sync");
   }
 
@@ -1255,6 +1256,10 @@
   function cancelLabel(run, t) {
     return run?.cancel === "busy" ? t("runCancelling") : t("runCancel");
   }
+  function cancelRequested(body) {
+    if (body === null || typeof body !== "object" || body.ok !== true) return false;
+    return body.cancelled === true || body.action === "interrupt_requested" || body.action === "settled" || body.pending === true;
+  }
   var REPLACEABLE_RELAY_KINDS = /* @__PURE__ */ new Set(["progress", "status", "executing"]);
   function offerRelayEvent(box, event) {
     const pending = box.pending;
@@ -1329,8 +1334,18 @@
       listen(kind, (event) => {
         const mapped = mapApiEvent(kind, event?.detail);
         if (mapped === null) return;
-        applyEvent(mapped);
-        postEvent(mapped);
+        const result = postEvent(mapped);
+        if (result !== null && typeof result === "object" && typeof result.then === "function") {
+          void result.then(
+            (owned) => {
+              if (owned !== false) applyEvent(mapped);
+            },
+            () => {
+            }
+          );
+        } else {
+          applyEvent(mapped);
+        }
       });
     }
     for (const kind of LOCAL_EVENTS) {
@@ -5935,7 +5950,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
       const DESK_URL = "/api/comfyui/desk";
       const DESK_CHAT_URL = "/api/comfyui/desk/chat";
       const DESK_TRANSCRIPT_URL = "/api/comfyui/desk/transcript";
-      const INTERRUPT_URL = `${PANEL_URL}interrupt`;
+      const CANCEL_URL = "/api/comfyui/cancel";
       const CANCEL_FALLBACK_MS = 1e4;
       const STATE_URL = "/api/comfyui/state";
       const EVENT_URL = "/api/comfyui/events";
@@ -7505,7 +7520,10 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const [lastSyncAt, setLastSyncAt] = useState(0);
         const [notice, setNotice] = useState(null);
         const [editingWindow, setEditingWindow] = useState(true);
-        const eventRef = useRef({ pending: null, timer: null, sentAt: 0 });
+        const eventRef = useRef({ pending: null, timer: null, sentAt: 0, waiters: /* @__PURE__ */ new Map() });
+        const confirmedRef = useRef(/* @__PURE__ */ new Set());
+        const sessionRef = useRef(sessionId);
+        sessionRef.current = sessionId;
         const servicePoll = useRef(null);
         const [frameKey, setFrameKey] = useState(0);
         const previousService = useRef(null);
@@ -7933,30 +7951,73 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           };
         }, [postCommandResult, readApp, sessionId]);
         const postEvent = useCallback((event) => {
-          if (sessionId === void 0 || sessionId === null) return;
+          if (sessionId === void 0 || sessionId === null) return Promise.resolve(false);
           const box = eventRef.current;
-          const send = (payload) => {
-            void fetch(EVENT_URL, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ sessionId, event: payload })
-            }).catch(() => {
+          const send = (payload) => fetch(EVENT_URL, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ sessionId, event: payload })
+          }).then(async (response) => {
+            let body = null;
+            try {
+              body = await response.json();
+            } catch {
+              body = null;
+            }
+            if (sessionRef.current !== sessionId) return false;
+            const owned = body === null || typeof body !== "object" ? true : body.ok === true && body.owned !== false;
+            if (owned && typeof payload.promptId === "string" && payload.promptId.length > 0) {
+              confirmedRef.current.add(payload.promptId);
+            }
+            return owned;
+          }).catch(() => sessionRef.current === sessionId);
+          const start = (payload) => {
+            const resolve = box.waiters.get(payload);
+            box.waiters.delete(payload);
+            void send(payload).then((owned) => {
+              if (resolve !== void 0) resolve(owned);
             });
           };
-          const displaced = offerRelayEvent(box, event);
-          if (displaced !== null) send(displaced);
-          if (box.timer !== null) return;
-          const wait = Math.max(0, 200 - (Date.now() - box.sentAt));
-          box.timer = setTimeout(() => {
-            box.timer = null;
-            const payload = box.pending;
-            box.pending = null;
-            if (payload === null) return;
-            box.sentAt = Date.now();
-            send(payload);
-          }, wait);
+          return new Promise((resolve) => {
+            const previous = box.pending;
+            const displaced = offerRelayEvent(box, event);
+            if (displaced !== null) {
+              const oldResolve = box.waiters.get(displaced);
+              box.waiters.delete(displaced);
+              if (oldResolve !== void 0) void send(displaced).then((owned) => oldResolve(owned));
+              box.waiters.set(event, resolve);
+            } else {
+              if (previous !== null && previous !== event) {
+                const staleResolve = box.waiters.get(previous);
+                box.waiters.delete(previous);
+                if (staleResolve !== void 0) staleResolve(false);
+              }
+              box.waiters.set(event, resolve);
+            }
+            if (box.timer !== null) return;
+            const wait = Math.max(0, 200 - (Date.now() - box.sentAt));
+            box.timer = setTimeout(() => {
+              box.timer = null;
+              const payload = box.pending;
+              box.pending = null;
+              if (payload === null) return;
+              box.sentAt = Date.now();
+              start(payload);
+            }, wait);
+          });
         }, [sessionId]);
         const applyEvent = useCallback((event) => {
+          if (event?.kind === "preview") {
+            const previewPromptId = typeof event.preview?.promptId === "string" && event.preview.promptId.length > 0 ? event.preview.promptId : null;
+            setRun((current) => {
+              if (current === null || current === void 0 || current.status !== "running") return current;
+              if (previewPromptId !== null && previewPromptId !== current.promptId) return current;
+              return applyRunEvent(current, event, Date.now());
+            });
+            return;
+          }
+          const promptId = typeof event?.promptId === "string" && event.promptId.length > 0 ? event.promptId : null;
+          if (promptId !== null && !confirmedRef.current.has(promptId)) return;
           setRun((current) => applyRunEvent(current, event, Date.now()));
         }, []);
         const clearCancelTimer = useCallback(() => {
@@ -7964,6 +8025,19 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           clearTimeout(cancelTimerRef.current);
           cancelTimerRef.current = null;
         }, []);
+        useEffect(() => {
+          confirmedRef.current = /* @__PURE__ */ new Set();
+          clearCancelTimer();
+          setRun(null);
+          const box = eventRef.current;
+          if (box.timer !== null) {
+            clearTimeout(box.timer);
+            box.timer = null;
+          }
+          box.pending = null;
+          for (const resolve of box.waiters.values()) resolve(false);
+          box.waiters.clear();
+        }, [sessionId, clearCancelTimer]);
         const cancelRun = useCallback(async () => {
           const current = runRef.current;
           if (current === null || current === void 0 || current.status !== "running") return;
@@ -7973,23 +8047,32 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           clearCancelTimer();
           setRun((value) => value !== null && value.promptId === promptId && value.status === "running" ? applyRunEvent(value, { kind: "cancel", state: "busy" }) : value);
           try {
-            const response = await fetch(INTERRUPT_URL, {
+            const response = await fetch(CANCEL_URL, {
               method: "POST",
               headers: { "content-type": "application/json" },
               credentials: "same-origin",
-              body: JSON.stringify({ prompt_id: promptId })
+              body: JSON.stringify({ sessionId, promptId })
             });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            let body = null;
+            try {
+              body = await response.json();
+            } catch {
+              body = null;
+            }
+            if (!cancelRequested(body)) throw new Error("cancel was not accepted");
+            if (sessionRef.current !== sessionId) return;
             if (runRef.current?.promptId !== promptId || runRef.current.status !== "running") return;
             cancelTimerRef.current = setTimeout(() => {
               cancelTimerRef.current = null;
               setRun((value) => value !== null && value.promptId === promptId && value.status === "running" && value.cancel === "busy" ? applyRunEvent(value, { kind: "cancel", state: "none" }) : value);
             }, CANCEL_FALLBACK_MS);
           } catch {
+            if (sessionRef.current !== sessionId) return;
             clearCancelTimer();
             setRun((value) => value !== null && value.promptId === promptId && value.status === "running" ? applyRunEvent(value, { kind: "cancel", state: "failed" }) : value);
           }
-        }, [clearCancelTimer]);
+        }, [clearCancelTimer, sessionId]);
         const cancelScope = run === null ? "" : `${run.promptId ?? ""}:${run.status ?? ""}`;
         useEffect(() => clearCancelTimer, [cancelScope, clearCancelTimer]);
         const previousRun = useRef(null);
@@ -8540,16 +8623,34 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           preview ? h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }) : null
         );
       }
+      function questionCardDrafts(questions, recorded) {
+        const drafts = initialQuestionDrafts(questions, recorded);
+        if (!Array.isArray(recorded)) return drafts;
+        const answered = /* @__PURE__ */ new Set();
+        for (const item of recorded) {
+          if (item !== null && typeof item === "object" && !Array.isArray(item) && typeof item.id === "string") answered.add(item.id);
+        }
+        return questions.map((question, index) => answered.has(question.id) ? drafts[index] : { selected: [], custom: "", skipped: false });
+      }
+      function questionRecordedKey(recorded) {
+        return Array.isArray(recorded) ? JSON.stringify(recorded) : null;
+      }
       function QuestionCard({ questions, answers = null, state = "open", callId = null, sessionId = null, asked = null, t }) {
         const recorded = answers ?? (Array.isArray(asked?.review) ? asked.review : null);
         const snap = typeof asked?.snapshot === "function" ? asked.snapshot() : null;
         const phase = state === "settled" || state === "error" ? state : snap?.state === "continued" || state === "continued" ? "continued" : "open";
-        const [drafts, setDrafts] = useState(initialQuestionDrafts(questions, recorded));
+        const [drafts, setDrafts] = useState(questionCardDrafts(questions, recorded));
         const [busy, setBusy] = useState(false);
         const [sent, setSent] = useState(false);
         const [fault, setFault] = useState("");
         const sentRef = useRef(false);
         const lock = useRef(false);
+        const recordedKey = questionRecordedKey(recorded);
+        useEffect(() => {
+          setDrafts(questionCardDrafts(questions, recorded));
+          sentRef.current = false;
+          setSent(false);
+        }, [recordedKey]);
         const locked = phase === "settled" || phase === "error" || sent || asked?.review != null;
         const frozen = locked || busy;
         const statusKey = sent ? "questionSent" : phase === "settled" ? "questionAnswered" : phase === "error" ? "questionFailed" : phase === "continued" ? "questionContinued" : "questionOpen";
@@ -10116,6 +10217,7 @@ ${fence}`;
           applyRunEvent,
           runLabel,
           cancelLabel,
+          cancelRequested,
           TopBar,
           RunSummary,
           barPlan,

@@ -3,6 +3,7 @@
  */
 import assert from 'node:assert/strict'
 import { apply, redactCookieHeader, redactRawHeaderPairs } from '../../index.js'
+import { createProxy } from '../../server/proxy.js'
 import {
   PROXY_PORT, UPSTREAM_PORT, createHost, createStorage, host, mock, owner, proxy, proxyPeer, upgrade,
 } from './fixtures.mjs'
@@ -31,6 +32,38 @@ export async function runProxy() {
   const redirect = await fetch(`http://127.0.0.1:${PROXY_PORT}/comfyui`, { redirect: 'manual' })
   assert.equal(redirect.status, 308)
   assert.equal(redirect.headers.get('location'), '/comfyui/')
+  const queryRedirect = await fetch(`http://127.0.0.1:${PROXY_PORT}/comfyui?x=1&y=2`, { redirect: 'manual' })
+  assert.equal(queryRedirect.status, 308)
+  assert.equal(queryRedirect.headers.get('location'), '/comfyui/?x=1&y=2')
+
+  // An upstream mounted under a base path keeps both its mount and the panel
+  // prefix out of the browser's next request path.
+  {
+    const { rewriteLocation } = createProxy({
+      ctx: {},
+      config: {},
+      upstream: new URL('http://127.0.0.1:1/base'),
+      prefix: '/comfyui',
+    })
+    const target = new URL('http://127.0.0.1:1/base/system_stats')
+    const cases = [
+      ['http://127.0.0.1:1/base/login', '/comfyui/login'],
+      ['/base/login?next=/x', '/comfyui/login?next=/x'],
+      ['login', '/comfyui/login'],
+      ['/login', '/comfyui/login'],
+      ['http://127.0.0.1:1/other', '/comfyui/other'],
+      ['/base', '/comfyui/'],
+    ]
+    for (const [location, expected] of cases) {
+      const headers = { location }
+      rewriteLocation(headers, target)
+      assert.equal(headers.location, expected, location)
+      assert.equal(headers.location.includes('/base/base'), false, location)
+    }
+    const external = { location: 'https://elsewhere.invalid/base/login' }
+    rewriteLocation(external, target)
+    assert.equal(external.location, 'https://elsewhere.invalid/base/login', 'a foreign redirect is left alone')
+  }
 
   const asset = await fetch(`http://127.0.0.1:${PROXY_PORT}/comfyui/assets/app-abc123.js`)
   assert.equal(asset.status, 200)

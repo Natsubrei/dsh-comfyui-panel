@@ -377,4 +377,33 @@ export async function runConsistency() {
     mock.dropPromptResponse = false
     if (host.__comfyuiObjectInfoCache) host.__comfyuiObjectInfoCache.testHoldMs = 0
   }
+
+  // An unknown session must not be able to allocate progress or queue state.
+  {
+    const unknown = 's-never-synced'
+    const events = await host.fetches.get('/api/comfyui/events').fetch(new Request(
+      'http://127.0.0.1/api/comfyui/events',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: unknown, event: { kind: 'status' } }),
+      },
+    ))
+    assert.equal(events.status, 400)
+    assert.deepEqual(await events.json(), { ok: false, error: 'unknown session' })
+    const poll = await host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
+      'http://127.0.0.1/api/comfyui/commands/poll',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: unknown, connectionId: 'panel-unknown', timeoutMs: 1000 }),
+      },
+    ))
+    assert.equal(poll.status, 400)
+    assert.deepEqual(await poll.json(), { ok: false, error: 'unknown session' })
+    const state = await (await host.fetches.get('/api/comfyui/state').fetch(new Request(
+      `http://127.0.0.1/api/comfyui/state?sessionId=${unknown}`,
+    ))).json()
+    assert.equal(state.run, null, 'no progress bucket is created for the rejected session')
+  }
 }

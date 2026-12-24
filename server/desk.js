@@ -11,7 +11,7 @@ export const MAX_TRANSCRIPT = 40
 /**
  * @typedef {{ id: string, question: string, header?: string, detail?: string, multi: boolean, options: { label: string, description?: string }[] }} DeskQuestion
  * @typedef {{ id: string, selected: string[], custom?: string }} DeskAnswer
- * @typedef {{ id: string, role: string, text: string, at?: number, tokens?: number, name?: string, args?: string, result?: string, images?: object[], status?: string, durationMs?: number, rpcId?: string, callId?: string, questions?: DeskQuestion[], answers?: DeskAnswer[], questionState?: 'open' | 'continued' | 'settled' | 'error' }} DeskRow
+ * @typedef {{ id: string, role: string, text: string, at?: number, tokens?: number, name?: string, args?: string, result?: string, images?: object[], status?: string, durationMs?: number, rpcId?: string, messageId?: string, callId?: string, questions?: DeskQuestion[], answers?: DeskAnswer[], questionState?: 'open' | 'continued' | 'settled' | 'error' }} DeskRow
  */
 
 /** How much of one tool argument or result the column keeps. */
@@ -250,13 +250,21 @@ function paintQuestionReply(row, message) {
  * trimmed, because the column is a conversation, not a log.
  *
  * @param {readonly any[]} records - `SessionHistoryRecord`s from `sessionController.events`.
- * @returns {DeskRow[]} the rows, oldest first.
+ * @returns {{ rows: DeskRow[], observed: Set<string> }} the rows, oldest first, and the rpcIds the transcript has already admitted.
  */
-export function transcriptRows(records) {
+export function transcriptSnapshot(records) {
   /** @type {DeskRow[]} */
   const rows = []
   /** @type {Map<string, DeskRow>} callId -> the row its result paints. */
   const calls = new Map()
+  /** @type {Set<string>} rpcIds already shown or admitted, for queue dedupe. */
+  const observed = new Set()
+  /** @param {unknown} id */
+  const remember = id => {
+    if (typeof id !== 'string') return
+    observed.add(id)
+    if (observed.size > MAX_TRANSCRIPT) observed.delete(observed.values().next().value)
+  }
   for (const record of records) {
     if (record?.type !== 'event') continue
     const event = record.event
@@ -266,10 +274,16 @@ export function transcriptRows(records) {
     const id = String(event.seq)
     /** When the event happened; the wire carries it beside the data. */
     const at = typeof event.time === 'number' ? event.time : null
+    if (event.type === 'agent/inbox/spliced') {
+      if (Array.isArray(data.inserted)) {
+        for (const item of data.inserted) remember(item?.source?.kind === 'user' ? item.source.rpcId : undefined)
+      }
+      continue
+    }
     if (event.type === 'user/message' || event.type === 'assistant/message') {
       // A user message stores the message itself; an assistant message stores
       // `{ message, stream, usage }`. Both fields are optional in the wire type.
-      const message = data.message === undefined ? data : data.message
+      const message = data.message ?? data
       if (message === null || typeof message !== 'object') continue
       if (event.type === 'user/message' && message.source?.kind === 'user-question-reply') {
         const callId = message.source.callId
@@ -278,11 +292,16 @@ export function transcriptRows(records) {
         continue
       }
       if (event.type === 'user/message' && message.source?.kind !== 'user') continue
+      const rpcId = event.type === 'user/message' ? message.source?.rpcId : undefined
+      remember(rpcId)
       const text = contentText(message.content)
-      if (text.length === 0) continue
+      const images = contentImages(message.content)
+      if (text.length === 0 && images.length === 0) continue
       /** @type {DeskRow} */
       const row = { id, role: event.type === 'user/message' ? 'user' : 'assistant', text }
-      if (row.role === 'user' && typeof message.source?.rpcId === 'string') row.rpcId = message.source.rpcId
+      if (images.length > 0) row.images = images
+      if (typeof rpcId === 'string') row.rpcId = rpcId
+      if (event.type === 'user/message' && typeof message.id === 'string') row.messageId = message.id
       if (at !== null) row.at = at
       // Output tokens are the one usage figure a reader can act on; the input
       // count is the whole context and reads as noise per turn.
@@ -295,7 +314,10 @@ export function transcriptRows(records) {
     if (event.type === 'turn/end') {
       const reason = typeof data.reason === 'string' ? data.reason : data.reason?.kind
       if (['error', 'aborted', 'blocked', 'interrupted', 'max-tokens'].includes(reason)) {
-        rows.push({ id, role: 'turn', status: reason, text: typeof data.reason?.error?.message === 'string' ? data.reason.error.message : '' })
+        /** @type {DeskRow} */
+        const row = { id, role: 'turn', status: reason, text: typeof data.reason?.error?.message === 'string' ? data.reason.error.message : '' }
+        if (at !== null) row.at = at
+        rows.push(row)
       }
       continue
     }
@@ -331,7 +353,7 @@ export function transcriptRows(records) {
       // A result whose call fell outside the window has nowhere to paint.
       if (row === undefined) continue
       row.status = data.isError === true || message?.isError === true ? 'error' : 'done'
-      const result = clip(contentText(message?.content))
+      const result = clip(contentText(message?.content) || data.error?.message || message?.error?.message || '')
       if (result !== null) row.result = result
       const images = contentImages(message?.content)
       if (images.length > 0) row.images = images
@@ -341,7 +363,16 @@ export function transcriptRows(records) {
       continue
     }
   }
-  return rows.slice(-MAX_TRANSCRIPT)
+  return { rows: rows.slice(-MAX_TRANSCRIPT), observed }
+}
+
+/**
+ * Reduce session wire records to the rows the dock renders.
+ * @param {readonly any[]} records - `SessionHistoryRecord`s from `sessionController.events`.
+ * @returns {DeskRow[]} the rows, oldest first.
+ */
+export function transcriptRows(records) {
+  return transcriptSnapshot(records).rows
 }
 
 /**

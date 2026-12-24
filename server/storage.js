@@ -557,7 +557,23 @@ export function createWorkflowStore(ctx, logger, onRestore) {
       await gate()
       if (domain === null) {
         pending.set(record.sessionId, record)
-        while (pending.size > MAX_PENDING) pending.delete(pending.keys().next().value)
+        while (pending.size > MAX_PENDING) {
+          // Updating an existing key keeps its insertion position, so the
+          // oldest entry is not necessarily the least recently updated one.
+          // Evict by updatedAt and never the record just saved.
+          let oldestKey = null
+          let oldestAt = Infinity
+          for (const [key, entry] of pending) {
+            if (key === record.sessionId) continue
+            const updatedAt = typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0
+            if (updatedAt < oldestAt) {
+              oldestAt = updatedAt
+              oldestKey = key
+            }
+          }
+          if (oldestKey === null) break
+          pending.delete(oldestKey)
+        }
         return
       }
       const table = domain.table(TABLE)

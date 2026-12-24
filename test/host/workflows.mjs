@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  SEEDED_WORKFLOW, delay, host, mockUserdata, parse, storage, userdataFiles, userdataWrites, workflow,
+  SEEDED_WORKFLOW, addAgent, delay, execOf, host, mockUserdata, parse, storage, userdataFiles, userdataWrites, workflow,
 } from './fixtures.mjs'
 import { exec, s1 } from './graph-sync.mjs'
 
@@ -404,6 +404,63 @@ export async function runWorkflows() {
           },
         ))
         await assert.rejects(refused, /ComfyUI rejected the workflow load: The editor refused the file/)
+      }
+
+      // A session that changed while the load was confirming must keep its own
+      // name: renaming it to the file the tool picked would mislabel whatever
+      // workflow is now synced.
+      {
+        const raceSession = 's-load-race'
+        const raceScope = addAgent(host, raceSession)
+        const postState = body => host.fetches.get('/api/comfyui/state').fetch(new Request(
+          'http://127.0.0.1/api/comfyui/state',
+          { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+        ))
+        assert.equal((await postState({
+          sessionId: raceSession,
+          revision: 1,
+          workflow: { nodes: [{ id: 1, type: 'EmptyImage' }], links: [] },
+          prompt: null,
+          name: 'before-race',
+        })).status, 200)
+        const pollRace = host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
+          'http://127.0.0.1/api/comfyui/commands/poll',
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId: raceSession, connectionId: 'panel-race', timeoutMs: 3000 }),
+          },
+        ))
+        await delay(30)
+        const raceLoad = raceScope.tools.get('comfyui_workflow_load').execute({ name: 'portrait' }, execOf(raceSession))
+        const raceCommand = (await (await pollRace).json()).command
+        assert.equal((await postState({
+          sessionId: raceSession,
+          connectionId: 'panel-race',
+          revision: 2,
+          workflow: { nodes: [{ id: 2, type: 'KSampler' }], links: [] },
+          prompt: null,
+          name: 'after-race',
+        })).status, 200)
+        await host.fetches.get('/api/comfyui/commands/result').fetch(new Request(
+          'http://127.0.0.1/api/comfyui/commands/result',
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              sessionId: raceSession,
+              connectionId: 'panel-race',
+              id: raceCommand.id,
+              ok: true,
+              value: { applied: 1, nodes: 2, links: 1, operations: [{ op: 'load_workflow' }] },
+            }),
+          },
+        ))
+        const raced = parse(await raceLoad)
+        assert.equal(raced.name, 'portrait')
+        assert.equal(raced.renamed, false)
+        assert.match(raced.note, /changed while the workflow load was confirming/)
+        assert.match(raceScope.digest(), /"after-race"/, 'the name the session gained during the load survives')
       }
     } finally {
       rmSync(dir, { recursive: true, force: true })

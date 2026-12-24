@@ -231,6 +231,23 @@ export function cancelLabel(run, t) {
   return run?.cancel === 'busy' ? t('runCancelling') : t('runCancel')
 }
 /**
+ * Whether the Host's cancel reply means the run is (or may soon be) stopped.
+ *
+ * A 2xx alone is not enough: the Host answers `ok: true` even when the prompt
+ * was absent or a queue delete could not be confirmed. Only these outcomes
+ * arm the fallback timer and wait for the run's terminal event; anything else
+ * must show the failure instead of pretending the run is cancelling.
+ * @param {any} body - parsed JSON body of `/api/comfyui/cancel`.
+ * @returns {boolean} true when the cancel took effect or is pending.
+ */
+export function cancelRequested(body) {
+  if (body === null || typeof body !== 'object' || body.ok !== true) return false
+  return body.cancelled === true
+    || body.action === 'interrupt_requested'
+    || body.action === 'settled'
+    || body.pending === true
+}
+/**
  * Kinds a burst may collapse to the latest copy. Anything else is a
  * different fact: `execution_success` followed by `status` must not
  * disappear, or the Host's run record stays `running` after the graph
@@ -352,8 +369,19 @@ export function relayEditorEvents(api, { applyEvent, postEvent }) {
     listen(kind, event => {
       const mapped = mapApiEvent(kind, event?.detail)
       if (mapped === null) return
-      applyEvent(mapped)
-      postEvent(mapped)
+      // The event may belong to another session sharing this ComfyUI socket.
+      // The Host is the only authority on ownership, so when it answers
+      // asynchronously the bar waits for that answer before showing the event.
+      // A synchronous postEvent (the legacy contract) still applies now.
+      const result = postEvent(mapped)
+      if (result !== null && typeof result === 'object' && typeof result.then === 'function') {
+        void result.then(
+          owned => { if (owned !== false) applyEvent(mapped) },
+          () => {},
+        )
+      } else {
+        applyEvent(mapped)
+      }
     })
   }
   for (const kind of LOCAL_EVENTS) {

@@ -3,7 +3,8 @@
  * into it are the whole interface. The Host services are fakes.
  */
 import assert from 'node:assert/strict'
-import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from '../server/desk.js'
+import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptSnapshot, transcriptTurn } from '../server/desk.js'
+import { createDockHistory } from '../client/assistant/history.js'
 
 {
   const calls = []
@@ -287,5 +288,84 @@ import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows,
   ])
   assert.equal(approval[0].questions, undefined)
   assert.equal(approval[0].callId, 'a1', 'callId is preserved on non-question and approval tool rows too')
+}
+
+{
+  // A user message with only image attachments is still a row, and keeps its
+  // images, rpcId and messageId, matching the client fold.
+  const image = { attachmentId: 'img-1', mediaType: 'image/png' }
+  const records = [
+    { type: 'event', event: { type: 'user/message', seq: 1, data: {
+      id: 'msg-image',
+      role: 'user',
+      source: { kind: 'user', rpcId: 'rpc-image' },
+      content: [{ type: 'image', attachment: image }],
+    } } },
+  ]
+  assert.deepEqual(transcriptRows(records), [
+    { id: '1', role: 'user', text: '', images: [image], rpcId: 'rpc-image', messageId: 'msg-image' },
+  ])
+}
+
+{
+  // A tool result without text still shows the error the wire carried.
+  const records = [
+    { type: 'event', event: { type: 'tool/call', seq: 1, data: { callId: 'c1', name: 'comfyui_edit', arguments: '{"steps":20}' } } },
+    { type: 'event', event: { type: 'tool/result', seq: 2, data: {
+      toolCallId: 'c1', isError: true, message: { content: [] }, error: { message: 'the node was not found' },
+    } } },
+    { type: 'event', event: { type: 'tool/call', seq: 3, data: { callId: 'c2', name: 'comfyui_run' } } },
+    { type: 'event', event: { type: 'tool/result', seq: 4, data: {
+      toolCallId: 'c2', isError: true, message: { content: [], error: { message: 'the queue refused the prompt' } },
+    } } },
+  ]
+  const rows = transcriptRows(records)
+  assert.equal(rows[0].result, 'the node was not found')
+  assert.equal(rows[0].status, 'error')
+  assert.equal(rows[1].result, 'the queue refused the prompt')
+  assert.equal(rows[1].status, 'error')
+}
+
+{
+  // Server folding matches the client fold for the same event stream,
+  // including image-only rows, error text fallback and spliced rpcIds.
+  const image = { attachmentId: 'img-1', mediaType: 'image/png' }
+  const records = [
+    { type: 'event', event: { type: 'agent/inbox/spliced', seq: 1, data: {
+      inserted: [{ source: { kind: 'user', rpcId: 'rpc-inbox' } }],
+    } } },
+    { type: 'event', event: { type: 'user/message', seq: 2, time: 1000, data: {
+      id: 'msg-1', role: 'user', source: { kind: 'user', rpcId: 'rpc-1' },
+      content: [{ type: 'text', text: 'set steps to 20' }],
+    } } },
+    { type: 'event', event: { type: 'user/message', seq: 3, time: 1100, data: {
+      id: 'msg-2', role: 'user', source: { kind: 'user', rpcId: 'rpc-2' },
+      content: [{ type: 'image', attachment: image }],
+    } } },
+    { type: 'event', event: { type: 'assistant/message', seq: 4, time: 1200, data: {
+      message: { role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: 'Done.' }] },
+      usage: { outputTokens: 38 },
+    } } },
+    { type: 'event', event: { type: 'tool/call', seq: 5, time: 1300, data: {
+      callId: 'c1', name: 'comfyui_edit', arguments: '{"steps":20}',
+    } } },
+    { type: 'event', event: { type: 'tool/result', seq: 6, time: 1400, data: {
+      toolCallId: 'c1', message: { content: [{ type: 'text', text: 'updated' }] },
+    } } },
+    { type: 'event', event: { type: 'tool/call', seq: 7, time: 1500, data: { callId: 'c2', name: 'comfyui_run' } } },
+    { type: 'event', event: { type: 'tool/result', seq: 8, time: 1600, data: {
+      toolCallId: 'c2', isError: true, message: { content: [] }, error: { message: 'the queue refused the prompt' },
+    } } },
+    { type: 'event', event: { type: 'turn/end', seq: 9, time: 1700, data: {
+      reason: { kind: 'error', error: { message: 'turn failed' } },
+    } } },
+  ]
+  const server = transcriptSnapshot(records)
+  const history = createDockHistory()
+  history.accept({ type: 'snapshot', cursor: 0, records })
+  const client = history.read()
+  assert.deepEqual(server.rows, client.rows, 'server and client rows agree on the same fixture')
+  assert.deepEqual(server.observed, client.observed, 'server and client observe the same rpcIds')
+  assert.ok(server.observed.has('rpc-inbox'), 'a spliced inbox rpcId is observed for queue dedupe')
 }
 console.log('desk test passed')

@@ -19,7 +19,7 @@
  * @typedef {'queued' | 'claimed' | 'completed' | 'failed' | 'cancelled' | 'unknown'} CommandState
  * @typedef {{ id?: unknown, at?: unknown, connectionId?: unknown, kind?: unknown, [key: string]: unknown }} QueuedCommand
  * @typedef {{ ok: boolean, value?: any, error?: string | null, state?: CommandState, retryable?: boolean }} PanelAnswer
- * @typedef {{ body: { ok: boolean, command?: QueuedCommand | null, error?: string }, status: number }} PollResult
+ * @typedef {{ body: { ok: boolean, command?: QueuedCommand | null, error?: string, editing?: boolean }, status: number }} PollResult
  * @typedef {{
  *   id: string,
  *   sessionId: string,
@@ -54,6 +54,12 @@ const RECEIPT_TTL_MS = 5 * 60_000
 /** Upper bound on cached receipts across every session. */
 const RECEIPT_CACHE_MAX = 128
 
+/** How long an empty queue state may stay untouched before it is dropped. */
+const QUEUE_IDLE_MS = 10 * 60_000
+
+/** Upper bound on queue states kept in memory across every session. */
+const MAX_QUEUES = 128
+
 /**
  * Take the next command a panel can still act on.
  *
@@ -78,12 +84,14 @@ export function takeCommand(queue, now = Date.now()) {
 /**
  * Create the command channel the Host routes and tools share.
  *
- * @param {{ receiptTtlMs?: number, receiptCacheMax?: number }} [options] - optional cache bounds.
+ * @param {{ receiptTtlMs?: number, receiptCacheMax?: number, queueIdleMs?: number, maxQueues?: number }} [options] - optional cache bounds.
  * @returns {CommandChannel} the channel.
  */
 export function createCommandChannel(options = {}) {
   const receiptTtlMs = Number.isFinite(options.receiptTtlMs) ? Math.max(1_000, options.receiptTtlMs) : RECEIPT_TTL_MS
   const receiptCacheMax = Number.isFinite(options.receiptCacheMax) ? Math.max(1, Math.floor(options.receiptCacheMax)) : RECEIPT_CACHE_MAX
+  const queueIdleMs = Number.isFinite(options.queueIdleMs) ? Math.max(1_000, options.queueIdleMs) : QUEUE_IDLE_MS
+  const maxQueues = Number.isFinite(options.maxQueues) ? Math.max(1, Math.floor(options.maxQueues)) : MAX_QUEUES
 
   /** @type {Map<string, { queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void, connectionId: string | null }>, lastPollAt: number, connectionId: string | null, seenConnections: Set<string>, holderPollAt: number, holderGone: boolean }>} */
   const queues = new Map()
@@ -95,10 +103,40 @@ export function createCommandChannel(options = {}) {
   const closedMessage = 'The ComfyUI plugin was unloaded; reopen the panel and retry.'
 
   /**
+   * Drop idle queue states so a long-lived Host does not keep one entry per
+   * session id ever polled. A state with queued commands or parked waiters is
+   * in use and stays; an empty state older than the idle window is gone.
+   * @param {string} keepSessionId - the state the caller is about to use.
+   * @param {number} [now] - current time; injectable so the expiry is testable.
+   */
+  function pruneQueues(keepSessionId, now = Date.now()) {
+    for (const [sessionId, state] of queues) {
+      if (sessionId === keepSessionId) continue
+      if (state.queue.length > 0 || state.waiters.length > 0) continue
+      if (now - state.lastPollAt < queueIdleMs) continue
+      queues.delete(sessionId)
+    }
+    if (queues.size <= maxQueues) return
+    /** @type {Array<[string, { queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void, connectionId: string | null }>, lastPollAt: number, connectionId: string | null, seenConnections: Set<string>, holderPollAt: number, holderGone: boolean }]>} */
+    const idle = []
+    for (const [sessionId, state] of queues) {
+      if (sessionId === keepSessionId) continue
+      if (state.queue.length > 0 || state.waiters.length > 0) continue
+      idle.push([sessionId, state])
+    }
+    idle.sort((left, right) => left[1].lastPollAt - right[1].lastPollAt)
+    for (const [sessionId] of idle) {
+      if (queues.size <= maxQueues) break
+      queues.delete(sessionId)
+    }
+  }
+
+  /**
    * @param {string} sessionId - the session whose panel polls.
    * @returns {{ queue: QueuedCommand[], waiters: Array<{ resolve: (command: QueuedCommand | null) => void, connectionId: string | null }>, lastPollAt: number, connectionId: string | null, seenConnections: Set<string>, holderPollAt: number, holderGone: boolean }} its queue state, created on first use.
    */
   function stateOf(sessionId) {
+    pruneQueues(sessionId)
     let state = queues.get(sessionId)
     if (state === undefined) {
       state = { queue: [], waiters: [], lastPollAt: 0, connectionId: null, seenConnections: new Set(), holderPollAt: 0, holderGone: false }
@@ -339,14 +377,16 @@ export function createCommandChannel(options = {}) {
       const holderFresh = holderParked || Date.now() - state.holderPollAt < 45_000
       const holderAvailable = holder === null || holder === connectionId || state.holderGone || !holderFresh
       if (holder !== connectionId && (isNew || holderAvailable)) {
+        // Hand the rights over before resolving the old holder's parked waiters
+        // so their replies are computed against the new owner.
+        state.connectionId = connectionId
+        state.holderGone = false
         const keep = []
-        for (const parked of state.waiters) {
+        for (const parked of [...state.waiters]) {
           if (parked.connectionId === connectionId) keep.push(parked)
           else parked.resolve(null)
         }
         state.waiters = keep
-        state.connectionId = connectionId
-        state.holderGone = false
       }
       if (state.connectionId === connectionId) {
         state.holderPollAt = Date.now()
@@ -355,7 +395,8 @@ export function createCommandChannel(options = {}) {
     }
     const eligible = state.connectionId === null || connectionId === state.connectionId
     const live = eligible ? markClaimed(takeCommand(state.queue), connectionId) : null
-    const editing = connectionId !== null && state.connectionId === connectionId
+    const isEditing = () => connectionId !== null && state.connectionId === connectionId
+    const editing = isEditing()
     if (live !== null) return Promise.resolve({ body: { ok: true, command: live, editing }, status: 200 })
     return new Promise(resolve => {
       let settled = false
@@ -376,14 +417,17 @@ export function createCommandChannel(options = {}) {
             state.holderGone = true
           }
         }
-        resolve({ body, status })
+        // Edit rights may have moved to another panel while this poll was
+        // parked; report the rights at settlement, not at parking time.
+        const settledBody = body.ok === true ? { ...body, editing: isEditing() } : body
+        resolve({ body: settledBody, status })
       }
-      const timer = setTimeout(() => finish({ ok: true, command: null, editing }, 200), budget)
+      const timer = setTimeout(() => finish({ ok: true, command: null }, 200), budget)
       const waiter = {
         connectionId,
         resolve: command => {
           const claimed = markClaimed(command, connectionId)
-          finish({ ok: true, command: claimed, editing }, 200)
+          finish({ ok: true, command: claimed }, 200)
         },
       }
       state.waiters.push(waiter)

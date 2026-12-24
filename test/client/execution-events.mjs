@@ -118,6 +118,62 @@ import { mod } from './harness.mjs'
   assert.equal(handlers.get('b_preview').length, 0, 'including the preview listeners')
 }
 
+// When postEvent answers asynchronously, the Host decides ownership: an event
+// that belongs to another session sharing the iframe must never reach the bar.
+{
+  const { relayEditorEvents } = mod.__ops
+  const handlers = new Map()
+  const api = {
+    addEventListener(kind, listener) {
+      handlers.set(kind, listener)
+    },
+    removeEventListener(kind) {
+      handlers.delete(kind)
+    },
+  }
+  const applied = []
+  const answers = []
+  const dispose = relayEditorEvents(api, {
+    applyEvent: event => applied.push(event),
+    postEvent: () => new Promise(resolve => { answers.push(resolve) }),
+  })
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+
+  handlers.get('progress')({ detail: { prompt_id: 'p-owned', node: '9', value: 1, max: 4 } })
+  assert.equal(applied.length, 0, 'the bar waits for the Host ownership answer')
+  assert.equal(answers.length, 1)
+  answers[0](false)
+  await settle()
+  assert.equal(applied.length, 0, 'an event from another session is not applied')
+
+  handlers.get('progress')({ detail: { prompt_id: 'p-owned', node: '9', value: 2, max: 4 } })
+  answers[1](true)
+  await settle()
+  assert.deepEqual(
+    applied,
+    [{ kind: 'progress', promptId: 'p-owned', node: '9', value: 2, max: 4 }],
+    'a confirmed event is applied exactly once',
+  )
+
+  handlers.get('progress_state')({ detail: { prompt_id: 'p-owned', nodes: { 9: { value: 4, max: 8, state: 'running' } } } })
+  assert.equal(applied.length, 2, 'local progress_state still follows the synchronous path')
+  dispose()
+}
+
+// Only a cancel reply that actually stopped the run (or is waiting for its
+// terminal event) may arm the fallback; a refusal must show the failure.
+{
+  const { cancelRequested } = mod.__ops
+  assert.equal(cancelRequested({ ok: true, cancelled: true, promptId: 'p1', action: 'deleted' }), true)
+  assert.equal(cancelRequested({ ok: true, cancelled: true, promptId: 'p1', action: 'interrupted' }), true)
+  assert.equal(cancelRequested({ ok: true, cancelled: false, promptId: 'p1', action: 'interrupt_requested', pending: true }), true)
+  assert.equal(cancelRequested({ ok: true, cancelled: false, promptId: 'p1', action: 'settled' }), true)
+  assert.equal(cancelRequested({ ok: true, cancelled: false, promptId: 'p1', action: 'absent' }), false)
+  assert.equal(cancelRequested({ ok: true, cancelled: false, promptId: 'p1', action: 'delete_unconfirmed' }), false)
+  assert.equal(cancelRequested({ ok: false, error: 'unknown session' }), false)
+  assert.equal(cancelRequested(null), false, 'a reply without a readable body fails closed')
+}
+
 {
   const { offerRelayEvent } = mod.__ops
   const box = { pending: null }

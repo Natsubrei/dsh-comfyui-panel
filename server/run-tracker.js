@@ -36,7 +36,6 @@ const QUEUE_CACHE_MS = 400
  * @property {RunRecord} record
  * @property {number | null} unconfirmedSince
  * @property {any} timer
- * @property {any} history
  * @property {string} signature
  * @property {Promise<void>} chain
  */
@@ -47,6 +46,7 @@ const QUEUE_CACHE_MS = 400
  * @property {number} [intervalMs] - delay between polls (default 2000).
  * @property {number} [maxMs] - how long probes can go without confirming a prompt (default 30 minutes).
  * @property {number} [queueCacheMs] - soft reuse window for shared `/queue` reads (default 400). Cancel verification bypasses it.
+ * @property {number} [maxEntries] - cap on retained run records (default 50). After a run settles, the oldest terminal entries are dropped while the map is over the cap; the run that just settled and runs still being polled stay.
  * @property {() => number} [now] - clock, injectable for tests.
  * @property {(fn: () => void, ms: number) => any} [setTimer] - timer, injectable for tests.
  * @property {(handle: any) => void} [clearTimer] - timer cancellation, injectable for tests.
@@ -58,8 +58,7 @@ const QUEUE_CACHE_MS = 400
  * @property {(sessionId: string, promptId: string, restoring?: boolean) => void} watch - watch an accepted prompt or restore one whose state is unknown.
  * @property {(sessionId: string) => void} forget - clear that session's association. Polling continues; later `onChange` calls pass a null session id.
  * @property {(promptId: string, confirmDeletion?: () => boolean) => Promise<RunRecord | null>} refresh - poll now and resume watching if a lost prompt is back in the queue. A pending deletion can be confirmed when both queue and history are empty for the prompt.
- * @property {(promptId: string) => RunRecord | null} snapshot - the last observed record, without polling.
- * @property {(promptId: string) => any} history - the cached raw history entry, when observed.
+ * @property {(promptId: string) => RunRecord | null} snapshot - the last observed record, without polling. A terminal record may have been dropped by the `maxEntries` cap.
  * @property {() => void} stop - cancel every timer.
  */
 
@@ -74,6 +73,7 @@ export function createRunTracker(options) {
     intervalMs = 2000,
     maxMs = 30 * 60 * 1000,
     queueCacheMs = QUEUE_CACHE_MS,
+    maxEntries = 50,
     now = () => Date.now(),
     setTimer = (fn, ms) => setTimeout(fn, ms),
     clearTimer = handle => clearTimeout(handle),
@@ -118,7 +118,6 @@ export function createRunTracker(options) {
       record,
       unconfirmedSince: null,
       timer: null,
-      history: null,
       signature: '',
       chain: Promise.resolve(),
     }
@@ -243,7 +242,6 @@ export function createRunTracker(options) {
     }
     const settled = history.data[record.promptId]
     if (isObject(settled)) {
-      entry.history = settled
       record.outputs = settled.outputs ?? null
       record.status = historyStatus(settled.status)
       record.observation = 'confirmed'
@@ -295,6 +293,22 @@ export function createRunTracker(options) {
       entry.timer = null
     }
     publish(entry)
+    evict(entry)
+  }
+
+  /**
+   * Bound the records kept for the Host's lifetime. `snapshot` returns null
+   * for a dropped prompt; runs still being polled and the run that just
+   * settled are never dropped here, so a caller polling it keeps its result.
+   * @param {RunEntry} keep - the run that just became terminal.
+   */
+  function evict(keep) {
+    if (entries.size <= maxEntries) return
+    for (const [promptId, entry] of entries) {
+      if (entries.size <= maxEntries) break
+      if (entry === keep || !TERMINAL_RUN_STATUSES.has(entry.record.status)) continue
+      entries.delete(promptId)
+    }
   }
 
   /**
@@ -355,7 +369,6 @@ export function createRunTracker(options) {
     forget,
     refresh,
     snapshot,
-    history: promptId => structuredClone(entries.get(promptId)?.history ?? null),
     stop,
   }
 }
@@ -405,7 +418,7 @@ export function queueHas(list, promptId) {
  * @param {any} status - the history `status` object.
  * @returns {string} the run status.
  */
-function historyStatus(status) {
+export function historyStatus(status) {
   if (!isObject(status) || status.status_str !== 'error') return 'completed'
   return Array.isArray(status.messages) && status.messages.some(message => Array.isArray(message) && message[0] === 'execution_interrupted')
     ? 'interrupted'
@@ -416,7 +429,7 @@ function historyStatus(status) {
  * @param {any} status - the history `status` object.
  * @returns {{node: string | null, error: string}} the failing node and exception.
  */
-function historyError(status) {
+export function historyError(status) {
   const messages = isObject(status) && Array.isArray(status.messages) ? status.messages : []
   const data = messages.find(message => Array.isArray(message) && message[0] === 'execution_error')?.[1]
   const id = data?.node_id

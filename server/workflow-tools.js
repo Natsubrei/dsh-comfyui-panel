@@ -1,7 +1,7 @@
 /**
  * Workflow agent tools: read, edit, load, save, tabs, and node info.
  */
-import { digestLine, layoutReport, projectFromWorkflow, projectGroups, queryProjection } from './projection.js'
+import { MAX_NODES, digestLine, layoutReport, projectFromWorkflow, projectGroups, queryProjection } from './projection.js'
 import { FRONTEND_NODE_INFO } from './dependencies.js'
 import { validWorkflowName } from './session-store.js'
 import { MAX_WORKFLOW_BYTES, validateWorkflow } from './workflow-file.js'
@@ -92,7 +92,8 @@ export function createWorkflowTools(deps) {
           throw new Error('No ComfyUI workflow has synced in this session. Return to ComfyUI and wait for Connected.')
         }
         if (args?.layout === true) {
-          const nodes = Array.isArray(state.workflow?.nodes) ? state.workflow.nodes : []
+          const sourceNodes = Array.isArray(state.workflow?.nodes) ? state.workflow.nodes : []
+          const nodes = sourceNodes.slice(0, MAX_NODES)
           const projected = nodes.map(node => ({
             id: node?.id,
             type: node?.type,
@@ -102,13 +103,15 @@ export function createWorkflowTools(deps) {
           }))
           // Boxes that share pixels are the one layout fault nobody can see in a
           // `pos` list, so the verdict travels with the boxes.
-          const { overlaps, tight, missing } = layoutReport(projected)
+          const { overlaps, tight, missing, truncated: truncatedPairs } = layoutReport(projected)
           return {
             text: JSON.stringify({
               sessionId,
               revision: state.revision,
               name: state.name ?? null,
               nodes: projected,
+              matched: sourceNodes.length,
+              truncated: { nodes: sourceNodes.length > projected.length, overlaps: truncatedPairs.overlaps, tight: truncatedPairs.tight },
               groups: projectGroups(state.workflow),
               overlaps,
               tight,
@@ -241,7 +244,13 @@ export function createWorkflowTools(deps) {
         if (!commands.connected(sessionId)) {
           throw new Error('The ComfyUI editor is closed. Return to ComfyUI and retry.')
         }
-        const expectedRevision = Number.isSafeInteger(args?.expectedRevision) ? args.expectedRevision : null
+        let expectedRevision = null
+        if (args?.expectedRevision !== undefined) {
+          if (!Number.isSafeInteger(args.expectedRevision) || args.expectedRevision < 0) {
+            throw new Error('expectedRevision must be a non-negative integer returned by comfyui_graph_read.')
+          }
+          expectedRevision = args.expectedRevision
+        }
         if (expectedRevision !== null && expectedRevision !== state.revision) {
           return {
             text: JSON.stringify({
@@ -748,6 +757,7 @@ export function createWorkflowTools(deps) {
         if (!commands.connected(sessionId)) {
           throw new Error('The ComfyUI editor is closed. Return to ComfyUI and retry.')
         }
+        const state = sessionStore.get(sessionId)
         const id = randomUUID()
         // `name` rides along so the panel can load the graph into the tab that
         // already holds `workflows/<name>.json`. Without it the frontend opens a
@@ -786,8 +796,9 @@ export function createWorkflowTools(deps) {
         // `comfyui_workflow_save` does not silently rename the session. A
         // ComfyUI file name can be longer than the session-name domain allows,
         // in which case only the editor's own name survives.
-        const state = sessionStore.get(sessionId)
-        if (validWorkflowName(name) !== null) sessionStore.rename(sessionId, name)
+        const current = sessionStore.get(sessionId)
+        const renamed = state !== undefined && current === state && validWorkflowName(name) !== null
+        if (renamed) sessionStore.rename(sessionId, name)
         return {
           text: JSON.stringify({
             id,
@@ -795,7 +806,11 @@ export function createWorkflowTools(deps) {
             name,
             nodes: value.nodes ?? workflow.nodes.length,
             links: value.links ?? workflow.links?.length ?? 0,
-            revision: state?.revision ?? null,
+            revision: current?.revision ?? null,
+            ...(renamed ? {} : { renamed: false }),
+            ...(state !== undefined && current !== state
+              ? { note: 'The session changed while the workflow load was confirming, so its name was left unchanged.' }
+              : {}),
           }, null, 2),
         }
       },

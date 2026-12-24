@@ -14,11 +14,12 @@
  *    the pair `comfyui_edit`'s `connect.from` expects.
  */
 
-const MAX_NODES = 600
+export const MAX_NODES = 600
 const MAX_GROUPS = 100
 const MAX_ENTRIES = 64
 const MAX_STRING = 240
 const MAX_DEPTH = 2
+const MAX_LAYOUT_ENTRIES = 200
 
 /** Bound for untruncated widget strings on a precise read (`fullWidgets`). */
 const FULL_WIDGET_STRING = 100_000
@@ -280,7 +281,9 @@ export function graphSignatureOf(workflow) {
  * `comfyui_graph_read layout=true` gets the verdict instead of recomputing it.
  * @param nodes - projected nodes carrying `pos` and `size`.
  * @param [options] - `gap` is the distance below which a pair counts as tight.
- * @returns `{ overlaps, tight, missing }`, each a list of `{ a, b }` id pairs.
+ * Lists are capped at 200 entries each; `truncated` reports which list hit the cap.
+ * @returns `{ overlaps, tight, missing, truncated: { overlaps: boolean, tight: boolean } }`,
+ *   each list holding `{ a, b }` id pairs (missing holds bare ids).
  */
 export function layoutReport(nodes, { gap = 16 } = {}) {
   const boxes = []
@@ -303,24 +306,37 @@ export function layoutReport(nodes, { gap = 16 } = {}) {
   }
   const overlaps = []
   const tight = []
-  for (let i = 0; i < boxes.length; i += 1) {
+  let overlapsTruncated = false
+  let tightTruncated = false
+  pairs: for (let i = 0; i < boxes.length; i += 1) {
     for (let j = i + 1; j < boxes.length; j += 1) {
       const a = boxes[i]
       const b = boxes[j]
       const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
       const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
       if (overlapX > 0 && overlapY > 0) {
-        overlaps.push({ a: a.id, b: b.id, x: Math.round(overlapX), y: Math.round(overlapY) })
-        continue
+        if (overlaps.length < MAX_LAYOUT_ENTRIES) {
+          overlaps.push({ a: a.id, b: b.id, x: Math.round(overlapX), y: Math.round(overlapY) })
+        } else {
+          overlapsTruncated = true
+        }
+      } else {
+        // Chebyshev separation: how many pixels of clearance the pair keeps.
+        const distanceX = Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w))
+        const distanceY = Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h))
+        const clearance = Math.max(distanceX, distanceY)
+        if (clearance <= gap) {
+          if (tight.length < MAX_LAYOUT_ENTRIES) {
+            tight.push({ a: a.id, b: b.id, gap: Math.round(clearance) })
+          } else {
+            tightTruncated = true
+          }
+        }
       }
-      // Chebyshev separation: how many pixels of clearance the pair keeps.
-      const distanceX = Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w))
-      const distanceY = Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h))
-      const clearance = Math.max(distanceX, distanceY)
-      if (clearance <= gap) tight.push({ a: a.id, b: b.id, gap: Math.round(clearance) })
+      if (overlapsTruncated && tightTruncated) break pairs
     }
   }
-  return { overlaps, tight, missing }
+  return { overlaps, tight, missing, truncated: { overlaps: overlapsTruncated, tight: tightTruncated } }
 }
 
 /**
@@ -476,10 +492,9 @@ export function queryProjection(semantic, workflow = null, query = {}) {
 
 /** @param {unknown} value */
 function parseIdSet(value) {
-  if (value === undefined || value === null) return null
+  if (value === undefined || value === null || !Array.isArray(value)) return null
   // A provided nodeIds list is a filter even when every entry is unusable.
   // Treating that as "no filter" would return the whole graph.
-  if (!Array.isArray(value)) return new Set()
   const ids = new Set()
   for (const entry of value) {
     const id = coerceId(entry)
@@ -490,12 +505,14 @@ function parseIdSet(value) {
 
 /** @param {unknown} value */
 function parseStringSet(value) {
-  if (!Array.isArray(value) || value.length === 0) return null
+  if (value === undefined || value === null || !Array.isArray(value)) return null
+  // A provided nodeTypes list is a filter even when every entry is unusable.
+  // Treating that as "no filter" would return the whole graph.
   const names = new Set()
   for (const entry of value) {
     if (typeof entry === 'string' && entry.length > 0) names.add(entry)
   }
-  return names.size > 0 ? names : null
+  return names
 }
 
 /** @param {unknown} value */

@@ -370,6 +370,10 @@ export async function performClose(app, workflow, { sync }) {
     if (neighbour !== undefined) await activateTab(app, neighbour)
     else if (typeof app?.loadGraphData === 'function') await app.loadGraphData()
   }
-  manager.closeWorkflow(workflow)
+  // The caller already confirmed the close (or the tab had no unsaved work),
+  // so ComfyUI must not ask a second time. Await it: a still-open tab must not
+  // be mirrored to the Host as closed.
+  const closed = await manager.closeWorkflow(workflow, { warnIfUnsaved: false })
+  if (closed === false) throw new Error('The tab was not closed')
   if (!(await sync())) throw new Error('The tab closed, but the Host did not receive it; retry Sync')
 }

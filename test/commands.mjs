@@ -170,7 +170,7 @@ import { createCommandChannel, takeCommand } from '../server/commands.js'
   const channels = createCommandChannel()
   const first = channels.poll('s-edit-rights', { timeoutMs: 5000, connectionId: 'panel-old' })
   const second = channels.poll('s-edit-rights', { timeoutMs: 5000, connectionId: 'panel-new' })
-  assert.deepEqual(await first, { body: { ok: true, command: null, editing: true }, status: 200 })
+  assert.deepEqual(await first, { body: { ok: true, command: null, editing: false }, status: 200 })
   assert.equal(channels.editingConnection('s-edit-rights'), 'panel-new')
   const ask = channels.ask('s-edit-rights', { id: 'only-new', operations: [{ op: 'remove_node', id: 1 }] }, { timeoutMs: 5000, what: 'edit' })
   assert.equal((await second).body.command?.id, 'only-new', 'only the editing connection receives the command')
@@ -185,6 +185,27 @@ import { createCommandChannel, takeCommand } from '../server/commands.js'
   assert.equal((await parkedNew).body.command?.id, 'for-new', 'the editing connection still receives the command')
   channels.answer('for-new', { ok: true, value: { applied: 0 } }, { sessionId: 's-edit-rights', connectionId: 'panel-new' })
   await queued
+}
+
+{
+  // A parked poll reports the rights at settlement, after the other window took them.
+  const channels = createCommandChannel()
+  const parkedA = channels.poll('s-takeover', { timeoutMs: 5000, connectionId: 'panel-a' })
+  const polledB = await channels.poll('s-takeover', { timeoutMs: 1000, connectionId: 'panel-b' })
+  assert.equal(polledB.body.editing, true)
+  assert.deepEqual(await parkedA, { body: { ok: true, command: null, editing: false }, status: 200 })
+  assert.equal(channels.editingConnection('s-takeover'), 'panel-b')
+}
+
+{
+  const channels = createCommandChannel({ queueIdleMs: 1000 })
+  await channels.poll('s-idle', { timeoutMs: 1000 })
+  assert.equal(channels.connected('s-idle'), true)
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const next = channels.poll('s-fresh', { timeoutMs: 1000 })
+  assert.equal(channels.connected('s-idle'), false, 'an idle empty queue state is dropped when another session polls')
+  channels.release('s-fresh')
+  await next
 }
 
 {

@@ -73,6 +73,7 @@ export {
   applyRunEvent,
   runLabel,
   cancelLabel,
+  cancelRequested,
   offerRelayEvent,
   mapApiEvent,
   relayEditorEvents,

@@ -16,7 +16,7 @@ import {
   loadWorkflow, switchTab, closeTab,
   EditBatchError, WorkflowChangedError, AtomicSnapshotUnavailableError, liveGraphSignature, activeTabIdFromApp, assertEditTarget,
   executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, applyEdits,
-  readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel,
+  readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, cancelRequested,
   offerRelayEvent, mapApiEvent, relayEditorEvents,
   createEditorAdapter, refreshWorkflowFiles,
 } from './editor/index.js'
@@ -86,7 +86,7 @@ window.__ModuleLoader__.load({
     const DESK_URL = '/api/comfyui/desk'
     const DESK_CHAT_URL = '/api/comfyui/desk/chat'
     const DESK_TRANSCRIPT_URL = '/api/comfyui/desk/transcript'
-    const INTERRUPT_URL = `${PANEL_URL}interrupt`
+    const CANCEL_URL = '/api/comfyui/cancel'
     /** How long a successful Cancel waits for its event before re-enabling. */
     const CANCEL_FALLBACK_MS = 10_000
     const STATE_URL = '/api/comfyui/state'
@@ -1362,7 +1362,17 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = useState(null)
       const [editingWindow, setEditingWindow] = useState(true)
       // connectionIdRef is created with the panel so sync can name this window.
-      const eventRef = useRef({ pending: null, timer: null, sentAt: 0 })
+      const eventRef = useRef({ pending: null, timer: null, sentAt: 0, waiters: new Map() })
+      /**
+       * Prompt ids the Host confirmed belong to the session on screen.
+       *
+       * The iframe's ComfyUI socket is shared by every DSH session, so its
+       * execution events can describe another session's prompt. Only a prompt
+       * id confirmed through the Host event route may drive the run bar.
+       */
+      const confirmedRef = useRef(new Set())
+      const sessionRef = useRef(sessionId)
+      sessionRef.current = sessionId
       const servicePoll = useRef(null)
       /** Bumped by `reload()`: a new key is a new iframe element. */
       const [frameKey, setFrameKey] = useState(0)
@@ -1873,31 +1883,101 @@ window.__ModuleLoader__.load({
         }
       }, [postCommandResult, readApp, sessionId])
 
+      /**
+       * Forward one relayed event to the Host and report whether this session
+       * owns it.
+       *
+       * Resolves false when the Host says the prompt belongs elsewhere, and
+       * false when the session changed before the reply landed: a late reply
+       * must never confirm a prompt for the session now on screen. A missing
+       * JSON body or a network failure keeps the old optimistic behaviour
+       * (true) so a Host hiccup does not blank the bar for a run the old
+       * code would have shown; the event still has to be in the confirmed set
+       * before the bar applies it, which only this function adds.
+       * @param {any} payload - the mapped event being posted.
+       * @returns {Promise<boolean>} whether the event may be applied locally.
+       */
       const postEvent = useCallback((event) => {
-        if (sessionId === undefined || sessionId === null) return
+        if (sessionId === undefined || sessionId === null) return Promise.resolve(false)
         const box = eventRef.current
-        const send = payload => {
-          void fetch(EVENT_URL, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionId, event: payload }),
-          }).catch(() => {})
+        const send = payload => fetch(EVENT_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId, event: payload }),
+        }).then(async response => {
+          let body = null
+          try { body = await response.json() } catch { body = null }
+          if (sessionRef.current !== sessionId) return false
+          const owned = body === null || typeof body !== 'object'
+            ? true
+            : (body.ok === true && body.owned !== false)
+          if (owned && typeof payload.promptId === 'string' && payload.promptId.length > 0) {
+            confirmedRef.current.add(payload.promptId)
+          }
+          return owned
+        }).catch(() => sessionRef.current === sessionId)
+
+        const start = payload => {
+          const resolve = box.waiters.get(payload)
+          box.waiters.delete(payload)
+          void send(payload).then(owned => { if (resolve !== undefined) resolve(owned) })
         }
-        const displaced = offerRelayEvent(box, event)
-        if (displaced !== null) send(displaced)
-        if (box.timer !== null) return
-        const wait = Math.max(0, 200 - (Date.now() - box.sentAt))
-        box.timer = setTimeout(() => {
-          box.timer = null
-          const payload = box.pending
-          box.pending = null
-          if (payload === null) return
-          box.sentAt = Date.now()
-          send(payload)
-        }, wait)
+        return new Promise(resolve => {
+          const previous = box.pending
+          const displaced = offerRelayEvent(box, event)
+          if (displaced !== null) {
+            const oldResolve = box.waiters.get(displaced)
+            box.waiters.delete(displaced)
+            if (oldResolve !== undefined) void send(displaced).then(owned => oldResolve(owned))
+            box.waiters.set(event, resolve)
+          } else {
+            if (previous !== null && previous !== event) {
+              // The same-kind newer event replaced this pending one. Fail the
+              // dropped event closed so its stale state is never applied.
+              const staleResolve = box.waiters.get(previous)
+              box.waiters.delete(previous)
+              if (staleResolve !== undefined) staleResolve(false)
+            }
+            box.waiters.set(event, resolve)
+          }
+          if (box.timer !== null) return
+          const wait = Math.max(0, 200 - (Date.now() - box.sentAt))
+          box.timer = setTimeout(() => {
+            box.timer = null
+            const payload = box.pending
+            box.pending = null
+            if (payload === null) return
+            box.sentAt = Date.now()
+            start(payload)
+          }, wait)
+        })
       }, [sessionId])
 
+      /**
+       * Apply one event to the bar, only when this session owns it.
+       *
+       * Events with a prompt id need the Host's confirmation first. Previews
+       * carry no ownership answer (they never reach the Host), so a preview
+       * applies only while the confirmed run is running, and only to that run
+       * when it names a prompt. A bare preview without an id is attributed to
+       * the running run, whose prompt id itself came from a confirmed event.
+       * @param {any} event - mapped event or preview envelope.
+       * @returns {void}
+       */
       const applyEvent = useCallback((event) => {
+        if (event?.kind === 'preview') {
+          const previewPromptId = typeof event.preview?.promptId === 'string' && event.preview.promptId.length > 0
+            ? event.preview.promptId
+            : null
+          setRun(current => {
+            if (current === null || current === undefined || current.status !== 'running') return current
+            if (previewPromptId !== null && previewPromptId !== current.promptId) return current
+            return applyRunEvent(current, event, Date.now())
+          })
+          return
+        }
+        const promptId = typeof event?.promptId === 'string' && event.promptId.length > 0 ? event.promptId : null
+        if (promptId !== null && !confirmedRef.current.has(promptId)) return
         setRun(current => applyRunEvent(current, event, Date.now()))
       }, [])
 
@@ -1911,16 +1991,36 @@ window.__ModuleLoader__.load({
         cancelTimerRef.current = null
       }, [])
 
+      // The shared iframe socket can deliver another session's run at any
+      // time. Switching sessions drops the bar, the fallback timer, any
+      // queued event, and every ownership confirmation the old session had,
+      // so the new session never shows or trusts the previous session's run.
+      useEffect(() => {
+        confirmedRef.current = new Set()
+        clearCancelTimer()
+        setRun(null)
+        const box = eventRef.current
+        if (box.timer !== null) {
+          clearTimeout(box.timer)
+          box.timer = null
+        }
+        box.pending = null
+        for (const resolve of box.waiters.values()) resolve(false)
+        box.waiters.clear()
+      }, [sessionId, clearCancelTimer])
+
       /**
-       * Ask ComfyUI to stop this session's prompt.
+       * Ask the Host to stop this session's prompt.
        *
        * The button is disabled while the request is in flight and returns on a
        * failure; a success waits for `execution_interrupted` / `execution_error`
-       * to end the run, because the server may still be tearing down the last
-       * node. If that event never arrives, the fallback re-enables the button
-       * after `CANCEL_FALLBACK_MS` and leaves the progress line untouched.
-       * No response, including a network error, reaches the console as an
-       * exception: the bar says it could not cancel and keeps the run.
+       * to end the run. `/interrupt` stops whatever ComfyUI is running, so the
+       * browser must not call it directly: the Host checks that the prompt
+       * belongs to this session before touching the queue. If the terminal
+       * event never arrives, the fallback re-enables the button after
+       * `CANCEL_FALLBACK_MS`. A reply whose body is absent, unreadable, or not
+       * one of the accepted outcomes is a failure: the bar says it could not
+       * cancel rather than pretending the run is stopping.
        * @returns {Promise<void>} resolves when the request settles.
        */
       const cancelRun = useCallback(async () => {
@@ -1934,27 +2034,32 @@ window.__ModuleLoader__.load({
           ? applyRunEvent(value, { kind: 'cancel', state: 'busy' })
           : value)
         try {
-          const response = await fetch(INTERRUPT_URL, {
+          const response = await fetch(CANCEL_URL, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             credentials: 'same-origin',
-            body: JSON.stringify({ prompt_id: promptId }),
+            body: JSON.stringify({ sessionId, promptId }),
           })
           if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          let body = null
+          try { body = await response.json() } catch { body = null }
+          if (!cancelRequested(body)) throw new Error('cancel was not accepted')
+          if (sessionRef.current !== sessionId) return
           if (runRef.current?.promptId !== promptId || runRef.current.status !== 'running') return
           cancelTimerRef.current = setTimeout(() => {
             cancelTimerRef.current = null
             setRun(value => (value !== null && value.promptId === promptId && value.status === 'running' && value.cancel === 'busy')
               ? applyRunEvent(value, { kind: 'cancel', state: 'none' })
-              : value)
+            : value)
           }, CANCEL_FALLBACK_MS)
         } catch {
+          if (sessionRef.current !== sessionId) return
           clearCancelTimer()
           setRun(value => (value !== null && value.promptId === promptId && value.status === 'running')
             ? applyRunEvent(value, { kind: 'cancel', state: 'failed' })
             : value)
         }
-      }, [clearCancelTimer])
+      }, [clearCancelTimer, sessionId])
 
       // The fallback belongs to one run. A new prompt or a status change makes
       // it irrelevant; progress updates on the same running prompt leave it
@@ -2487,6 +2592,37 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Drafts a card shows for the answers its row recorded.
+     * An open card keeps the preselected default. A recorded answer set is
+     * shown as it is, and a question the reply did not answer is left blank
+     * instead of filled in with that default.
+     * @param {readonly any[]} questions - the published questions.
+     * @param {readonly any[] | null} recorded - the recorded answers, if any.
+     * @returns {{ selected: string[], custom: string, skipped: boolean }[]}
+     */
+    function questionCardDrafts(questions, recorded) {
+      const drafts = initialQuestionDrafts(questions, recorded)
+      if (!Array.isArray(recorded)) return drafts
+      const answered = new Set()
+      for (const item of recorded) {
+        if (item !== null && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string') answered.add(item.id)
+      }
+      return questions.map((question, index) => answered.has(question.id)
+        ? drafts[index]
+        : { selected: [], custom: '', skipped: false })
+    }
+
+    /**
+     * A stable identity for a recorded answer set. Re-polled rows carry new
+     * objects with the same answers; only a real answer change resets the card.
+     * @param {readonly any[] | null} recorded - the recorded answers, if any.
+     * @returns {string | null}
+     */
+    function questionRecordedKey(recorded) {
+      return Array.isArray(recorded) ? JSON.stringify(recorded) : null
+    }
+
+    /**
      * Select, type, or skip, then send through the official pending card.
      * The questions stay in the shape that card already published.
      * @param {{ questions: readonly any[], answers?: readonly any[] | null, state?: string, callId?: string | null, sessionId?: string | null, asked?: any, t: (key: string) => string }} props
@@ -2497,12 +2633,22 @@ window.__ModuleLoader__.load({
       const snap = typeof asked?.snapshot === 'function' ? asked.snapshot() : null
       const phase = state === 'settled' || state === 'error' ? state
         : snap?.state === 'continued' || state === 'continued' ? 'continued' : 'open'
-      const [drafts, setDrafts] = useState(initialQuestionDrafts(questions, recorded))
+      const [drafts, setDrafts] = useState(questionCardDrafts(questions, recorded))
       const [busy, setBusy] = useState(false)
       const [sent, setSent] = useState(false)
       const [fault, setFault] = useState('')
       const sentRef = useRef(false)
       const lock = useRef(false)
+      // A row is replaced in place when its question is answered outside this
+      // card. Follow the recorded answers so the settled card shows what was
+      // chosen instead of the default draft it mounted with. The questions are
+      // rebuilt by polling, so only the recorded answers may reset the draft.
+      const recordedKey = questionRecordedKey(recorded)
+      useEffect(() => {
+        setDrafts(questionCardDrafts(questions, recorded))
+        sentRef.current = false
+        setSent(false)
+      }, [recordedKey])
       const locked = phase === 'settled' || phase === 'error' || sent || asked?.review != null
       const frozen = locked || busy
       const statusKey = sent ? 'questionSent' : phase === 'settled' ? 'questionAnswered'
@@ -3929,7 +4075,7 @@ window.__ModuleLoader__.load({
         applyOperation, applyEdits, executeOperations, finalizeEditorState, synchronizeResult, restoreEditSnapshot, liveGraphSignature, activeTabIdFromApp,
         assertEditTarget, WorkflowChangedError, AtomicSnapshotUnavailableError, EditBatchError, captureGraph, applyWorkflowGraph, loadWorkflow, switchTab,
         closeTab, readTabs, tabLabel, coerceWidgetValue, frontendClientId, panelApp, workflowNameFromEditor, bindWorkflowLabel,
-        mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel,
+        mapApiEvent, offerRelayEvent, relayEditorEvents, readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel, cancelRequested,
         TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay,
         projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync,
         parseMarkdown, parseInline, renderInline, renderMarkdown, modelEffortChoices, resolveProjectedModel, commandOutcome, AssistantDock,

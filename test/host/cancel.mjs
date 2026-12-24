@@ -296,4 +296,95 @@ export async function runCancel() {
       mock.promptId = 'p1'
     }
   }
+
+  // The browser cancel route uses the same ownership check as the tool: a
+  // foreign prompt is refused before any queue or interrupt request, an
+  // unknown session is rejected, and this session's own prompt is cancelled
+  // through the shared queue protocol.
+  {
+    const sOwner = addAgent(host, 's-cancel-route-owner')
+    addAgent(host, 's-cancel-route-other')
+    const synced = await host.fetches.get('/api/comfyui/state').fetch(new Request(
+      'http://127.0.0.1/api/comfyui/state',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: 's-cancel-route-owner', revision: 1, workflow, prompt: {}, semantic }),
+      },
+    ))
+    assert.equal(synced.status, 200)
+    const cancelRoute = host.fetches.get('/api/comfyui/cancel')
+    assert.ok(cancelRoute !== undefined, 'the Host registers the cancel route')
+    const postCancel = (sessionId, promptId) => cancelRoute.fetch(new Request('http://127.0.0.1/api/comfyui/cancel', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(promptId === undefined ? { sessionId } : { sessionId, promptId }),
+    }))
+    mock.promptId = 'p-route-own'
+    try {
+      const queued = parse(await sOwner.tools.get('comfyui_run').execute({}, execOf('s-cancel-route-owner')))
+      assert.equal(queued.prompt_id, 'p-route-own')
+      mock.queue.queue_pending = [[1, 'p-route-own', [], {}, []]]
+      const interruptedBefore = mock.interruptedBodies.length
+      const deletedBefore = mock.deletedQueueBodies.length
+
+      const foreign = await postCancel('s-cancel-route-other', 'p-route-own')
+      assert.equal(foreign.status, 404)
+      assert.deepEqual(await foreign.json(), { ok: false, error: 'This ComfyUI prompt does not belong to this session.' })
+      assert.equal(mock.interruptedBodies.length, interruptedBefore, 'a refused cancel does not interrupt')
+      assert.equal(mock.deletedQueueBodies.length, deletedBefore, 'a refused cancel does not delete from the queue')
+
+      const unknown = await postCancel('s-cancel-route-unknown', 'p-route-own')
+      assert.equal(unknown.status, 400)
+      assert.deepEqual(await unknown.json(), { ok: false, error: 'unknown session' })
+
+      const own = await postCancel('s-cancel-route-owner', 'p-route-own')
+      assert.equal(own.status, 200)
+      assert.deepEqual(await own.json(), { ok: true, cancelled: true, promptId: 'p-route-own', action: 'deleted' })
+      assert.deepEqual(mock.deletedQueueBodies.at(-1), { delete: ['p-route-own'] })
+      assert.equal(mock.interruptedBodies.length, interruptedBefore, 'a queued prompt is deleted, not interrupted')
+    } finally {
+      mock.promptId = 'p1'
+      mock.queue.queue_pending = []
+    }
+  }
+
+  // The event route tells the browser whether this session owns the prompt:
+  // the owning session may show it, another session must not.
+  {
+    const sEvent = addAgent(host, 's-event-owner')
+    addAgent(host, 's-event-other')
+    const synced = await host.fetches.get('/api/comfyui/state').fetch(new Request(
+      'http://127.0.0.1/api/comfyui/state',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: 's-event-owner', revision: 1, workflow, prompt: {}, semantic }),
+      },
+    ))
+    assert.equal(synced.status, 200)
+    mock.promptId = 'p-event-owned'
+    try {
+      const queued = parse(await sEvent.tools.get('comfyui_run').execute({}, execOf('s-event-owner')))
+      assert.equal(queued.prompt_id, 'p-event-owned')
+      const postEvent = (sessionId, event) => host.fetches.get('/api/comfyui/events').fetch(new Request(
+        'http://127.0.0.1/api/comfyui/events',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId, event }),
+        },
+      ))
+      const own = await postEvent('s-event-owner', { kind: 'execution_start', promptId: 'p-event-owned' })
+      assert.equal(own.status, 200)
+      assert.equal((await own.json()).owned, true, 'the owning session records its prompt')
+      const foreign = await postEvent('s-event-other', { kind: 'execution_start', promptId: 'p-event-owned' })
+      assert.equal(foreign.status, 200)
+      assert.equal((await foreign.json()).owned, false, 'another session cannot record this prompt')
+      const neutral = await postEvent('s-event-owner', { kind: 'status', queueRemaining: 0 })
+      assert.equal((await neutral.json()).owned, true, 'an event without a prompt id has no foreign owner')
+    } finally {
+      mock.promptId = 'p1'
+    }
+  }
 }

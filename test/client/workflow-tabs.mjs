@@ -118,21 +118,31 @@ import { mod } from './harness.mjs'
 // through ComfyUI's own dialog, and the command answers before they do.
 {
   const { closeTab } = mod.__ops
-  const makeApp = ({ modified = false, temporary = false, dialog = null, save = async () => {}, single = false } = {}) => {
+  /** @param {{ modified?: boolean, temporary?: boolean, dialog?: any, save?: (workflow: any) => Promise<void> | void, single?: boolean, close?: boolean | Error }} [options] */
+  const makeApp = ({ modified = false, temporary = false, dialog = null, save = async () => {}, single = false, close = true } = {}) => {
     const other = { path: 'workflows/other.json', filename: 'other', isLoaded: true, activeState: { nodes: [], links: [] } }
     const target = {
       path: 'workflows/portrait.json', filename: 'portrait', isLoaded: true,
       isModified: modified, isTemporary: temporary, activeState: { nodes: [], links: [] },
     }
     const closed = []
+    const closeCalls = []
+    const events = []
     const loaded = []
     const manager = {
       openWorkflows: single ? [target] : [target, other],
       isActive: workflow => workflow === target,
       saveWorkflow: save,
-      closeWorkflow(workflow) {
+      async closeWorkflow(workflow, opts) {
+        events.push('close-start')
+        await Promise.resolve()
+        closeCalls.push({ workflow, opts })
+        if (close instanceof Error) throw close
+        if (close === false) return false
         closed.push(workflow)
         manager.openWorkflows = manager.openWorkflows.filter(entry => entry !== workflow)
+        events.push('close')
+        return true
       },
     }
     const app = {
@@ -142,18 +152,21 @@ import { mod } from './harness.mjs'
         app.rootGraphOrUndefined = { _nodes: [], links: new Map(), setDirtyCanvas() {} }
       },
     }
-    return { app, target, closed, loaded }
+    return { app, target, closed, closeCalls, loaded, events }
   }
 
   {
-    const { app, target, closed, loaded } = makeApp()
+    const { app, target, closed, closeCalls, loaded, events } = makeApp()
     let syncs = 0
-    const result = await closeTab(app, { name: 'portrait' }, { sync: async () => { syncs += 1; return true } })
+    const result = await closeTab(app, { name: 'portrait' }, { sync: async () => { syncs += 1; events.push('sync'); return true } })
     assert.equal(result.status, 'closed')
     assert.deepEqual(result.remaining, ['other'])
     assert.deepEqual(closed, [target])
     assert.deepEqual(loaded, [{ path: 'workflows/other.json', filename: 'other', isLoaded: true, activeState: { nodes: [], links: [] } }], 'the editor moves off the tab before it closes')
     assert.equal(syncs, 1)
+    assert.equal(closeCalls.length, 1)
+    assert.equal(closeCalls[0].opts?.warnIfUnsaved, false, 'closing a clean tab never asks the user a second time')
+    assert.deepEqual(events, ['close-start', 'close', 'sync'], 'the close finishes before the Host is synced')
   }
 
   {
@@ -170,22 +183,26 @@ import { mod } from './harness.mjs'
 
   {
     const saved = []
-    const { app, target, closed } = makeApp({
+    const { app, target, closed, closeCalls, events } = makeApp({
       modified: true,
       dialog: { confirm: async () => true },
       save: async workflow => { saved.push(workflow) },
     })
-    assert.equal((await closeTab(app, { name: 'portrait' }, { sync: async () => true })).status, 'awaiting-confirmation')
+    assert.equal((await closeTab(app, { name: 'portrait' }, { sync: async () => { events.push('sync'); return true } })).status, 'awaiting-confirmation')
     await new Promise(resolve => setTimeout(resolve, 0))
     assert.deepEqual(saved, [target], 'confirming saves first')
     assert.deepEqual(closed, [target], 'and only then closes')
+    assert.equal(closeCalls[0].opts?.warnIfUnsaved, false, 'the answered save dialog is not repeated by the close')
+    assert.deepEqual(events, ['close-start', 'close', 'sync'])
   }
 
   {
-    const { app, closed } = makeApp({ modified: true, dialog: { confirm: async () => false } })
-    await closeTab(app, { name: 'portrait' }, { sync: async () => true })
+    const { app, closed, closeCalls, events } = makeApp({ modified: true, dialog: { confirm: async () => false } })
+    await closeTab(app, { name: 'portrait' }, { sync: async () => { events.push('sync'); return true } })
     await new Promise(resolve => setTimeout(resolve, 0))
     assert.deepEqual(closed.map(workflow => workflow.filename), ['portrait'], 'closing without saving closes')
+    assert.equal(closeCalls[0].opts?.warnIfUnsaved, false, 'answering "close without saving" is not asked again')
+    assert.deepEqual(events, ['close-start', 'close', 'sync'])
   }
 
   {
@@ -198,6 +215,46 @@ import { mod } from './harness.mjs'
   {
     const { app } = makeApp({ modified: true, temporary: true })
     await assert.rejects(closeTab(app, { name: 'portrait' }, { sync: async () => true }), /no file to save/)
+  }
+
+  // A close ComfyUI refuses must not be reported as closed or synced.
+  {
+    const { app, closed, events } = makeApp({ close: false })
+    let syncs = 0
+    await assert.rejects(
+      closeTab(app, { name: 'portrait' }, { sync: async () => { syncs += 1; events.push('sync'); return true } }),
+      /The tab was not closed/,
+    )
+    assert.equal(syncs, 0, 'a tab that is still open is not mirrored as closed')
+    assert.deepEqual(closed, [])
+    assert.deepEqual(events, ['close-start'])
+  }
+
+  // A close that rejects is not synced either.
+  {
+    const { app, events } = makeApp({ close: new Error('close failed') })
+    let syncs = 0
+    await assert.rejects(
+      closeTab(app, { name: 'portrait' }, { sync: async () => { syncs += 1; events.push('sync'); return true } }),
+      /close failed/,
+    )
+    assert.equal(syncs, 0)
+  }
+
+  // The same refusal after the user answered the dialog closes nothing.
+  {
+    const { app, events } = makeApp({ modified: true, close: false, dialog: { confirm: async () => false } })
+    let syncs = 0
+    const quiet = console.error
+    console.error = () => {}
+    try {
+      const result = await closeTab(app, { name: 'portrait' }, { sync: async () => { syncs += 1; events.push('sync'); return true } })
+      assert.equal(result.status, 'awaiting-confirmation')
+      await new Promise(resolve => setTimeout(resolve, 0))
+    } finally {
+      console.error = quiet
+    }
+    assert.equal(syncs, 0, 'an unanswered close is not mirrored')
   }
 
   // A frontend without a dialog cannot ask whether to save. Saying "awaiting

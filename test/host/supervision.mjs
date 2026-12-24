@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -116,6 +117,111 @@ export async function runSupervision() {
     assert.equal(await attachedProbe(), false)
   } finally {
     attachedChild.kill('SIGKILL')
+  }
+
+  // A pid can be reused between adoption and Stop. The supervisor records the
+  // adopted process identity and refuses to signal a different process.
+  const identityConfig = {
+    enabled: true,
+    command: process.execPath,
+    args: ['-e', 'process.exit(1)'],
+    cwd: process.cwd(),
+    env: {},
+    restartDelayMs: 200,
+    maxRestarts: 0,
+    probeIntervalMs: 5000,
+    startTimeoutMs: 5000,
+    logPath: supervisorLog,
+  }
+  {
+    const killed = []
+    const identity = { value: 'first' }
+    const guarded = createSupervisor({
+      config: identityConfig,
+      probe: async () => true,
+      logger: { info() {}, warn() {}, error() {} },
+      spawnChild: () => assert.fail('a guarded supervisor must not spawn'),
+      isAlive: () => true,
+      kill: (pid, signal) => { killed.push([pid, signal]) },
+      processIdentity: () => identity.value,
+    })
+    guarded.attach(4242)
+    identity.value = 'reused'
+    await guarded.stop()
+    assert.deepEqual(killed, [], 'a reused pid is never signalled')
+    assert.equal(guarded.snapshot().state, 'stopped')
+    assert.equal(guarded.snapshot().pid, null)
+  }
+  {
+    const killed = []
+    let living = true
+    const graceful = createSupervisor({
+      config: identityConfig,
+      probe: async () => true,
+      logger: { info() {}, warn() {}, error() {} },
+      isAlive: () => living,
+      kill: (pid, signal) => {
+        killed.push([pid, signal])
+        if (signal === 'SIGTERM') living = false
+      },
+      processIdentity: () => 'same',
+      stopGraceMs: 10,
+    })
+    graceful.attach(4242)
+    await graceful.stop()
+    assert.deepEqual(killed, [[4242, 'SIGTERM']], 'a verified pid is signalled normally')
+  }
+  {
+    const killed = []
+    const stubborn = createSupervisor({
+      config: identityConfig,
+      probe: async () => true,
+      logger: { info() {}, warn() {}, error() {} },
+      isAlive: () => true,
+      kill: (pid, signal) => { killed.push([pid, signal]) },
+      processIdentity: () => 'same',
+      stopGraceMs: 10,
+    })
+    stubborn.attach(4242)
+    await stubborn.stop()
+    assert.deepEqual(killed, [[4242, 'SIGTERM'], [4242, 'SIGKILL']], 'a surviving child is escalated')
+  }
+
+  // An adopted process that is still alive is never duplicated just because
+  // health probes fail; only once its pid is gone may the monitor launch a child.
+  {
+    const spawns = []
+    let attachedAlive = true
+    const duplicating = createSupervisor({
+      config: {
+        ...identityConfig,
+        restartDelayMs: 10,
+        probeIntervalMs: 20,
+      },
+      probe: async () => false,
+      logger: { info() {}, warn() {}, error() {} },
+      spawnChild: () => {
+        const proc = Object.assign(new EventEmitter(), {
+          pid: 5000 + spawns.length + 1,
+          kill(signal) { proc.emit('exit', null, signal) },
+        })
+        spawns.push(proc)
+        return proc
+      },
+      isAlive: () => attachedAlive,
+      kill: () => assert.fail('the adopted pid must not be signalled'),
+      processIdentity: () => 'still-same',
+      stopGraceMs: 10,
+    })
+    duplicating.attach(4242)
+    await delay(150)
+    assert.equal(spawns.length, 0, 'an alive adopted pid is not replaced by a second ComfyUI')
+    attachedAlive = false
+    const spawnDeadline = Date.now() + 2000
+    while (spawns.length === 0 && Date.now() < spawnDeadline) await delay(20)
+    assert.equal(spawns.length, 1, 'the adopted pid is replaced only once it is gone')
+    await duplicating.stop()
+    assert.equal(duplicating.snapshot().state, 'stopped')
   }
 
   // A failed start must not mask a server that answers afterwards: the supervisor

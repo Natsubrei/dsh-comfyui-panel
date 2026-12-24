@@ -11,8 +11,8 @@
  * shutdown) stops it. A Host crash leaves the child behind — ComfyUI is a
  * long-lived server, not a request-scoped job — and the next start adopts it.
  */
-import { spawn } from 'node:child_process'
-import { closeSync, mkdirSync, openSync, readSync, statSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -24,6 +24,42 @@ function alive(pid) {
   } catch {
     return false
   }
+}
+
+/**
+ * A stable identity for one running process, so a reused pid is not signalled.
+ * Linux exposes the start time in field 22 of `/proc/<pid>/stat`; macOS has no
+ * `/proc`, so `ps` supplies the start timestamp. Platforms with neither return
+ * null and fall back to pid-only handling.
+ * @param {number} pid - the process to inspect.
+ * @returns {string | null} an identity string, or null when unavailable.
+ */
+function readProcessIdentity(pid) {
+  if (process.platform === 'linux') {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+      const close = stat.lastIndexOf(')')
+      if (close === -1) return null
+      // After the parenthesized command name, state is field 3 and starttime
+      // (field 22) is the token at index 19.
+      const starttime = stat.slice(close + 2).split(' ')[19]
+      return typeof starttime === 'string' && starttime.length > 0 ? `linux:${starttime}` : null
+    } catch {
+      return null
+    }
+  }
+  if (process.platform === 'darwin') {
+    try {
+      const started = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+        encoding: 'utf8',
+        timeout: 2000,
+      }).trim()
+      return started.length > 0 ? `darwin:${started}` : null
+    } catch {
+      return null
+    }
+  }
+  return null
 }
 
 /** Default log file: inside the DSH home so it survives plugin reinstalls. */
@@ -147,9 +183,22 @@ function failureMessage(summary, log) {
  * @param options.probe - resolves true when the upstream answers `/system_stats`.
  * @param options.logger - host logger.
  * @param [options.spawnChild] - process factory for isolated supervision tests.
+ * @param [options.isAlive] - whether a pid is running; injectable for tests.
+ * @param [options.kill] - signal sender; injectable for tests.
+ * @param [options.processIdentity] - process identity reader; injectable for tests.
+ * @param [options.stopGraceMs] - how long an adopted pid gets after SIGTERM.
  * @returns start/stop controls plus a status snapshot.
  */
-export function createSupervisor({ config, probe, logger, spawnChild = spawn }) {
+export function createSupervisor({
+  config,
+  probe,
+  logger,
+  spawnChild = spawn,
+  isAlive = alive,
+  kill = (pid, signal) => process.kill(pid, signal),
+  processIdentity = readProcessIdentity,
+  stopGraceMs = 5000,
+}) {
   const logPath = config.logPath ?? defaultLogPath()
   const status = {
     enabled: true,
@@ -168,6 +217,7 @@ export function createSupervisor({ config, probe, logger, spawnChild = spawn }) 
   let monitorTimer = null
   let bootTimer = null
   let healthyMisses = 0
+  let attachedIdentity = null
 
   const clearTimers = () => {
     if (startTimer !== null) {
@@ -241,10 +291,17 @@ export function createSupervisor({ config, probe, logger, spawnChild = spawn }) 
         if (child === null) {
           // An adopted server went away, or the first probe found nothing:
           // take ownership and bring one up after a short grace period, so a
-          // single slow probe does not race a healthy generation.
+          // single slow probe does not race a healthy generation. An adopted
+          // pid that is still alive is not replaced: it is busy or its health
+          // is flapping, and spawning a second ComfyUI would fight over the
+          // port and lose the original process.
           healthyMisses += 1
           if (healthyMisses >= 3) {
             healthyMisses = 0
+            if (status.attached && status.pid != null && isAlive(status.pid)) {
+              logger?.warn(`dsh-comfyui: adopted ComfyUI pid ${status.pid} is alive but not answering health probes; not starting another`)
+              return
+            }
             void launch()
           }
           return
@@ -340,6 +397,7 @@ export function createSupervisor({ config, probe, logger, spawnChild = spawn }) 
     // A spawned child is owned again, even when the pid it replaces was only
     // adopted: unload must stop what this plugin started, and nothing else.
     status.attached = false
+    attachedIdentity = null
     status.pid = proc.pid ?? null
     status.state = 'starting'
     logger?.info(`dsh-comfyui: started ComfyUI pid ${proc.pid} (log ${logPath})`)
@@ -377,24 +435,39 @@ export function createSupervisor({ config, probe, logger, spawnChild = spawn }) 
 
   /** Terminate an adopted pid, escalating to SIGKILL when it outlives the grace. */
   const stopAttached = async pid => {
+    const forget = () => {
+      attachedIdentity = null
+      status.pid = null
+      status.startedAt = null
+      status.attached = false
+      status.state = 'stopped'
+    }
+    const stillAdopted = () => attachedIdentity === null || processIdentity(pid) === attachedIdentity
+    if (!stillAdopted()) {
+      logger?.warn(`dsh-comfyui: pid ${pid} is no longer the adopted ComfyUI process; not signalling it`)
+      forget()
+      return
+    }
     try {
-      process.kill(pid, 'SIGTERM')
+      kill(pid, 'SIGTERM')
     } catch {
       // Gone between adoption and now.
     }
-    const deadline = Date.now() + 5000
-    while (Date.now() < deadline && alive(pid)) await delay(100)
-    if (alive(pid)) {
+    const deadline = Date.now() + stopGraceMs
+    while (Date.now() < deadline && isAlive(pid)) await delay(100)
+    if (isAlive(pid)) {
+      if (!stillAdopted()) {
+        logger?.warn(`dsh-comfyui: pid ${pid} is no longer the adopted ComfyUI process; not signalling it`)
+        forget()
+        return
+      }
       try {
-        process.kill(pid, 'SIGKILL')
+        kill(pid, 'SIGKILL')
       } catch {
         // Exited while the SIGKILL was in flight.
       }
     }
-    status.pid = null
-    status.startedAt = null
-    status.attached = false
-    status.state = 'stopped'
+    forget()
   }
 
   return {
@@ -428,6 +501,7 @@ export function createSupervisor({ config, probe, logger, spawnChild = spawn }) 
      */
     attach(pid) {
       if (stopping || child !== null || status.state === 'running') return { ...status }
+      attachedIdentity = processIdentity(pid)
       status.pid = pid
       status.attached = true
       status.startedAt = Date.now()
@@ -465,17 +539,5 @@ export function createSupervisor({ config, probe, logger, spawnChild = spawn }) 
     snapshot() {
       return { ...status }
     },
-  }
-}
-
-/**
- * Inert supervisor for profiles that leave `supervise.enabled` false.
- * @returns a supervisor-shaped handle that never starts a process.
- */
-export function disabledSupervisor() {
-  return {
-    async start() {},
-    async stop() {},
-    snapshot() { return { enabled: false, state: 'disabled' } },
   }
 }

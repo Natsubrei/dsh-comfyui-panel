@@ -596,7 +596,15 @@ export function createServiceController({
     async adopt(healthy) {
       const before = generation
       const reachable = healthy ?? await probe().catch(() => false)
-      if (remote || closed || before !== generation || supervisor !== null || reachable !== true) return snapshot(reachable)
+      if (remote || closed || before !== generation || reachable !== true) return snapshot(reachable)
+      if (supervisor !== null) {
+        if (managed(supervisor.snapshot())) return snapshot(reachable)
+        // A stopped, failed-without-pid, or external supervisor no longer owns
+        // anything. Keeping it here would make ownership false forever after a
+        // Stop or a spent restart budget, even when a healthy ComfyUI returns.
+        supervisor.cancel?.()
+        supervisor = null
+      }
       let plan
       try {
         plan = configuredPlan ?? planFromSettings(settings, upstream)

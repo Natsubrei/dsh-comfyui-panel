@@ -108,16 +108,13 @@ function pathOf(requestUrl) {
   return index === -1 ? requestUrl : requestUrl.slice(0, index)
 }
 
-function queryOf(requestUrl) {
-  const index = requestUrl.indexOf('?')
-  return index === -1 ? '' : requestUrl.slice(index + 1)
-}
-
 /**
  * Build the panel proxy handlers bound to one Host apply() lifetime.
  * @param {{ ctx: any, config: { forwardAuthorization?: boolean }, upstream: URL, prefix: string }} deps
  */
 export function createProxy({ ctx, config, upstream, prefix }) {
+  const basePath = upstream.pathname.replace(/\/+$/, '')
+
   function isAdmitted(request, peer) {
     try {
       // Only older carriers need a separate admission. Never retry a rejected Peer.
@@ -139,8 +136,9 @@ export function createProxy({ ctx, config, upstream, prefix }) {
     if (refuse(req, res, peer)) return
     const pathname = pathOf(req.url)
     if (pathname === prefix) {
-      const query = queryOf(req.url)
-      res.writeHead(308, { location: `${prefix}/${query}` })
+      // Keep the query string verbatim: `/comfyui?x=1` becomes `/comfyui/?x=1`,
+      // not `/comfyui/x=1`.
+      res.writeHead(308, { location: `${prefix}/${req.url.slice(prefix.length)}` })
       res.end()
       return
     }
@@ -228,7 +226,6 @@ export function createProxy({ ctx, config, upstream, prefix }) {
     const pathname = queryIndex === -1 ? suffix : suffix.slice(0, queryIndex)
     const search = queryIndex === -1 ? '' : suffix.slice(queryIndex)
     const target = new URL(upstream.href)
-    const basePath = target.pathname.replace(/\/+$/, '')
     target.pathname = `${basePath}${pathname.startsWith('/') ? pathname : `/${pathname}`}` || '/'
     target.search = search
     return target
@@ -238,7 +235,15 @@ export function createProxy({ ctx, config, upstream, prefix }) {
     if (typeof headers.location !== 'string') return
     try {
       const location = new URL(headers.location, target)
-      if (location.origin === target.origin) headers.location = `${prefix}${location.pathname}${location.search}${location.hash}`
+      if (location.origin !== target.origin) return
+      // The browser only knows the panel prefix. An upstream mounted at `/base`
+      // answers with `/base/...`; strip that mount before adding the prefix, or
+      // the next request would turn into `/base/base/...`.
+      let pathname = location.pathname
+      if (basePath !== '' && (pathname === basePath || pathname.startsWith(`${basePath}/`))) {
+        pathname = pathname.slice(basePath.length) || '/'
+      }
+      headers.location = `${prefix}${pathname}${location.search}${location.hash}`
     } catch {
       // A relative or malformed Location is forwarded as-is.
     }

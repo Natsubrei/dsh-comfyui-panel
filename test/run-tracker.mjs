@@ -93,6 +93,7 @@ function scripted(steps) {
     clearTimer: clock.clearTimer,
     onChange: record => changes.push(record),
   })
+  assert.equal('history' in tracker, false, 'raw history entries are not retained')
 
   tracker.watch('s1', 'p1')
   assert.equal(tracker.snapshot('p1').status, 'queued', 'the run exists as queued before the first poll')
@@ -531,6 +532,46 @@ function scripted(steps) {
   assert.equal(queueReads, beforeManual + 1, 'manual refresh bypasses the soft cache')
   releaseQueue()
   await manual
+  tracker.stop()
+}
+
+// Settled runs beyond maxEntries are dropped from memory. The oldest terminal
+// record goes, while unfinished runs and the run that just settled stay.
+{
+  const clock = createClock()
+  const fetchJson = async path => {
+    if (path === '/queue') return { ok: true, status: 200, data: { queue_running: [], queue_pending: [] } }
+    const promptId = path.slice('/history/'.length)
+    return {
+      ok: true,
+      status: 200,
+      data: {
+        [promptId]: {
+          status: { status_str: 'success', completed: true, messages: [] },
+          outputs: { 7: { images: [{ filename: 'kept.png', subfolder: '', type: 'output' }] } },
+        },
+      },
+    }
+  }
+  const tracker = createRunTracker({
+    maxEntries: 2,
+    queueCacheMs: 0,
+    fetchJson,
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+  })
+  tracker.watch('s1', 'p-live')
+  tracker.watch('s1', 'p-old')
+  tracker.watch('s1', 'p-new')
+  assert.equal((await tracker.refresh('p-old')).status, 'completed')
+  assert.equal(tracker.snapshot('p-old')?.status, 'completed', 'the run that just settled is not dropped')
+  assert.equal((await tracker.refresh('p-new')).status, 'completed')
+  assert.equal(tracker.snapshot('p-old'), null, 'the oldest terminal record is dropped over the cap')
+  assert.equal(tracker.snapshot('p-live').status, 'queued', 'a run still being polled is kept')
+  const kept = tracker.snapshot('p-new')
+  assert.equal(kept.status, 'completed', 'the run that just settled is kept')
+  assert.equal(kept.outputs[7].images[0].filename, 'kept.png', 'history outputs stay on the kept record')
   tracker.stop()
 }
 

@@ -207,6 +207,26 @@ assert.equal(WORKFLOW_DOMAIN.tables.workflows.valueSchema.parse(historicalWorkfl
 }
 
 {
+  // The memory save buffer evicts the least recently updated session, not the
+  // first inserted key: updating s1 and then adding s21 must keep s1.
+  const late = lateContext()
+  const store = createWorkflowStore(late.ctx, warningsOf().logger, () => {})
+  for (let index = 1; index <= 20; index += 1) await store.save(session(`s${index}`, index))
+  await store.save(session('s1', 100))
+  await store.save(session('s21', 21))
+  assert.equal(store.backend, 'memory')
+  const facility = createFacility()
+  late.mount(facility)
+  await until(() => store.backend === 'storage')
+  const saved = facility.tables.sessions
+  assert.equal(saved.size, 20)
+  assert.ok(saved.has('s1'), 'the just-updated session survives')
+  assert.ok(saved.has('s21'), 'the just-saved session survives')
+  assert.equal(saved.has('s2'), false, 'the least recently updated session is evicted')
+  await store.close()
+}
+
+{
   // One bad buffered put must not close the domain or drop the other records.
   const { warnings, logger } = warningsOf()
   /** @type {any} */

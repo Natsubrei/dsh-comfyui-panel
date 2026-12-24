@@ -33,29 +33,51 @@ export async function runOutputs() {
   host.services.set('llm', fakeLlm)
 
   const runTool = s1.tools.get('comfyui_run')
-  const waitedValue = await runTool.execute({ wait: true, timeoutMs: 3000 }, exec)
-  const waited = JSON.parse(waitedValue.text)
-  assert.equal(waited.history.status.status_str, 'success')
-  assert.deepEqual(waited.images, ['dsh-run_0001_.png', 'dsh-run_0002_.png', 'dsh-run_0004_.png', 'dsh-run_0005_.png'])
-  assert.equal(waited.attachments, 'inline')
-  assert.equal('imageNote' in waited, false)
-  assert.equal('skippedImages' in waited, false)
-  assert.equal(waitedValue.images.length, 4)
-  assert.deepEqual(
-    waitedValue.images.map(value => value.attachment.attachmentId),
-    ['att-1', 'att-2', 'att-3', 'att-4'],
-  )
-  assert.equal(waitedValue.images[0].attachment.mediaType, 'image/png')
-  assert.deepEqual(savedImages.map(input => input.name), waited.images)
-  assert.deepEqual(mock.viewRequests.at(-1), { filename: 'dsh-run_0005_.png', subfolder: '', type: 'output' })
-  const rendered = runTool.output.render({ wait: true }, waitedValue)
-  assert.equal(rendered.length, 5)
-  assert.equal(rendered[0].type, 'text')
-  assert.match(rendered[0].text, /"attachments": "inline"/)
-  assert.deepEqual(
-    rendered.slice(1).map(block => block.attachment.attachmentId),
-    ['att-1', 'att-2', 'att-3', 'att-4'],
-  )
+  // ComfyUI keeps the submitted prompt graph in history, including the whole
+  // canvas workflow in extra_pnginfo. A wait=true result must summarize it
+  // instead of handing that payload to the model.
+  mock.history.p1.prompt = [0, 'p1', { 7: { class_type: 'KSampler', inputs: {} } }, {
+    extra_pnginfo: {
+      workflow: {
+        nodes: [{ id: 1, type: 'KSampler', widgets_values: [1, 'fixed', 20] }],
+        links: [],
+        padding: 'x'.repeat(4096),
+      },
+    },
+  }]
+  let waited
+  try {
+    const waitedValue = await runTool.execute({ wait: true, timeoutMs: 3000 }, exec)
+    waited = JSON.parse(waitedValue.text)
+    assert.equal(waited.status, 'completed')
+    assert.equal('history' in waited, false, 'the raw history entry is not returned')
+    assert.equal('prompt' in waited, false, 'the submitted prompt graph is not returned')
+    assert.equal(waitedValue.text.includes('extra_pnginfo'), false)
+    assert.equal(waitedValue.text.includes('KSampler'), false)
+    assert.ok(waitedValue.text.length < 3000, 'the result does not carry the workflow payload')
+    assert.deepEqual(waited.images, ['dsh-run_0001_.png', 'dsh-run_0002_.png', 'dsh-run_0004_.png', 'dsh-run_0005_.png'])
+    assert.equal(waited.attachments, 'inline')
+    assert.equal('imageNote' in waited, false)
+    assert.equal('skippedImages' in waited, false)
+    assert.equal(waitedValue.images.length, 4)
+    assert.deepEqual(
+      waitedValue.images.map(value => value.attachment.attachmentId),
+      ['att-1', 'att-2', 'att-3', 'att-4'],
+    )
+    assert.equal(waitedValue.images[0].attachment.mediaType, 'image/png')
+    assert.deepEqual(savedImages.map(input => input.name), waited.images)
+    assert.deepEqual(mock.viewRequests.at(-1), { filename: 'dsh-run_0005_.png', subfolder: '', type: 'output' })
+    const rendered = runTool.output.render({ wait: true }, waitedValue)
+    assert.equal(rendered.length, 5)
+    assert.equal(rendered[0].type, 'text')
+    assert.match(rendered[0].text, /"attachments": "inline"/)
+    assert.deepEqual(
+      rendered.slice(1).map(block => block.attachment.attachmentId),
+      ['att-1', 'att-2', 'att-3', 'att-4'],
+    )
+  } finally {
+    delete mock.history.p1.prompt
+  }
 
   // No attachment service: the run result survives as text, names its images,
   // and says the images did not come inline.

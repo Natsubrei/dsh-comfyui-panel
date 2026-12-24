@@ -16,11 +16,9 @@
  * Tools and the digest are registered on each participating Agent's context.
  */
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { digestLine, layoutReport, projectFromWorkflow, queryProjection } from './server/projection.js'
+import { digestLine } from './server/projection.js'
 import { createWorkflowStore, RunOwnerNotDurable } from './server/storage.js'
 import { createServiceController, frontendReport, planFromSettings } from './server/service.js'
 import { deleteLocalMedia, resolveDeleteRoots } from './server/file-delete.js'
@@ -29,11 +27,11 @@ import { createCommandChannel } from './server/commands.js'
 import { createSessionStore, submissionOrder } from './server/session-store.js'
 import { checkWorkflowDependencies } from './server/dependencies.js'
 import { createLibrary } from './server/library.js'
-import { MAX_WORKFLOW_BYTES, validateWorkflow } from './server/workflow-file.js'
+import { MAX_WORKFLOW_BYTES } from './server/workflow-file.js'
 import { PERIODS, SORTS } from './server/civitai.js'
 import { listRunOutputs } from './server/outputs.js'
-import { createRunTracker, isQueue, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './server/run-tracker.js'
-import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptTurn } from './server/desk.js'
+import { createRunTracker, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './server/run-tracker.js'
+import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage, transcriptSnapshot, transcriptTurn } from './server/desk.js'
 
 import { createProxy, redactCookieHeader, redactRawHeaderPairs } from './server/proxy.js'
 import {
@@ -80,6 +78,8 @@ export function apply(ctx, rawConfig = {}) {
   const sessionStore = createSessionStore({
     logger: ctx.logger,
     releaseCommands: sessionId => commands.release(sessionId),
+    // The desk canvas must stay resident across clears even when it is idle.
+    isPinned: sessionId => sessionId === deskId,
     persist: (sessionId, state) => store.save({
       sessionId,
       revision: state.revision,
@@ -136,7 +136,7 @@ export function apply(ctx, rawConfig = {}) {
   const {
     rememberSubmission, claimRun, claimOwner, persistCancellation, cancelledRecord,
     pauseForRun, requireRun, recentRuns, readRun, refreshRun,
-    runTool, cancelTool, progressTool, outputsTool,
+    runTool, cancelTool, cancelSessionRun, progressTool, outputsTool,
     downloadOutputImage,
     textOutput,
   } = execution
@@ -205,12 +205,13 @@ export function apply(ctx, rawConfig = {}) {
   // Restore saved canvases when storage opens, including after memory startup.
   /** @param {{sessions: any[], settings: any, deskId: string | null}} restored */
   function restoreWorkflows(restored) {
+    // Pin the desk before restoring so a large backlog cannot evict it.
+    if (deskId === null && restored.deskId !== null) deskId = restored.deskId
     for (const record of restored.sessions) {
       if (sessionStore.get(record.sessionId) !== undefined) continue
       sessionStore.restore(record)
       registerSessionTools(record.sessionId)
     }
-    if (deskId === null && restored.deskId !== null) deskId = restored.deskId
     if (deskId !== null) registerSessionTools(deskId)
     if (restored.sessions.length > 0) ctx.logger?.info(`dsh-comfyui: restored ${restored.sessions.length} workflow(s) from storage`)
     if (!service.remote && restored.settings !== null && service.settings === null && !config.supervise.enabled) {
@@ -222,10 +223,10 @@ export function apply(ctx, rawConfig = {}) {
     void service.adopt().catch(error => ctx.logger?.warn(`dsh-comfyui: could not adopt ComfyUI: ${String(error)}`))
   }
 
-  ctx.effect(() => () => {
+  ctx.effect(() => async () => {
     tracker.stop()
     commands.close()
-    sessionStore.close()
+    await sessionStore.close()
     return store.close()
   }, 'dsh-comfyui: workflow persistence')
 
@@ -279,6 +280,16 @@ export function apply(ctx, rawConfig = {}) {
     })
     return () => { void dispose() }
   }, 'dsh-comfyui: event route')
+
+  ctx.effect(() => {
+    const dispose = ctx.connection.fetch.register({
+      path: '/api/comfyui/cancel',
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: request => bridgeCancel(request),
+    })
+    return () => { void dispose() }
+  }, 'dsh-comfyui: cancel route')
 
   ctx.effect(() => {
     const dispose = ctx.connection.fetch.register({
@@ -500,6 +511,21 @@ export function apply(ctx, rawConfig = {}) {
 
   // ── Event bridge ────────────────────────────────────────────────────────
 
+  /**
+   * Whether a session id is already known to the Host: a synced canvas, a
+   * registered tool set, a live agent, or the desk canvas. Unknown ids must
+   * not allocate progress or command state.
+   * @param {string} sessionId - the id the panel reported.
+   * @returns {boolean} whether the Host knows it.
+   */
+  function knownSession(sessionId) {
+    if (sessionId === deskId) return true
+    if (sessionStore.get(sessionId) !== undefined) return true
+    if (sessionStore.hasTools(sessionId)) return true
+    const agent = ctx.get('agents')?.get(sessionId)
+    return agent !== null && agent !== undefined
+  }
+
   async function bridgeEvents(request) {
     let body
     try {
@@ -511,13 +537,14 @@ export function apply(ctx, rawConfig = {}) {
     }
     const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
     if (sessionId.length === 0) return json({ ok: false, error: 'sessionId is required' }, 400)
+    if (!knownSession(sessionId)) return json({ ok: false, error: 'unknown session' }, 400)
     const event = normalizeEvent(body?.event)
     if (event === null) return json({ ok: false, error: 'event.kind is not a known ComfyUI event' }, 400)
     const { promptId } = event
     if (promptId !== null) {
       if (await store.runCancelled(promptId)) {
         const owner = await store.runOwner(promptId)
-        if (owner !== sessionId) return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest })
+        if (owner !== sessionId) return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest, owned: false })
         sessionStore.mergeRun(sessionId, cancelledRecord(promptId))
       } else {
         const owner = await store.runOwner(promptId)
@@ -535,15 +562,43 @@ export function apply(ctx, rawConfig = {}) {
               createdAt: Number.isFinite(metadata.create_time) ? metadata.create_time : undefined,
             })
           } else {
-            return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest })
+            return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest, owned: false })
           }
         } else if (owner !== sessionId) {
-          return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest })
+          return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest, owned: false })
         }
       }
     }
     sessionStore.recordEvent(sessionId, event)
-    return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest })
+    return json({ ok: true, latest: sessionStore.latestRun(sessionId).latest, owned: true })
+  }
+
+  /**
+   * Cancel a run through the Host instead of the browser calling ComfyUI
+   * directly: `/interrupt` stops whatever is running, so only the Host's
+   * ownership check may decide whether this session's prompt is the target.
+   * @param {Request} request - POST body `{ sessionId, promptId? }`.
+   * @returns {Promise<Response>} JSON response.
+   */
+  async function bridgeCancel(request) {
+    let body
+    try {
+      body = JSON.parse(await request.text())
+    } catch {
+      return json({ ok: false, error: 'invalid JSON body' }, 400)
+    }
+    const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
+    if (sessionId.length === 0) return json({ ok: false, error: 'sessionId is required' }, 400)
+    if (!knownSession(sessionId)) return json({ ok: false, error: 'unknown session' }, 400)
+    const wanted = typeof body?.promptId === 'string' && body.promptId.length > 0 ? body.promptId : null
+    try {
+      const reply = await cancelSessionRun(sessionId, wanted)
+      return json({ ok: true, ...reply })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      const status = error !== null && typeof error === 'object' && error.status === 404 ? 404 : 502
+      return json({ ok: false, error: message }, status)
+    }
   }
 
   /** @param {string} promptId */
@@ -621,6 +676,7 @@ export function apply(ctx, rawConfig = {}) {
     }
     const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
     if (sessionId.length === 0) return json({ ok: false, error: 'sessionId is required' }, 400)
+    if (!knownSession(sessionId)) return json({ ok: false, error: 'unknown session' }, 400)
     const connectionId = typeof body?.connectionId === 'string' ? body.connectionId : undefined
     const polled = commands.poll(sessionId, {
       timeoutMs: body?.timeoutMs,
@@ -817,22 +873,31 @@ export function apply(ctx, rawConfig = {}) {
       // happens to hold 40 records is the whole session when `hasMore` is
       // false, and most of those records are not turns the column shows.
       const records = page?.records ?? []
+      const transcript = transcriptSnapshot(records)
+      const admitted = new Set(transcript.observed)
+      for (const row of transcript.rows) {
+        if (row.role !== 'user') continue
+        if (typeof row.rpcId === 'string') admitted.add(row.rpcId)
+        if (typeof row.messageId === 'string') admitted.add(row.messageId)
+      }
       return json({
         ok: true,
         sessionId,
-        rows: transcriptRows(records),
+        rows: transcript.rows,
         truncated: page?.hasMore === true,
         cursor: page?.cursor ?? records.at(-1)?.event?.seq ?? -1,
         turn: transcriptTurn(records),
         state: state === null ? null : {
           cursor: state.cursor,
           running: state.running,
-          queue: Array.isArray(state.queue) ? state.queue.filter(item => item.placement !== 'context').map(item => ({
-            id: item.id,
-            rpcId: item.rpcId,
-            placement: item.placement,
-            content: Array.isArray(item.content) ? item.content.filter(part => part?.type === 'text') : [],
-          })) : null,
+          queue: Array.isArray(state.queue) ? state.queue
+            .filter(item => item.placement !== 'context' && !admitted.has(item.rpcId) && !admitted.has(item.id))
+            .map(item => ({
+              id: item.id,
+              rpcId: item.rpcId,
+              placement: item.placement,
+              content: Array.isArray(item.content) ? item.content.filter(part => part?.type === 'text') : [],
+            })) : null,
         },
       })
     } catch (error) {
@@ -1359,16 +1424,6 @@ function normalizeSupervise(raw) {
     startTimeoutMs: finiteSetting(raw?.startTimeoutMs, 120000, 5000, 600000, 'startTimeoutMs'),
     logPath: typeof raw?.logPath === 'string' && raw.logPath.length > 0 ? raw.logPath : null,
   }
-}
-
-function pathOf(requestUrl) {
-  const index = requestUrl.indexOf('?')
-  return index === -1 ? requestUrl : requestUrl.slice(0, index)
-}
-
-function queryOf(requestUrl) {
-  const index = requestUrl.indexOf('?')
-  return index === -1 ? '' : requestUrl.slice(index + 1)
 }
 
 function isObject(value) {

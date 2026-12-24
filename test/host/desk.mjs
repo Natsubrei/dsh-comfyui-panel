@@ -9,6 +9,23 @@ export async function runDesk() {
   const deskRenames = []
   let deskCreated = 0
   let deskHasMore = false
+  /** @type {any[]} */
+  let deskQueue = []
+  /** @type {any[]} */
+  let deskRecords = [{
+    type: 'event',
+    event: {
+      type: 'assistant/message',
+      seq: 9,
+      data: {
+        message: {
+          role: 'assistant',
+          source: { kind: 'model' },
+          content: [{ type: 'text', text: 'Steps are 20.' }],
+        },
+      },
+    },
+  }]
   /** @type {(sessionId: string) => void | Promise<void>} */
   let beforeDeskResume = () => {}
   host.services.set('sessionController', {
@@ -27,21 +44,11 @@ export async function runDesk() {
     async events() {
       return {
         hasMore: deskHasMore,
-        records: [{
-          type: 'event',
-          event: {
-            type: 'assistant/message',
-            seq: 9,
-            data: {
-              message: {
-                role: 'assistant',
-                source: { kind: 'model' },
-                content: [{ type: 'text', text: 'Steps are 20.' }],
-              },
-            },
-          },
-        }],
+        records: deskRecords,
       }
+    },
+    async state() {
+      return { cursor: 9, running: false, queue: deskQueue }
     },
     async prompt(request) {
       deskPrompts.push(request)
@@ -93,6 +100,24 @@ export async function runDesk() {
   assert.equal(transcript.status, 200)
   assert.deepEqual(transcriptBody.rows, [{ id: '9', role: 'assistant', text: 'Steps are 20.' }])
   assert.equal(transcriptBody.truncated, false)
+  deskRecords = [
+    { type: 'event', event: { type: 'user/message', seq: 1, data: {
+      role: 'user', source: { kind: 'user', rpcId: 'rpc-row' },
+      content: [{ type: 'text', text: 'shown' }],
+    } } },
+    { type: 'event', event: { type: 'agent/inbox/spliced', seq: 2, data: {
+      inserted: [{ source: { kind: 'user', rpcId: 'rpc-spliced' } }],
+    } } },
+  ]
+  deskQueue = [
+    { id: 'q-row', rpcId: 'rpc-row', placement: 'queued', content: [{ type: 'text', text: 'shown' }] },
+    { id: 'q-spliced', rpcId: 'rpc-spliced', placement: 'queued', content: [{ type: 'text', text: 'admitted' }] },
+    { id: 'q-new', rpcId: 'rpc-new', placement: 'queued', content: [{ type: 'text', text: 'still queued' }] },
+  ]
+  const queuedBody = await (await readDeskTranscript()).json()
+  assert.deepEqual(queuedBody.rows, [{ id: '1', role: 'user', text: 'shown', rpcId: 'rpc-row' }])
+  assert.deepEqual(queuedBody.state.queue.map(item => item.id), ['q-new'], 'admitted rpcIds are dropped from the queued view')
+  deskQueue = []
   deskHasMore = true
   const transcriptMore = await (await readDeskTranscript()).json()
   assert.equal(transcriptMore.truncated, true)

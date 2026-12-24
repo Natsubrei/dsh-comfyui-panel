@@ -120,6 +120,7 @@ import { mod } from './harness.mjs'
   // loadWorkflow closes untouched blank draft even when isModified: true.
   {
     const closed = []
+    const events = []
     const targetTab = { filename: 'starter', path: 'workflows/starter.json', isTemporary: false, isModified: false }
     const app = {
       graph: { _nodes: [], _groups: [], links: new Map(), setDirtyCanvas() {} },
@@ -132,17 +133,24 @@ import { mod } from './harness.mjs'
           activeWorkflow: blankModifiedDraft,
           openWorkflows: [blankModifiedDraft, targetTab],
           getWorkflowByPath: path => (path === 'workflows/starter.json' ? targetTab : null),
-          async closeWorkflow(tab, opts) { closed.push({ tab, opts }) },
+          async closeWorkflow(tab, opts) {
+            events.push('close-start')
+            await Promise.resolve()
+            closed.push({ tab, opts })
+            events.push('close')
+          },
         },
       },
     }
     await loadWorkflow(app, { nodes: [{ id: 1, type: 'KSampler' }], links: [] }, {
-      fit: async () => {},
-      sync: async () => true,
+      fit: async () => { events.push('fit') },
+      sync: async () => { events.push('sync'); return true },
       name: 'starter',
     })
     assert.equal(closed.length, 1)
     assert.equal(closed[0].tab, blankModifiedDraft)
+    assert.equal(closed[0].opts?.warnIfUnsaved, false, 'the untouched draft closes without asking again')
+    assert.deepEqual(events, ['close-start', 'close', 'fit', 'sync'], 'the draft close finishes before the Host is synced')
   }
 
   // loadWorkflow leaves non-empty draft intact.

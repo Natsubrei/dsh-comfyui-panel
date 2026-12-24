@@ -1265,6 +1265,23 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   // a socket of its own, and nothing else exercises that relay: a real run
   // needs a prompt and a GPU. Dispatching on the editor's api is exactly what
   // its socket handler does with a message from ComfyUI.
+  // The Host confirms prompt ownership before the bar shows an event, and the
+  // probe prompt is not a real run, so answer the two Host calls the bar makes
+  // for this synthetic run.
+  const relayMocked = await browser.evaluate(`(() => {
+    window.__dshUiCheckFetch = window.fetch
+    window.fetch = (input, init) => {
+      const url = String(input)
+      if (url.includes('/api/comfyui/events')) {
+        return Promise.resolve(new Response(JSON.stringify({ ok: true, owned: true, latest: null }), { status: 200, headers: { 'content-type': 'application/json' } }))
+      }
+      if (url.includes('/api/comfyui/cancel')) {
+        return Promise.resolve(new Response(JSON.stringify({ ok: true, cancelled: false, promptId: 'ui-check-cancel', action: 'interrupt_requested', pending: true }), { status: 200, headers: { 'content-type': 'application/json' } }))
+      }
+      return window.__dshUiCheckFetch(input, init)
+    }
+    return true
+  })()`)
   const dispatched = await browser.evaluate(`(() => {
     const win = document.querySelector('${DOM.frame}')?.contentWindow
     const api = win?.comfyAPI?.app?.app?.api
@@ -1274,8 +1291,9 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
   })()`)
   await sleep(700)
   const runText = await browser.evaluate(`document.querySelector('.dsh-comfyui-run')?.textContent ?? ''`)
-  record('editor events reach the bar', dispatched && runText.includes('3/7'),
-    runText === '' ? 'the bar never showed the dispatched run' : runText)
+  record('editor events reach the bar', relayMocked === true && dispatched && runText.includes('3/7'),
+    !relayMocked ? 'could not mock the Host event route'
+      : runText === '' ? 'the bar never showed the dispatched run' : runText)
 
   // Preview, per-node progress, and Cancel are panel-local: they never reach
   // the Host, so the browser is the only place they can be proved. Dispatch
@@ -1311,10 +1329,6 @@ export async function runChecks(browser, { out, bootMs = 0, errorsSince = 0, exc
     const win = document.querySelector('${DOM.frame}')?.contentWindow
     const api = win?.comfyAPI?.app?.app?.api
     if (typeof api?.dispatchCustomEvent !== 'function') return false
-    window.__dshUiCheckFetch = window.fetch
-    window.fetch = (input, init) => String(input).includes('/interrupt')
-      ? Promise.resolve(new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }))
-      : window.__dshUiCheckFetch(input, init)
     api.dispatchCustomEvent('execution_start', { prompt_id: 'ui-check-cancel' })
     return true
   })()`)

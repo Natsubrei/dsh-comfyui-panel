@@ -192,6 +192,8 @@ export async function runRunTracking() {
       mock.history['p-host-wait'] = mock.history['p-host']
       const waited = parse(await hostScope.tools.get('comfyui_run').execute({ wait: true }, execOf(hostSession)))
       assert.deepEqual(waited.node_errors, mock.promptNodeErrors, 'waiting retains partial validation errors')
+      assert.equal(waited.status, 'completed')
+      assert.equal('history' in waited, false, 'the wait result summarizes history')
 
       mock.promptId = 'p-host-error'
       mock.history['p-host-error'] = {
@@ -201,7 +203,11 @@ export async function runRunTracking() {
           ...Array.from({ length: 9 }, (_, i) => ({ filename: `image-${i}.png`, type: 'output' })),
         ] } },
       }
-      await hostScope.tools.get('comfyui_run').execute({ wait: true }, execOf(hostSession))
+      const failedWait = parse(await hostScope.tools.get('comfyui_run').execute({ wait: true }, execOf(hostSession)))
+      assert.equal(failedWait.status, 'error')
+      assert.equal(failedWait.node, '4:7')
+      assert.equal(failedWait.error, 'Incompatible image shape')
+      assert.equal('history' in failedWait, false)
       const failed = await readRun(hostSession)
       assert.equal(failed.status, 'error')
       assert.equal(failed.node, '4:7')

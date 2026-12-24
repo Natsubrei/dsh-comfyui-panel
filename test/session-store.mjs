@@ -101,13 +101,73 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   assert.ok(store.get('s-store'), 'the canvas survives: a resumed agent still reads it')
   assert.equal(store.latestRun('s-store').run, null, 'the run record goes with the agent')
   assert.equal(store.runFor('s-store', 'p-host'), null, 'a tracked run goes with the agent too')
-  assert.equal(store.seedCursor('s-store').size, 0, 'the seed walk goes with the agent')
+  assert.equal(store.seedCursor('s-store').get('8').used, 7, 'the seed walk survives so a resumed agent does not repeat seeds')
+  const resumedCursor = store.seedCursor('s-store')
+  resumedCursor.set('8', { from: 5, used: 8 })
+  assert.equal(store.commitSeedCursor('s-store', resumedCursor, store.allocateSeedCommitSeq('s-store')), true)
+  assert.equal(store.seedCursor('s-store').get('8').used, 8)
   assert.equal(store.hasTools('s-store'), false)
   assert.equal(channels.connected('s-store'), false)
 
   await delay(1600)
   assert.deepEqual(written.at(-1), { sessionId: 's-store', revision: 9 }, 'the debounced write carries the latest revision')
   store.close()
+}
+
+{
+  const written = []
+  const store = createSessionStore({
+    logger: { warn() {} },
+    releaseCommands: () => {},
+    persist: async (sessionId, state) => { written.push({ sessionId, revision: state.revision }) },
+  })
+  const graph = { nodes: [{ id: 1, type: 'KSampler' }], links: [] }
+  store.sync('s-close', { revision: 1, workflow: graph })
+  store.sync('s-close', { revision: 2, workflow: { nodes: [{ id: 1, type: 'KSampler' }, { id: 2, type: 'UNETLoader' }], links: [] } })
+  assert.equal(written.length, 0, 'the write is still debounced before close')
+  await store.close()
+  assert.deepEqual(written, [{ sessionId: 's-close', revision: 2 }], 'close flushes the debounced write with the latest revision')
+}
+
+{
+  const warnings = []
+  const store = createSessionStore({
+    logger: { warn(message) { warnings.push(String(message)) } },
+    releaseCommands: () => {},
+    persist: async () => { throw new Error('disk full') },
+  })
+  store.sync('s-close-fail', { revision: 1, workflow: { nodes: [{ id: 1, type: 'KSampler' }], links: [] } })
+  await store.close()
+  assert.ok(warnings.some(message => message.includes('could not be saved on close')), 'a failed close write is logged, not thrown')
+}
+
+{
+  const store = createSessionStore({
+    logger: { warn() {} },
+    releaseCommands: () => {},
+    persist: () => {},
+    maxSessions: 2,
+    isPinned: sessionId => sessionId === 'desk',
+  })
+  const graph = { nodes: [{ id: 1, type: 'KSampler' }], links: [] }
+  store.sync('desk', { revision: 1, workflow: graph })
+  store.sync('active', { revision: 1, workflow: graph })
+  store.trackTools('active', () => {})
+  store.sync('old', { revision: 1, workflow: graph })
+  store.noteSubmission('old', 'p-old', { at: 1, number: 1 })
+  const oldCursor = store.seedCursor('old')
+  oldCursor.set('8', { from: 1, used: 2 })
+  store.commitSeedCursor('old', oldCursor, store.allocateSeedCommitSeq('old'))
+  await delay(1600)
+  store.sync('fresh', { revision: 1, workflow: graph })
+  assert.ok(store.get('desk'), 'the pinned desk session is kept')
+  assert.ok(store.get('active'), 'a session with tools is kept')
+  assert.equal(store.get('old'), undefined, 'the oldest idle session is dropped past the limit')
+  assert.ok(store.get('fresh'), 'the session that just synced is kept')
+  assert.equal(store.latestRun('old').run, null, 'the evicted session run record is dropped')
+  assert.equal(store.seedCursor('old').size, 0, 'the evicted session seed walk is dropped')
+  assert.equal(store.hasTools('active'), true)
+  await store.close()
 }
 
 {

@@ -12,6 +12,8 @@ import { SETTLED_RUN_STATUSES } from './run-tracker.js'
 
 const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
 
+const MAX_SESSIONS = 64
+
 /**
  * @typedef {object} SessionState
  * @property {any} workflow - the synced UI workflow, with view state stripped.
@@ -131,7 +133,7 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  * @property {(sessionId: string, dispose: () => void) => void} trackTools
  * @property {(sessionId: string) => boolean} hasTools
  * @property {(sessionId: string) => void} release
- * @property {() => void} close
+ * @property {() => Promise<void>} close
  */
 
 /**
@@ -142,9 +144,12 @@ const PANEL_TERMINAL_STATUSES = new Set(['success', 'error', 'interrupted'])
  * @param {(sessionId: string, state: SessionState) => void | Promise<void>} options.persist - writes one session record when the debounce fires.
  * @param {(sessionId: string) => void} options.releaseCommands - ends the command channel's waiters for a released session.
  * @param {{ warn?: (message: string) => void }} [options.logger] - where a failed write is reported.
+ * @param {number} [options.maxSessions] - how many session records may stay in memory before the oldest idle ones are dropped.
+ * @param {(sessionId: string) => boolean} [options.isPinned] - whether a session must stay in memory regardless of age.
  * @returns {SessionStore} the store.
  */
-export function createSessionStore({ persist, releaseCommands, logger }) {
+export function createSessionStore({ persist, releaseCommands, logger, maxSessions = MAX_SESSIONS, isPinned = () => false }) {
+  const sessionLimit = Number.isFinite(maxSessions) ? Math.max(1, Math.floor(maxSessions)) : MAX_SESSIONS
   /** @type {Map<string, SessionState>} */
   const sessions = new Map()
   /** @type {Map<string, RunBucket>} */
@@ -181,11 +186,44 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
   }
 
   /**
+   * Drop the oldest idle sessions once the map passes its bound. A session
+   * that just synced, has tools registered, has a debounced write pending or
+   * is pinned (the desk canvas) is never dropped: evicting it would lose work
+   * or cut off an active agent. When every record is protected the map may
+   * stay over the bound until a later sync.
+   * @param {string} keepSessionId - the session that just entered the map.
+   */
+  function evictSessions(keepSessionId) {
+    if (sessions.size <= sessionLimit) return
+    /** @type {Array<[string, SessionState]>} */
+    const candidates = []
+    for (const [sessionId, state] of sessions) {
+      if (sessionId === keepSessionId) continue
+      if (sessionTools.has(sessionId)) continue
+      if (persistTimers.has(sessionId)) continue
+      if (isPinned(sessionId)) continue
+      candidates.push([sessionId, state])
+    }
+    candidates.sort((left, right) => (left[1].updatedAt ?? 0) - (right[1].updatedAt ?? 0))
+    for (const [sessionId] of candidates) {
+      if (sessions.size <= sessionLimit) break
+      sessions.delete(sessionId)
+      progress.delete(sessionId)
+      executions.delete(sessionId)
+      seedCursors.delete(sessionId)
+      seedCommitSeq.delete(sessionId)
+      seedIssueSeq.delete(sessionId)
+      releaseCommands(sessionId)
+    }
+  }
+
+  /**
    * Insert a record loaded from storage, as if its panel had synced it.
    * @param {PersistedSession} record - the stored session.
    */
   function restore(record) {
     sessions.set(record.sessionId, stateFromRecord(record))
+    evictSessions(record.sessionId)
   }
 
   /**
@@ -319,6 +357,7 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
       updatedAt: changed ? Date.now() : (previous?.updatedAt ?? Date.now()),
     }
     sessions.set(sessionId, state)
+    evictSessions(sessionId)
     if (changed || renamed) schedulePersist(sessionId)
     return { ok: true, accepted: true, state }
   }
@@ -637,13 +676,14 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
   }
 
   /**
-   * Forget everything the Host holds for a session.
+   * Forget the per-agent state of a session.
    *
    * DSH disposes an agent on clear and compaction too, and the same session id
-   * comes back with a fresh agent. The canvas survives in `sessions` (and in
-   * storage) so the restored workflow is still readable, but the run record,
-   * the seed walk, the tool registration and whatever the old panel was
-   * holding must not outlive the agent that owned them.
+   * comes back with a fresh agent. The canvas and its seed walk survive in
+   * `sessions` and the seed maps so the restored workflow stays readable and a
+   * later run continues from the seeds already generated instead of repeating
+   * them. The run record, execution metadata, tool registration and whatever
+   * the old panel was holding must not outlive the agent that owned them.
    *
    * The disposers themselves are not called here: the agent's own context tears
    * its registrations down, and calling them twice would unregister a fresh
@@ -654,19 +694,33 @@ export function createSessionStore({ persist, releaseCommands, logger }) {
   function release(sessionId) {
     sessionTools.delete(sessionId)
     progress.delete(sessionId)
-    seedCursors.delete(sessionId)
-    seedCommitSeq.delete(sessionId)
-    seedIssueSeq.delete(sessionId)
     executions.delete(sessionId)
     releaseCommands(sessionId)
   }
 
-  /** Drop the debounce timers and unregister every tool set the Host still owns. */
-  function close() {
-    for (const timer of persistTimers.values()) clearTimeout(timer)
-    persistTimers.clear()
-    for (const dispose of sessionTools.values()) dispose()
+  /**
+   * Flush pending writes and unregister every tool set the Host still owns.
+   * A failed write is reported and never stops the Host from closing.
+   * @returns {Promise<void>} resolves after every pending write has settled.
+   */
+  async function close() {
+    while (persistTimers.size > 0) {
+      const entry = persistTimers.entries().next().value
+      if (entry === undefined) break
+      const [sessionId, timer] = entry
+      persistTimers.delete(sessionId)
+      clearTimeout(timer)
+      const state = sessions.get(sessionId)
+      if (state === undefined) continue
+      try {
+        await persist(sessionId, state)
+      } catch (error) {
+        logger?.warn(`comfyui session ${sessionId} could not be saved on close: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    const disposers = [...sessionTools.values()]
     sessionTools.clear()
+    for (const dispose of disposers) dispose()
   }
 
   return {

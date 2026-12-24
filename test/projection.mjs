@@ -2,7 +2,7 @@
  * Precise graph-query helpers: filters, BFS expansion, and widget shaping.
  */
 import assert from 'node:assert/strict'
-import { digestLine, projectFromWorkflow, projectGroups, projectValue, queryProjection } from '../server/projection.js'
+import { digestLine, layoutReport, projectFromWorkflow, projectGroups, projectValue, queryProjection } from '../server/projection.js'
 
 const semantic = {
   nodes: [
@@ -161,6 +161,56 @@ const workflow = {
   assert.deepEqual(invalid.nodes, [])
   const missing = queryProjection(semantic, null, { nodeIds: [99] })
   assert.equal(missing.matched, 0)
+}
+
+{
+  const semantic = {
+    nodes: [
+      { id: 1, type: 'EmptyImage', widgets: {}, inputs: {} },
+      { id: 2, type: 'SaveImage', widgets: {}, inputs: {} },
+    ],
+    linkCount: 0,
+    selection: [],
+  }
+  const emptyTypes = queryProjection(semantic, null, { nodeTypes: [] })
+  assert.equal(emptyTypes.matched, 0, 'an empty nodeTypes filter must not fall back to the whole graph')
+  assert.deepEqual(emptyTypes.nodes, [])
+  const unusableTypes = queryProjection(semantic, null, { nodeTypes: ['', 5] })
+  assert.equal(unusableTypes.matched, 0, 'a nodeTypes array with no usable string must not fall back to the whole graph')
+  assert.deepEqual(unusableTypes.nodes, [])
+}
+
+{
+  const apart = layoutReport([
+    { id: 1, pos: [0, 0], size: [100, 50] },
+    { id: 2, pos: [500, 0], size: [100, 50] },
+  ])
+  assert.deepEqual(apart.overlaps, [])
+  assert.deepEqual(apart.tight, [])
+  assert.deepEqual(apart.missing, [])
+  assert.deepEqual(apart.truncated, { overlaps: false, tight: false })
+
+  const bad = layoutReport([
+    { id: 1, pos: ['x', 0], size: [100, 50] },
+    { id: 2, pos: [0, 0], size: [100] },
+    { id: 3 },
+    { id: 4, pos: [0, 0], size: [100, 50] },
+  ])
+  assert.deepEqual(bad.missing, [1, 2, 3], 'non-finite or absent pos/size go to missing')
+  assert.deepEqual(bad.overlaps, [])
+
+  const stacked = layoutReport(Array.from({ length: 25 }, (_, index) => ({
+    id: index + 1, pos: [0, 0], size: [100, 50],
+  })))
+  assert.equal(stacked.overlaps.length, 200, 'overlap entries are capped at 200')
+  assert.deepEqual(stacked.truncated, { overlaps: true, tight: false })
+
+  const packed = layoutReport(Array.from({ length: 25 }, (_, index) => ({
+    id: index + 1, pos: [index, 0], size: [0, 0],
+  })))
+  assert.equal(packed.overlaps.length, 0)
+  assert.equal(packed.tight.length, 200, 'tight entries are capped at 200')
+  assert.deepEqual(packed.truncated, { overlaps: false, tight: true })
 }
 
 

@@ -15,7 +15,7 @@ import { createSupervisor } from '../server/supervisor.js'
 
 /** A supervisor stand-in that records what the controller asked it to do. */
 function fakeSupervisor() {
-  const calls = { attach: [], start: 0, stop: 0 }
+  const calls = { attach: [], start: 0, stop: 0, cancel: 0 }
   const state = { enabled: true, state: 'stopped', pid: null, restarts: 0, lastExit: null, lastError: null }
   return {
     calls,
@@ -28,6 +28,8 @@ function fakeSupervisor() {
     },
     async start() { calls.start += 1; state.state = 'starting' },
     ready() { state.state = 'running'; state.pid = 4242 },
+    cancel() { calls.cancel += 1 },
+    fail() { state.state = 'failed'; state.pid = null; state.restarts = 5 },
     async stop() { calls.stop += 1; state.state = 'stopped'; state.pid = null; state.attached = false },
   }
 }
@@ -149,6 +151,37 @@ function makeController(initial = {}) {
   assert.equal((await controller.adopt(true)).state, 'running')
   assert.equal(controller.snapshot().state, 'running')
   assert.equal(controller.snapshot().owned, true)
+}
+
+// Start followed by Stop leaves a stopped supervisor behind; a healthy ComfyUI
+// the user starts by hand afterwards must still be adoptable.
+{
+  const { controller, supervisor } = makeController()
+  assert.equal((await controller.start()).owned, true)
+  assert.equal(supervisor.calls.attach.length, 1)
+  await controller.stop()
+  assert.equal(supervisor.snapshot().state, 'stopped')
+  assert.equal(controller.snapshot().owned, false)
+  const adopted = await controller.adopt(true)
+  assert.equal(adopted.state, 'running')
+  assert.equal(adopted.pid, 4242)
+  assert.equal(adopted.owned, true)
+  assert.equal(supervisor.calls.cancel, 1, 'the stopped supervisor is discarded')
+  assert.equal(supervisor.calls.attach.length, 2, 'the manual server is attached again')
+}
+
+// The same applies after the restart budget latches `failed` with no live pid.
+{
+  const { controller, supervisor, answers } = makeController({ healthy: false })
+  await controller.start()
+  supervisor.fail()
+  assert.equal(controller.snapshot().owned, false)
+  answers.healthy = true
+  const adopted = await controller.adopt(true)
+  assert.equal(adopted.state, 'running')
+  assert.equal(adopted.owned, true)
+  assert.equal(supervisor.calls.cancel, 1, 'the failed supervisor is discarded')
+  assert.equal(supervisor.calls.attach.length, 1)
 }
 
 // A platform that cannot name the listener still reports the server external.

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { listRunOutputs } from './outputs.js'
 import { RunOwnerNotDurable } from './storage.js'
 import { submissionOrder } from './session-store.js'
-import { isQueue, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
+import { historyError, historyStatus, queueHas, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -38,13 +38,11 @@ const SEED_CONTROLS = new Set(['fixed', 'randomize', 'increment', 'decrement'])
  * @param {any} prompt
  * @param {() => number} [random]
  * @param {Map<string, { from: number, used: number }> | null} [cursor]
- * @param {{ skipSeedNodes?: Set<string>, originalSeedFrom?: Map<string, number> } | null} [options]
+ * @param {{ skipSeedNodes?: Set<string> } | null} [options]
  *   skipSeedNodes: node ids whose seed was set by a temporary override.
- *   originalSeedFrom: canvas seed per skipped node before the override.
  */
 export function applySeedControls(workflow, prompt, random = Math.random, cursor = null, options = null) {
   const skipSeedNodes = options?.skipSeedNodes instanceof Set ? options.skipSeedNodes : null
-  const originalSeedFrom = options?.originalSeedFrom instanceof Map ? options.originalSeedFrom : null
   const nodes = Array.isArray(workflow?.nodes) ? workflow.nodes : []
   const controlOf = new Map()
   for (const node of nodes) {
@@ -313,73 +311,6 @@ export function applyPromptOverrides(prompt, overrides, objectInfo = null) {
   return { ok: true, prompt: next, applied, validation: useSchema ? 'schema' : 'scalar' }
 }
 
-
-
-/**
- * Scan a ComfyUI `/queue` body for a prompt tagged with this session.
- * Used when the `/prompt` response is lost and we must not resubmit blindly.
- * @param {any} data - queue JSON.
- * @param {string} sessionId
- * @returns {string[]} matching prompt ids (running then pending order).
- */
-export function findSessionPromptsInQueue(data, sessionId, submittedAt) {
-  if (!isObject(data) || !Array.isArray(data.queue_running) || !Array.isArray(data.queue_pending)) return []
-  if (typeof sessionId !== 'string' || sessionId.length === 0) return []
-  return [
-    ...sessionPromptsFromItems(data.queue_running, sessionId, submittedAt),
-    ...sessionPromptsFromItems(data.queue_pending, sessionId, submittedAt),
-  ]
-}
-
-/**
- * Session-tagged prompts in a ComfyUI `/history` body. A lost `/prompt`
- * response can finish before the queue is read, so history is checked too.
- * @param {any} data - history JSON, keyed by prompt id.
- * @param {string} sessionId
- * @param {number} [submittedAt] - host time of this submission. Older entries are ignored.
- * @returns {string[]}
- */
-export function findSessionPromptsInHistory(data, sessionId, submittedAt) {
-  if (!isObject(data) || typeof sessionId !== 'string' || sessionId.length === 0) return []
-  /** @type {any[]} */
-  const items = []
-  for (const [promptId, entry] of Object.entries(data)) {
-    if (!isObject(entry) || !Array.isArray(entry.prompt)) continue
-    const item = entry.prompt.slice()
-    if (typeof item[1] !== 'string' || item[1].length === 0) item[1] = promptId
-    items.push(item)
-  }
-  return sessionPromptsFromItems(items, sessionId, submittedAt)
-}
-
-/**
- * @param {any[]} list
- * @param {string} sessionId
- * @param {number} [submittedAt]
- * @returns {string[]}
- */
-function sessionPromptsFromItems(list, sessionId, submittedAt) {
-  /** @type {string[]} */
-  const ids = []
-  for (const item of list) {
-    if (!Array.isArray(item) || item.length < 4) continue
-    const promptId = item[1]
-    const extra = item[3]
-    if (typeof promptId !== 'string' || promptId.length === 0) continue
-    if (!isObject(extra)) continue
-    if (extra.dsh_session_id !== sessionId) continue
-    if (typeof submittedAt === 'number' && Number.isFinite(submittedAt)) {
-      const created = extra.create_time
-      // A missing stamp cannot prove this prompt is the lost submission.
-      if (typeof created !== 'number' || !Number.isFinite(created)) continue
-      // Allow a small clock skew between the Host and ComfyUI.
-      if (created < submittedAt - 2000) continue
-    }
-    ids.push(promptId)
-  }
-  return ids
-}
-
 /**
  * Match a prompt by the Host-issued submission id ComfyUI kept in extra_data.
  * Used when recovering a lost `/prompt` response. A missing field does not match.
@@ -537,17 +468,6 @@ export function putPendingSubmission(map, submissionId, entry) {
 }
 
 /**
- * Remove every pending intent that belongs to one session.
- * @param {Map<string, { sessionId: string }>} map
- * @param {string} sessionId
- */
-export function clearPendingSubmissionsForSession(map, sessionId) {
-  for (const [id, entry] of map) {
-    if (entry?.sessionId === sessionId) map.delete(id)
-  }
-}
-
-/**
  * Look up a pending submission for this session.
  * Another session's id, a missing id, or an expired id all return `expired`
  * without revealing whether a foreign entry existed.
@@ -666,6 +586,24 @@ export function collectOutputImages(history) {
     if (images.length === MAX_OUTPUT_IMAGES) break
   }
   return images
+}
+
+/**
+ * Reduce one raw ComfyUI history entry to the facts tool results need. The
+ * entry carries the submitted prompt graph, including the whole canvas
+ * workflow in extra_pnginfo, so it must never be handed to the model.
+ * @param {any} entry - one `/history/{id}` value.
+ * @returns {{status: string, node: string | null, error: string | null, images: string[]}}
+ */
+function historyReport(entry) {
+  const status = historyStatus(entry?.status)
+  const failure = status === 'error' ? historyError(entry?.status) : { node: null, error: null }
+  return {
+    status,
+    node: failure.node,
+    error: failure.error,
+    images: collectOutputImages(entry).map(image => image.filename),
+  }
 }
 
 /** @param {unknown} value - a query or tool offset. */
@@ -1176,12 +1114,15 @@ export function createExecution(deps) {
               const history = await fetchJson(`/history/${encodeURIComponent(promptId)}`, 5000).catch(() => undefined)
               if (history?.ok === true && isObject(history.data) && isObject(history.data[promptId])) {
                 const settled = history.data[promptId]
+                const report = historyReport(settled)
                 const collected = collectOutputImages(settled)
                 const attached = await attachOutputImages(collected, exec)
                 const text = JSON.stringify({
                   prompt_id: promptId,
                   seeds,
-                  history: settled,
+                  status: report.status,
+                  ...report.node === null ? {} : { node: report.node },
+                  ...report.error === null ? {} : { error: report.error },
                   images: collected.map(image => image.filename),
                   ...submissionNotes,
                   attachments: attached.images.length > 0 ? 'inline' : 'unavailable',
@@ -1262,20 +1203,17 @@ export function createExecution(deps) {
           const seedSeq = sessionStore.allocateSeedCommitSeq(sessionId)
           /** @type {Set<string>} */
           const skipSeedNodes = new Set()
-          /** @type {Map<string, number>} */
-          const originalSeedFrom = new Map()
           for (const change of appliedOverrides) {
             if (change.field !== 'seed' && change.field !== 'noise_seed') continue
             if (typeof change.from !== 'number' || !Number.isInteger(change.from)) continue
             skipSeedNodes.add(change.nodeId)
-            originalSeedFrom.set(change.nodeId, change.from)
           }
           const { prompt, seeds } = applySeedControls(
             state.workflow,
             workingPrompt,
             Math.random,
             cursor,
-            skipSeedNodes.size > 0 ? { skipSeedNodes, originalSeedFrom } : null,
+            skipSeedNodes.size > 0 ? { skipSeedNodes } : null,
           )
           const cursorEntries = [...cursor.entries()]
           const seedMeta = cursorEntries.length > 0 ? { cursorEntries, seedSeq } : { seedSeq }
@@ -1418,6 +1356,72 @@ export function createExecution(deps) {
     }
   }
 
+  /**
+   * Cancel a run this session owns.
+   *
+   * Shared by the `comfyui_cancel` tool and the browser's cancel route so both
+   * enforce the same ownership check and queue protocol. Resolves to the cancel
+   * reply body; an ownership refusal carries `status: 404`, while every
+   * upstream queue failure is a plain Error (the route answers 502).
+   * @param {string} sessionId
+   * @param {string | null} wanted - explicit prompt id, or null for this session's latest run.
+   * @returns {Promise<Record<string, unknown>>} the cancel reply body.
+   */
+  async function cancelSessionRun(sessionId, wanted) {
+    const promptId = await requireRun(sessionId, wanted)
+    if (promptId === null) {
+      throw Object.assign(new Error(wanted === null
+        ? 'No ComfyUI run to cancel in this session.'
+        : 'This ComfyUI prompt does not belong to this session.'), { status: 404 })
+    }
+    // `/interrupt` stops whatever is running and returns 200 even when this
+    // id is not that prompt. Read the outcome first, and only then delete
+    // or interrupt the queue entry that is actually this prompt.
+    const observed = async () => {
+      const record = await refreshRun(sessionId, promptId).catch(() => null)
+      return sessionStore.runFor(sessionId, promptId)?.status ?? record?.status ?? null
+    }
+    if (runHasEnded(await observed())) return { cancelled: false, promptId, action: 'settled' }
+    const queue = await fetchJson('/queue', 2500).catch(() => null)
+    if (queue?.ok !== true) {
+      throw new Error('ComfyUI queue could not be read, so the prompt was not cancelled.')
+    }
+    if (queueHas(queue.data?.queue_pending, promptId)) {
+      const removed = await fetchJson('/queue', 10000, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ delete: [promptId] }),
+      }).catch(() => null)
+      if (removed?.ok !== true) {
+        throw new Error(`ComfyUI did not remove the queued prompt (HTTP ${removed?.status ?? 'no response'}).`)
+      }
+      const record = await refreshRun(sessionId, promptId, () => true).catch(() => null)
+      const status = sessionStore.runFor(sessionId, promptId)?.status ?? record?.status ?? null
+      if (status === 'cancelled') {
+        const durable = await persistCancellation(sessionId, promptId)
+        return { cancelled: true, promptId, action: 'deleted', ...(durable ? {} : { durable: false }) }
+      }
+      if (runHasEnded(status)) return { cancelled: false, promptId, action: 'settled' }
+      return { cancelled: false, promptId, action: 'delete_unconfirmed' }
+    }
+    if (!queueHas(queue.data?.queue_running, promptId)) {
+      return { cancelled: false, promptId, action: 'absent' }
+    }
+    const response = await fetchJson('/interrupt', 10000, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt_id: promptId }),
+    })
+    if (response.ok !== true) {
+      throw new Error(`ComfyUI did not accept the interrupt (HTTP ${response.status}): ${JSON.stringify(response.data)}`)
+    }
+    const record = await refreshRun(sessionId, promptId).catch(() => null)
+    const status = sessionStore.runFor(sessionId, promptId)?.status ?? record?.status ?? null
+    if (status === 'interrupted') return { cancelled: true, promptId, action: 'interrupted' }
+    if (runHasEnded(status)) return { cancelled: false, promptId, action: 'settled' }
+    return { cancelled: false, promptId, action: 'interrupt_requested', pending: true }
+  }
+
   function cancelTool(sessionId) {
     return {
       name: 'comfyui_cancel',
@@ -1430,58 +1434,7 @@ export function createExecution(deps) {
       output: textOutput(),
       async execute(args) {
         const wanted = typeof args?.promptId === 'string' && args.promptId.length > 0 ? args.promptId : null
-        const promptId = await requireRun(sessionId, wanted)
-        if (promptId === null) {
-          throw new Error(wanted === null
-            ? 'No ComfyUI run to cancel in this session.'
-            : 'This ComfyUI prompt does not belong to this session.')
-        }
-        // `/interrupt` stops whatever is running and returns 200 even when this
-        // id is not that prompt. Read the outcome first, and only then delete
-        // or interrupt the queue entry that is actually this prompt.
-        const observed = async () => {
-          const record = await refreshRun(sessionId, promptId).catch(() => null)
-          return sessionStore.runFor(sessionId, promptId)?.status ?? record?.status ?? null
-        }
-        if (runHasEnded(await observed())) return cancelReply({ cancelled: false, promptId, action: 'settled' })
-        const queue = await fetchJson('/queue', 2500).catch(() => null)
-        if (queue?.ok !== true) {
-          throw new Error('ComfyUI queue could not be read, so the prompt was not cancelled.')
-        }
-        if (queueHas(queue.data?.queue_pending, promptId)) {
-          const removed = await fetchJson('/queue', 10000, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ delete: [promptId] }),
-          }).catch(() => null)
-          if (removed?.ok !== true) {
-            throw new Error(`ComfyUI did not remove the queued prompt (HTTP ${removed?.status ?? 'no response'}).`)
-          }
-          const record = await refreshRun(sessionId, promptId, () => true).catch(() => null)
-          const status = sessionStore.runFor(sessionId, promptId)?.status ?? record?.status ?? null
-          if (status === 'cancelled') {
-            const durable = await persistCancellation(sessionId, promptId)
-            return cancelReply({ cancelled: true, promptId, action: 'deleted', ...(durable ? {} : { durable: false }) })
-          }
-          if (runHasEnded(status)) return cancelReply({ cancelled: false, promptId, action: 'settled' })
-          return cancelReply({ cancelled: false, promptId, action: 'delete_unconfirmed' })
-        }
-        if (!queueHas(queue.data?.queue_running, promptId)) {
-          return cancelReply({ cancelled: false, promptId, action: 'absent' })
-        }
-        const response = await fetchJson('/interrupt', 10000, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ prompt_id: promptId }),
-        })
-        if (response.ok !== true) {
-          throw new Error(`ComfyUI did not accept the interrupt (HTTP ${response.status}): ${JSON.stringify(response.data)}`)
-        }
-        const record = await refreshRun(sessionId, promptId).catch(() => null)
-        const status = sessionStore.runFor(sessionId, promptId)?.status ?? record?.status ?? null
-        if (status === 'interrupted') return cancelReply({ cancelled: true, promptId, action: 'interrupted' })
-        if (runHasEnded(status)) return cancelReply({ cancelled: false, promptId, action: 'settled' })
-        return cancelReply({ cancelled: false, promptId, action: 'interrupt_requested', pending: true })
+        return cancelReply(await cancelSessionRun(sessionId, wanted))
       },
     }
   }
@@ -1551,7 +1504,7 @@ export function createExecution(deps) {
   function progressTool(sessionId) {
     return {
       name: 'comfyui_progress',
-      description: 'Report the latest ComfyUI execution state for this session: panel events (current node, step progress, errors), the run record, the live queue snapshot, and `hostRun` — the Host\'s own tracking of a run started by comfyui_run, which keeps working after the panel closes and carries the output files. `history` is set only for a prompt id the Host is not already watching. An explicit prompt id must belong to this session; the default is this session\'s latest submission. After a `submission_unknown` result from comfyui_run, pass that `submissionId` here to retry exact recovery (`recovered`, `submission_unknown`, or `expired`); do not resubmit until it resolves.',
+      description: 'Report the latest ComfyUI execution state for this session: panel events (current node, step progress, errors), the run record, the live queue snapshot, and `hostRun` — the Host\'s own tracking of a run started by comfyui_run, which keeps working after the panel closes and carries the output files. `history` is a small summary (status, failing node or error, output image names) and is set only for a prompt id the Host is not already watching. An explicit prompt id must belong to this session; the default is this session\'s latest submission. After a `submission_unknown` result from comfyui_run, pass that `submissionId` here to retry exact recovery (`recovered`, `submission_unknown`, or `expired`); do not resubmit until it resolves.',
       parameters: {
         type: 'object',
         properties: {
@@ -1581,7 +1534,7 @@ export function createExecution(deps) {
         let history = null
         if (wanted !== null && promptId !== null && hostRun === null && (run === null || run.status === 'queued' || run.status === 'running')) {
           const settled = await fetchJson('/history/' + encodeURIComponent(promptId), 2500).catch(() => undefined)
-          if (settled?.ok === true && isObject(settled.data) && isObject(settled.data[promptId])) history = settled.data[promptId]
+          if (settled?.ok === true && isObject(settled.data) && isObject(settled.data[promptId])) history = historyReport(settled.data[promptId])
         }
         const execution = await readExecutionMeta(sessionId, promptId)
         return {
@@ -1872,7 +1825,7 @@ export function createExecution(deps) {
   return {
     rememberSubmission, claimRun, claimOwner, persistCancellation, cancelledRecord, readExecutionMeta,
     wakeRun, pauseForRun, requireRun, recentRuns, readRun, refreshRun,
-    runTool, cancelTool, progressTool, outputsTool,
+    runTool, cancelTool, cancelSessionRun, progressTool, outputsTool,
     runHasEnded, cancelReply,
     textOutput, runOutput, attachOutputImages, saveOutputFiles, downloadOutput, downloadOutputImage, imageRouteRefusal,
   }
