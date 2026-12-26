@@ -26,7 +26,7 @@ import {
   unacceptedReceipts,
   flushCommandReceipts,
 } from './bridge/index.js'
-import { describeTool, prettyDetail, toolDetail } from './assistant/tools.js'
+import { describeTool, prettyDetail, toolDetail, toolSummary, toolTitle } from './assistant/tools.js'
 import { createIcons } from './icons.js'
 import { en, zh } from './i18n.js'
 import {
@@ -2991,39 +2991,48 @@ window.__ModuleLoader__.load({
       }
       if (row.role === "tool") {
         const info = describeTool(row, t)
+        const title = toolTitle(row, info, t)
+        const summary = toolSummary(row)
         const status = t(info.status === 'error' ? 'toolFailed' : info.status === 'done' ? 'toolDone' : 'toolRunning')
         const timing = typeof row.durationMs === 'number' ? formatDuration(row.durationMs) : ''
-        return h("div", { className: "dsh-comfyui-dock-row", "data-role": "tool" },
-          h("div", { className: "dsh-comfyui-dock-card", "data-status": info.status },
+        const meta = info.status === 'running' ? status : timing
+        const detail = summary !== '' || info.status === 'error'
+        const body = expanded
+          ? h("div", { className: "dsh-comfyui-dock-io" },
+            h("div", { className: "dsh-comfyui-dock-io-section" },
+              h("span", { className: "dsh-comfyui-dock-io-label" }, t("dockTool")),
+              h("code", { className: "dsh-comfyui-dock-io-text" }, `${row.name ?? row.text} · ${status}`)),
+            typeof row.args === "string"
+              ? h("div", { className: "dsh-comfyui-dock-io-section" },
+                h("span", { className: "dsh-comfyui-dock-io-label" }, t("toolArgs")),
+                h("pre", { className: "dsh-comfyui-dock-io-text" }, prettyDetail(row.args)))
+              : null,
+            typeof row.result === "string"
+              ? h("div", { className: "dsh-comfyui-dock-io-section" },
+                h("span", { className: "dsh-comfyui-dock-io-label" }, t(info.status === 'error' ? 'dockError' : 'toolResult')),
+                h("pre", { className: "dsh-comfyui-dock-io-text", "data-error": info.status === 'error' ? 'true' : undefined }, prettyDetail(row.result)))
+              : null)
+          : null
+        return h("div", { className: "dsh-comfyui-dock-row", "data-role": "tool", "data-status": info.status },
+          h("div", { className: "dsh-comfyui-dock-tool", "data-status": info.status },
             h("button", {
               type: "button",
-              className: "dsh-comfyui-dock-card-head",
-              title: `${info.label} · ${status} · ${t('dockDetails')}`,
+              className: "dsh-comfyui-dock-tool-row",
+              title: `${title} · ${status} · ${t('dockDetails')}`,
               "aria-expanded": expanded,
               onClick: () => setExpanded(value => !value),
             },
-              h('span', { className: 'dsh-comfyui-dock-card-mark', 'aria-hidden': true }, icon(expanded ? 'down' : 'right', 14)),
-              h('span', { className: 'dsh-comfyui-dock-card-name' }, info.label),
-              h('span', { className: 'dsh-comfyui-dock-card-status', 'aria-label': status }, info.status === 'running' ? status : timing),
+              h('span', { className: 'dsh-comfyui-dock-tool-leading', 'aria-hidden': true }, icon(expanded ? 'down' : 'right', 14)),
+              h('span', { className: 'dsh-comfyui-dock-tool-title' }, title),
+              detail ? h('span', { className: 'dsh-comfyui-dock-tool-sep', 'aria-hidden': true }) : null,
+              detail ? h('span', { className: 'dsh-comfyui-dock-tool-summary' }, summary !== '' ? summary : status) : null,
+              meta !== '' ? h('span', { className: 'dsh-comfyui-dock-tool-meta', 'aria-label': status }, meta) : null,
             ),
             images,
             info.changes.length ? h('div', { className: 'dsh-comfyui-dock-diff' }, t('dockOverrides'),
               info.changes.slice(0, expanded ? undefined : 3).map((change, index) => h('div', { key: index },
                 h('code', null, `#${change.nodeId} ${change.field}`), ' ', h('del', null, JSON.stringify(change.from)), ' → ', h('ins', null, JSON.stringify(change.to))))) : null,
-            expanded
-              ? h("div", { className: "dsh-comfyui-dock-card-body" },
-                h('div', { className: 'dsh-comfyui-dock-card-block' }, h('span', { className: 'dsh-comfyui-dock-card-label' }, t('dockTool')), ' ', h('code', null, row.name ?? row.text), ' · ', status),
-                typeof row.args === "string"
-                  ? h("div", { className: "dsh-comfyui-dock-card-block" },
-                    h("span", { className: "dsh-comfyui-dock-card-label" }, t("toolArgs")),
-                    h("pre", { className: "dsh-comfyui-dock-card-pre" }, prettyDetail(row.args)))
-                  : null,
-                typeof row.result === "string"
-                  ? h("div", { className: "dsh-comfyui-dock-card-block" },
-                    h("span", { className: "dsh-comfyui-dock-card-label" }, t(info.status === 'error' ? 'dockError' : 'toolResult')),
-                    h("pre", { className: "dsh-comfyui-dock-card-pre" }, prettyDetail(row.result)))
-                  : null)
-              : null,
+            body,
           ),
           approval && typeof row.callId === 'string' && row.callId === approval.callId
             ? h(ApprovalCard, { key: approval.key, approval, args: row.args ?? approval.args ?? approval.arguments ?? null, t, resolveText })

@@ -26,6 +26,66 @@ const actions = {
   comfyui_workflow_export: ['exportingGraph', 'exportedGraph'], comfyui_workflow_import: ['importingGraph', 'importedGraph'],
 }
 
+const titles = {
+  bash: 'toolTitleBash', pwsh: 'toolTitlePwsh', read: 'toolTitleRead', read_image: 'toolTitleReadImage',
+  write: 'toolTitleWrite', edit: 'toolTitleEdit', apply_patch: 'toolTitleEdit',
+  grep: 'toolTitleGrep', glob: 'toolTitleGlob', web_search: 'toolTitleWebSearch',
+  web_fetch: 'toolTitleFetch', run_code: 'toolTitleCode',
+}
+
+const queryArrayTools = new Set(['grep', 'glob', 'web_search'])
+
+const summaryKeys = {
+  bash: ['description', 'command'], pwsh: ['description', 'command'],
+  read: ['path', 'file_path', 'url'], read_image: ['path', 'file_path', 'url'],
+  write: ['path', 'file_path'], edit: ['path', 'file_path'], apply_patch: ['path', 'file_path'],
+  grep: ['query', 'pattern', 'url'], glob: ['pattern', 'path'], web_search: ['query', 'url'],
+  web_fetch: ['url'], run_code: ['description'],
+}
+
+const summaryFallbacks = ['description', 'command', 'path', 'file_path', 'query', 'pattern', 'url', 'name']
+
+/** Built-in DSH tools keep their native row title; everything else keeps describeTool's label.
+ * @param {{name?:string}} row
+ * @param {{label:string}} info
+ * @param {(key:string)=>string} t
+ */
+export function toolTitle(row, info, t) {
+  const key = titles[row.name ?? '']
+  return key === undefined ? info.label : t(key)
+}
+
+/** One-line summary from the tool arguments, matching the native DSH row; empty when there is no usable text.
+ * @param {{name?:string,args?:string}} row
+ */
+export function toolSummary(row) {
+  const raw = typeof row.args === 'string' ? row.args.trim() : ''
+  const args = parsed(raw)
+  const values = args !== null && typeof args === 'object' && !Array.isArray(args) ? args : null
+  let text = ''
+  if (values !== null) {
+    if (queryArrayTools.has(row.name ?? '') && Array.isArray(values.queries)) {
+      const queries = values.queries
+        .filter(query => typeof query === 'string' && query.trim() !== '')
+        .map(query => query.split(/\r?\n/u, 1)[0])
+      if (queries.length > 0) text = queries.join(', ')
+    }
+    if (text === '') {
+      for (const key of [...(summaryKeys[row.name ?? ''] ?? []), ...summaryFallbacks]) {
+        if (typeof values[key] === 'string' && values[key].trim() !== '') { text = values[key]; break }
+      }
+    }
+    if (text === '') {
+      for (const value of Object.values(values)) {
+        if (typeof value === 'string' && value.trim() !== '') { text = value; break }
+      }
+    }
+  } else if (raw !== '') {
+    text = raw.split(/\r?\n/u, 1)[0]
+  }
+  return text.replace(/\s+/gu, ' ').trim().slice(0, 160)
+}
+
 /** Derive outcomes only from receipts. Requested edits and queue receipts do not prove completion.
  * @param {{name?:string,status?:string,result?:string,images?:object[]}} row
  * @param {(key:string)=>string} t

@@ -4,6 +4,8 @@
  */
 import assert from 'node:assert/strict'
 import { mod, en, zh, text } from './harness.mjs'
+import { assistantStyles } from '../../client/styles/assistant.js'
+import { conversationStyles } from '../../client/styles/conversation.js'
 
 // The time a message was sent is beside the bubble, not inside it, and it is
 // there without hovering: a timestamp the reader has to point at to find is a
@@ -55,6 +57,41 @@ import { mod, en, zh, text } from './harness.mjs'
   assert.equal(buttons.find(node => node.children?.includes(text('dockQueueSteer')))?.props?.disabled, true, 'steering a queued row waits for a running turn')
   const idle = DockRow({ row: { id: 'q1', role: 'user', text: 'later', status: 'queued', messageId: 'm2' }, t: text })
   assert.equal(labels(idle).length, 0, 'without handlers the row stays read-only')
+}
+
+// Tool calls follow the native DSH row: a flat disclosure line (leading glyph,
+// title, dot, one-line summary, muted timing) instead of a bordered card.
+{
+  const { DockRow } = mod.__ops
+  const walk = node => {
+    if (node === null || node === undefined || typeof node !== 'object') return []
+    if (Array.isArray(node)) return node.flatMap(walk)
+    return [node, ...(node.children ?? []).flatMap(walk)]
+  }
+  const byClass = (tree, name) => walk(tree).filter(node => node?.props?.className === name)
+  const bash = DockRow({ row: { id: 't1', role: 'tool', name: 'bash', status: 'done', args: '{"description":"List files","command":"ls"}', durationMs: 1200 }, t: text })
+  assert.equal(byClass(bash, 'dsh-comfyui-dock-tool-row').length, 1, 'a tool row is a flat disclosure line')
+  assert.equal(byClass(bash, 'dsh-comfyui-dock-card').length, 0, 'and no longer a bordered card')
+  assert.deepEqual(byClass(bash, 'dsh-comfyui-dock-tool-title')[0].children, [text('toolTitleBash')], 'built-in tools use the native title')
+  assert.deepEqual(byClass(bash, 'dsh-comfyui-dock-tool-summary')[0].children, ['List files'], 'the summary comes from the arguments')
+  assert.deepEqual(byClass(bash, 'dsh-comfyui-dock-tool-meta')[0].children, ['1.2s'], 'timing stays a muted trailing fragment')
+  const edit = DockRow({ row: { id: 't2', role: 'tool', name: 'comfyui_edit', status: 'done', result: '{"applied":1}' }, t: text })
+  assert.match(byClass(edit, 'dsh-comfyui-dock-tool-title')[0].children[0], /^Applied changes/u, 'comfyui tools keep their outcome label')
+  assert.equal(byClass(edit, 'dsh-comfyui-dock-tool-summary').length, 0, 'no summary slot without argument text')
+  const failed = DockRow({ row: { id: 't3', role: 'tool', name: 'bash', status: 'error', result: '{"ok":false}' }, t: text })
+  assert.equal(failed.props['data-status'], 'error')
+  assert.equal(byClass(failed, 'dsh-comfyui-dock-tool-summary')[0].children[0], text('toolFailed'), 'a failed row without arguments shows its status')
+}
+
+// The dock text follows the DSH font-size preference instead of the plugin's fixed sizes.
+{
+  assert.match(assistantStyles, /\.dsh-comfyui-dock \.dsh-comfyui-md \{[^}]*font-size: var\(--dsh-content-font-size, 14px\)/u, 'dock body uses the DSH content size')
+  assert.match(assistantStyles, /\.dsh-comfyui-dock-tool-title \{[^}]*font-size: var\(--dsh-content-font-size-secondary, 13px\)/u, 'tool rows use the DSH secondary size')
+  assert.match(assistantStyles, /\.dsh-comfyui-dock \.dsh-comfyui-md-table \{[^}]*font-size: var\(--dsh-content-font-size-secondary, 13px\)/u, 'tables use the DSH secondary size')
+  assert.match(assistantStyles, /\.dsh-comfyui-dock \.dsh-comfyui-md-pre \{[^}]*font-size: var\(--dsh-code-font-size, 11px\)/u, 'code blocks use the DSH code size')
+  assert.match(assistantStyles, /\.dsh-comfyui-dock \.dsh-comfyui-md-code-head \{[^}]*font-size: var\(--dsh-code-font-size, 11px\)/u, 'code headers use the DSH code size')
+  assert.match(conversationStyles, /\.dsh-comfyui-dock-input \{[^}]*font-size: var\(--dsh-content-font-size, 14px\)/u, 'the composer uses the DSH content size')
+  assert.match(conversationStyles, /\.dsh-comfyui-send \{[^}]*width: calc\(32px \+ var\(--dsh-content-font-delta, 0px\)\)/u, 'the send button grows with the DSH content size')
 }
 
 // A slash command answers on the session, not on this column, so its own text

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { describeTool, prettyDetail, toolDetail } from '../client/assistant/tools.js'
+import { describeTool, prettyDetail, toolDetail, toolSummary, toolTitle } from '../client/assistant/tools.js'
 
 const t = key => key === 'editedNodes' ? 'nodes {{n}}' : key
 const summary = (name, result) => describeTool({ name, status: 'done', result: toolDetail(result) }, t)
@@ -21,3 +21,21 @@ assert.deepEqual(run({ overrides: [override, { nodeId: '4', field: 'seed', to: 4
 assert.equal(prettyDetail('plain error'), 'plain error')
 assert.equal(prettyDetail('{"ok":true}'), '{\n  "ok": true\n}')
 assert.ok(toolDetail('a'.repeat(100000)).endsWith('…'))
+
+assert.equal(toolTitle({ name: 'bash' }, { label: 'bash' }, t), 'toolTitleBash')
+assert.equal(toolTitle({ name: 'pwsh' }, { label: 'pwsh' }, t), 'toolTitlePwsh')
+assert.equal(toolTitle({ name: 'grep' }, { label: 'grep' }, t), 'toolTitleGrep')
+assert.equal(toolTitle({ name: 'glob' }, { label: 'glob' }, t), 'toolTitleGlob')
+assert.equal(toolTitle({ name: 'web_search' }, { label: 'web_search' }, t), 'toolTitleWebSearch')
+assert.equal(toolTitle({ name: 'read_image' }, { label: 'read_image' }, t), 'toolTitleReadImage')
+assert.equal(toolTitle({ name: 'comfyui_edit' }, { label: 'Edited workflow' }, t), 'Edited workflow')
+assert.equal(toolTitle({ name: 'custom_tool' }, { label: 'custom tool' }, t), 'custom tool')
+assert.equal(toolSummary({ name: 'bash', args: '{"description":"List files","command":"ls"}' }), 'List files')
+assert.equal(toolSummary({ name: 'bash', args: '{"command":"ls\\n-la"}' }), 'ls -la')
+assert.equal(toolSummary({ name: 'read', args: '{"file_path":"/tmp/a.txt"}' }), '/tmp/a.txt')
+assert.equal(toolSummary({ name: 'comfyui_edit', args: '{"expectedRevision":2,"operations":[{"op":"x"}]}' }), '')
+assert.equal(toolSummary({ name: 'custom', args: 'first line\nsecond line' }), 'first line')
+assert.equal(toolSummary({ name: 'web_search', args: '{"queries":["alpha","beta\\nmore"]}' }), 'alpha, beta')
+assert.equal(toolSummary({ name: 'web_search', args: '{"queries":[]}' }), '')
+assert.equal(toolSummary({ name: 'custom', args: 'a'.repeat(300) }).length, 160)
+assert.equal(toolSummary({}), '')

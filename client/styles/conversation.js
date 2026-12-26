@@ -65,41 +65,6 @@ export const conversationStyles = `
   cursor: pointer; font: inherit; font-size: 11px; line-height: 16px;
 }
 .dsh-comfyui-dock-action:hover { color: var(--ink); }
-.dsh-comfyui-dock-card {
-  max-width: 100%; min-width: 0;
-  border: 1px solid var(--card-stroke); border-radius: var(--r-md);
-  background: var(--elev);
-  overflow: hidden;
-}
-.dsh-comfyui-dock-card-head {
-  display: flex; align-items: center; gap: 7px; width: 100%;
-  padding: 5px 10px 5px 8px;
-  border: 0; background: transparent; cursor: pointer;
-  color: var(--ink2); font: inherit; font-size: 12px; line-height: 18px;
-  text-align: left;
-}
-.dsh-comfyui-dock-card-head:disabled { cursor: default; }
-.dsh-comfyui-dock-card-mark { display: inline-flex; flex: 0 0 auto; color: var(--ink3); font-size: 10px; }
-.dsh-comfyui-dock-card-name {
-  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-  font-size: 11.5px;
-}
-.dsh-comfyui-dock-card-status { flex: 0 0 auto; color: var(--ink3); font-size: 11px; }
-.dsh-comfyui-dock-card[data-status="error"] .dsh-comfyui-dock-card-status { color: var(--dsw-alias-state-error-primary); }
-.dsh-comfyui-dock-card-body { border-top: .5px solid var(--line); padding: 6px 10px 8px; }
-.dsh-comfyui-dock-card-block + .dsh-comfyui-dock-card-block { margin-top: 6px; }
-.dsh-comfyui-dock-card-label {
-  display: block; margin-bottom: 2px;
-  color: var(--ink3); font-size: 10.5px; line-height: 15px;
-}
-.dsh-comfyui-dock-card-pre {
-  margin: 0; max-height: 180px; overflow: auto;
-  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-  font-size: 11.5px; line-height: 17px;
-  white-space: pre-wrap; word-break: break-word;
-  color: var(--ink2);
-}
 .dsh-comfyui-dock-truncated {
   margin: 0 0 6px; padding: 4px 8px; border-radius: 8px;
   background: color-mix(in srgb, var(--ink) 5%, transparent);
@@ -347,15 +312,15 @@ export const conversationStyles = `
 .dsh-comfyui-dock-form:focus-within { border-color: var(--dsw-alias-brand-primary); }
 .dsh-comfyui-dock-input {
   flex: 1 1 auto; min-width: 0; box-sizing: border-box;
-  height: 32px; max-height: 120px;
-  resize: none; padding: 5px 0; border: 0; border-radius: 0;
+  height: calc(32px + var(--dsh-content-font-delta, 0px)); max-height: calc(120px + var(--dsh-content-font-delta, 0px));
+  resize: none; padding: 4px 0; border: 0; border-radius: 0;
   background: transparent; overflow-y: auto;
   color: var(--ink);
-  font: inherit; font-size: 14px; line-height: 22px;
+  font: inherit; font-size: var(--dsh-content-font-size, 14px); line-height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
 .dsh-comfyui-dock-input:focus-visible { outline: none; }
 .dsh-comfyui-send {
-  width: 32px; height: 32px; flex: 0 0 auto;
+  width: calc(32px + var(--dsh-content-font-delta, 0px)); height: calc(32px + var(--dsh-content-font-delta, 0px)); flex: 0 0 auto;
   display: grid; place-items: center;
   border: 0; border-radius: 50%; padding: 0; cursor: pointer;
   background: var(--primary); color: var(--on-primary);

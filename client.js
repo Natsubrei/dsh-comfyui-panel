@@ -1949,6 +1949,71 @@
     comfyui_workflow_export: ["exportingGraph", "exportedGraph"],
     comfyui_workflow_import: ["importingGraph", "importedGraph"]
   };
+  var titles = {
+    bash: "toolTitleBash",
+    pwsh: "toolTitlePwsh",
+    read: "toolTitleRead",
+    read_image: "toolTitleReadImage",
+    write: "toolTitleWrite",
+    edit: "toolTitleEdit",
+    apply_patch: "toolTitleEdit",
+    grep: "toolTitleGrep",
+    glob: "toolTitleGlob",
+    web_search: "toolTitleWebSearch",
+    web_fetch: "toolTitleFetch",
+    run_code: "toolTitleCode"
+  };
+  var queryArrayTools = /* @__PURE__ */ new Set(["grep", "glob", "web_search"]);
+  var summaryKeys = {
+    bash: ["description", "command"],
+    pwsh: ["description", "command"],
+    read: ["path", "file_path", "url"],
+    read_image: ["path", "file_path", "url"],
+    write: ["path", "file_path"],
+    edit: ["path", "file_path"],
+    apply_patch: ["path", "file_path"],
+    grep: ["query", "pattern", "url"],
+    glob: ["pattern", "path"],
+    web_search: ["query", "url"],
+    web_fetch: ["url"],
+    run_code: ["description"]
+  };
+  var summaryFallbacks = ["description", "command", "path", "file_path", "query", "pattern", "url", "name"];
+  function toolTitle(row, info, t) {
+    const key = titles[row.name ?? ""];
+    return key === void 0 ? info.label : t(key);
+  }
+  function toolSummary(row) {
+    const raw = typeof row.args === "string" ? row.args.trim() : "";
+    const args = parsed(raw);
+    const values = args !== null && typeof args === "object" && !Array.isArray(args) ? args : null;
+    let text = "";
+    if (values !== null) {
+      if (queryArrayTools.has(row.name ?? "") && Array.isArray(values.queries)) {
+        const queries = values.queries.filter((query) => typeof query === "string" && query.trim() !== "").map((query) => query.split(/\r?\n/u, 1)[0]);
+        if (queries.length > 0) text = queries.join(", ");
+      }
+      if (text === "") {
+        for (const key of [...summaryKeys[row.name ?? ""] ?? [], ...summaryFallbacks]) {
+          if (typeof values[key] === "string" && values[key].trim() !== "") {
+            text = values[key];
+            break;
+          }
+        }
+      }
+      if (text === "") {
+        for (const value of Object.values(values)) {
+          if (typeof value === "string" && value.trim() !== "") {
+            text = value;
+            break;
+          }
+        }
+      }
+    } else if (raw !== "") {
+      text = raw.split(/\r?\n/u, 1)[0];
+    }
+    return text.replace(/\s+/gu, " ").trim().slice(0, 160);
+  }
   function describeTool(row, t) {
     const name = row.name ?? "";
     const result = parsed(row.result ?? "");
@@ -2327,6 +2392,17 @@
     dockOverrides: "Temporary changes",
     dockError: "Error",
     dockDetails: "Details",
+    toolTitleBash: "Bash",
+    toolTitlePwsh: "Pwsh",
+    toolTitleRead: "Read",
+    toolTitleReadImage: "Read image",
+    toolTitleWrite: "Write",
+    toolTitleEdit: "Edit",
+    toolTitleGrep: "Grep",
+    toolTitleGlob: "Glob",
+    toolTitleWebSearch: "Search",
+    toolTitleFetch: "Fetch",
+    toolTitleCode: "Code",
     dockEmpty: "Ask about your workflow or describe a change.",
     dockSendHint: "Enter to send \xB7 Ctrl/Cmd+Enter to steer \xB7 Shift+Enter for a new line",
     readingGraph: "Reading workflow",
@@ -2768,6 +2844,17 @@
     dockOverrides: "\u672C\u6B21\u8FD0\u884C\u7684\u4E34\u65F6\u8C03\u6574",
     dockError: "\u9519\u8BEF",
     dockDetails: "\u8BE6\u60C5",
+    toolTitleBash: "\u8FD0\u884C\u547D\u4EE4",
+    toolTitlePwsh: "\u8FD0\u884C\u547D\u4EE4",
+    toolTitleRead: "\u8BFB\u53D6",
+    toolTitleReadImage: "\u8BFB\u53D6\u56FE\u7247",
+    toolTitleWrite: "\u5199\u5165",
+    toolTitleEdit: "\u7F16\u8F91",
+    toolTitleGrep: "\u641C\u7D22\u6587\u4EF6\u5185\u5BB9",
+    toolTitleGlob: "\u67E5\u627E\u6587\u4EF6",
+    toolTitleWebSearch: "\u7F51\u9875\u641C\u7D22",
+    toolTitleFetch: "\u7F51\u9875\u83B7\u53D6",
+    toolTitleCode: "\u4EE3\u7801",
     dockEmpty: "\u53EF\u4EE5\u8BE2\u95EE\u5F53\u524D\u5DE5\u4F5C\u6D41\uFF0C\u6216\u63CF\u8FF0\u60F3\u505A\u7684\u6539\u52A8\u3002",
     dockSendHint: "Enter \u53D1\u9001 \xB7 Ctrl/Cmd+Enter \u63D2\u961F \xB7 Shift+Enter \u6362\u884C",
     readingGraph: "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
@@ -4968,41 +5055,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   cursor: pointer; font: inherit; font-size: 11px; line-height: 16px;
 }
 .dsh-comfyui-dock-action:hover { color: var(--ink); }
-.dsh-comfyui-dock-card {
-  max-width: 100%; min-width: 0;
-  border: 1px solid var(--card-stroke); border-radius: var(--r-md);
-  background: var(--elev);
-  overflow: hidden;
-}
-.dsh-comfyui-dock-card-head {
-  display: flex; align-items: center; gap: 7px; width: 100%;
-  padding: 5px 10px 5px 8px;
-  border: 0; background: transparent; cursor: pointer;
-  color: var(--ink2); font: inherit; font-size: 12px; line-height: 18px;
-  text-align: left;
-}
-.dsh-comfyui-dock-card-head:disabled { cursor: default; }
-.dsh-comfyui-dock-card-mark { display: inline-flex; flex: 0 0 auto; color: var(--ink3); font-size: 10px; }
-.dsh-comfyui-dock-card-name {
-  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-  font-size: 11.5px;
-}
-.dsh-comfyui-dock-card-status { flex: 0 0 auto; color: var(--ink3); font-size: 11px; }
-.dsh-comfyui-dock-card[data-status="error"] .dsh-comfyui-dock-card-status { color: var(--dsw-alias-state-error-primary); }
-.dsh-comfyui-dock-card-body { border-top: .5px solid var(--line); padding: 6px 10px 8px; }
-.dsh-comfyui-dock-card-block + .dsh-comfyui-dock-card-block { margin-top: 6px; }
-.dsh-comfyui-dock-card-label {
-  display: block; margin-bottom: 2px;
-  color: var(--ink3); font-size: 10.5px; line-height: 15px;
-}
-.dsh-comfyui-dock-card-pre {
-  margin: 0; max-height: 180px; overflow: auto;
-  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
-  font-size: 11.5px; line-height: 17px;
-  white-space: pre-wrap; word-break: break-word;
-  color: var(--ink2);
-}
 .dsh-comfyui-dock-truncated {
   margin: 0 0 6px; padding: 4px 8px; border-radius: 8px;
   background: color-mix(in srgb, var(--ink) 5%, transparent);
@@ -5250,15 +5302,15 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-dock-form:focus-within { border-color: var(--dsw-alias-brand-primary); }
 .dsh-comfyui-dock-input {
   flex: 1 1 auto; min-width: 0; box-sizing: border-box;
-  height: 32px; max-height: 120px;
-  resize: none; padding: 5px 0; border: 0; border-radius: 0;
+  height: calc(32px + var(--dsh-content-font-delta, 0px)); max-height: calc(120px + var(--dsh-content-font-delta, 0px));
+  resize: none; padding: 4px 0; border: 0; border-radius: 0;
   background: transparent; overflow-y: auto;
   color: var(--ink);
-  font: inherit; font-size: 14px; line-height: 22px;
+  font: inherit; font-size: var(--dsh-content-font-size, 14px); line-height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
 .dsh-comfyui-dock-input:focus-visible { outline: none; }
 .dsh-comfyui-send {
-  width: 32px; height: 32px; flex: 0 0 auto;
+  width: calc(32px + var(--dsh-content-font-delta, 0px)); height: calc(32px + var(--dsh-content-font-delta, 0px)); flex: 0 0 auto;
   display: grid; place-items: center;
   border: 0; border-radius: 50%; padding: 0; cursor: pointer;
   background: var(--primary); color: var(--on-primary);
@@ -5965,46 +6017,98 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 .dsh-comfyui-dock-head .dsh-comfyui-dock-new { color: var(--ink2); }
 .dsh-comfyui-dock-log { overscroll-behavior: contain; padding: 14px 12px; }
 .dsh-comfyui-dock-content { display: flex; flex: none; min-width: 0; flex-direction: column; gap: 14px; }
-.dsh-comfyui-dock-empty { text-align: center; margin: 16px 8px; color: var(--ink3); font-size: var(--body); line-height: 1.65; }
+.dsh-comfyui-dock-empty { text-align: center; margin: 16px 8px; color: var(--ink3); font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px)); }
 .dsh-comfyui-dock-row[data-role=user] .dsh-comfyui-dock-msg {
   box-sizing: border-box; max-width: 90%; background: var(--dsw-specific-bubble, var(--active));
-  border-radius: 14px 14px 4px 14px; padding: 8px 12px; line-height: 21px;
+  border-radius: 14px 14px 4px 14px; padding: 8px 12px;
 }
 .dsh-comfyui-dock-row[data-role=assistant] .dsh-comfyui-dock-msg { width: 100%; color: var(--ink); }
 .dsh-comfyui-dock-row[data-status=streaming] .dsh-comfyui-md > p:last-child::after {
   display: inline-block; content: ''; width: 2px; height: 1em; vertical-align: -.1em; margin-left: 3px; background: var(--primary);
 }
-.dsh-comfyui-dock-meta { margin-top: 5px; gap: 7px; font-size: var(--small); }
-.dsh-comfyui-dock-row[data-role=tool] + .dsh-comfyui-dock-row[data-role=tool] { margin-top: -10px; }
-.dsh-comfyui-dock-card {
-  width: 100%; border: 1px solid var(--card-stroke); background: var(--elev);
-  border-radius: var(--r-md); overflow-wrap: anywhere; box-shadow: 0 1px 2px rgb(0 0 0 / 2%);
+.dsh-comfyui-dock-meta { margin-top: 5px; gap: 7px; font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px)); }
+.dsh-comfyui-dock-row[data-role=tool] + .dsh-comfyui-dock-row[data-role=tool] { margin-top: -14px; }
+.dsh-comfyui-dock-tool { display: flex; flex-direction: column; min-width: 0; }
+.dsh-comfyui-dock-tool-row {
+  display: flex; align-items: center; width: 100%; min-width: 0;
+  height: calc(24px + var(--dsh-content-font-delta, 0px)); margin: 0; padding: 0; border: 0; background: none;
+  font: inherit; text-align: left; color: var(--ink3);
+  transition: color 100ms ease; cursor: pointer;
 }
-.dsh-comfyui-dock-card-head { padding: 7px 9px; border-radius: calc(var(--r-md) - 1px); transition: background var(--ease); }
-.dsh-comfyui-dock-card-head[aria-expanded=true] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.dsh-comfyui-dock-card-head:hover, .dsh-comfyui-dock-card-head[aria-expanded=true] { background: var(--hover); }
-.dsh-comfyui-dock-card-head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.dsh-comfyui-dock-card-name { font: inherit; white-space: normal; }
-.dsh-comfyui-dock-card[data-status=error] .dsh-comfyui-dock-card-head, .dsh-comfyui-dock-error { color: var(--error); }
-.dsh-comfyui-dock-card[data-status=running] .dsh-comfyui-dock-card-status { color: var(--accent); }
-.dsh-comfyui-dock-card-body, .dsh-comfyui-dock-diff { background: color-mix(in srgb, var(--ink) 3.5%, var(--elev)); color: var(--ink2); font-size: var(--small); line-height: 1.6; padding: 8px 10px; }
-.dsh-comfyui-dock-card-pre { max-height: min(32vh, 300px); white-space: pre-wrap; overflow-wrap: anywhere; }
-.dsh-comfyui-dock-diff { border-radius: var(--radius); max-height: 148px; overflow: auto; }
+.dsh-comfyui-dock-tool-row:hover { color: var(--ink2); }
+.dsh-comfyui-desk .dsh-comfyui-dock-tool-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--radius); }
+.dsh-comfyui-dock-tool-leading {
+  flex: none; width: calc(16px + var(--dsh-content-font-delta, 0px)); height: calc(16px + var(--dsh-content-font-delta, 0px));
+  margin-right: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: inherit;
+}
+.dsh-comfyui-dock-tool-leading svg { width: calc(14px + var(--dsh-content-font-delta, 0px)); height: calc(14px + var(--dsh-content-font-delta, 0px)); }
+.dsh-comfyui-dock-tool-title { flex: none; color: inherit; font-size: var(--dsh-content-font-size-secondary, 13px); font-weight: 400; line-height: calc(24px + var(--dsh-content-font-delta, 0px)); }
+.dsh-comfyui-dock-tool-sep { flex: none; width: 2px; height: 2px; border-radius: 1px; margin: 0 8px; background: var(--dsw-alias-label-caption, var(--ink3)); }
+.dsh-comfyui-dock-tool-summary {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: inherit; font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+}
+.dsh-comfyui-dock-tool[data-status=error] .dsh-comfyui-dock-tool-summary { color: var(--error); }
+.dsh-comfyui-dock-tool-meta { flex: none; margin-left: 8px; white-space: nowrap; font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(24px + var(--dsh-content-font-delta, 0px)); font-variant-numeric: tabular-nums; }
+.dsh-comfyui-dock-tool[data-status=running] .dsh-comfyui-dock-tool-meta { color: var(--accent); }
+.dsh-comfyui-dock-io, .dsh-comfyui-dock-diff {
+  margin: 4px 0 4px 4px; overflow-wrap: anywhere;
+  border: 0.5px solid var(--dsw-alias-border-l1, var(--line)); border-radius: var(--r-lg);
+  background: var(--dsw-alias-markdown-code-block, color-mix(in srgb, var(--ink) 4%, var(--elev)));
+  color: var(--ink2); font-family: var(--ds-font-family-code, var(--dsw-font-family-mono, ui-monospace, monospace));
+  font-size: var(--dsh-code-font-size, 11px); line-height: calc(19px + var(--dsh-code-font-delta, 0px));
+}
+.dsh-comfyui-dock-io { display: flex; flex-direction: column; min-width: 0; }
+.dsh-comfyui-dock-io-section {
+  display: grid; grid-template-columns: max-content 1fr; column-gap: 14px; align-items: baseline;
+  padding: 12px 16px; max-height: 150px; overflow-y: auto;
+}
+.dsh-comfyui-dock-io-label { position: sticky; top: 0; align-self: start; color: var(--dsw-alias-label-caption, var(--ink3)); }
+.dsh-comfyui-dock-io-text { min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); font: inherit; }
+.dsh-comfyui-dock-io-text[data-error] { color: var(--error); }
+.dsh-comfyui-dock-diff { padding: 8px 16px; max-height: 148px; overflow: auto; }
 .dsh-comfyui-dock-diff del { color: var(--ink3); }
 .dsh-comfyui-dock-diff ins { color: var(--accent); text-decoration: none; }
+@media (prefers-reduced-motion: reduce) {
+  .dsh-comfyui-dock-tool-row { transition: none; }
+}
 .dsh-comfyui-dock-images { margin: 4px 0; gap: 10px; }
 .dsh-comfyui-dock-images > figure { display: grid; gap: 4px; margin: 0; min-width: 0; }
 .dsh-comfyui-dock-images > figure > button { background: var(--card); border: 0; border-radius: var(--radius); padding: 0; cursor: zoom-in; }
 .dsh-comfyui-dock-images > figure > a { justify-self: end; font-size: var(--small); color: var(--ink2); text-decoration: none; }
 .dsh-comfyui-dock-images > figure > a:hover { color: var(--accent); text-decoration: underline; }
 .dsh-comfyui-dock-image, .dsh-comfyui-dock-msg .dsh-comfyui-md-image { margin: 0 auto; width: 100%; max-height: 55vh; object-fit: contain; cursor: zoom-in; }
-.dsh-comfyui-dock .dsh-comfyui-md { font-size: var(--body); line-height: 1.68; overflow-wrap: anywhere; }
+.dsh-comfyui-dock .dsh-comfyui-md { font-size: var(--dsh-content-font-size, 14px); line-height: calc(24px + var(--dsh-content-font-delta, 0px)); overflow-wrap: anywhere; }
+.dsh-comfyui-dock .dsh-comfyui-md-heading[data-level="2"] {
+  font-size: calc(19px + var(--dsh-content-font-delta, 0px)); line-height: calc(28px + var(--dsh-content-font-delta, 0px)); font-weight: 700;
+}
+.dsh-comfyui-dock .dsh-comfyui-md-heading[data-level="3"] {
+  font-size: calc(18px + var(--dsh-content-font-delta, 0px)); line-height: calc(26px + var(--dsh-content-font-delta, 0px)); font-weight: 700;
+}
+.dsh-comfyui-dock .dsh-comfyui-md-heading[data-level="4"] {
+  color: var(--ink); font-size: var(--dsh-content-font-size, 14px); line-height: calc(24px + var(--dsh-content-font-delta, 0px)); font-weight: 600;
+}
+.dsh-comfyui-dock .dsh-comfyui-md-inline-code {
+  font-family: var(--ds-font-family-code, var(--dsw-font-family-mono, ui-monospace, monospace));
+  font-size: calc(12px + var(--dsh-code-font-delta, 0px));
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .dsh-comfyui-dock .dsh-comfyui-md-list { padding-inline-start: 1.4em; }
 .dsh-comfyui-dock .dsh-comfyui-md-list li + li { margin-top: 4px; }
 .dsh-comfyui-dock .dsh-comfyui-md-list li.dsh-comfyui-md-task { margin-inline-start: -1.4em; }
 .dsh-comfyui-dock .dsh-comfyui-md-pre, .dsh-comfyui-dock .dsh-comfyui-md-table-wrap { max-width: 100%; max-height: 40vh; overflow: auto; box-sizing: border-box; }
-.dsh-comfyui-dock .dsh-comfyui-md-pre { font-size: var(--small); line-height: 1.6; white-space: pre; tab-size: 2; }
-.dsh-comfyui-dock .dsh-comfyui-md-inline-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dsh-comfyui-dock .dsh-comfyui-md-pre {
+  font-family: var(--ds-font-family-code, var(--dsw-font-family-mono, ui-monospace, monospace));
+  font-size: var(--dsh-code-font-size, 11px); line-height: calc(19px + var(--dsh-code-font-delta, 0px)); white-space: pre; tab-size: 2;
+}
+.dsh-comfyui-dock .dsh-comfyui-md-table { font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px)); }
+.dsh-comfyui-dock .dsh-comfyui-md-code-head {
+  font-family: var(--ds-font-family-code, var(--dsw-font-family-mono, ui-monospace, monospace));
+  font-size: var(--dsh-code-font-size, 11px); line-height: calc(16px + var(--dsh-code-font-delta, 0px));
+}
+.dsh-comfyui-dock .dsh-comfyui-md-copy { font-size: var(--dsh-code-font-size, 11px); line-height: calc(16px + var(--dsh-code-font-delta, 0px)); }
 .dsh-comfyui-dock-chip {
   font-size: var(--small); padding: 2px 8px;
   border-color: var(--field-border); background: var(--field-background);
@@ -6014,7 +6118,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 .dsh-comfyui-dock-mode[data-mode="steer"] { border-color: var(--focus); color: var(--accent); }
 .dsh-comfyui-dock-form { padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--field-background); }
 .dsh-comfyui-desk .dsh-comfyui-dock-form:focus-within { border-color: var(--focus); box-shadow: var(--focus-halo); }
-.dsh-comfyui-dock-input { font-size: var(--body); border: 0; }
+.dsh-comfyui-dock-input { border: 0; }
 .dsh-comfyui-desk .dsh-comfyui-dock-input:focus,
 .dsh-comfyui-desk .dsh-comfyui-dock-input:focus-visible { outline: none; box-shadow: none; }
 .dsh-comfyui-dock-file { display: flex; align-items: center; align-self: start; gap: 6px; margin: 0 12px 6px; padding: 4px 8px; border-radius: var(--radius); max-width: calc(100% - 40px); background: var(--active); font-size: var(--small); }
@@ -9084,26 +9188,54 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         }
         if (row.role === "tool") {
           const info = describeTool(row, t);
+          const title = toolTitle(row, info, t);
+          const summary = toolSummary(row);
           const status = t(info.status === "error" ? "toolFailed" : info.status === "done" ? "toolDone" : "toolRunning");
           const timing = typeof row.durationMs === "number" ? formatDuration(row.durationMs) : "";
-          return h(
+          const meta = info.status === "running" ? status : timing;
+          const detail = summary !== "" || info.status === "error";
+          const body = expanded ? h(
             "div",
-            { className: "dsh-comfyui-dock-row", "data-role": "tool" },
+            { className: "dsh-comfyui-dock-io" },
             h(
               "div",
-              { className: "dsh-comfyui-dock-card", "data-status": info.status },
+              { className: "dsh-comfyui-dock-io-section" },
+              h("span", { className: "dsh-comfyui-dock-io-label" }, t("dockTool")),
+              h("code", { className: "dsh-comfyui-dock-io-text" }, `${row.name ?? row.text} \xB7 ${status}`)
+            ),
+            typeof row.args === "string" ? h(
+              "div",
+              { className: "dsh-comfyui-dock-io-section" },
+              h("span", { className: "dsh-comfyui-dock-io-label" }, t("toolArgs")),
+              h("pre", { className: "dsh-comfyui-dock-io-text" }, prettyDetail(row.args))
+            ) : null,
+            typeof row.result === "string" ? h(
+              "div",
+              { className: "dsh-comfyui-dock-io-section" },
+              h("span", { className: "dsh-comfyui-dock-io-label" }, t(info.status === "error" ? "dockError" : "toolResult")),
+              h("pre", { className: "dsh-comfyui-dock-io-text", "data-error": info.status === "error" ? "true" : void 0 }, prettyDetail(row.result))
+            ) : null
+          ) : null;
+          return h(
+            "div",
+            { className: "dsh-comfyui-dock-row", "data-role": "tool", "data-status": info.status },
+            h(
+              "div",
+              { className: "dsh-comfyui-dock-tool", "data-status": info.status },
               h(
                 "button",
                 {
                   type: "button",
-                  className: "dsh-comfyui-dock-card-head",
-                  title: `${info.label} \xB7 ${status} \xB7 ${t("dockDetails")}`,
+                  className: "dsh-comfyui-dock-tool-row",
+                  title: `${title} \xB7 ${status} \xB7 ${t("dockDetails")}`,
                   "aria-expanded": expanded,
                   onClick: () => setExpanded((value) => !value)
                 },
-                h("span", { className: "dsh-comfyui-dock-card-mark", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
-                h("span", { className: "dsh-comfyui-dock-card-name" }, info.label),
-                h("span", { className: "dsh-comfyui-dock-card-status", "aria-label": status }, info.status === "running" ? status : timing)
+                h("span", { className: "dsh-comfyui-dock-tool-leading", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
+                h("span", { className: "dsh-comfyui-dock-tool-title" }, title),
+                detail ? h("span", { className: "dsh-comfyui-dock-tool-sep", "aria-hidden": true }) : null,
+                detail ? h("span", { className: "dsh-comfyui-dock-tool-summary" }, summary !== "" ? summary : status) : null,
+                meta !== "" ? h("span", { className: "dsh-comfyui-dock-tool-meta", "aria-label": status }, meta) : null
               ),
               images,
               info.changes.length ? h(
@@ -9120,23 +9252,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
                   h("ins", null, JSON.stringify(change.to))
                 ))
               ) : null,
-              expanded ? h(
-                "div",
-                { className: "dsh-comfyui-dock-card-body" },
-                h("div", { className: "dsh-comfyui-dock-card-block" }, h("span", { className: "dsh-comfyui-dock-card-label" }, t("dockTool")), " ", h("code", null, row.name ?? row.text), " \xB7 ", status),
-                typeof row.args === "string" ? h(
-                  "div",
-                  { className: "dsh-comfyui-dock-card-block" },
-                  h("span", { className: "dsh-comfyui-dock-card-label" }, t("toolArgs")),
-                  h("pre", { className: "dsh-comfyui-dock-card-pre" }, prettyDetail(row.args))
-                ) : null,
-                typeof row.result === "string" ? h(
-                  "div",
-                  { className: "dsh-comfyui-dock-card-block" },
-                  h("span", { className: "dsh-comfyui-dock-card-label" }, t(info.status === "error" ? "dockError" : "toolResult")),
-                  h("pre", { className: "dsh-comfyui-dock-card-pre" }, prettyDetail(row.result))
-                ) : null
-              ) : null
+              body
             ),
             approval && typeof row.callId === "string" && row.callId === approval.callId ? h(ApprovalCard, { key: approval.key, approval, args: row.args ?? approval.args ?? approval.arguments ?? null, t, resolveText }) : null
           );
