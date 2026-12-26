@@ -437,7 +437,7 @@ window.__ModuleLoader__.load({
           'aria-label': assistantLabel,
           title: assistantLabel,
           onClick: onToggleAssistant,
-        }, icon(assistantOpen ? 'assistant' : 'chat', 18)),
+        }, icon('assistant', 18)),
         // The browser check reads these attributes without parsing localized text.
         h('span', {
           className: 'dsh-comfyui-stats dsh-comfyui-visually-hidden',
@@ -2458,7 +2458,7 @@ window.__ModuleLoader__.load({
         : null
       const serverReady = service?.health === true
       const mode = service?.remote ? 'serverRemote' : service?.configured ? 'serverProfile'
-        : service?.attached ? 'serverAttached' : plan.healthy && !plan.owned ? 'barExternal' : 'serverPanel'
+        : service?.attached ? 'serverAttached' : plan.healthy && !plan.owned ? 'barExternal' : null
       const cpuAdvice = cpuModeFix(service, t, 'serverCpuModeFixHere')
       const navigate = next => {
         if (compact && assistantOpen) onToggleAssistant()
@@ -2494,7 +2494,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-comfyui-server-card' },
           h('div', { className: 'dsh-comfyui-library-row' },
             h('strong', null, t('serverControls')),
-            service && h('span', { className: 'dsh-comfyui-server-mode' }, t(mode)),
+            service && mode !== null && h('span', { className: 'dsh-comfyui-server-mode' }, t(mode)),
           ),
           h('div', { className: 'dsh-comfyui-library-row' },
             h('div', { style: { marginInlineEnd: 'auto', minWidth: 0 } },

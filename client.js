@@ -2055,7 +2055,6 @@
       models: "M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5",
       server: "M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
       assistant: "M5 3.5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM15 4v16",
-      chat: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h5",
       copy: "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3",
       refresh: "M20 11a8 8 0 0 0-14.9-3M4 5v4h4M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4",
       check: "m5 12 4.5 4.5L19 7",
@@ -2149,7 +2148,6 @@
     serverLogPath: "Log file",
     processor: "Processing",
     serverRequired: "Enter a ComfyUI directory to save.",
-    serverPanel: "Panel managed",
     serverAttached: "Adopted local process",
     serverProfile: "Managed by profile",
     serverRemote: "Connection only",
@@ -2607,7 +2605,6 @@
     serverLogPath: "\u65E5\u5FD7\u6587\u4EF6",
     processor: "\u8BA1\u7B97\u65B9\u5F0F",
     serverRequired: "\u586B\u5199 ComfyUI \u76EE\u5F55\u540E\u5373\u53EF\u4FDD\u5B58\u3002",
-    serverPanel: "\u9762\u677F\u7BA1\u7406",
     serverAttached: "\u5DF2\u63A5\u7BA1\u672C\u673A\u8FDB\u7A0B",
     serverProfile: "\u7531 profile \u7BA1\u7406",
     serverRemote: "\u4EC5\u8FDE\u63A5",
@@ -6731,7 +6728,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
             "aria-label": assistantLabel,
             title: assistantLabel,
             onClick: onToggleAssistant
-          }, icon(assistantOpen ? "assistant" : "chat", 18)),
+          }, icon("assistant", 18)),
           // The browser check reads these attributes without parsing localized text.
           h("span", {
             className: "dsh-comfyui-stats dsh-comfyui-visually-hidden",
@@ -8796,7 +8793,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           void serviceAction("start");
         } } : null;
         const serverReady = service?.health === true;
-        const mode = service?.remote ? "serverRemote" : service?.configured ? "serverProfile" : service?.attached ? "serverAttached" : plan.healthy && !plan.owned ? "barExternal" : "serverPanel";
+        const mode = service?.remote ? "serverRemote" : service?.configured ? "serverProfile" : service?.attached ? "serverAttached" : plan.healthy && !plan.owned ? "barExternal" : null;
         const cpuAdvice = cpuModeFix(service, t, "serverCpuModeFixHere");
         const navigate = (next) => {
           if (compact && assistantOpen) onToggleAssistant();
@@ -8858,7 +8855,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
               "div",
               { className: "dsh-comfyui-library-row" },
               h("strong", null, t("serverControls")),
-              service && h("span", { className: "dsh-comfyui-server-mode" }, t(mode))
+              service && mode !== null && h("span", { className: "dsh-comfyui-server-mode" }, t(mode))
             ),
             h(
               "div",
