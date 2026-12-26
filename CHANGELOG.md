@@ -11,6 +11,8 @@ the version bump.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-26
+
 ### Added
 
 - Empty Assistant conversations offer editable questions based on the connection and canvas. Failed runs and individual output images can also start a draft tied to the selected result.
@@ -1014,7 +1016,8 @@ the version bump.
 - First working panel: `/comfyui` HTTP + WebSocket proxy, same-origin iframe,
   workflow and event bridges, run tools, and hashed asset caching.
 
-[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.20.1...HEAD
+[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.18.0...v0.19.0
