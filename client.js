@@ -1,5 +1,34 @@
 // @ts-nocheck
 (() => {
+  // client/output-poll.js
+  var idleStatuses = /* @__PURE__ */ new Set(["completed", "error", "interrupted", "cancelled", "lost"]);
+  function pollOutputs(read, page = document) {
+    let controller = new AbortController();
+    let timer;
+    async function poll(signal) {
+      const status = await read(signal);
+      if (signal.aborted) return;
+      const idle = status === null || idleStatuses.has(status);
+      timer = setTimeout(() => void poll(signal), idle ? 1e4 : 2e3);
+    }
+    function stop() {
+      controller.abort();
+      clearTimeout(timer);
+    }
+    function resume() {
+      stop();
+      if (page.hidden) return;
+      controller = new AbortController();
+      void poll(controller.signal);
+    }
+    page.addEventListener("visibilitychange", resume);
+    resume();
+    return () => {
+      page.removeEventListener("visibilitychange", resume);
+      stop();
+    };
+  }
+
   // client/editor/access.js
   function frontendClientId(win, app) {
     const usable = (value) => typeof value === "string" && /^[0-9a-z]{8,64}$/i.test(value);
@@ -8159,43 +8188,41 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
         const [body, setBody] = useState(void 0);
         const [readFailed, setReadFailed] = useState(false);
         const [refresh, setRefresh] = useState(0);
+        const revalidate = useRef(true);
         useLayoutEffect(() => {
           if (sheet.current) sheet.current.scrollTop = 0;
         }, [body?.run?.promptId, body?.run?.offset]);
         useEffect(() => {
-          const controller = new AbortController();
-          let timer;
-          const poll = async () => {
+          return pollOutputs(async (lifetime) => {
             try {
               const params = new URLSearchParams({ sessionId });
+              if (revalidate.current) {
+                params.set("refresh", "1");
+                revalidate.current = false;
+              }
               if (promptId !== "") params.set("promptId", promptId);
               if (page) {
                 params.set("offset", String(page.offset));
                 params.set("pageFor", page.promptId);
               }
-              const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5e3)]);
+              const signal = AbortSignal.any([lifetime, AbortSignal.timeout(5e3)]);
               const response = await fetch(`${STATE_URL}?${params}`, { cache: "no-store", signal });
               if (!response.ok) throw new Error(`HTTP ${response.status}`);
               const next = await response.json();
               if (next?.ok !== true || !Array.isArray(next.runs) || next.run !== null && !Array.isArray(next.run?.items)) {
                 throw new Error("Missing run state");
               }
-              if (!controller.signal.aborted) {
+              if (!lifetime.aborted) {
                 if (page && next.run?.promptId !== page.promptId) setPage(null);
                 setBody(next);
                 setReadFailed(false);
               }
+              return next.run === null ? null : next.run.status ?? "unknown";
             } catch {
-              if (!controller.signal.aborted) setReadFailed(true);
-            } finally {
-              if (!controller.signal.aborted) timer = setTimeout(poll, 2e3);
+              if (!lifetime.aborted) setReadFailed(true);
+              return "unknown";
             }
-          };
-          void poll();
-          return () => {
-            controller.abort();
-            clearTimeout(timer);
-          };
+          });
         }, [page, promptId, sessionId, refresh]);
         useEffect(() => {
           if (!page || body?.run?.promptId !== page.promptId || (body.run.offset ?? 0) !== page.offset) return;
@@ -8229,11 +8256,13 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
                   const nextRun = outputRunAfterDelete(current.run, target, item.id);
                   return nextRun === current.run ? current : { ...current, run: nextRun };
                 });
+                revalidate.current = true;
                 setRefresh((value) => value + 1);
               });
             },
             onPreview: (item) => setPreview({ ...item, run: body.run }),
             onSelect: (id) => {
+              revalidate.current = true;
               setPromptId(id);
               setPage(null);
               setCopy(null);

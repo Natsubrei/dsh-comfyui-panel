@@ -41,7 +41,10 @@ export async function runRestoredHost() {
   const earlierDownloads = mock.viewRequests.length
   const metadata = parse(await outputs.execute({ promptId: 'p1', mode: 'metadata' }, exec))
   assert.equal(metadata.status, 'completed')
-  assert.deepEqual(metadata.outputs[7].images, OUTPUT_IMAGES)
+  assert.equal('outputs' in metadata, false)
+  const raw = parse(await outputs.execute({ promptId: 'p1', mode: 'metadata', includeRaw: true }, exec))
+  assert.deepEqual(raw.outputs[7].images, OUTPUT_IMAGES)
+  assert.deepEqual(raw.items, metadata.items)
   assert.equal(mock.viewRequests.length, earlierDownloads)
   {
     const route = host2.fetches.get('/api/comfyui/library')
@@ -130,11 +133,13 @@ export async function runRestoredHost() {
   }
 
   const attachments = await outputs.execute({ promptId: 'p1' }, exec)
+  assert.equal('outputs' in parse(attachments), false)
   assert.equal(attachments.images.length, 4)
   const outputWorkspace = mkdtempSync(join(tmpdir(), 'dsh-comfyui-output-test-'))
   try {
     const workspaceExec = { ...exec, agent: { ...exec.agent, session: { ...exec.agent.session, header: { cwd: outputWorkspace } } } }
     const copy = parse(await outputs.execute({ promptId: 'p1', mode: 'save' }, workspaceExec))
+    assert.equal('outputs' in copy, false)
     assert.equal(copy.saved.length, 4)
     for (const file of copy.saved) {
       assert.ok(file.path.startsWith(join(outputWorkspace, 'comfyui-')))

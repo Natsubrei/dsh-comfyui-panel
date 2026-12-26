@@ -78,6 +78,7 @@ export async function runOutputDeletion() {
       tracker.remember(outputDir, name)
     }
     const page0After = outputPage(run, 0, item => tracker.isDeleted(outputDir, item))
+    assert.equal(page0After.total, 8)
     assert.deepEqual(page0After.items.map(item => item.filename), [...names.slice(1, 8), 'sub.png'])
     const fallback = outputPage(run, 8, item => tracker.isDeleted(outputDir, item))
     assert.ok(fallback.items.length > 0, 'past-end offset returns remaining items instead of an empty page')
@@ -88,7 +89,7 @@ export async function runOutputDeletion() {
     onDisk.delete('only.png')
     tracker.remember(outputDir, 'only.png')
     const emptyPage = outputPage(allGone, 8, item => tracker.isDeleted(outputDir, item))
-    assert.deepEqual(emptyPage, { items: [], offset: 0, previousOffset: null, nextOffset: null })
+    assert.deepEqual(emptyPage, { items: [], total: 0, offset: 0, previousOffset: null, nextOffset: null })
     // Subfolder items with a matching filename are not filtered by a top-level deletion.
     const subSame = { outputs: { 1: { images: [{ filename: 'file-0.png', subfolder: 'batch', type: 'output' }] } } }
     assert.equal(outputPage(subSame, 0, item => tracker.isDeleted(outputDir, item)).items.length, 1)

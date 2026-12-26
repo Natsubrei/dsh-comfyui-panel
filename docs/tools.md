@@ -35,4 +35,5 @@
 - **查询进度或输出**时，将运行结果的 `prompt_id` 作为 `promptId` 传入。面板打开时，Host 收到执行事件后也会跟踪在编辑器中点 **Run** 发起的任务。连续 30 分钟无法确认状态时会显示 `lost`，可再按 `promptId` 查询。
 - **提交结果未知**（`submission_unknown`）时，先将 `submissionId` 传给 `comfyui_progress`，避免重复提交。`recovered` 表示已找回，`expired` 表示记录已过期或本会话没有这条记录。
 - **取消任务后**，`deleted` 表示已从队列删除，`interrupt_requested` 表示已请求中断，`interrupted` 表示已确认中断。`durable: false` 表示记录暂存在内存中，后续查询会重试保存。
+- **批量查询输出**时，给 `comfyui_outputs` 传入 `promptId` 和 `mode=metadata`。每页 `items` 最多 8 个文件，`total` 是可列出的已保存文件总数。把 `nextOffset` 作为下一次的 `offset`，直到它为 `null`。也可以用 `outputIds` 指定 1 到 4 个文件。旧调用方如需完整的 `outputs` 字段，请加 `includeRaw=true`，该字段包含所有节点的原始输出，不受分页或文件选择限制。
 - **在对话中看图**时，请使用 `comfyui_run` 的 `wait=true` 或 `comfyui_outputs` 的 `mode=attach`。助手栏无法直接显示指向工作区文件路径的 Markdown 图片。

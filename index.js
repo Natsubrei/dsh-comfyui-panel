@@ -424,11 +424,12 @@ export function apply(ctx, rawConfig = {}) {
       const wanted = url.searchParams.get('promptId')
       const promptId = wanted === null ? (recent[0]?.promptId ?? null) : await requireRun(sessionId, wanted)
       if (wanted !== null && promptId === null) return json({ ok: false, error: 'This ComfyUI prompt does not belong to this session.' }, 404)
-      const run = promptId === null ? null : await readRun(sessionId, promptId, url.searchParams.get('refresh') === '1')
+      const refresh = url.searchParams.get('refresh') === '1'
+      const run = promptId === null ? null : await readRun(sessionId, promptId, refresh)
       // Following the latest run can switch prompt IDs between two polls.
       const pageFor = url.searchParams.get('pageFor')
       const offset = pageFor !== null && pageFor !== promptId ? 0 : clampOffset(url.searchParams.get('offset'))
-      const executionMeta = run === null || promptId === null ? null : await execution.readExecutionMeta(sessionId, promptId)
+      const executionMeta = run === null || promptId === null ? null : await execution.readExecutionMeta(sessionId, promptId, run.status, refresh)
       return json({
         ok: true,
         ...(state === undefined ? { found: false, sessionId } : { found: true, ...summary(state) }),
@@ -1051,8 +1052,12 @@ export function apply(ctx, rawConfig = {}) {
     if (stats.ok === true) {
       await service.adopt(true).catch(error => ctx.logger?.warn(`dsh-comfyui: could not adopt ComfyUI: ${String(error)}`))
     }
+    const snapshot = service.snapshot(stats.ok === true)
+    const identity = JSON.stringify([stats.ok, snapshot.pid, snapshot.restarts])
+    if (lastServiceIdentity !== undefined && identity !== lastServiceIdentity) execution.clearExecutionMeta()
+    lastServiceIdentity = identity
     return {
-      ...service.snapshot(stats.ok === true),
+      ...snapshot,
       origin: upstream.origin,
       deletable: mediaDeleteRoots().allowed,
       durable: !store.settingsPending,
@@ -1060,6 +1065,8 @@ export function apply(ctx, rawConfig = {}) {
       frontend: frontendReport(stats.ok === true ? stats.data : null),
     }
   }
+
+  let lastServiceIdentity
 
   async function bridgeService(request) {
     if (request.method === 'GET') {
@@ -1090,6 +1097,7 @@ export function apply(ctx, rawConfig = {}) {
       else if (action === 'stop') await service.stop()
       else if (action === 'restart') await service.restart()
       else if (action !== 'save') return json({ ok: false, error: `unknown action "${action}"` }, 400)
+      if (action !== 'save') execution.clearExecutionMeta()
       return json({ ok: true, ...(await serviceView()) })
     } catch (error) {
       return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 400)

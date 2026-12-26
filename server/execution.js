@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { listRunOutputs } from './outputs.js'
 import { RunOwnerNotDurable } from './storage.js'
 import { submissionOrder } from './session-store.js'
-import { historyError, historyStatus, queueHas, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
+import { historyError, historyStatus, isQueue, queueHas, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -627,7 +627,7 @@ export function outputPage(run, offset, isDeleted = () => false) {
   const page = items.slice(start, start + OUTPUT_PAGE_SIZE).map(({ id, filename, subfolder, kind, mediaType }) => ({
     id, filename, subfolder, kind, mediaType,
   }))
-  return { items: page, offset: start, previousOffset: start > 0 ? Math.max(0, start - OUTPUT_PAGE_SIZE) : null, nextOffset: start + page.length < items.length ? start + page.length : null }
+  return { items: page, total: items.length, offset: start, previousOffset: start > 0 ? Math.max(0, start - OUTPUT_PAGE_SIZE) : null, nextOffset: start + page.length < items.length ? start + page.length : null }
 }
 
 /**
@@ -921,25 +921,52 @@ export function createExecution(deps) {
     return { text: JSON.stringify(body, null, 2) }
   }
 
-  /**
-   * After a lost `/prompt` response, look for a queue entry this session tagged.
-   * @returns {Promise<{ text: string } | null>} a normal queued result when recovered, else null.
-   */
+  // Share pending reads. Only settled runs retain results, including confirmed
+  // absence. Expire them even if an external server restarted between probes.
+  /** @type {Map<string, { pending: Promise<any>, expires: number, settled: boolean }>} */
+  const metaReads = new Map()
+
+  /** @param {string} promptId @param {boolean} settled */
+  async function lookupMeta(promptId, settled) {
+    const history = await fetchJson(`/history/${encodeURIComponent(promptId)}`, 2500).catch(() => null)
+    const entry = history?.ok === true ? history.data?.[promptId] : null
+    const meta = history?.ok === true ? executionFromHistory(history.data, promptId) : null
+    if (meta || (settled && Array.isArray(entry?.prompt) && isObject(entry.prompt[3]))) return meta
+    const queue = await fetchJson('/queue', 2500).catch(() => null)
+    const queued = queue?.ok === true ? executionFromQueue(queue.data, promptId) : null
+    // undefined means inconclusive. Never retain a failed or missing history read.
+    return queued ?? (isObject(entry) && queue?.ok === true && isQueue(queue.data) ? null : undefined)
+  }
+
   /**
    * Prefer the in-memory note, then the copy ComfyUI kept on the prompt.
    * @param {string} sessionId
    * @param {string | null} promptId
+   * @param {string} [status]
+   * @param {boolean} [refresh]
    */
-  async function readExecutionMeta(sessionId, promptId) {
+  async function readExecutionMeta(sessionId, promptId, status, refresh = false) {
     if (promptId === null) return null
     const remembered = sessionStore.executionFor(sessionId, promptId)
-    if (remembered?.overrides || remembered?.seeds) return remembered
-    const history = await fetchJson(`/history/${encodeURIComponent(promptId)}`, 2500).catch(() => null)
-    const fromHistory = history?.ok === true ? executionFromHistory(history.data, promptId) : null
-    if (fromHistory !== null) return fromHistory
-    const queue = await fetchJson('/queue', 2500).catch(() => null)
-    const fromQueue = queue?.ok === true ? executionFromQueue(queue.data, promptId) : null
-    return fromQueue ?? remembered
+    // A confirmed queue deletion never produces a history entry.
+    if (remembered?.overrides || remembered?.seeds || status === 'cancelled') return remembered
+    const key = JSON.stringify([sessionId, promptId])
+    const settled = runHasEnded(status)
+    const cached = metaReads.get(key)
+    if (cached?.settled === settled && (cached.expires === Infinity || (!refresh && cached.expires > Date.now()))) {
+      return (await cached.pending) ?? remembered
+    }
+    const entry = { pending: lookupMeta(promptId, settled), expires: Infinity, settled }
+    metaReads.delete(key)
+    metaReads.set(key, entry)
+    if (metaReads.size > 256) metaReads.delete(metaReads.keys().next().value)
+    try {
+      const result = await entry.pending
+      if (settled && result !== undefined) entry.expires = Date.now() + 60_000
+      return result ?? remembered
+    } finally {
+      if (entry.expires === Infinity && metaReads.get(key) === entry) metaReads.delete(key)
+    }
   }
 
   /**
@@ -1536,7 +1563,7 @@ export function createExecution(deps) {
           const settled = await fetchJson('/history/' + encodeURIComponent(promptId), 2500).catch(() => undefined)
           if (settled?.ok === true && isObject(settled.data) && isObject(settled.data[promptId])) history = historyReport(settled.data[promptId])
         }
-        const execution = await readExecutionMeta(sessionId, promptId)
+        const execution = await readExecutionMeta(sessionId, promptId, run?.status)
         return {
           text: JSON.stringify({
             sessionId,
@@ -1570,6 +1597,7 @@ export function createExecution(deps) {
           mode: { type: 'string', enum: ['metadata', 'attach', 'save'], description: 'List outputs and their IDs, attach PNG/JPEG/WebP images (default), or save originals to the session workspace.' },
           outputIds: { type: 'array', minItems: 1, maxItems: 4, uniqueItems: true, items: { type: 'string' }, description: 'Exact output IDs from metadata for this prompt. With no IDs, attach and save use the first four saved images as before.' },
           offset: { type: 'integer', minimum: 0, description: 'Start index for the metadata page. Pass nextOffset from the previous result.' },
+          includeRaw: { type: 'boolean', description: 'Include the full unpaginated ComfyUI outputs field for this prompt. Defaults to false. Prefer metadata items, total and nextOffset for large runs.' },
         },
         additionalProperties: false,
       },
@@ -1577,7 +1605,7 @@ export function createExecution(deps) {
       async execute(args, exec) {
         const wanted = args?.promptId
         if (wanted === undefined) {
-          if (args?.outputIds !== undefined || args?.mode === 'save' || args?.mode === 'attach') throw new Error('Select a promptId first.')
+          if (args?.includeRaw === true || args?.outputIds !== undefined || args?.mode === 'save' || args?.mode === 'attach') throw new Error('Select a promptId first.')
           const runs = (await recentRuns(sessionId)).map(({ promptId, order }) => ({
             promptId, submittedAt: order.createdAt ?? order.at,
           }))
@@ -1586,16 +1614,17 @@ export function createExecution(deps) {
         const promptId = await requireRun(sessionId, wanted)
         if (promptId === null) throw new Error('This ComfyUI prompt does not belong to this session.')
         const run = await readRun(sessionId, promptId, true)
-        const execution = await readExecutionMeta(sessionId, promptId)
+        const raw = args?.includeRaw === true ? { outputs: run?.outputs ?? null } : {}
+        const selected = args?.outputIds
+        const execution = selected === undefined ? await readExecutionMeta(sessionId, promptId, run?.status) : null
         const report = {
           promptId,
           status: run?.status ?? 'unknown',
           observation: run?.observation ?? null,
-          outputs: run?.outputs ?? null,
+          ...raw,
           ...(execution?.overrides ? { overrides: execution.overrides, overrideNote: 'Temporary overrides were applied for this run only. The canvas and PNG workflow metadata were not changed.' } : {}),
           ...(execution?.seeds ? { seeds: execution.seeds } : {}),
         }
-        const selected = args?.outputIds
         if (selected !== undefined) {
           if (!Array.isArray(selected) || selected.length < 1 || selected.length > 4 || new Set(selected).size !== selected.length) {
             throw new Error('Select one to four distinct output IDs.')
@@ -1606,7 +1635,7 @@ export function createExecution(deps) {
             if (item === undefined) throw new Error(`No output with ID ${id} belongs to this run.`)
             return item
           })
-          const selectedReport = { promptId, status: report.status, items: files }
+          const selectedReport = { promptId, status: report.status, items: files, ...raw }
           if (args.mode === 'metadata') return { text: JSON.stringify(selectedReport, null, 2) }
           if (args.mode === 'save') {
             const result = await saveOutputFiles(files, exec)
@@ -1621,8 +1650,8 @@ export function createExecution(deps) {
             ...(images.length > 0 ? { images } : {}),
           }
         }
-        const collected = collectOutputImages(run)
-        if (args?.mode === 'metadata' || collected.length === 0) {
+        const collected = args?.mode === 'metadata' ? [] : collectOutputImages(run)
+        if (collected.length === 0) {
           const page = outputPage(run, clampOffset(args?.offset))
           return { text: JSON.stringify({ ...report, ...page }, null, 2) }
         }
@@ -1824,6 +1853,7 @@ export function createExecution(deps) {
 
   return {
     rememberSubmission, claimRun, claimOwner, persistCancellation, cancelledRecord, readExecutionMeta,
+    clearExecutionMeta: () => metaReads.clear(),
     wakeRun, pauseForRun, requireRun, recentRuns, readRun, refreshRun,
     runTool, cancelTool, cancelSessionRun, progressTool, outputsTool,
     runHasEnded, cancelReply,

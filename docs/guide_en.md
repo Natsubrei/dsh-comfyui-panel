@@ -95,6 +95,8 @@ The top-bar progress bar shows only this conversation's jobs. After you click **
 
 ### Finding results or troubleshooting failures
 
+Outputs checks about every 2 seconds while a job is queued or running and every 10 seconds when idle or results are ready. Checks pause while the browser tab is hidden and resume immediately when you return. Reopen Outputs or switch runs to recheck execution details.
+
 **Outputs** shows the ten most recent runs of the current session. Switch records with the dropdown, or click **Follow latest** to return to the newest result. Each page shows up to 8 files, and filename filtering searches only the current page. You can download original files or **Copy to inputs** for PNG, JPEG, and WebP images. Uploaded and copied images are written to the shared input directory on the connected server.
 
 - On failure, click **Run failed** in the top bar to view that run, the failing node, and the reason, then click **Ask why this run failed**.

@@ -5,6 +5,7 @@
  * the self-contained client.js that DSH serves. React stays a loader inject.
  */
 
+import { pollOutputs } from './output-poll.js'
 import {
   panelApp, frontendClientId,
   getCapabilities,
@@ -1362,44 +1363,42 @@ window.__ModuleLoader__.load({
       const [body, setBody] = useState(undefined)
       const [readFailed, setReadFailed] = useState(false)
       const [refresh, setRefresh] = useState(0)
+      const revalidate = useRef(true)
       // Reset only after navigation succeeds. Regular status polls must preserve the reader's position.
       useLayoutEffect(() => {
         if (sheet.current) sheet.current.scrollTop = 0
       }, [body?.run?.promptId, body?.run?.offset])
       useEffect(() => {
-        const controller = new AbortController()
-        let timer
-        const poll = async () => {
+        return pollOutputs(async lifetime => {
           try {
             const params = new URLSearchParams({ sessionId })
+            if (revalidate.current) {
+              params.set('refresh', '1')
+              revalidate.current = false
+            }
             if (promptId !== '') params.set('promptId', promptId)
             if (page) {
               params.set('offset', String(page.offset))
               params.set('pageFor', page.promptId)
             }
-            const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
+            const signal = AbortSignal.any([lifetime, AbortSignal.timeout(5000)])
             const response = await fetch(`${STATE_URL}?${params}`, { cache: 'no-store', signal })
             if (!response.ok) throw new Error(`HTTP ${response.status}`)
             const next = await response.json()
             if (next?.ok !== true || !Array.isArray(next.runs) || (next.run !== null && !Array.isArray(next.run?.items))) {
               throw new Error('Missing run state')
             }
-            if (!controller.signal.aborted) {
+            if (!lifetime.aborted) {
               if (page && next.run?.promptId !== page.promptId) setPage(null)
               setBody(next)
               setReadFailed(false)
             }
+            return next.run === null ? null : next.run.status ?? 'unknown'
           } catch {
-            if (!controller.signal.aborted) setReadFailed(true)
-          } finally {
-            if (!controller.signal.aborted) timer = setTimeout(poll, 2000)
+            if (!lifetime.aborted) setReadFailed(true)
+            return 'unknown'
           }
-        }
-        void poll()
-        return () => {
-          controller.abort()
-          clearTimeout(timer)
-        }
+        })
       }, [page, promptId, sessionId, refresh])
       // A non-first page left empty by a delete falls back to the page before
       // it instead of showing an empty tail.
@@ -1428,11 +1427,12 @@ window.__ModuleLoader__.load({
                 })
                 // Refetch the page right away so shifted items and page
                 // boundaries come from the Host's deleted-aware listing.
+                revalidate.current = true
                 setRefresh(value => value + 1)
               })
             },
             onPreview: item => setPreview({ ...item, run: body.run }),
-            onSelect: id => { setPromptId(id); setPage(null); setCopy(null); setError('') },
+            onSelect: id => { revalidate.current = true; setPromptId(id); setPage(null); setCopy(null); setError('') },
             onMore: offset => setPage(offset ? { promptId: body.run.promptId, offset } : null),
             onReuse: outputId => run(async signal => {
               setCopy({ promptId: body.run.promptId })

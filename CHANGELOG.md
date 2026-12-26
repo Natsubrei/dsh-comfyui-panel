@@ -11,6 +11,11 @@ the version bump.
 
 ## [Unreleased]
 
+### Changed
+
+- `comfyui_outputs` now omits raw `outputs` by default. Metadata pages include `total` and up to eight files. Pass `includeRaw=true` with a prompt ID to restore the full field.
+- Outputs pauses polling in hidden tabs and checks less often when idle. The Host shares concurrent execution detail requests and caches settled results for up to one minute.
+
 ### Fixed
 
 - If the canvas or active tab keeps changing while ComfyUI builds the API prompt, the panel discards the snapshot after three attempts and retries on the next sync.

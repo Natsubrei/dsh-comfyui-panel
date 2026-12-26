@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
+import { pollOutputs } from '../client/output-poll.js'
+import { createExecution } from '../server/execution.js'
 import { listRunOutputs } from '../server/outputs.js'
 
 const savedImage = { filename: 'frame.PNG', subfolder: 'demo', type: 'output' }
@@ -62,5 +65,113 @@ const first = listRunOutputs(many).slice(0, 51)
 const later = listRunOutputs(many).slice(50, 100)
 assert.equal(first.at(-1)?.id, later[0].id)
 assert.equal(later.at(-1)?.filename, 'frame-79.png')
+
+// Exercise the tool itself so a second, unpaged copy cannot slip into its text.
+for (const size of [8, 256, 1000]) {
+  const images = Array.from({ length: size }, (_, i) => ({ filename: `batch_${i}.png`, subfolder: '', type: 'output' }))
+  const run = { status: 'completed', promptId: 'p', outputs: { 7: { images } } }
+  const api = createExecution({
+    store: { runOwner: () => 's', saveRunOwner: () => true, runCancelled: () => false },
+    tracker: { watch() {}, snapshot: () => run, refresh: () => run },
+    sessionStore: { mergeRun() {}, runFor: () => run, executionFor: () => null },
+    fetchJson: async () => ({ ok: true, data: { p: { prompt: [0, 'p', {}, {}] } } }),
+  })
+  const tool = api.outputsTool('s')
+  const args = { mode: 'metadata', promptId: 'p' }
+  const { text } = await tool.execute(args, {})
+  const page = JSON.parse(text)
+  assert.equal(page.total, size)
+  assert.equal(page.items.length, 8)
+  assert.equal(page.nextOffset, size === 8 ? null : 8)
+  assert.equal('outputs' in page, false)
+  assert.ok(Buffer.byteLength(text) < 2000)
+  if (size > 8) {
+    const next = JSON.parse((await tool.execute({ ...args, offset: page.nextOffset }, {})).text)
+    assert.equal(next.items[0].filename, 'batch_8.png')
+    const selected = JSON.parse((await tool.execute({ ...args, outputIds: [next.items[0].id] }, {})).text)
+    assert.deepEqual(selected.items.map(item => item.filename), ['batch_8.png'])
+    assert.equal('outputs' in selected, false)
+  }
+}
+
+mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+try {
+  let reads = 0
+  let fail = false
+  let extra = {}
+  const api = createExecution({
+    sessionStore: { executionFor: () => null },
+    fetchJson: async path => {
+      reads++
+      if (fail) throw new Error('offline')
+      if (path === '/queue') return { ok: true, data: { queue_running: [], queue_pending: [] } }
+      const id = path.split('/').pop()
+      return { ok: true, data: { [id]: { prompt: [0, id, {}, extra] } } }
+    },
+  })
+  const read = (refresh = false) => api.readExecutionMeta('s', 'p', 'completed', refresh)
+  assert.deepEqual(await Promise.all([read(), read(), read()]), [null, null, null])
+  await read()
+  assert.equal(reads, 1, 'concurrent and later reads share a confirmed empty result')
+  extra = { dsh_seeds: { 7: 42 } }
+  const expected = { seeds: { 7: 42 } }
+  assert.deepEqual(await api.readExecutionMeta('other', 'p', 'completed'), expected)
+  assert.equal(await read(), null)
+  assert.deepEqual(await read(true), expected)
+  assert.deepEqual(await read(), expected)
+  assert.equal(reads, 3)
+  mock.timers.tick(60_001)
+  await read()
+  assert.equal(reads, 4)
+  api.clearExecutionMeta()
+  fail = true
+  assert.equal(await read(), null)
+  fail = false
+  assert.deepEqual(await read(), expected, 'failed requests do not poison the cache')
+  const before = reads
+  assert.equal(await api.readExecutionMeta('s', 'deleted', 'cancelled'), null)
+  assert.equal(reads, before)
+  for (let i = 0; i < 2; i++) await api.readExecutionMeta('s', 'live', 'running')
+  assert.equal(reads, before + 2)
+  for (let i = 0; i < 256; i++) await api.readExecutionMeta('s', `p${i}`, 'completed')
+  await read()
+  assert.equal(reads, before + 259, 'oldest entry is evicted')
+
+  const page = Object.assign(new EventTarget(), { hidden: true })
+  const signals = []
+  const stop = pollOutputs(async signal => {
+    signals.push(signal)
+    return signals.length === 1 ? 'running' : signals.length === 2 ? 'success' : 'completed'
+  }, page)
+  assert.equal(signals.length, 0)
+  function visibility(hidden) {
+    page.hidden = hidden
+    page.dispatchEvent(new Event('visibilitychange'))
+  }
+  visibility(false)
+  await Promise.resolve()
+  mock.timers.tick(2000)
+  await Promise.resolve()
+  assert.equal(signals.length, 2)
+  mock.timers.tick(2000)
+  await Promise.resolve()
+  assert.equal(signals.length, 3, 'editor success still needs Host history')
+  mock.timers.tick(9999)
+  assert.equal(signals.length, 3)
+  mock.timers.tick(1)
+  visibility(true)
+  assert.equal(signals[3].aborted, true)
+  await Promise.resolve()
+  mock.timers.tick(30_000)
+  assert.equal(signals.length, 4)
+  visibility(false)
+  await Promise.resolve()
+  stop()
+  visibility(false)
+  mock.timers.tick(30_000)
+  assert.equal(signals.length, 5, 'no timer or listener after cleanup')
+} finally {
+  mock.timers.reset()
+}
 
 console.log('outputs: ok')
