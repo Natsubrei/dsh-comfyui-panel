@@ -254,7 +254,9 @@ import { createDockHistory } from '../client/assistant/history.js'
   ]
   assert.deepEqual(transcriptRows(records), [
     { id: '1', role: 'user', text: 'set steps to 20' },
+    { id: '2', role: 'context', text: 'AGENTS.md contents', label: 'agent' },
     { id: '3', role: 'tool', name: 'comfyui_edit', text: 'comfyui_edit', status: 'running' },
+    { id: '4-reasoning', role: 'reasoning', text: 'skip me' },
     { id: '4', role: 'assistant', text: 'Done.' },
   ])
   assert.deepEqual(transcriptRows([]), [])
@@ -320,8 +322,8 @@ import { createDockHistory } from '../client/assistant/history.js'
 }
 
 {
-  // Time and output tokens ride along with a reply, and the window keeps the
-  // newest turns only.
+  // Time and output tokens ride along with a reply. The transcript keeps
+  // every row the shell hands it; the page window is the request's job.
   const assistant = { type: 'event', event: { type: 'assistant/message', seq: 9, time: 1700, data: {
     message: { role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: 'Done.' }] },
     usage: { outputTokens: 42 },
@@ -332,8 +334,8 @@ import { createDockHistory } from '../client/assistant/history.js'
     event: { type: 'user/message', seq: index + 1, data: { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'm' + (index + 1) }] } },
   }))
   const trimmed = transcriptRows(many)
-  assert.equal(trimmed.length, 40)
-  assert.equal(trimmed[0].id, '6')
+  assert.equal(trimmed.length, 45)
+  assert.equal(trimmed[0].id, '1')
   assert.equal(trimmed.at(-1).id, '45')
 }
 

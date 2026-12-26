@@ -31,7 +31,7 @@ import { MAX_WORKFLOW_BYTES } from './server/workflow-file.js'
 import { PERIODS, SORTS } from './server/civitai.js'
 import { listRunOutputs } from './server/outputs.js'
 import { createRunTracker, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './server/run-tracker.js'
-import { DeskSessionMissing, MAX_TRANSCRIPT, ensureDeskSession, sendDeskMessage, transcriptSnapshot, transcriptTurn } from './server/desk.js'
+import { DOCK_HISTORY_WINDOW, DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptSnapshot, transcriptTurn } from './server/desk.js'
 
 import { createProxy, redactCookieHeader, redactRawHeaderPairs } from './server/proxy.js'
 import {
@@ -854,6 +854,15 @@ export function apply(ctx, rawConfig = {}) {
    */
   async function bridgeDeskTranscript(request) {
     if (request.method !== 'GET') return json({ ok: false, error: 'method not allowed' }, 405)
+    const url = new URL(request.url)
+    const beforeRaw = url.searchParams.get('beforeSeq')
+    let beforeSeq
+    if (beforeRaw !== null) {
+      beforeSeq = Number(beforeRaw)
+      if (beforeRaw.trim() === '' || !Number.isSafeInteger(beforeSeq) || beforeSeq < 0 || Object.is(beforeSeq, -0)) {
+        return json({ ok: false, error: 'beforeSeq must be a non-negative integer' }, 400)
+      }
+    }
     let sessionId
     try {
       sessionId = await deskSessionId()
@@ -869,16 +878,20 @@ export function apply(ctx, rawConfig = {}) {
     try {
       const page = await readEvents.call(sessions, {
         address: { kind: 'session', sessionId },
-        maxMessages: MAX_TRANSCRIPT,
+        ...DOCK_HISTORY_WINDOW,
+        ...(beforeSeq === undefined ? {} : { beforeSeq }),
       }, request.signal)
       const state = typeof sessions.state === 'function'
         ? await Promise.resolve().then(() => sessions.state({ sessionId }, request.signal)).catch(() => null)
         : null
-      // `hasMore` is the history page's own "older records exist". A page that
-      // happens to hold 40 records is the whole session when `hasMore` is
-      // false, and most of those records are not turns the column shows.
+      // `hasMore` is the history page's own "older records exist"; the page
+      // window is DSH's own, so the dock can ask for the page before `baseSeq`.
       const records = page?.records ?? []
       const transcript = transcriptSnapshot(records)
+      const baseSeq = records.reduce((min, record) => {
+        const seq = record?.type === 'event' ? record.event?.seq : undefined
+        return typeof seq === 'number' && (min === undefined || seq < min) ? seq : min
+      }, undefined)
       const admitted = new Set(transcript.observed)
       for (const row of transcript.rows) {
         if (row.role !== 'user') continue
@@ -890,6 +903,7 @@ export function apply(ctx, rawConfig = {}) {
         sessionId,
         rows: transcript.rows,
         truncated: page?.hasMore === true,
+        ...(baseSeq === undefined ? {} : { baseSeq }),
         cursor: page?.cursor ?? records.at(-1)?.event?.seq ?? -1,
         turn: transcriptTurn(records),
         state: state === null ? null : {

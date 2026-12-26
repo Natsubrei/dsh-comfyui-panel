@@ -2539,7 +2539,11 @@
     flowYear: "This year",
     flowAllTime: "All time",
     tokens: "{{count}} tokens",
-    truncated: "Showing the latest 40 turns; earlier ones live in the session.",
+    dockThink: "Think",
+    dockContextInjection: "Context injection",
+    dockContextRecall: "Session recall",
+    dockLoadOlder: "Load earlier",
+    dockLoadingOlder: "Loading\u2026",
     assistantThinking: "Thinking\u2026",
     assistantWorking: "Working",
     assistantQueued: "Queued",
@@ -2991,7 +2995,11 @@
     flowYear: "\u672C\u5E74",
     flowAllTime: "\u5168\u90E8\u65F6\u95F4",
     tokens: "{{count}} token",
-    truncated: "\u53EA\u663E\u793A\u6700\u8FD1 40 \u6761\uFF0C\u66F4\u65E9\u7684\u8BB0\u5F55\u5728\u4F1A\u8BDD\u91CC\u3002",
+    dockThink: "\u601D\u8003",
+    dockContextInjection: "\u4E0A\u4E0B\u6587\u6CE8\u5165",
+    dockContextRecall: "\u8DE8\u4F1A\u8BDD\u53EC\u56DE",
+    dockLoadOlder: "\u52A0\u8F7D\u66F4\u65E9",
+    dockLoadingOlder: "\u52A0\u8F7D\u4E2D\u2026",
     assistantThinking: "\u6B63\u5728\u601D\u8003\u2026",
     assistantWorking: "\u5904\u7406\u4E2D",
     assistantQueued: "\u5DF2\u6392\u961F",
@@ -4086,7 +4094,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
   }
 
   // client/assistant/history.js
-  var DOCK_HISTORY_LIMIT = 40;
+  var DOCK_HISTORY_WINDOW = { maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } };
+  var DOCK_OBSERVED_LIMIT = 200;
   var dockTurnLabels = /* @__PURE__ */ new Map([
     ["error", "assistantTurnFailed"],
     ["aborted", "assistantTurnAborted"],
@@ -4096,6 +4105,57 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
   ]);
   function dockText(content) {
     return Array.isArray(content) ? content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("\n").trim() : "";
+  }
+  function reasoningText(text) {
+    if (typeof text !== "string" || text === "") return "";
+    if (text[0] !== "<") return text;
+    const opening = "<signature>";
+    if (opening.startsWith(text)) return "";
+    if (!text.startsWith(opening)) return text;
+    const closing = "</signature>";
+    const end = text.indexOf(closing, opening.length);
+    if (end === -1) return "";
+    let start = end + closing.length;
+    while (start < text.length) {
+      if (text[start] === "\n") start++;
+      else if (text[start] === "\r" && text[start + 1] === "\n") start += 2;
+      else break;
+    }
+    return text.slice(start);
+  }
+  function dockReasoning(content) {
+    if (!Array.isArray(content)) return "";
+    return content.filter((block) => block?.type === "reasoning" && typeof block.text === "string").map((block) => reasoningText(block.text)).join("\n").trim();
+  }
+  function dockContextLabel(source) {
+    if (source === null || typeof source !== "object") return "";
+    const names = (list, field) => {
+      if (!Array.isArray(list)) return [];
+      const seen = [];
+      for (const item of list) {
+        const value = item?.[field];
+        if (typeof value === "string" && value.length > 0 && !seen.includes(value)) seen.push(value);
+      }
+      return seen;
+    };
+    if (source.kind === "session-reference") {
+      const labels = names(source.references, "label");
+      if (labels.length > 0) return labels.join(", ");
+    } else if (source.kind === "agent-instructions") {
+      const paths = names(source.changes, "path");
+      if (paths.length > 0) return paths.join(", ");
+    } else if (source.kind === "skill-invocation" && typeof source.name === "string" && source.name.length > 0) {
+      return source.name;
+    }
+    return typeof source.kind === "string" ? source.kind : "";
+  }
+  function recordsBaseSeq(records) {
+    let base;
+    for (const record of Array.isArray(records) ? records : []) {
+      const seq = record?.type === "event" ? record.event?.seq : void 0;
+      if (typeof seq === "number" && (base === void 0 || seq < base)) base = seq;
+    }
+    return base;
   }
   function dockImages(content) {
     if (!Array.isArray(content)) return [];
@@ -4154,12 +4214,13 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
     let turn = null;
     let cursor = -1;
     let truncated = false;
+    let baseSeq;
     let revision;
     let attempt = null;
     const remember = (id) => {
       if (typeof id !== "string") return;
       observed.add(id);
-      if (observed.size > DOCK_HISTORY_LIMIT) observed.delete(observed.values().next().value);
+      if (observed.size > DOCK_OBSERVED_LIMIT) observed.delete(observed.values().next().value);
     };
     function append(event) {
       const { data, seq, time } = event;
@@ -4179,11 +4240,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         if (isUser && message.source?.kind === "user-question-reply") {
           const callId = message.source.callId;
           if (typeof callId === "string") {
-            const text2 = dockText(message.content);
+            const text = dockText(message.content);
             let parsed2 = null;
-            if (text2 !== "") {
+            if (text !== "") {
               try {
-                parsed2 = JSON.parse(text2);
+                parsed2 = JSON.parse(text);
               } catch {
                 parsed2 = null;
               }
@@ -4201,17 +4262,38 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           }
           return;
         }
-        if (isUser && message.source?.kind !== "user") return;
-        const rpcId = isUser ? message.source?.rpcId : void 0;
-        remember(rpcId);
-        const text = dockText(message.content);
-        const images = dockImages(message.content);
-        if (text === "" && !images.length) return;
-        row = { id: String(seq), role: isUser ? "user" : "assistant", text };
-        if (images.length) row.images = images;
-        if (typeof rpcId === "string") row.rpcId = rpcId;
-        if (isUser && typeof message.id === "string") row.messageId = message.id;
-        if (!isUser && typeof data.usage?.outputTokens === "number") row.tokens = data.usage.outputTokens;
+        if (isUser && message.source?.kind !== "user") {
+          const text = dockText(message.content);
+          if (text === "") return;
+          row = { id: String(seq), role: "context", text };
+          const label = dockContextLabel(message.source);
+          if (label !== "") row.label = label;
+          if (message.source?.kind === "session-reference") row.recall = true;
+        } else {
+          const rpcId = isUser ? message.source?.rpcId : void 0;
+          remember(rpcId);
+          const text = dockText(message.content);
+          const images = dockImages(message.content);
+          const reasoning = isUser ? "" : dockReasoning(message.content);
+          if (text === "" && !images.length) {
+            if (reasoning !== "") {
+              const reasoningRow = { id: String(seq), role: "reasoning", text: reasoning };
+              if (typeof time === "number") reasoningRow.at = time;
+              rows.push(reasoningRow);
+            }
+            return;
+          }
+          if (reasoning !== "") {
+            const reasoningRow = { id: String(seq) + "-reasoning", role: "reasoning", text: reasoning };
+            if (typeof time === "number") reasoningRow.at = time;
+            rows.push(reasoningRow);
+          }
+          row = { id: String(seq), role: isUser ? "user" : "assistant", text };
+          if (images.length) row.images = images;
+          if (typeof rpcId === "string") row.rpcId = rpcId;
+          if (isUser && typeof message.id === "string") row.messageId = message.id;
+          if (!isUser && typeof data.usage?.outputTokens === "number") row.tokens = data.usage.outputTokens;
+        }
       } else if (event.type === "tool/call") {
         const name = typeof data.name === "string" && data.name.length > 0 ? data.name : "tool";
         row = { id: String(seq), role: "tool", name, text: name, status: "running" };
@@ -4249,11 +4331,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       if (row === void 0) return;
       if (typeof time === "number") row.at = time;
       rows.push(row);
-      if (rows.length > DOCK_HISTORY_LIMIT) {
-        const first = rows.shift();
-        truncated = true;
-        for (const [id, call] of calls) if (call === first) calls.delete(id);
-      }
     }
     function accept(frame) {
       if (frame.type === "snapshot") {
@@ -4263,6 +4340,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         turn = null;
         cursor = frame.cursor;
         truncated = frame.hasMore === true;
+        baseSeq = recordsBaseSeq(frame.records);
         for (const record of frame.records) if (record.type === "event") append(record.event);
         revision = frame.assistantStream?.revision;
         const active = frame.assistantStream?.activeAttempt;
@@ -4275,6 +4353,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           text: active.stream.map((member) => {
             if (member.type === "text-chunks") return member.texts.join("");
             return member.type === "chunk" && member.chunk?.type === "text-delta" ? member.chunk.text : "";
+          }).join(""),
+          reasoning: active.stream.map((member) => {
+            if (member.type === "reasoning-chunks") return member.texts.join("");
+            return member.type === "chunk" && member.chunk?.type === "reasoning-delta" ? member.chunk.text : "";
           }).join("")
         };
       } else if (frame.type === "event") {
@@ -4285,6 +4367,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         if (attempt !== null && (event.type === "assistant/attempt" || event.type === "assistant/message") && event.seq > attempt.after && event.data?.turn === attempt.turn && event.data?.step === attempt.step && (event.type !== "assistant/message" || typeof event.surfaceOp !== "object")) {
           attempt.settlement = { seq: event.seq, type: event.type };
           attempt.text = "";
+          attempt.reasoning = "";
         }
         append(event);
       } else if (frame.type === "assistant-stream") {
@@ -4293,12 +4376,13 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         revision = live.revision;
         if (live.type === "start") {
           if (attempt !== null) throw new Error("Assistant stream attempt did not end");
-          attempt = { id: live.attemptId, turn: live.turn, step: live.step, after: live.startedAfterSeq, next: 0, text: "" };
+          attempt = { id: live.attemptId, turn: live.turn, step: live.step, after: live.startedAfterSeq, next: 0, text: "", reasoning: "" };
         } else if (attempt !== null && attempt.id === live.attemptId) {
           if (live.index !== attempt.next) throw new Error("Assistant stream chunk skipped");
           if (live.type === "chunk") {
             attempt.next += 1;
             if (live.chunk?.type === "text-delta") attempt.text += live.chunk.text;
+            else if (live.chunk?.type === "reasoning-delta") attempt.reasoning += live.chunk.text;
           } else if (live.type === "end") {
             if (live.outcome.kind === "committed" && (live.outcome.seq !== attempt.settlement?.seq || live.outcome.eventType !== attempt.settlement?.type)) {
               throw new Error("Assistant stream settlement missing");
@@ -4310,7 +4394,35 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
     }
     return {
       accept,
-      read: () => ({ cursor, turn, rows: [...rows], truncated, live: attempt?.text.trim() ?? "", observed: new Set(observed) })
+      /**
+       * Prepend one older page of durable records. The caller pages by the
+       * previous window's first seq, the same way DSH's `loadOlder` does.
+       * @param {readonly any[]} records - older session history records.
+       * @param {boolean} hasMore - whether still older records exist.
+       */
+      prepend: (records, hasMore) => {
+        const page = createDockHistory();
+        page.accept({ type: "snapshot", cursor: -1, records: Array.isArray(records) ? records : [], hasMore: hasMore === true });
+        const view = page.read();
+        const known = new Set(rows.map((row) => row.id));
+        rows = [...view.rows.filter((row) => !known.has(row.id)), ...rows];
+        for (const id of view.observed) {
+          observed.add(id);
+          if (observed.size > DOCK_OBSERVED_LIMIT) observed.delete(observed.values().next().value);
+        }
+        truncated = hasMore === true;
+        if (typeof view.baseSeq === "number" && (baseSeq === void 0 || view.baseSeq < baseSeq)) baseSeq = view.baseSeq;
+      },
+      read: () => ({
+        cursor,
+        turn,
+        rows: [...rows],
+        truncated,
+        live: attempt?.text.trim() ?? "",
+        liveReasoning: attempt === null ? "" : reasoningText(attempt.reasoning).trim(),
+        observed: new Set(observed),
+        baseSeq
+      })
     };
   }
   function dockRowsFromRecords(records) {
@@ -4320,6 +4432,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
   }
   function dockView(history, state, reconnecting) {
     const { turn, rows, truncated, live, observed } = history;
+    const liveReasoning = typeof history.liveReasoning === "string" ? history.liveReasoning : "";
     const admitted = new Set(rows.filter((row) => row.role === "user").flatMap((row) => [row.rpcId, row.messageId].filter(Boolean)));
     const queue = [];
     for (const item of state?.queue ?? []) {
@@ -4337,7 +4450,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       }
     }
     const running = turn !== null && (state === null || turn.seq > state.cursor) ? turn.running : state?.running === true;
-    return { rows, queue, running, reconnecting, truncated, live, observed };
+    return { rows, queue, running, reconnecting, truncated, live, liveReasoning, observed };
   }
   function watchDesk(sessionId, { lookup, load, publish, adopt, identify, retryMs = 2e3 }, signal) {
     let history = createDockHistory().read();
@@ -4351,6 +4464,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
     let replaced = false;
     let polling = false;
     let identifying = false;
+    let activeJournal = null;
+    let olderBusy = false;
+    let loadedOlder = false;
+    let olderExhausted = false;
     const alive = () => !signal.aborted && !replaced;
     const preferredState = () => {
       if (remoteState === null) return httpState;
@@ -4398,24 +4515,72 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         if (!Array.isArray(body.rows)) return;
         const cursor = typeof body.cursor === "number" ? body.cursor : history.cursor;
         if (cursor < history.cursor) return;
-        const rows = body.rows.map((row, index) => {
-          const previous = history.rows[index];
+        const previousRows = new Map(history.rows.map((row) => [row.id, row]));
+        const bodyIds = new Set(body.rows.map((row) => row.id));
+        const kept = history.rows.filter((row) => !bodyIds.has(row.id));
+        const merged = kept.length > 0 ? [...kept, ...body.rows] : body.rows;
+        const rows = merged.map((row) => {
+          const previous = previousRows.get(row.id);
           return previous !== void 0 && JSON.stringify(row) === JSON.stringify(previous) ? previous : row;
         });
         const sameRows = rows.length === history.rows.length && rows.every((row, index) => row === history.rows[index]);
+        const truncated = olderExhausted ? false : loadedOlder ? history.truncated : body.truncated === true;
+        const baseSeq = kept.length > 0 && typeof history.baseSeq === "number" ? history.baseSeq : typeof body.baseSeq === "number" ? body.baseSeq : history.baseSeq;
         history = {
           cursor,
           rows: sameRows ? history.rows : rows,
-          truncated: body.truncated === true,
+          truncated,
           turn: body.turn ?? null,
           live: "",
-          observed: sameRows ? history.observed : new Set(rows.map((row) => row.rpcId).filter((id) => typeof id === "string"))
+          liveReasoning: "",
+          observed: sameRows ? history.observed : new Set(rows.map((row) => row.rpcId).filter((id) => typeof id === "string")),
+          baseSeq
         };
         rememberHttp(body.state ?? null);
         show();
       } catch {
       } finally {
         polling = false;
+      }
+    };
+    const loadOlder = async () => {
+      if (!alive() || olderBusy || !history.truncated || typeof history.baseSeq !== "number") return false;
+      olderBusy = true;
+      try {
+        const remote = lookup();
+        if (native && activeJournal !== null && typeof remote?.page === "function") {
+          let result;
+          try {
+            result = await remote.page({ address: { kind: "session", sessionId }, beforeSeq: history.baseSeq, ...DOCK_HISTORY_WINDOW }, signal);
+          } catch {
+            return false;
+          }
+          const page = result?.value ?? result;
+          if (!alive() || page === null || typeof page !== "object" || !Array.isArray(page.records)) return false;
+          activeJournal.prepend(page.records, page.hasMore === true);
+          history = activeJournal.read();
+          olderExhausted = page.hasMore !== true;
+          show();
+          return true;
+        }
+        const body = await load(signal, history.baseSeq);
+        if (!alive() || body?.ok !== true || !Array.isArray(body.rows)) return false;
+        const known = new Set(history.rows.map((row) => row.id));
+        const olderRows = body.rows.filter((row) => !known.has(row.id));
+        loadedOlder = true;
+        olderExhausted = body.truncated !== true;
+        history = {
+          ...history,
+          rows: olderRows.length > 0 ? [...olderRows, ...history.rows] : history.rows,
+          truncated: body.truncated === true,
+          baseSeq: typeof body.baseSeq === "number" ? body.baseSeq : history.baseSeq
+        };
+        show();
+        return true;
+      } catch {
+        return false;
+      } finally {
+        olderBusy = false;
       }
     };
     const checkIdentity = async () => {
@@ -4446,8 +4611,11 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         const remote = lookup();
         if (typeof remote?.follow === "function") {
           const journal = createDockHistory();
+          activeJournal = journal;
+          loadedOlder = false;
+          olderExhausted = false;
           try {
-            const request = { address: { kind: "session", sessionId }, maxMessages: DOCK_HISTORY_LIMIT };
+            const request = { address: { kind: "session", sessionId }, ...DOCK_HISTORY_WINDOW };
             const frames = remote.follow(assistantStream ? { ...request, assistantStream: true } : request, signal);
             for await (const frame of frames) {
               if (!alive()) return;
@@ -4466,11 +4634,13 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             );
             if (assistantStream && !native && (code === "gateway/input-invalid" || code === "gateway/arguments-invalid")) {
               assistantStream = false;
+              if (activeJournal === journal) activeJournal = null;
               continue;
             }
           }
+          if (activeJournal === journal) activeJournal = null;
           native = false;
-          history = { ...history, live: "" };
+          history = { ...history, live: "", liveReasoning: "" };
           show();
         }
         await poll();
@@ -4509,7 +4679,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
     void follow();
     void observeState();
     void watchIdentity();
-    return { refresh: poll };
+    return { refresh: poll, loadOlder };
   }
 
   // client/styles/layout.js
@@ -5031,7 +5201,7 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   max-width: 88%; padding: 9px 13px; border-radius: 14px;
   background: var(--dsw-specific-bubble, var(--active)); color: var(--ink);
 }
-.dsh-comfyui-dock-row[data-role="tool"] { padding-left: 2px; }
+.dsh-comfyui-dock-row[data-role="tool"], .dsh-comfyui-dock-row[data-role="reasoning"], .dsh-comfyui-dock-row[data-role="context"] { padding-left: 2px; }
 .dsh-comfyui-dock-tool {
   display: inline-flex; align-items: center; gap: 6px;
   max-width: 100%; padding: 2px 9px 2px 7px;
@@ -5055,11 +5225,6 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   cursor: pointer; font: inherit; font-size: 11px; line-height: 16px;
 }
 .dsh-comfyui-dock-action:hover { color: var(--ink); }
-.dsh-comfyui-dock-truncated {
-  margin: 0 0 6px; padding: 4px 8px; border-radius: 8px;
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
-  color: var(--ink3); font-size: 11px; line-height: 16px;
-}
 .dsh-comfyui-thinking {
   display: inline-flex; align-items: center; gap: 5px;
   color: var(--ink3); font-size: 12.5px; line-height: 20px;
@@ -6027,8 +6192,8 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
   display: inline-block; content: ''; width: 2px; height: 1em; vertical-align: -.1em; margin-left: 3px; background: var(--primary);
 }
 .dsh-comfyui-dock-meta { margin-top: 5px; gap: 7px; font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px)); }
-.dsh-comfyui-dock-row[data-role=tool] + .dsh-comfyui-dock-row[data-role=tool] { margin-top: -14px; }
-.dsh-comfyui-dock-tool { display: flex; flex-direction: column; min-width: 0; }
+.dsh-comfyui-dock-row:is([data-role=tool], [data-role=reasoning], [data-role=context]) + .dsh-comfyui-dock-row:is([data-role=tool], [data-role=reasoning], [data-role=context]) { margin-top: -14px; }
+.dsh-comfyui-dock-tool { display: flex; flex-direction: column; align-self: stretch; min-width: 0; }
 .dsh-comfyui-dock-tool-row {
   display: flex; align-items: center; width: 100%; min-width: 0;
   height: calc(24px + var(--dsh-content-font-delta, 0px)); margin: 0; padding: 0; border: 0; background: none;
@@ -6068,6 +6233,38 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 .dsh-comfyui-dock-io-label { position: sticky; top: 0; align-self: start; color: var(--dsw-alias-label-caption, var(--ink3)); }
 .dsh-comfyui-dock-io-text { min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); font: inherit; }
 .dsh-comfyui-dock-io-text[data-error] { color: var(--error); }
+.dsh-comfyui-dock-think-body {
+  min-width: 0; padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-tertiary, var(--ink3));
+}
+.dsh-comfyui-dock .dsh-comfyui-dock-think-body .dsh-comfyui-md {
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  color: inherit;
+}
+.dsh-comfyui-dock .dsh-comfyui-dock-think-body .dsh-comfyui-md-p,
+.dsh-comfyui-dock .dsh-comfyui-dock-think-body .dsh-comfyui-md-list { margin: 4px 0; }
+.dsh-comfyui-dock .dsh-comfyui-dock-think-body .dsh-comfyui-md-heading[data-level] {
+  margin: 8px 0 4px; font-size: inherit; line-height: inherit; font-weight: 600; color: inherit;
+}
+.dsh-comfyui-dock-context-body {
+  box-sizing: border-box; width: calc(100% - 22px - var(--dsh-content-font-delta, 0px));
+  max-height: 141px; margin: 4px 0 0 calc(22px + var(--dsh-content-font-delta, 0px));
+  overflow: auto; padding: 10px 16px 12px 12px; border: none;
+  border-radius: var(--dsw-radius-md, var(--r-lg));
+  background: var(--dsw-alias-markdown-code-block, color-mix(in srgb, var(--ink) 4%, var(--elev)));
+  color: var(--dsw-alias-label-tertiary, var(--ink3));
+  font: 400 11px/16px var(--ds-font-family-code, var(--dsw-font-family-mono, ui-monospace, monospace));
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.dsh-comfyui-dock-older { display: flex; justify-content: center; }
+.dsh-comfyui-dock-older-button {
+  margin: 0; border: none; border-radius: var(--dsw-radius-sm, var(--r-lg)); padding: 4px 12px;
+  font: inherit; font-size: 12px; color: var(--dsw-alias-label-secondary, var(--ink2));
+  background: var(--dsw-alias-interactive-bg-hover-solid, color-mix(in srgb, var(--ink) 6%, transparent));
+  cursor: pointer;
+}
+.dsh-comfyui-dock-older-button:disabled { cursor: default; opacity: .6; }
 .dsh-comfyui-dock-diff { padding: 8px 16px; max-height: 148px; overflow: auto; }
 .dsh-comfyui-dock-diff del { color: var(--ink3); }
 .dsh-comfyui-dock-diff ins { color: var(--accent); text-decoration: none; }
@@ -6179,6 +6376,31 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
   }
   function dockImagesKey(images) {
     return JSON.stringify(Array.isArray(images) ? images.map(dockImageKey) : []);
+  }
+  function dockFirstLine(text) {
+    const newline = text.indexOf("\n");
+    return newline === -1 ? text : text.slice(0, newline);
+  }
+  function dockLatestCompletedParagraphFirstLine(text) {
+    let summary = "";
+    let paragraphStart = 0;
+    const separator = /\r?\n(?:[\t ]*\r?\n)+/g;
+    while (true) {
+      const nextParagraph = separator.exec(text);
+      const paragraphEnd = nextParagraph === null ? text.length : nextParagraph.index + nextParagraph[0].indexOf("\n");
+      const newline = text.indexOf("\n", paragraphStart);
+      if (newline !== -1 && newline <= paragraphEnd) {
+        const candidate = text.slice(paragraphStart, newline).trim();
+        if (candidate !== "") summary = candidate;
+      }
+      if (nextParagraph === null) return summary;
+      paragraphStart = nextParagraph.index + nextParagraph[0].length;
+    }
+  }
+  function dockReasoningSummary(text, running) {
+    const source = typeof text === "string" ? text : "";
+    const summary = running ? dockLatestCompletedParagraphFirstLine(source) : dockFirstLine(source);
+    return summary.replaceAll("**", "");
   }
   var dockImageCache = /* @__PURE__ */ new Map();
   async function loadDockImages({ images, sessionId, fetchAttachment, cache = dockImageCache, maxEntries = DOCK_IMAGE_CACHE_MAX, force = false }) {
@@ -9186,6 +9408,61 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
             t
           });
         }
+        if (row.role === "reasoning") {
+          const running = row.status === "running";
+          const summary = dockReasoningSummary(row.text, running);
+          return h(
+            "div",
+            { className: "dsh-comfyui-dock-row", "data-role": "reasoning", "data-status": row.status },
+            h(
+              "div",
+              { className: "dsh-comfyui-dock-tool", "data-status": running ? "running" : "done" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-comfyui-dock-tool-row",
+                  title: `${t("dockThink")} \xB7 ${t("dockDetails")}`,
+                  "aria-expanded": expanded,
+                  onClick: () => setExpanded((value) => !value)
+                },
+                h("span", { className: "dsh-comfyui-dock-tool-leading", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
+                h("span", { className: "dsh-comfyui-dock-tool-title" }, t("dockThink")),
+                summary !== "" ? h("span", { className: "dsh-comfyui-dock-tool-sep", "aria-hidden": true }) : null,
+                summary !== "" ? h("span", { className: "dsh-comfyui-dock-tool-summary" }, summary) : null
+              ),
+              expanded ? h("div", { className: "dsh-comfyui-dock-think-body" }, renderMarkdown(row.text, t, false)) : null
+            )
+          );
+        }
+        if (row.role === "context") {
+          const recall = row.recall === true;
+          const label = typeof row.label === "string" ? row.label : "";
+          const titleText = t(recall ? "dockContextRecall" : "dockContextInjection");
+          return h(
+            "div",
+            { className: "dsh-comfyui-dock-row", "data-role": "context", "data-recall": recall ? "true" : void 0 },
+            h(
+              "div",
+              { className: "dsh-comfyui-dock-tool", "data-status": "done" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-comfyui-dock-tool-row",
+                  title: `${titleText}${label === "" ? "" : " \xB7 " + label} \xB7 ${t("dockDetails")}`,
+                  "aria-expanded": expanded,
+                  onClick: () => setExpanded((value) => !value)
+                },
+                h("span", { className: "dsh-comfyui-dock-tool-leading", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
+                h("span", { className: "dsh-comfyui-dock-tool-title" }, titleText),
+                label !== "" ? h("span", { className: "dsh-comfyui-dock-tool-sep", "aria-hidden": true }) : null,
+                label !== "" ? h("span", { className: "dsh-comfyui-dock-tool-summary" }, label) : null
+              ),
+              expanded ? h("div", { className: "dsh-comfyui-dock-context-body" }, row.text) : null
+            )
+          );
+        }
         if (row.role === "tool") {
           const info = describeTool(row, t);
           const title = toolTitle(row, info, t);
@@ -9322,6 +9599,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           []
         );
         const [inputBusy, setInputBusy] = useState(false);
+        const [olderBusy, setOlderBusy] = useState(false);
         const [stick, setStick] = useState(true);
         const [menu, setMenu] = useState(null);
         const [confirmPreset, setConfirmPreset] = useState(null);
@@ -9437,6 +9715,7 @@ ${text}` : text);
           held.current = { model: null, preset: null };
           setAttaching(false);
           setStopping(false);
+          setOlderBusy(false);
           setOptions(null);
           setNote(null);
           setQuestionLive(null);
@@ -9473,7 +9752,10 @@ ${text}` : text);
           let identityProbe = true;
           follow.current = watchDesk(sessionId, {
             lookup: () => deskRemote("session"),
-            load: async (signal) => (await fetch(DESK_TRANSCRIPT_URL, { signal })).json(),
+            load: async (signal, beforeSeq) => {
+              const url = beforeSeq === void 0 ? DESK_TRANSCRIPT_URL : `${DESK_TRANSCRIPT_URL}?beforeSeq=${encodeURIComponent(String(beforeSeq))}`;
+              return (await fetch(url, { signal })).json();
+            },
             publish: (next) => {
               if (current()) setView(next);
             },
@@ -9496,6 +9778,16 @@ ${text}` : text);
           }, controller.signal);
           return () => controller.abort();
         }, [sessionId, onSession]);
+        const loadOlderPage = useCallback(async () => {
+          if (olderBusy) return;
+          const generation = epoch.current;
+          setOlderBusy(true);
+          try {
+            await follow.current?.loadOlder?.();
+          } finally {
+            if (epoch.current === generation) setOlderBusy(false);
+          }
+        }, [olderBusy]);
         useEffect(() => {
           if (sessionId === null) {
             setNative(null);
@@ -10213,6 +10505,7 @@ ${fence}`;
           })();
         };
         const shown = [...view.rows];
+        if (view.liveReasoning !== "") shown.push({ id: "live-reasoning", role: "reasoning", text: view.liveReasoning, status: "running" });
         if (view.live !== "") shown.push({ id: "live", role: "assistant", text: view.live, status: "streaming" });
         shown.push(...view.queue);
         for (const item of pending.filter(pendingVisible)) {
@@ -10290,7 +10583,18 @@ ${fence}`;
               "div",
               { ref: contentRef, className: "dsh-comfyui-dock-content" },
               !shown.length && !badge ? h("p", { className: "dsh-comfyui-dock-empty" }, t("dockEmpty")) : null,
-              view.truncated && shown.length > 0 ? h("p", { className: "dsh-comfyui-dock-truncated" }, t("truncated")) : null,
+              view.truncated && shown.length > 0 ? h(
+                "div",
+                { className: "dsh-comfyui-dock-older" },
+                h("button", {
+                  type: "button",
+                  className: "dsh-comfyui-dock-older-button",
+                  disabled: olderBusy,
+                  onClick: () => {
+                    void loadOlderPage();
+                  }
+                }, olderBusy ? t("dockLoadingOlder") : t("dockLoadOlder"))
+              ) : null,
               shown.map((row) => h(TranscriptRow, {
                 key: `${sessionId}:${row.id}`,
                 row,
@@ -10321,7 +10625,7 @@ ${fence}`;
                 t,
                 resolveText: resolveLocaleText
               }) : null,
-              thinking && !workingTool && view.live === "" ? h(
+              thinking && !workingTool && view.live === "" && view.liveReasoning === "" ? h(
                 "div",
                 { className: "dsh-comfyui-dock-row", "data-role": "assistant", "data-thinking": "true" },
                 h(

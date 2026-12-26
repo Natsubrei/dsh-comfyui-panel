@@ -3,13 +3,16 @@
 import { toolDetail } from './tools.js'
 import { parseClientQuestions, questionAnswersMatching, questionRecord } from './questions.js'
 
-/** @typedef {import('../../server/desk.js').DeskRow & { messageId?: string }} DockTranscriptRow */
+/** @typedef {import('../../server/desk.js').DeskRow & { messageId?: string, reasoning?: string, label?: string, recall?: true }} DockTranscriptRow */
 /** @typedef {{ cursor: number, running: boolean, queue: readonly any[] | null }} DockSessionState */
 /** @typedef {{ seq: number, running: boolean }} DockTurn */
 /** @typedef {{ id: string, text: string, accepted: boolean }} DockSubmission */
-/** @typedef {{ rows: DockTranscriptRow[], queue: DockTranscriptRow[], live: string, running: boolean, reconnecting: boolean, truncated: boolean, observed: Set<string> }} DockView */
+/** @typedef {{ rows: DockTranscriptRow[], queue: DockTranscriptRow[], live: string, liveReasoning: string, running: boolean, reconnecting: boolean, truncated: boolean, observed: Set<string> }} DockView */
 
-const DOCK_HISTORY_LIMIT = 40
+/** DSH's own first-page window: whole turns until 50 messages and two turns, capped at 500 messages. */
+export const DOCK_HISTORY_WINDOW = { maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } }
+/** How many admitted rpcIds the queue dedupe remembers. */
+const DOCK_OBSERVED_LIMIT = 200
 export const dockTurnLabels = new Map([
   ['error', 'assistantTurnFailed'], ['aborted', 'assistantTurnAborted'],
   ['blocked', 'assistantTurnBlocked'], ['interrupted', 'assistantTurnInterrupted'],
@@ -21,6 +24,83 @@ function dockText(content) {
   return Array.isArray(content) ? content
     .filter(block => block?.type === 'text' && typeof block.text === 'string')
     .map(block => block.text).join('\n').trim() : ''
+}
+
+/**
+ * Model reasoning without its signature preamble, the way DSH prepares it.
+ * @param {string} text - raw reasoning text.
+ * @returns {string} display text, or empty when nothing is displayable yet.
+ */
+function reasoningText(text) {
+  if (typeof text !== 'string' || text === '') return ''
+  if (text[0] !== '<') return text
+  const opening = '<signature>'
+  if (opening.startsWith(text)) return ''
+  if (!text.startsWith(opening)) return text
+  const closing = '</signature>'
+  const end = text.indexOf(closing, opening.length)
+  if (end === -1) return ''
+  let start = end + closing.length
+  while (start < text.length) {
+    if (text[start] === '\n') start++
+    else if (text[start] === '\r' && text[start + 1] === '\n') start += 2
+    else break
+  }
+  return text.slice(start)
+}
+
+/**
+ * Reasoning blocks of one assistant message, in order.
+ * @param {unknown} content - DSH message blocks.
+ * @returns {string} the display text, or empty.
+ */
+function dockReasoning(content) {
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter(block => block?.type === 'reasoning' && typeof block.text === 'string')
+    .map(block => reasoningText(block.text)).join('\n').trim()
+}
+
+/**
+ * The producer a non-user message source names, as DSH labels it.
+ * @param {any} source - durable message source.
+ * @returns {string} the label, or empty when the source has no kind.
+ */
+function dockContextLabel(source) {
+  if (source === null || typeof source !== 'object') return ''
+  const names = (list, field) => {
+    if (!Array.isArray(list)) return []
+    const seen = []
+    for (const item of list) {
+      const value = item?.[field]
+      if (typeof value === 'string' && value.length > 0 && !seen.includes(value)) seen.push(value)
+    }
+    return seen
+  }
+  if (source.kind === 'session-reference') {
+    const labels = names(source.references, 'label')
+    if (labels.length > 0) return labels.join(', ')
+  } else if (source.kind === 'agent-instructions') {
+    const paths = names(source.changes, 'path')
+    if (paths.length > 0) return paths.join(', ')
+  } else if (source.kind === 'skill-invocation' && typeof source.name === 'string' && source.name.length > 0) {
+    return source.name
+  }
+  return typeof source.kind === 'string' ? source.kind : ''
+}
+
+/**
+ * Earliest durable event seq in a page, for the next older-page cursor.
+ * @param {readonly any[]} records - session history records.
+ * @returns {number | undefined} the earliest seq.
+ */
+function recordsBaseSeq(records) {
+  let base
+  for (const record of Array.isArray(records) ? records : []) {
+    const seq = record?.type === 'event' ? record.event?.seq : undefined
+    if (typeof seq === 'number' && (base === undefined || seq < base)) base = seq
+  }
+  return base
 }
 
 /**
@@ -98,14 +178,16 @@ export function createDockHistory() {
   let cursor = -1
   let truncated = false
   /** @type {number | undefined} */
+  let baseSeq
+  /** @type {number | undefined} */
   let revision
-  /** @type {{ id: string, turn: number, step: number, after: number, next: number, text: string, settlement?: { seq: number, type: string } } | null} */
+  /** @type {{ id: string, turn: number, step: number, after: number, next: number, text: string, reasoning: string, settlement?: { seq: number, type: string } } | null} */
   let attempt = null
 
   const remember = id => {
     if (typeof id !== 'string') return
     observed.add(id)
-    if (observed.size > DOCK_HISTORY_LIMIT) observed.delete(observed.values().next().value)
+    if (observed.size > DOCK_OBSERVED_LIMIT) observed.delete(observed.values().next().value)
   }
 
   /** @param {any} event - one durable DSH session event. */
@@ -144,17 +226,40 @@ export function createDockHistory() {
         }
         return
       }
-      if (isUser && message.source?.kind !== 'user') return
-      const rpcId = isUser ? message.source?.rpcId : undefined
-      remember(rpcId)
-      const text = dockText(message.content)
-      const images = dockImages(message.content)
-      if (text === '' && !images.length) return
-      row = { id: String(seq), role: isUser ? 'user' : 'assistant', text }
-      if (images.length) row.images = images
-      if (typeof rpcId === 'string') row.rpcId = rpcId
-      if (isUser && typeof message.id === 'string') row.messageId = message.id
-      if (!isUser && typeof data.usage?.outputTokens === 'number') row.tokens = data.usage.outputTokens
+      if (isUser && message.source?.kind !== 'user') {
+        // Injected context is part of the conversation DSH shows, as its own
+        // collapsed row named by the producer that injected it.
+        const text = dockText(message.content)
+        if (text === '') return
+        row = { id: String(seq), role: 'context', text }
+        const label = dockContextLabel(message.source)
+        if (label !== '') row.label = label
+        if (message.source?.kind === 'session-reference') row.recall = true
+      } else {
+        const rpcId = isUser ? message.source?.rpcId : undefined
+        remember(rpcId)
+        const text = dockText(message.content)
+        const images = dockImages(message.content)
+        const reasoning = isUser ? '' : dockReasoning(message.content)
+        if (text === '' && !images.length) {
+          if (reasoning !== '') {
+            const reasoningRow = { id: String(seq), role: 'reasoning', text: reasoning }
+            if (typeof time === 'number') reasoningRow.at = time
+            rows.push(reasoningRow)
+          }
+          return
+        }
+        if (reasoning !== '') {
+          const reasoningRow = { id: String(seq) + '-reasoning', role: 'reasoning', text: reasoning }
+          if (typeof time === 'number') reasoningRow.at = time
+          rows.push(reasoningRow)
+        }
+        row = { id: String(seq), role: isUser ? 'user' : 'assistant', text }
+        if (images.length) row.images = images
+        if (typeof rpcId === 'string') row.rpcId = rpcId
+        if (isUser && typeof message.id === 'string') row.messageId = message.id
+        if (!isUser && typeof data.usage?.outputTokens === 'number') row.tokens = data.usage.outputTokens
+      }
     } else if (event.type === 'tool/call') {
       const name = typeof data.name === 'string' && data.name.length > 0 ? data.name : 'tool'
       row = { id: String(seq), role: 'tool', name, text: name, status: 'running' }
@@ -191,11 +296,6 @@ export function createDockHistory() {
     if (row === undefined) return
     if (typeof time === 'number') row.at = time
     rows.push(row)
-    if (rows.length > DOCK_HISTORY_LIMIT) {
-      const first = rows.shift()
-      truncated = true
-      for (const [id, call] of calls) if (call === first) calls.delete(id)
-    }
   }
 
   /** @param {any} frame - one DSH session.follow frame. */
@@ -207,6 +307,7 @@ export function createDockHistory() {
       turn = null
       cursor = frame.cursor
       truncated = frame.hasMore === true
+      baseSeq = recordsBaseSeq(frame.records)
       for (const record of frame.records) if (record.type === 'event') append(record.event)
       revision = frame.assistantStream?.revision
       const active = frame.assistantStream?.activeAttempt
@@ -215,6 +316,10 @@ export function createDockHistory() {
         text: active.stream.map(member => {
           if (member.type === 'text-chunks') return member.texts.join('')
           return member.type === 'chunk' && member.chunk?.type === 'text-delta' ? member.chunk.text : ''
+        }).join(''),
+        reasoning: active.stream.map(member => {
+          if (member.type === 'reasoning-chunks') return member.texts.join('')
+          return member.type === 'chunk' && member.chunk?.type === 'reasoning-delta' ? member.chunk.text : ''
         }).join(''),
       }
     } else if (frame.type === 'event') {
@@ -227,6 +332,7 @@ export function createDockHistory() {
         (event.type !== 'assistant/message' || typeof event.surfaceOp !== 'object')) {
         attempt.settlement = { seq: event.seq, type: event.type }
         attempt.text = ''
+        attempt.reasoning = ''
       }
       append(event)
     } else if (frame.type === 'assistant-stream') {
@@ -235,12 +341,13 @@ export function createDockHistory() {
       revision = live.revision
       if (live.type === 'start') {
         if (attempt !== null) throw new Error('Assistant stream attempt did not end')
-        attempt = { id: live.attemptId, turn: live.turn, step: live.step, after: live.startedAfterSeq, next: 0, text: '' }
+        attempt = { id: live.attemptId, turn: live.turn, step: live.step, after: live.startedAfterSeq, next: 0, text: '', reasoning: '' }
       } else if (attempt !== null && attempt.id === live.attemptId) {
         if (live.index !== attempt.next) throw new Error('Assistant stream chunk skipped')
         if (live.type === 'chunk') {
           attempt.next += 1
           if (live.chunk?.type === 'text-delta') attempt.text += live.chunk.text
+          else if (live.chunk?.type === 'reasoning-delta') attempt.reasoning += live.chunk.text
         } else if (live.type === 'end') {
           if (live.outcome.kind === 'committed' &&
             (live.outcome.seq !== attempt.settlement?.seq || live.outcome.eventType !== attempt.settlement?.type)) {
@@ -254,7 +361,31 @@ export function createDockHistory() {
 
   return {
     accept,
-    read: () => ({ cursor, turn, rows: [...rows], truncated, live: attempt?.text.trim() ?? '', observed: new Set(observed) }),
+    /**
+     * Prepend one older page of durable records. The caller pages by the
+     * previous window's first seq, the same way DSH's `loadOlder` does.
+     * @param {readonly any[]} records - older session history records.
+     * @param {boolean} hasMore - whether still older records exist.
+     */
+    prepend: (records, hasMore) => {
+      const page = createDockHistory()
+      page.accept({ type: 'snapshot', cursor: -1, records: Array.isArray(records) ? records : [], hasMore: hasMore === true })
+      const view = page.read()
+      const known = new Set(rows.map(row => row.id))
+      rows = [...view.rows.filter(row => !known.has(row.id)), ...rows]
+      for (const id of view.observed) {
+        observed.add(id)
+        if (observed.size > DOCK_OBSERVED_LIMIT) observed.delete(observed.values().next().value)
+      }
+      truncated = hasMore === true
+      if (typeof view.baseSeq === 'number' && (baseSeq === undefined || view.baseSeq < baseSeq)) baseSeq = view.baseSeq
+    },
+    read: () => ({
+      cursor, turn, rows: [...rows], truncated,
+      live: attempt?.text.trim() ?? '',
+      liveReasoning: attempt === null ? '' : reasoningText(attempt.reasoning).trim(),
+      observed: new Set(observed), baseSeq,
+    }),
   }
 }
 
@@ -271,13 +402,14 @@ export function dockRowsFromRecords(records) {
  * A boundary newer than the sample wins. Otherwise the sample does, so an
  * idle agent stops "thinking" after a failure, a cancel, or a line that is
  * only queued — even when the log's last `turn/start` was never closed.
- * @param {{ turn: DockTurn | null, rows: DockTranscriptRow[], truncated: boolean, live: string, observed: Set<string> }} history - the current transcript.
+ * @param {{ turn: DockTurn | null, rows: DockTranscriptRow[], truncated: boolean, live: string, liveReasoning?: string, observed: Set<string> }} history - the current transcript.
  * @param {DockSessionState | null} state - complete sample from observeState or its fallback.
  * @param {boolean} reconnecting - whether a previously opened stream is unavailable.
  * @returns {DockView} the right column's current view.
  */
 export function dockView(history, state, reconnecting) {
   const { turn, rows, truncated, live, observed } = history
+  const liveReasoning = typeof history.liveReasoning === 'string' ? history.liveReasoning : ''
   const admitted = new Set(rows.filter(row => row.role === 'user').flatMap(row => [row.rpcId, row.messageId].filter(Boolean)))
   const queue = []
   for (const item of state?.queue ?? []) {
@@ -295,7 +427,7 @@ export function dockView(history, state, reconnecting) {
     }
   }
   const running = turn !== null && (state === null || turn.seq > state.cursor) ? turn.running : state?.running === true
-  return { rows, queue, running, reconnecting, truncated, live, observed }
+  return { rows, queue, running, reconnecting, truncated, live, liveReasoning, observed }
 }
 
 /**
@@ -305,7 +437,7 @@ export function dockView(history, state, reconnecting) {
  * only the desk session id, so another window's New is adopted without a
  * second copy of the history.
  * @param {string} sessionId - the desk session to display.
- * @param {{ lookup: () => any, load: (signal: AbortSignal) => Promise<any>, publish: (view: DockView) => void, adopt: (id: string) => void | boolean, identify?: (signal: AbortSignal) => Promise<string | null>, retryMs?: number }} options - session I/O and the view destination. `adopt` returning false keeps this subscription.
+ * @param {{ lookup: () => any, load: (signal: AbortSignal, beforeSeq?: number) => Promise<any>, publish: (view: DockView) => void, adopt: (id: string) => void | boolean, identify?: (signal: AbortSignal) => Promise<string | null>, retryMs?: number }} options - session I/O and the view destination. `adopt` returning false keeps this subscription.
  * @param {AbortSignal} signal - the owner unmounted or changed sessions.
  */
 export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, retryMs = 2000 }, signal) {
@@ -322,6 +454,11 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
   let replaced = false
   let polling = false
   let identifying = false
+  /** @type {ReturnType<typeof createDockHistory> | null} */
+  let activeJournal = null
+  let olderBusy = false
+  let loadedOlder = false
+  let olderExhausted = false
   const alive = () => !signal.aborted && !replaced
   /**
    * The sample the column should trust.
@@ -378,23 +515,74 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
       if (!Array.isArray(body.rows)) return
       const cursor = typeof body.cursor === 'number' ? body.cursor : history.cursor
       if (cursor < history.cursor) return
+      // Keep older pages this dock already loaded when a poll only carries the
+      // newest window; a poll must never throw loaded history away.
+      const previousRows = new Map(history.rows.map(row => [row.id, row]))
+      const bodyIds = new Set(body.rows.map(row => row.id))
+      const kept = history.rows.filter(row => !bodyIds.has(row.id))
+      const merged = kept.length > 0 ? [...kept, ...body.rows] : body.rows
       // An unchanged poll must keep the previous row objects (and array), so
       // memoized rows — and their loaded images — do not re-render every 2s.
-      const rows = body.rows.map((row, index) => {
-        const previous = history.rows[index]
+      const rows = merged.map(row => {
+        const previous = previousRows.get(row.id)
         return previous !== undefined && JSON.stringify(row) === JSON.stringify(previous) ? previous : row
       })
       const sameRows = rows.length === history.rows.length && rows.every((row, index) => row === history.rows[index])
+      const truncated = olderExhausted ? false : loadedOlder ? history.truncated : body.truncated === true
+      const baseSeq = kept.length > 0 && typeof history.baseSeq === 'number'
+        ? history.baseSeq
+        : (typeof body.baseSeq === 'number' ? body.baseSeq : history.baseSeq)
       history = {
         cursor,
         rows: sameRows ? history.rows : rows,
-        truncated: body.truncated === true, turn: body.turn ?? null, live: '',
+        truncated, turn: body.turn ?? null, live: '', liveReasoning: '',
         observed: sameRows ? history.observed : new Set(rows.map(row => row.rpcId).filter(id => typeof id === 'string')),
+        baseSeq,
       }
       rememberHttp(body.state ?? null)
       show()
     } catch { /* the next retry reads a fresh snapshot */ }
     finally { polling = false }
+  }
+  /**
+   * Prepend one older page of the conversation: the native session page when
+   * the journal is live (DSH's own paging), else the Host transcript route.
+   * @returns {Promise<boolean>} whether an older page was folded in.
+   */
+  const loadOlder = async () => {
+    if (!alive() || olderBusy || !history.truncated || typeof history.baseSeq !== 'number') return false
+    olderBusy = true
+    try {
+      const remote = lookup()
+      if (native && activeJournal !== null && typeof remote?.page === 'function') {
+        let result
+        try {
+          result = await remote.page({ address: { kind: 'session', sessionId }, beforeSeq: history.baseSeq, ...DOCK_HISTORY_WINDOW }, signal)
+        } catch { return false }
+        const page = result?.value ?? result
+        if (!alive() || page === null || typeof page !== 'object' || !Array.isArray(page.records)) return false
+        activeJournal.prepend(page.records, page.hasMore === true)
+        history = activeJournal.read()
+        olderExhausted = page.hasMore !== true
+        show()
+        return true
+      }
+      const body = await load(signal, history.baseSeq)
+      if (!alive() || body?.ok !== true || !Array.isArray(body.rows)) return false
+      const known = new Set(history.rows.map(row => row.id))
+      const olderRows = body.rows.filter(row => !known.has(row.id))
+      loadedOlder = true
+      olderExhausted = body.truncated !== true
+      history = {
+        ...history,
+        rows: olderRows.length > 0 ? [...olderRows, ...history.rows] : history.rows,
+        truncated: body.truncated === true,
+        baseSeq: typeof body.baseSeq === 'number' ? body.baseSeq : history.baseSeq,
+      }
+      show()
+      return true
+    } catch { return false }
+    finally { olderBusy = false }
   }
   const checkIdentity = async () => {
     if (!alive() || !native || identifying || typeof identify !== 'function') return
@@ -422,8 +610,11 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
       const remote = lookup()
       if (typeof remote?.follow === 'function') {
         const journal = createDockHistory()
+        activeJournal = journal
+        loadedOlder = false
+        olderExhausted = false
         try {
-          const request = { address: { kind: 'session', sessionId }, maxMessages: DOCK_HISTORY_LIMIT }
+          const request = { address: { kind: 'session', sessionId }, ...DOCK_HISTORY_WINDOW }
           const frames = remote.follow(assistantStream ? { ...request, assistantStream: true } : request, signal)
           for await (const frame of frames) {
             if (!alive()) return
@@ -439,11 +630,13 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
           const code = /** @type {{ code?: string } | null} */ (error)?.code
           if (assistantStream && !native && (code === 'gateway/input-invalid' || code === 'gateway/arguments-invalid')) {
             assistantStream = false
+            if (activeJournal === journal) activeJournal = null
             continue
           }
         }
+        if (activeJournal === journal) activeJournal = null
         native = false
-        history = { ...history, live: '' }
+        history = { ...history, live: '', liveReasoning: '' }
         show()
       }
       await poll()
@@ -479,5 +672,5 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
   void follow()
   void observeState()
   void watchIdentity()
-  return { refresh: poll }
+  return { refresh: poll, loadOlder }
 }

@@ -83,6 +83,35 @@ import { conversationStyles } from '../../client/styles/conversation.js'
   assert.equal(byClass(failed, 'dsh-comfyui-dock-tool-summary')[0].children[0], text('toolFailed'), 'a failed row without arguments shows its status')
 }
 
+// Reasoning and injected context use the same flat disclosure row: a Think
+// title with the first line as summary, and a context title with the producer
+// label, never a bordered card.
+{
+  const { DockRow } = mod.__ops
+  const walk = node => {
+    if (node === null || node === undefined || typeof node !== 'object') return []
+    if (Array.isArray(node)) return node.flatMap(walk)
+    return [node, ...(node.children ?? []).flatMap(walk)]
+  }
+  const byClass = (tree, name) => walk(tree).filter(node => node?.props?.className === name)
+  const think = DockRow({ row: { id: '4-reasoning', role: 'reasoning', text: '**Plan** the edit\nsecond line' }, t: text })
+  assert.equal(think.props['data-role'], 'reasoning')
+  assert.equal(byClass(think, 'dsh-comfyui-dock-tool-row').length, 1, 'a reasoning row is a flat disclosure line')
+  assert.equal(byClass(think, 'dsh-comfyui-dock-card').length, 0, 'and not a card')
+  assert.deepEqual(byClass(think, 'dsh-comfyui-dock-tool-title')[0].children, [text('dockThink')], 'the title is Think')
+  assert.deepEqual(byClass(think, 'dsh-comfyui-dock-tool-summary')[0].children, ['Plan the edit'], 'the settled summary is the first line without bold markers')
+  const streaming = DockRow({ row: { id: 'live-reasoning', role: 'reasoning', text: 'first para\n\nsecond line still', status: 'running' }, t: text })
+  assert.deepEqual(byClass(streaming, 'dsh-comfyui-dock-tool-summary')[0].children, ['first para'], 'a streaming summary tracks the latest completed paragraph')
+  assert.equal(streaming.props['data-status'], 'running')
+  const injected = DockRow({ row: { id: '2', role: 'context', text: 'AGENTS.md contents', label: 'agent' }, t: text })
+  assert.equal(injected.props['data-role'], 'context')
+  assert.deepEqual(byClass(injected, 'dsh-comfyui-dock-tool-title')[0].children, [text('dockContextInjection')], 'injected context reads as context injection')
+  assert.deepEqual(byClass(injected, 'dsh-comfyui-dock-tool-summary')[0].children, ['agent'], 'the producer label is the summary')
+  const recall = DockRow({ row: { id: '5', role: 'context', text: 'notes', label: 'docs/spec.md', recall: true }, t: text })
+  assert.deepEqual(byClass(recall, 'dsh-comfyui-dock-tool-title')[0].children, [text('dockContextRecall')], 'a session reference reads as session recall')
+  assert.deepEqual(byClass(recall, 'dsh-comfyui-dock-tool-summary')[0].children, ['docs/spec.md'])
+}
+
 // The dock text follows the DSH font-size preference instead of the plugin's fixed sizes.
 {
   assert.match(assistantStyles, /\.dsh-comfyui-dock \.dsh-comfyui-md \{[^}]*font-size: var\(--dsh-content-font-size, 14px\)/u, 'dock body uses the DSH content size')
@@ -90,6 +119,9 @@ import { conversationStyles } from '../../client/styles/conversation.js'
   assert.match(assistantStyles, /\.dsh-comfyui-dock \.dsh-comfyui-md-table \{[^}]*font-size: var\(--dsh-content-font-size-secondary, 13px\)/u, 'tables use the DSH secondary size')
   assert.match(assistantStyles, /\.dsh-comfyui-dock \.dsh-comfyui-md-pre \{[^}]*font-size: var\(--dsh-code-font-size, 11px\)/u, 'code blocks use the DSH code size')
   assert.match(assistantStyles, /\.dsh-comfyui-dock \.dsh-comfyui-md-code-head \{[^}]*font-size: var\(--dsh-code-font-size, 11px\)/u, 'code headers use the DSH code size')
+  assert.match(assistantStyles, /\.dsh-comfyui-dock-think-body \{[^}]*padding: 4px 0 4px calc\(22px \+ var\(--dsh-content-font-delta, 0px\)\)/u, 'the reasoning body indents under the disclosure leading')
+  assert.match(assistantStyles, /\.dsh-comfyui-dock-context-body \{[^}]*max-height: 141px/u, 'the context body matches the DSH context card')
+  assert.match(assistantStyles, /\.dsh-comfyui-dock-older-button \{[^}]*padding: 4px 12px/u, 'the load-earlier button matches the DSH button')
   assert.match(conversationStyles, /\.dsh-comfyui-dock-input \{[^}]*font-size: var\(--dsh-content-font-size, 14px\)/u, 'the composer uses the DSH content size')
   assert.match(conversationStyles, /\.dsh-comfyui-send \{[^}]*width: calc\(32px \+ var\(--dsh-content-font-delta, 0px\)\)/u, 'the send button grows with the DSH content size')
 }

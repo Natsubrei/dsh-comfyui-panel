@@ -251,6 +251,202 @@ import { mod } from './harness.mjs'
   )
 }
 
+// Reasoning and injected context are rows of their own, the way DSH shows them:
+// reasoning settles into a collapsible row before its text, and a non-user
+// source becomes a labelled context row (session references read as recall).
+{
+  const { dockRowsFromRecords } = mod.__ops
+  const rows = dockRowsFromRecords([
+    { type: 'event', event: { type: 'user/message', seq: 1, data: {
+      role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'go' }],
+    } } },
+    { type: 'event', event: { type: 'user/message', seq: 2, data: {
+      role: 'user', source: { kind: 'session-reference', references: [{ label: 'docs/spec.md' }] },
+      content: [{ type: 'text', text: 'recalled notes' }],
+    } } },
+    { type: 'event', event: { type: 'assistant/message', seq: 3, data: { message: {
+      role: 'assistant', source: { kind: 'model' },
+      content: [
+        { type: 'reasoning', text: '<signature>sig</signature>\nplan the edit\nmore' },
+        { type: 'text', text: 'Done.' },
+      ],
+    } } } },
+    { type: 'event', event: { type: 'assistant/message', seq: 4, data: { message: {
+      role: 'assistant', source: { kind: 'model' },
+      content: [{ type: 'reasoning', text: 'only thinking' }],
+    } } } },
+  ])
+  assert.deepEqual(rows.map(row => [row.id, row.role, row.text]), [
+    ['1', 'user', 'go'],
+    ['2', 'context', 'recalled notes'],
+    ['3-reasoning', 'reasoning', 'plan the edit\nmore'],
+    ['3', 'assistant', 'Done.'],
+    ['4', 'reasoning', 'only thinking'],
+  ], 'reasoning precedes its message, keeps no signature preamble, and stands alone when there is no text')
+  assert.equal(rows[1].recall, true, 'a session reference reads as recall')
+  assert.equal(rows[1].label, 'docs/spec.md', 'the producer label names the reference')
+}
+
+// Live reasoning streams ahead of the text, so the dock can show a Think row
+// while the answer has not started yet.
+{
+  const { watchDesk } = mod.__ops
+  const hang = signal => new Promise(resolve => {
+    if (signal.aborted) resolve(undefined)
+    else signal.addEventListener('abort', () => resolve(undefined), { once: true })
+  })
+  const until = async predicate => {
+    const start = Date.now()
+    while (!predicate()) {
+      if (Date.now() - start > 1000) throw new Error('timed out waiting for a desk view')
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+  }
+  const controller = new AbortController()
+  const views = []
+  try {
+    watchDesk('ses-live', {
+      lookup: () => ({
+        follow(_request, signal) {
+          return (async function* () {
+            yield {
+              type: 'snapshot', cursor: 2, hasMore: false,
+              records: [{ type: 'event', event: { type: 'user/message', seq: 2, data: {
+                role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'think' }],
+              } } }],
+              assistantStream: {
+                revision: 1,
+                activeAttempt: {
+                  attemptId: 'a1', turn: 1, step: 1, startedAfterSeq: 2, nextIndex: 0,
+                  stream: [{ type: 'reasoning-chunks', texts: ['Plan', 'ning'] }],
+                },
+              },
+            }
+            await hang(signal)
+          })()
+        },
+      }),
+      load: async () => { throw new Error('healthy follow must not poll') },
+      identify: async () => null,
+      publish: view => { views.push(view) },
+      adopt: () => {},
+      retryMs: 1000,
+    }, controller.signal)
+    await until(() => views.some(view => view.liveReasoning === 'Planning'))
+    assert.equal(views.at(-1).liveReasoning, 'Planning', 'the stream snapshot carries the live reasoning text')
+  } finally {
+    controller.abort()
+  }
+}
+
+// A truncated journal pages older records by the window first seq, the way
+// DSH's loadOlder does, and merges them in front of the rows already shown.
+{
+  const { watchDesk } = mod.__ops
+  const hang = signal => new Promise(resolve => {
+    if (signal.aborted) resolve(undefined)
+    else signal.addEventListener('abort', () => resolve(undefined), { once: true })
+  })
+  const until = async predicate => {
+    const start = Date.now()
+    while (!predicate()) {
+      if (Date.now() - start > 1000) throw new Error('timed out waiting for a desk view')
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+  }
+  const rec = (seq, text) => ({ type: 'event', event: { type: 'user/message', seq, data: {
+    role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }],
+  } } })
+  const controller = new AbortController()
+  const views = []
+  const pageCalls = []
+  try {
+    const handle = watchDesk('ses-page', {
+      lookup: () => ({
+        follow(_request, signal) {
+          return (async function* () {
+            yield { type: 'snapshot', cursor: 11, hasMore: true, records: [rec(10, 'newer one'), rec(11, 'newer two')] }
+            await hang(signal)
+          })()
+        },
+        async page(request) {
+          pageCalls.push(request)
+          return { records: [rec(8, 'older one'), rec(9, 'older two')], hasMore: false }
+        },
+      }),
+      load: async () => { throw new Error('a live journal must not poll the Host route') },
+      identify: async () => null,
+      publish: view => { views.push(view) },
+      adopt: () => {},
+      retryMs: 1000,
+    }, controller.signal)
+    await until(() => views.at(-1)?.truncated === true)
+    assert.equal(await handle.loadOlder(), true)
+    assert.deepEqual(pageCalls, [{
+      address: { kind: 'session', sessionId: 'ses-page' },
+      beforeSeq: 10,
+      maxMessages: 500,
+      turnWindow: { minMessages: 50, minTurns: 2 },
+    }], 'the older page is requested before the window first seq with the DSH window')
+    const last = views.at(-1)
+    assert.deepEqual(last.rows.map(row => row.text), ['older one', 'older two', 'newer one', 'newer two'])
+    assert.equal(last.truncated, false, 'the oldest page ends the older link')
+    assert.equal(await handle.loadOlder(), false, 'nothing is requested once older history is exhausted')
+    assert.equal(pageCalls.length, 1)
+  } finally {
+    controller.abort()
+  }
+}
+
+// Without a native journal the Host transcript route pages the same way, and a
+// later poll of the newest window keeps the older rows already loaded.
+{
+  const { watchDesk } = mod.__ops
+  const until = async predicate => {
+    const start = Date.now()
+    while (!predicate()) {
+      if (Date.now() - start > 1000) throw new Error('timed out waiting for a desk view')
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+  }
+  const controller = new AbortController()
+  const views = []
+  const loads = []
+  try {
+    const handle = watchDesk('ses-http', {
+      lookup: () => ({}),
+      load: async (_signal, beforeSeq) => {
+        loads.push(beforeSeq)
+        if (beforeSeq === undefined) {
+          return {
+            ok: true, sessionId: 'ses-http', cursor: 12, turn: null, state: null,
+            rows: [{ id: '12', role: 'user', text: 'newest' }], truncated: true, baseSeq: 12,
+          }
+        }
+        return {
+          ok: true, sessionId: 'ses-http', cursor: 12, turn: null, state: null,
+          rows: [{ id: '8', role: 'user', text: 'oldest' }], truncated: false, baseSeq: 8,
+        }
+      },
+      publish: view => { views.push(view) },
+      adopt: () => {},
+      retryMs: 5000,
+    }, controller.signal)
+    await until(() => views.at(-1)?.truncated === true)
+    assert.equal(await handle.loadOlder(), true)
+    assert.deepEqual(loads, [undefined, 12], 'the Host route is asked before the window first seq')
+    let last = views.at(-1)
+    assert.deepEqual(last.rows.map(row => row.text), ['oldest', 'newest'])
+    assert.equal(last.truncated, false)
+    await handle.refresh()
+    last = views.at(-1)
+    assert.deepEqual(last.rows.map(row => row.text), ['oldest', 'newest'], 'a newest-window poll never drops loaded history')
+    assert.equal(last.truncated, false, 'older history being exhausted stays exhausted')
+  } finally {
+    controller.abort()
+  }
+}
+
 
 // Image attachments on tool rows are read through `session.attachment` and
 // turned into `data:` URLs. Fallback polling rebuilds `row.images` every 2s;

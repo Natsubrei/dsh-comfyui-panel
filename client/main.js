@@ -144,6 +144,43 @@ function dockImagesKey(images) {
   return JSON.stringify(Array.isArray(images) ? images.map(dockImageKey) : [])
 }
 
+/** First line of a reasoning block; the settled disclosure summary. */
+function dockFirstLine(text) {
+  const newline = text.indexOf('\n')
+  return newline === -1 ? text : text.slice(0, newline)
+}
+
+/** Latest paragraph whose first line is complete; the streaming summary. */
+function dockLatestCompletedParagraphFirstLine(text) {
+  let summary = ''
+  let paragraphStart = 0
+  const separator = /\r?\n(?:[\t ]*\r?\n)+/g
+  while (true) {
+    const nextParagraph = separator.exec(text)
+    const paragraphEnd = nextParagraph === null ? text.length : nextParagraph.index + nextParagraph[0].indexOf('\n')
+    const newline = text.indexOf('\n', paragraphStart)
+    if (newline !== -1 && newline <= paragraphEnd) {
+      const candidate = text.slice(paragraphStart, newline).trim()
+      if (candidate !== '') summary = candidate
+    }
+    if (nextParagraph === null) return summary
+    paragraphStart = nextParagraph.index + nextParagraph[0].length
+  }
+}
+
+/**
+ * Collapsed reasoning summary: first line once settled, the latest completed
+ * paragraph's first line while streaming, with Markdown bold markers removed.
+ * @param {string} text - reasoning text.
+ * @param {boolean} running - whether the block is still streaming.
+ * @returns {string}
+ */
+function dockReasoningSummary(text, running) {
+  const source = typeof text === 'string' ? text : ''
+  const summary = running ? dockLatestCompletedParagraphFirstLine(source) : dockFirstLine(source)
+  return summary.replaceAll('**', '')
+}
+
 /** Shared across mounted `DockImages` instances; keys include `sessionId`. */
 const dockImageCache = new Map()
 
@@ -207,7 +244,7 @@ window.__ModuleLoader__.load({
     const { parseInline, parseMarkdown, renderInline, renderMarkdown, copyText, CopyRow } = createMarkdown({ h, useState })
     /** @typedef {import('../server/desk.js').DeskRow & { messageId?: string }} DockTranscriptRow */
     /** @typedef {{ id: string, text: string, accepted: boolean }} DockSubmission */
-    /** @typedef {{ rows: DockTranscriptRow[], queue: DockTranscriptRow[], live: string, running: boolean, reconnecting: boolean, truncated: boolean, observed: Set<string> }} DockView */
+    /** @typedef {{ rows: DockTranscriptRow[], queue: DockTranscriptRow[], live: string, liveReasoning: string, running: boolean, reconnecting: boolean, truncated: boolean, observed: Set<string>, baseSeq?: number }} DockView */
     /** @typedef {{name: string, label: string, detail: string, glyph: string | null, action: 'claim' | 'run', more: boolean}} CommandRow */
 
     const NS = 'dshComfyUI'
@@ -2989,6 +3026,49 @@ window.__ModuleLoader__.load({
           t,
         })
       }
+      if (row.role === 'reasoning') {
+        const running = row.status === 'running'
+        const summary = dockReasoningSummary(row.text, running)
+        return h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'reasoning', 'data-status': row.status },
+          h('div', { className: 'dsh-comfyui-dock-tool', 'data-status': running ? 'running' : 'done' },
+            h('button', {
+              type: 'button',
+              className: 'dsh-comfyui-dock-tool-row',
+              title: `${t('dockThink')} · ${t('dockDetails')}`,
+              'aria-expanded': expanded,
+              onClick: () => setExpanded(value => !value),
+            },
+              h('span', { className: 'dsh-comfyui-dock-tool-leading', 'aria-hidden': true }, icon(expanded ? 'down' : 'right', 14)),
+              h('span', { className: 'dsh-comfyui-dock-tool-title' }, t('dockThink')),
+              summary !== '' ? h('span', { className: 'dsh-comfyui-dock-tool-sep', 'aria-hidden': true }) : null,
+              summary !== '' ? h('span', { className: 'dsh-comfyui-dock-tool-summary' }, summary) : null,
+            ),
+            expanded ? h('div', { className: 'dsh-comfyui-dock-think-body' }, renderMarkdown(row.text, t, false)) : null,
+          ),
+        )
+      }
+      if (row.role === 'context') {
+        const recall = row.recall === true
+        const label = typeof row.label === 'string' ? row.label : ''
+        const titleText = t(recall ? 'dockContextRecall' : 'dockContextInjection')
+        return h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'context', 'data-recall': recall ? 'true' : undefined },
+          h('div', { className: 'dsh-comfyui-dock-tool', 'data-status': 'done' },
+            h('button', {
+              type: 'button',
+              className: 'dsh-comfyui-dock-tool-row',
+              title: `${titleText}${label === '' ? '' : ' · ' + label} · ${t('dockDetails')}`,
+              'aria-expanded': expanded,
+              onClick: () => setExpanded(value => !value),
+            },
+              h('span', { className: 'dsh-comfyui-dock-tool-leading', 'aria-hidden': true }, icon(expanded ? 'down' : 'right', 14)),
+              h('span', { className: 'dsh-comfyui-dock-tool-title' }, titleText),
+              label !== '' ? h('span', { className: 'dsh-comfyui-dock-tool-sep', 'aria-hidden': true }) : null,
+              label !== '' ? h('span', { className: 'dsh-comfyui-dock-tool-summary' }, label) : null,
+            ),
+            expanded ? h('div', { className: 'dsh-comfyui-dock-context-body' }, row.text) : null,
+          ),
+        )
+      }
       if (row.role === "tool") {
         const info = describeTool(row, t)
         const title = toolTitle(row, info, t)
@@ -3111,6 +3191,8 @@ window.__ModuleLoader__.load({
       /** Lines the native session reports as accepted but not yet in the transcript. */
       const [nativePending, setNativePending] = useState(/** @type {{ id: string, text: string, status: string }[]} */ ([]))
       const [inputBusy, setInputBusy] = useState(false)
+      /** Whether an older page is in flight behind the "Load earlier" button. */
+      const [olderBusy, setOlderBusy] = useState(false)
       /** Whether the log follows new turns; a reader who scrolled up keeps their place. */
       const [stick, setStick] = useState(true)
       /** Which menu page is open: null, "root", "model", or "preset". */
@@ -3213,6 +3295,7 @@ window.__ModuleLoader__.load({
         held.current = { model: null, preset: null }
         setAttaching(false)
         setStopping(false)
+        setOlderBusy(false)
         setOptions(null)
         setNote(null)
         setQuestionLive(null)
@@ -3249,7 +3332,12 @@ window.__ModuleLoader__.load({
         let identityProbe = true
         follow.current = watchDesk(sessionId, {
           lookup: () => deskRemote('session'),
-          load: async signal => (await fetch(DESK_TRANSCRIPT_URL, { signal })).json(),
+          load: async (signal, beforeSeq) => {
+            const url = beforeSeq === undefined
+              ? DESK_TRANSCRIPT_URL
+              : `${DESK_TRANSCRIPT_URL}?beforeSeq=${encodeURIComponent(String(beforeSeq))}`
+            return (await fetch(url, { signal })).json()
+          },
           publish: next => { if (current()) setView(next) },
           adopt: id => {
             if (!current() || busyRef.current) return false
@@ -3270,6 +3358,13 @@ window.__ModuleLoader__.load({
         }, controller.signal)
         return () => controller.abort()
       }, [sessionId, onSession])
+      const loadOlderPage = useCallback(async () => {
+        if (olderBusy) return
+        const generation = epoch.current
+        setOlderBusy(true)
+        try { await follow.current?.loadOlder?.() }
+        finally { if (epoch.current === generation) setOlderBusy(false) }
+      }, [olderBusy])
       // The dock draws its own rows, but when the host exposes DSH's services
       // the native input machine still owns submission, queue edits and cancel.
       // Without them (older hosts, unit tests) every path falls back to HTTP.
@@ -3994,6 +4089,7 @@ window.__ModuleLoader__.load({
         })()
       }
       const shown = [...view.rows]
+      if (view.liveReasoning !== '') shown.push({ id: 'live-reasoning', role: 'reasoning', text: view.liveReasoning, status: 'running' })
       if (view.live !== '') shown.push({ id: 'live', role: 'assistant', text: view.live, status: 'streaming' })
       shown.push(...view.queue)
       for (const item of pending.filter(pendingVisible)) {
@@ -4070,7 +4166,13 @@ window.__ModuleLoader__.load({
           h('div', { ref: contentRef, className: 'dsh-comfyui-dock-content' },
           !shown.length && !badge ? h('p', { className: 'dsh-comfyui-dock-empty' }, t('dockEmpty')) : null,
           view.truncated && shown.length > 0
-            ? h('p', { className: 'dsh-comfyui-dock-truncated' }, t('truncated'))
+            ? h('div', { className: 'dsh-comfyui-dock-older' },
+              h('button', {
+                type: 'button',
+                className: 'dsh-comfyui-dock-older-button',
+                disabled: olderBusy,
+                onClick: () => { void loadOlderPage() },
+              }, olderBusy ? t('dockLoadingOlder') : t('dockLoadOlder')))
             : null,
           shown.map(row => h(TranscriptRow, {
             key: `${sessionId}:${row.id}`, row, t, sessionId,
@@ -4101,7 +4203,7 @@ window.__ModuleLoader__.load({
               resolveText: resolveLocaleText,
             })
             : null,
-          thinking && !workingTool && view.live === '' ? h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'assistant', 'data-thinking': 'true' },
+          thinking && !workingTool && view.live === '' && view.liveReasoning === '' ? h('div', { className: 'dsh-comfyui-dock-row', 'data-role': 'assistant', 'data-thinking': 'true' },
             h('div', { className: 'dsh-comfyui-thinking' },
               h('span', { className: 'dsh-comfyui-thinking-dot' }),
               h('span', { className: 'dsh-comfyui-thinking-dot' }),

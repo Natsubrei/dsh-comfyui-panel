@@ -5,17 +5,19 @@
 
 const MAX_MESSAGE = 4000
 
-/** Rows the dock shows at most; the session keeps the full history. */
-export const MAX_TRANSCRIPT = 40
+/** DSH's own first-page window: whole turns until 50 messages and two turns, capped at 500 messages. */
+export const DOCK_HISTORY_WINDOW = { maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } }
+/** How many admitted rpcIds the queue dedupe remembers. */
+const MAX_OBSERVED = 200
 
 /**
  * @typedef {{ id: string, question: string, header?: string, detail?: string, multi: boolean, options: { label: string, description?: string }[] }} DeskQuestion
  * @typedef {{ id: string, selected: string[], custom?: string }} DeskAnswer
- * @typedef {{ id: string, role: string, text: string, at?: number, tokens?: number, name?: string, args?: string, result?: string, images?: object[], status?: string, durationMs?: number, rpcId?: string, messageId?: string, callId?: string, questions?: DeskQuestion[], answers?: DeskAnswer[], questionState?: 'open' | 'continued' | 'settled' | 'error' }} DeskRow
+ * @typedef {{ id: string, role: string, text: string, at?: number, tokens?: number, name?: string, args?: string, result?: string, images?: object[], status?: string, durationMs?: number, rpcId?: string, messageId?: string, callId?: string, questions?: DeskQuestion[], answers?: DeskAnswer[], questionState?: 'open' | 'continued' | 'settled' | 'error', label?: string, recall?: true }} DeskRow
  */
 
 /** How much of one tool argument or result the column keeps. */
-const MAX_TOOL_TEXT = 800
+const MAX_TOOL_TEXT = 65536
 
 /**
  * Bound one tool string for the column.
@@ -63,6 +65,71 @@ function contentText(content) {
     .map(block => block.text)
     .join('\n')
     .trim()
+}
+
+/**
+ * Model reasoning without its signature preamble, the way DSH prepares it.
+ * @param {string} text - raw reasoning text.
+ * @returns {string} display text, or empty when nothing is displayable yet.
+ */
+function reasoningText(text) {
+  if (typeof text !== 'string' || text === '') return ''
+  if (text[0] !== '<') return text
+  const opening = '<signature>'
+  if (opening.startsWith(text)) return ''
+  if (!text.startsWith(opening)) return text
+  const closing = '</signature>'
+  const end = text.indexOf(closing, opening.length)
+  if (end === -1) return ''
+  let start = end + closing.length
+  while (start < text.length) {
+    if (text[start] === '\n') start++
+    else if (text[start] === '\r' && text[start + 1] === '\n') start += 2
+    else break
+  }
+  return text.slice(start)
+}
+
+/**
+ * Reasoning blocks of one assistant message, in order.
+ * @param {unknown} content - a message's `content` blocks.
+ * @returns {string} the display text, or empty.
+ */
+function contentReasoning(content) {
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter(block => block?.type === 'reasoning' && typeof block.text === 'string')
+    .map(block => reasoningText(block.text))
+    .join('\n')
+    .trim()
+}
+
+/**
+ * The producer a non-user message source names, as DSH labels it.
+ * @param {any} source - durable message source.
+ * @returns {string} the label, or empty when the source has no kind.
+ */
+function contextLabel(source) {
+  if (source === null || typeof source !== 'object') return ''
+  const names = (list, field) => {
+    if (!Array.isArray(list)) return []
+    const seen = []
+    for (const item of list) {
+      const value = item?.[field]
+      if (typeof value === 'string' && value.length > 0 && !seen.includes(value)) seen.push(value)
+    }
+    return seen
+  }
+  if (source.kind === 'session-reference') {
+    const labels = names(source.references, 'label')
+    if (labels.length > 0) return labels.join(', ')
+  } else if (source.kind === 'agent-instructions') {
+    const paths = names(source.changes, 'path')
+    if (paths.length > 0) return paths.join(', ')
+  } else if (source.kind === 'skill-invocation' && typeof source.name === 'string' && source.name.length > 0) {
+    return source.name
+  }
+  return typeof source.kind === 'string' ? source.kind : ''
 }
 
 /**
@@ -245,9 +312,9 @@ function paintQuestionReply(row, message) {
  * Reduce session wire records to the rows the dock renders.
  *
  * A tool call becomes one row that its result fills in, so the column shows a
- * finished edit as one card instead of two lines. Injected context (a message
- * whose `source.kind` is not `user`) and reasoning stay out; a tool result is
- * trimmed, because the column is a conversation, not a log.
+ * finished edit as one card instead of two lines. Injected context and
+ * reasoning keep their own collapsed rows, the way DSH's chat shows them; the
+ * page is the whole window the Host sent, with no extra row cap here.
  *
  * @param {readonly any[]} records - `SessionHistoryRecord`s from `sessionController.events`.
  * @returns {{ rows: DeskRow[], observed: Set<string> }} the rows, oldest first, and the rpcIds the transcript has already admitted.
@@ -263,7 +330,7 @@ export function transcriptSnapshot(records) {
   const remember = id => {
     if (typeof id !== 'string') return
     observed.add(id)
-    if (observed.size > MAX_TRANSCRIPT) observed.delete(observed.values().next().value)
+    if (observed.size > MAX_OBSERVED) observed.delete(observed.values().next().value)
   }
   for (const record of records) {
     if (record?.type !== 'event') continue
@@ -291,12 +358,38 @@ export function transcriptSnapshot(records) {
         if (row !== undefined) paintQuestionReply(row, message)
         continue
       }
-      if (event.type === 'user/message' && message.source?.kind !== 'user') continue
+      if (event.type === 'user/message' && message.source?.kind !== 'user') {
+        const text = contentText(message.content)
+        if (text.length === 0) continue
+        /** @type {DeskRow} */
+        const row = { id, role: 'context', text }
+        const label = contextLabel(message.source)
+        if (label !== '') row.label = label
+        if (message.source?.kind === 'session-reference') row.recall = true
+        if (at !== null) row.at = at
+        rows.push(row)
+        continue
+      }
       const rpcId = event.type === 'user/message' ? message.source?.rpcId : undefined
       remember(rpcId)
       const text = contentText(message.content)
       const images = contentImages(message.content)
-      if (text.length === 0 && images.length === 0) continue
+      const reasoning = event.type === 'assistant/message' ? contentReasoning(message.content) : ''
+      if (text.length === 0 && images.length === 0) {
+        if (reasoning !== '') {
+          /** @type {DeskRow} */
+          const row = { id, role: 'reasoning', text: reasoning }
+          if (at !== null) row.at = at
+          rows.push(row)
+        }
+        continue
+      }
+      if (reasoning !== '') {
+        /** @type {DeskRow} */
+        const row = { id: id + '-reasoning', role: 'reasoning', text: reasoning }
+        if (at !== null) row.at = at
+        rows.push(row)
+      }
       /** @type {DeskRow} */
       const row = { id, role: event.type === 'user/message' ? 'user' : 'assistant', text }
       if (images.length > 0) row.images = images
@@ -363,7 +456,7 @@ export function transcriptSnapshot(records) {
       continue
     }
   }
-  return { rows: rows.slice(-MAX_TRANSCRIPT), observed }
+  return { rows, observed }
 }
 
 /**

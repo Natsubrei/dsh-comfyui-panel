@@ -10,6 +10,7 @@ export async function runDesk() {
   const deskArchives = []
   let deskCreated = 0
   let deskHasMore = false
+  const deskEventsRequests = []
   /** @type {any[]} */
   let deskQueue = []
   /** @type {any[]} */
@@ -42,7 +43,8 @@ export async function runDesk() {
       deskRenames.push(request)
       return { title: request.title, seq: 1 }
     },
-    async events() {
+    async events(request) {
+      deskEventsRequests.push(request)
       return {
         hasMore: deskHasMore,
         records: deskRecords,
@@ -117,6 +119,26 @@ export async function runDesk() {
   assert.equal(transcript.status, 200)
   assert.deepEqual(transcriptBody.rows, [{ id: '9', role: 'assistant', text: 'Steps are 20.' }])
   assert.equal(transcriptBody.truncated, false)
+  assert.equal(transcriptBody.baseSeq, 9, 'the response names the window first seq for paging')
+  assert.deepEqual(deskEventsRequests.at(-1), {
+    address: { kind: 'session', sessionId: 'desk-session' },
+    maxMessages: 500,
+    turnWindow: { minMessages: 50, minTurns: 2 },
+  }, 'the transcript asks for the same first-page window DSH uses')
+  const olderTranscript = await host.fetches.get('/api/comfyui/desk/transcript').fetch(
+    new Request('http://127.0.0.1/api/comfyui/desk/transcript?beforeSeq=9'),
+  )
+  assert.equal(olderTranscript.status, 200)
+  await olderTranscript.json()
+  assert.equal(deskEventsRequests.at(-1).beforeSeq, 9, 'load older pages before the window first seq')
+  assert.equal(deskEventsRequests.at(-1).maxMessages, 500)
+  for (const bad of ['abc', '-1', '1.5', '', '1e21']) {
+    const response = await host.fetches.get('/api/comfyui/desk/transcript').fetch(
+      new Request('http://127.0.0.1/api/comfyui/desk/transcript?beforeSeq=' + bad),
+    )
+    assert.equal(response.status, 400, `beforeSeq=${JSON.stringify(bad)} is rejected`)
+    assert.deepEqual(await response.json(), { ok: false, error: 'beforeSeq must be a non-negative integer' })
+  }
   deskRecords = [
     { type: 'event', event: { type: 'user/message', seq: 1, data: {
       role: 'user', source: { kind: 'user', rpcId: 'rpc-row' },

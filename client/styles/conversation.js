@@ -41,7 +41,7 @@ export const conversationStyles = `
   max-width: 88%; padding: 9px 13px; border-radius: 14px;
   background: var(--dsw-specific-bubble, var(--active)); color: var(--ink);
 }
-.dsh-comfyui-dock-row[data-role="tool"] { padding-left: 2px; }
+.dsh-comfyui-dock-row[data-role="tool"], .dsh-comfyui-dock-row[data-role="reasoning"], .dsh-comfyui-dock-row[data-role="context"] { padding-left: 2px; }
 .dsh-comfyui-dock-tool {
   display: inline-flex; align-items: center; gap: 6px;
   max-width: 100%; padding: 2px 9px 2px 7px;
@@ -65,11 +65,6 @@ export const conversationStyles = `
   cursor: pointer; font: inherit; font-size: 11px; line-height: 16px;
 }
 .dsh-comfyui-dock-action:hover { color: var(--ink); }
-.dsh-comfyui-dock-truncated {
-  margin: 0 0 6px; padding: 4px 8px; border-radius: 8px;
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
-  color: var(--ink3); font-size: 11px; line-height: 16px;
-}
 .dsh-comfyui-thinking {
   display: inline-flex; align-items: center; gap: 5px;
   color: var(--ink3); font-size: 12.5px; line-height: 20px;
