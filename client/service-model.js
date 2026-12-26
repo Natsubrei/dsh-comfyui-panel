@@ -68,8 +68,8 @@ export function barPlan({ status, service, busy = false, dir = '', t }) {
       : t('serverExternal')
     if (status === 'error') label = `${label} · ${t('error')}`
   } else if (known) {
-    label = t('barStopped')
-    chipTitle = service.remote ? t('serverRemoteHint') : needDir ? t('serverPick') : t('serverStopped')
+    label = t(service.remote ? 'barDisconnected' : 'barStopped')
+    chipTitle = service.remote ? t('remoteUnavailable') : needDir && !service.configured ? t('serverPick') : t('notRunning')
   }
 
   // One fixed set of controls, always in the same order and always present:
@@ -196,13 +196,13 @@ export function overlayPlan({ status, service, bootSeconds = 0, dir = '', t }) {
   const known = service !== null && service !== undefined
   const state = known ? service.state : null
   const starting = state === 'starting' || state === 'restarting'
-  const needDir = String(dir ?? '').trim() === ''
+  const needDir = !service?.configured && String(dir ?? '').trim() === ''
   const idle = { stage: 'none', title: '', hint: '', seconds: 0, canStart: false, needDir, dir: '' }
   // Keep the editor usable during a missed probe on a running process.
   // `=== false`, not `!healthy`: a snapshot without a health field (an older
   // Host) must fall through to the spinner, not claim the server is down.
   if (known && service.health === false && !starting && !probeMissed(service)) {
-    if (service.remote) return { ...idle, stage: 'stopped', title: t('notRunning'), hint: t('serverRemoteHint'), needDir: false }
+    if (service.remote) return { ...idle, stage: 'stopped', origin: service.origin, title: t('remoteUnavailable'), hint: t('serverRemoteHint'), needDir: false }
     const failed = state === 'failed' || !!service.controllerError
     const error = failed ? String(service.controllerError || service.lastError || '').trim() : ''
     const log = failed && typeof service.logPath === 'string' ? service.logPath.trim() : ''
@@ -214,7 +214,7 @@ export function overlayPlan({ status, service, bootSeconds = 0, dir = '', t }) {
       ? shown || (log === '' ? '' : t('serverStartFailedHint'))
       : t(needDir ? 'notRunningPick' : 'notRunningHint')
     return {
-      stage: 'stopped', failed, hint, log,
+      stage: 'stopped', failed, hint, log, origin: needDir ? service.origin : undefined,
       cpuHint: failed ? cpuModeFix(service, t, 'serverCpuModeFix') : '',
       title: failed ? t('serverStartFailed') : t('notRunning'),
       seconds: 0,

@@ -256,6 +256,35 @@ try {
   // Apply binds deskCtx and deskT so deskRemote('session') resolves.
   mod.apply(fakeContext().ctx)
 
+  // Suggested questions are local drafts, never a submission or a change to the shared input.
+  {
+    const native = fakeNative()
+    mod.apply(fakeContext({ sessions: native.sessions, conversation: native.conversation }).ctx)
+    const props = { ...makeProps(), context: 'connection' }
+    const render = () => hookRunner.render(mod.__ops.AssistantDock, props)
+    const options = () => elementNodes(render()).filter(node => node.props.className === 'dsh-comfyui-suggestion')
+    render()
+    await hookRunner.flush()
+    assert.deepEqual(options().map(node => nodeText(node)), [t('suggestConnect')])
+    props.context = 'blank'
+    assert.deepEqual(options().map(node => nodeText(node)), [t('suggestBrowse')])
+    props.context = 'workflow'
+    assert.deepEqual(options().map(node => nodeText(node)), [t('suggestExplain'), t('suggestCheck'), t('suggestTune')])
+    options()[0].props.onClick()
+    await hookRunner.flush()
+    const input = () => findNode(render(), node => node.type === 'textarea')
+    assert.equal(input().props.value, t('draftExplain'))
+    assert.equal(options().length, 0)
+    props.context = 'connection'
+    assert.equal(input().props.value, t('draftExplain'), 'connection changes preserve work in progress')
+    props.draftRef.current('selected run')
+    assert.equal(input().props.value, `${t('draftExplain')}\nselected run`)
+    assert.deepEqual(native.calls.submit, [])
+    assert.deepEqual(native.calls.setDraft, [])
+    assert.ok(!fetchLog.some(entry => entry.method === 'POST'))
+    hookRunner.unmount()
+  }
+
   // 1. Effort selector: projection `{ next, lastUsed }` wins `next`, `off` hidden for official provider.
   {
     const { ctx, selectCalls } = fakeContext()

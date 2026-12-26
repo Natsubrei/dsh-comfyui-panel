@@ -164,6 +164,7 @@ export function applyRunEvent(run, event, now = Date.now()) {
         ...base,
         status: 'error',
         promptId: event.promptId ?? base.promptId,
+        node: event.node ?? (event.promptId && event.promptId !== base.promptId ? null : base.node),
         error: event.error ?? null,
         preview: null,
         cancel: 'none',

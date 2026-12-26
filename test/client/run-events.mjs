@@ -117,6 +117,9 @@ import { mod, en, zh, text } from './harness.mjs'
   assert.equal(runLabel(done, text, 5_000), '')
 
   assert.equal(applyRunEvent(previewed, { kind: 'execution_error', promptId: 'p1' }, 5_000).preview, null)
+  assert.equal(applyRunEvent(stepped, { kind: 'execution_error', node: '3:7' }).node, '3:7')
+  assert.equal(applyRunEvent(stepped, { kind: 'execution_error', node: null }).node, '12')
+  assert.equal(applyRunEvent(stepped, { kind: 'execution_error', promptId: 'p2' }).node, null)
   const interrupted = applyRunEvent(previewed, { kind: 'execution_interrupted', promptId: 'p1' }, 5_000)
   assert.equal(interrupted.preview, null)
   assert.equal(runLabel(interrupted, text, 5_000), en.runInterrupted)

@@ -84,6 +84,9 @@ export const layoutStyles = (DOCK_DEFAULT_WIDTH) => `
 }
 .dsh-comfyui-state { font-weight: 600; }
 .dsh-comfyui-run { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.dsh-comfyui-bar button.dsh-comfyui-run {
+  padding: 2px 0; border: 0; background: transparent; cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 3px;
+}
 .dsh-comfyui-run[data-tone="error"] { color: var(--dsw-alias-state-error-primary); font-weight: 500; }
 .dsh-comfyui-preview-link { display: flex; padding: 0; border: 0; background: none; cursor: pointer; }
 .dsh-comfyui-preview {

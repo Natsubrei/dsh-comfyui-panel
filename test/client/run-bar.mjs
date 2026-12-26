@@ -70,6 +70,36 @@ import { mod, en, text } from './harness.mjs'
     assert.equal(body.at(-1)?.children[0]?.type, 'svg')
   }
   {
+    const destinations = []
+    const tree = render({ ...running, status: 'error', node: '3:7' }, { onPage: (...args) => destinations.push(args) })
+    const jump = buttons(tree).find(button => button.props.className === 'dsh-comfyui-run')
+    assert.equal(jump.children[0], `${en.runFailed} · node 3:7`)
+    jump.props.onClick()
+    assert.deepEqual(destinations, [['latest-run', 'p1']])
+  }
+  {
+    const drafts = []
+    const runs = [{ promptId: 'latest' }, { promptId: 'old' }]
+    const run = { status: 'error', promptId: 'old', node: '3:7', error: 'private path in exception', items: [] }
+    const props = { t: text, run, runs, promptId: 'old', onDraft: value => drafts.push(value) }
+    const diagnose = data => buttons(walk(RunSummary(data))).find(button => button.children[0] === en.runDiagnose)
+    assert.equal(diagnose({ ...props, promptId: 'latest' }), undefined, 'a pending switch cannot target the previous run')
+    assert.equal(diagnose({ ...props, run: { ...run, status: 'cancelled' } }), undefined)
+    diagnose(props).props.onClick()
+    assert.deepEqual(drafts, [`${en.runDiagnoseDraft}\nnode 3:7\ncomfyui_progress {"promptId":"old"}`])
+    const previews = []
+    const open = filename => {
+      const items = [{ id: 'specific-image', filename, kind: 'image', subfolder: 'batch' }]
+      const tree = walk(RunSummary({ ...props, run: { ...run, items, error: null, status: 'completed' }, onPreview: value => previews.push(value) }))
+      buttons(tree).find(node => node.props.className === 'dsh-comfyui-media-zoom').props.onClick()
+    }
+    open('selected.PNG')
+    assert.equal(drafts.length, 1, 'preview alone does not write a draft')
+    assert.deepEqual(JSON.parse(previews[0].reviewDraft.split('\ncomfyui_outputs ')[1]), { promptId: 'old', outputIds: ['specific-image'], mode: 'attach' })
+    open('animation.gif')
+    assert.equal(previews[1].reviewDraft, undefined, 'the assistant cannot attach a GIF')
+  }
+  {
     const filename = 'Taipei & 東京 #1.png'
     const subfolder = 'day 1/選擇'
     const summary = walk(RunSummary({ run: {
@@ -108,6 +138,7 @@ import { mod, en, text } from './harness.mjs'
     assert.ok(pinned.some(node => node.type === 'option' && node.props.value === 'old'), 'a pinned run can leave the most recent list')
     const empty = walk(RunSummary({ run: null, t: text }))
     assert.equal(empty.find(node => node.props.role === 'status').children[0], en.runEmptyTitle)
+    assert.ok(empty.some(node => node.children[0] === en.runEmptyHint))
     assert.equal(buttons(empty).length, 0, 'the empty run state stays a plain status prompt without buttons')
 
     // A single run needs no chooser. Files still offer filename search; an

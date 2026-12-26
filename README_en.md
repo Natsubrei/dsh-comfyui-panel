@@ -36,13 +36,15 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 1. Open **ComfyUI** from the DSH sidebar. The panel connects to `http://127.0.0.1:8188` by default. **Server online** or **External** in the top bar means it’s ready.
 2. If your local server is stopped, open **Settings**, enter the ComfyUI directory, and choose **Check directory**, then **Save and start**. If you’ve already saved the directory, click **Start** on the canvas. For a different port or a remote server, [change the connection address](#change-the-connection-address) first.
 3. In **Workflows**, choose **Preview** beside a file, then **Open workflow**. For a file on your computer, choose **Import JSON / ZIP**, review the results, then choose **Open as draft**.
-4. In the **Assistant** sidebar, try “How does this workflow generate the image? Walk me through it before making any changes.” For a workflow like the one above, try “Change the character’s pose in the prompt to a heart gesture, run it once, and show me the result.”
+4. Once the workflow syncs, select **Explain this workflow** or **Check for missing dependencies** in an empty **Assistant** conversation. Review the draft before sending it. For a workflow like the one above, try “Change the character’s pose in the prompt to a heart gesture, run it once, and show me the result.”
 
 Select the workflow name in the top bar to see the node count, revision, and last sync time. Switching pages preserves your edits and camera position. Esc closes the preview or file name form first. Press it again to return to the canvas. The panel follows your DSH theme. Choose the canvas colors in ComfyUI’s appearance settings.
 
 ## Using the Assistant
 
 Click the Assistant icon at the right end of the top bar to show or hide the conversation. On wide screens, drag the divider to resize the sidebar, or focus it with Tab and use the left and right arrow keys. On narrow screens the Assistant starts closed. Esc closes an open menu first, then the Assistant.
+
+An empty conversation offers questions based on the current canvas. Ask for help connecting to ComfyUI, choosing a saved workflow for a blank canvas, or understanding, checking and tuning a workflow with nodes. Choosing a question fills in a draft. The suggestions disappear once you start typing.
 
 - **Messages** — Press Enter to send or Shift+Enter for a new line. While the assistant is running, Enter follows DSH’s busy-Enter setting (queue by default; the other option is steer), and Ctrl/Cmd+Enter does the opposite. With an empty input and queued messages, Ctrl/Cmd+Enter steers every queued message. The send button names the action: **Send message**, **Queue message**, or **Steer message**. You can also paste a UTF-8 `.txt`, `.md`, or `.json` file. The message and attachment together can contain up to 4,000 characters. Upload images under **Inputs**.
 - **Model and permissions** — Click the model label above the input to open **Model and reasoning effort**: choose **Model** or **Reasoning effort** to open its list, with a search box when more than four models are available. Effort names come from the model catalog as-is (such as Off, Low, High, Max, or Default). Click the permission label to change permissions separately; enabling `danger-full-access` requires confirmation.
@@ -88,6 +90,8 @@ Choose **Preview** to download and check a workflow. If a download requires a lo
 - **Inputs** lists top-level PNG, JPEG, and WebP files available to `LoadImage`. Uploads can be up to 20 MiB each. If a filter hides a new image, choose **Show upload** to clear filters. Click a thumbnail to enlarge it, or choose **Add to canvas** to create a `LoadImage` node and return to the canvas.
 - **Models** lets you search installed models by category and filename. Hover a row and click the copy icon on the right to copy its relative path. For an empty category, check `models/<category>` on the server.
 - **Outputs** shows the 10 most recent runs in this session. Use the dropdown to switch runs and **Follow latest** to return to the latest results. Each page shows up to 8 files, and you can filter the current page by filename. You can also download the originals, choose **Copy to inputs** for PNG, JPEG, and WebP images, or inspect the node and reason when a run fails.
+
+Click **Run failed** in the top bar to open the corresponding run, then choose **Ask why this run failed**. To discuss a result, enlarge a PNG, JPEG or WebP image and select **Ask about this image**. Both actions append the relevant IDs to your draft so the assistant can retrieve that specific run or image after you send it. Image analysis requires a model that supports vision.
 
 **Deleting files** is available only when the panel started a local ComfyUI, its folder is confirmed, and the current settings apply. Only supported media files at the top level of the input or output directory can be deleted. Confirming permanently deletes the file, and this cannot be undone.
 

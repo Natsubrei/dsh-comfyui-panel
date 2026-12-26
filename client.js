@@ -1207,6 +1207,7 @@
           ...base,
           status: "error",
           promptId: event.promptId ?? base.promptId,
+          node: event.node ?? (event.promptId && event.promptId !== base.promptId ? null : base.node),
           error: event.error ?? null,
           preview: null,
           cancel: "none"
@@ -2284,8 +2285,11 @@
     syncedAt: "synced {{time}}",
     syncPending: "syncing\u2026",
     notRunning: "ComfyUI is not running",
-    notRunningHint: "Click Start to launch ComfyUI. The editor appears when the server is ready.",
-    notRunningPick: "Open ComfyUI, or choose its folder in Settings and click Start.",
+    remoteUnavailable: "Can\u2019t connect to the remote ComfyUI server",
+    barDisconnected: "Disconnected",
+    serverAddressHint: "Already running on another port or host? Set upstream in your DSH profile\u2019s cordis.patch.yml.",
+    notRunningHint: "The canvas opens automatically after startup.",
+    notRunningPick: "Start ComfyUI yourself, or enter its folder in Settings and choose Save and start.",
     installHint: "No ComfyUI yet?",
     installLink: "Install it",
     editorStalled: "The editor did not load",
@@ -2309,6 +2313,11 @@
     runLoading: "Checking run outputs\u2026",
     runReadFailed: "Could not read run outputs. Retrying\u2026",
     runEmptyTitle: "No runs yet",
+    runEmptyHint: "Run a workflow on the canvas or ask the assistant to run it. This session\u2019s results will appear here.",
+    runDiagnose: "Ask why this run failed",
+    runDiagnoseDraft: "Check the failure details for this ComfyUI run. Explain what went wrong and suggest the smallest fix. The canvas may have changed. Do not edit or rerun anything.",
+    runReview: "Ask about this image",
+    runReviewDraft: "Look at this output image. Suggest one change to try next and explain its likely effect. The canvas may have changed. Do not edit or rerun anything.",
     runNewest: "Latest run",
     runCanvas: "Go to canvas",
     runActive: "Workflow running",
@@ -2404,7 +2413,18 @@
     toolTitleWebSearch: "Search",
     toolTitleFetch: "Fetch",
     toolTitleCode: "Code",
-    dockEmpty: "Ask about your workflow or describe a change.",
+    dockEmpty: "Ask about ComfyUI or describe what you want to create.",
+    dockSuggestHint: "Choose a question to edit before sending.",
+    suggestConnect: "Check the ComfyUI connection",
+    draftConnect: "Check the ComfyUI connection status and explain what I should do next. Do not start a service or change any settings.",
+    suggestBrowse: "Help me choose a workflow",
+    draftBrowse: "List the saved ComfyUI workflows and suggest a starting point based on their names. Ask about my goal if needed. Do not open or run anything.",
+    suggestExplain: "Explain this workflow",
+    draftExplain: "Walk me through the current workflow from inputs to outputs. Which nodes control the result? Do not change or run it.",
+    suggestCheck: "Check for missing dependencies",
+    draftCheckCanvas: "Check the current workflow for missing nodes, models and input images. Suggest available alternatives without editing, downloading or running anything.",
+    suggestTune: "Find a parameter to try first",
+    draftTune: "Which parameter in this workflow would you try changing first? Name the node, its current value and the expected effect. Do not edit or run anything.",
     dockSendHint: "Enter follows the busy-Enter setting \xB7 Ctrl/Cmd+Enter sends the other way \xB7 Shift+Enter for a new line",
     readingGraph: "Reading workflow",
     readGraph: "Read workflow",
@@ -2451,7 +2471,7 @@
     importingGraph: "Importing workflow",
     importedGraph: "Imported workflow",
     assistantNewConfirm: "Starting a new conversation clears your unsent draft. The canvas stays unchanged. Continue?",
-    assistantPlaceholder: "Say what to change",
+    assistantPlaceholder: "Ask a question or describe a change",
     assistantSend: "Send message",
     assistantSending: "Sending\u2026",
     assistantFailed: "The assistant did not answer",
@@ -2747,9 +2767,12 @@
     modelEdited: "\u6A21\u578B\u4FEE\u6539",
     syncedAt: "\u5DF2\u540C\u6B65 {{time}}",
     syncPending: "\u540C\u6B65\u4E2D\u2026",
-    notRunning: "ComfyUI \u672A\u8FD0\u884C",
-    notRunningHint: "\u70B9\u51FB\u300C\u542F\u52A8\u300D\uFF0C\u670D\u52A1\u5C31\u7EEA\u540E\u5373\u53EF\u6253\u5F00\u7F16\u8F91\u5668\u3002",
-    notRunningPick: "\u8BF7\u5148\u6253\u5F00 ComfyUI\uFF0C\u4E5F\u53EF\u4EE5\u5728\u300C\u8BBE\u7F6E\u300D\u91CC\u9009\u62E9\u76EE\u5F55\uFF0C\u518D\u70B9\u51FB\u300C\u542F\u52A8\u300D\u3002",
+    notRunning: "ComfyUI \u672A\u542F\u52A8",
+    remoteUnavailable: "\u65E0\u6CD5\u8FDE\u63A5\u5230\u8FDC\u7A0B ComfyUI",
+    barDisconnected: "\u672A\u8FDE\u63A5",
+    serverAddressHint: "\u5DF2\u5728\u5176\u4ED6\u7AEF\u53E3\u6216\u673A\u5668\u4E0A\u542F\u52A8\uFF1F\u8BF7\u5728 DSH \u914D\u7F6E\u6587\u4EF6 cordis.patch.yml \u4E2D\u4FEE\u6539 upstream\u3002",
+    notRunningHint: "\u542F\u52A8\u540E\u4F1A\u81EA\u52A8\u6253\u5F00\u753B\u5E03\u3002",
+    notRunningPick: "\u53EF\u4EE5\u81EA\u884C\u542F\u52A8 ComfyUI\uFF0C\u6216\u5728\u300C\u8BBE\u7F6E\u300D\u4E2D\u586B\u5199 ComfyUI \u76EE\u5F55\uFF0C\u70B9\u300C\u4FDD\u5B58\u5E76\u542F\u52A8\u300D\u3002",
     installHint: "\u8FD8\u6CA1\u88C5 ComfyUI\uFF1F",
     installLink: "\u5B89\u88C5\u65B9\u5F0F",
     editorStalled: "\u7F16\u8F91\u5668\u6CA1\u6709\u52A0\u8F7D\u51FA\u6765",
@@ -2771,6 +2794,11 @@
     runLoading: "\u6B63\u5728\u8BFB\u53D6\u8FD0\u884C\u8F93\u51FA\u2026",
     runReadFailed: "\u6682\u65F6\u8BFB\u4E0D\u5230\u8FD0\u884C\u8F93\u51FA\uFF0C\u6B63\u5728\u91CD\u8BD5\u2026",
     runEmptyTitle: "\u8FD8\u6CA1\u6709\u8FD0\u884C\u8BB0\u5F55",
+    runEmptyHint: "\u5728\u753B\u5E03\u4E0A\u8FD0\u884C\u5DE5\u4F5C\u6D41\uFF0C\u6216\u8BF7\u52A9\u624B\u8FD0\u884C\u3002\u672C\u4F1A\u8BDD\u7684\u7ED3\u679C\u4F1A\u663E\u793A\u5728\u8FD9\u91CC\u3002",
+    runDiagnose: "\u8BF7\u52A9\u624B\u6392\u67E5\u5931\u8D25\u539F\u56E0",
+    runDiagnoseDraft: "\u8BF7\u67E5\u770B\u8FD9\u6B21 ComfyUI \u8FD0\u884C\u7684\u9519\u8BEF\u8BE6\u60C5\uFF0C\u89E3\u91CA\u5931\u8D25\u539F\u56E0\uFF0C\u7ED9\u51FA\u6539\u52A8\u6700\u5C11\u7684\u4FEE\u590D\u5EFA\u8BAE\u3002\u5F53\u524D\u753B\u5E03\u53EF\u80FD\u5DF2\u7ECF\u53D8\u5316\uFF0C\u5148\u4E0D\u8981\u4FEE\u6539\u6216\u91CD\u65B0\u8FD0\u884C\u3002",
+    runReview: "\u8BE2\u95EE\u8FD9\u5F20\u56FE",
+    runReviewDraft: "\u8BF7\u770B\u770B\u8FD9\u5F20\u7ED3\u679C\u56FE\u3002\u5982\u679C\u4E0B\u4E00\u6B21\u53EA\u8C03\u4E00\u5904\uFF0C\u4F60\u5EFA\u8BAE\u6539\u54EA\u91CC\uFF1F\u9884\u671F\u6548\u679C\u662F\u4EC0\u4E48\uFF1F\u5F53\u524D\u753B\u5E03\u53EF\u80FD\u5DF2\u7ECF\u53D8\u5316\uFF0C\u5148\u4E0D\u8981\u4FEE\u6539\u6216\u91CD\u65B0\u8FD0\u884C\u3002",
     runNewest: "\u6700\u65B0\u8FD0\u884C",
     runCanvas: "\u53BB\u753B\u5E03",
     runActive: "\u5DE5\u4F5C\u6D41\u8FD0\u884C\u4E2D",
@@ -2866,7 +2894,18 @@
     toolTitleWebSearch: "\u7F51\u9875\u641C\u7D22",
     toolTitleFetch: "\u7F51\u9875\u83B7\u53D6",
     toolTitleCode: "\u4EE3\u7801",
-    dockEmpty: "\u53EF\u4EE5\u8BE2\u95EE\u5F53\u524D\u5DE5\u4F5C\u6D41\uFF0C\u6216\u63CF\u8FF0\u60F3\u505A\u7684\u6539\u52A8\u3002",
+    dockEmpty: "\u53EF\u4EE5\u8BE2\u95EE ComfyUI \u7684\u7528\u6CD5\uFF0C\u6216\u63CF\u8FF0\u4F60\u60F3\u505A\u7684\u56FE\u3002",
+    dockSuggestHint: "\u9009\u4E00\u4E2A\u95EE\u9898\uFF0C\u7F16\u8F91\u540E\u518D\u53D1\u9001\u3002",
+    suggestConnect: "\u6392\u67E5 ComfyUI \u8FDE\u63A5",
+    draftConnect: "\u8BF7\u68C0\u67E5 ComfyUI \u7684\u8FDE\u63A5\u72B6\u6001\uFF0C\u544A\u8BC9\u6211\u4E0B\u4E00\u6B65\u600E\u4E48\u505A\u3002\u5148\u4E0D\u8981\u542F\u52A8\u670D\u52A1\u6216\u4FEE\u6539\u8BBE\u7F6E\u3002",
+    suggestBrowse: "\u5E2E\u6211\u6311\u4E00\u4E2A\u5DE5\u4F5C\u6D41",
+    draftBrowse: "\u8BF7\u5217\u51FA\u5DF2\u4FDD\u5B58\u7684 ComfyUI \u5DE5\u4F5C\u6D41\uFF0C\u6839\u636E\u540D\u79F0\u63A8\u8350\u4E00\u4E2A\u8D77\u70B9\u3002\u9700\u8981\u4E86\u89E3\u6211\u7684\u521B\u4F5C\u76EE\u6807\u65F6\u5148\u95EE\u6211\uFF0C\u6682\u65F6\u4E0D\u8981\u6253\u5F00\u6216\u8FD0\u884C\u5DE5\u4F5C\u6D41\u3002",
+    suggestExplain: "\u89E3\u91CA\u8FD9\u4E2A\u5DE5\u4F5C\u6D41",
+    draftExplain: "\u8BF7\u4ECE\u8F93\u5165\u5230\u8F93\u51FA\u89E3\u91CA\u5F53\u524D\u5DE5\u4F5C\u6D41\uFF0C\u6307\u51FA\u54EA\u4E9B\u8282\u70B9\u51B3\u5B9A\u4E86\u6700\u7EC8\u6548\u679C\u3002\u5148\u4E0D\u8981\u4FEE\u6539\u6216\u8FD0\u884C\u3002",
+    suggestCheck: "\u68C0\u67E5\u7F3A\u5C11\u7684\u4F9D\u8D56",
+    draftCheckCanvas: "\u8BF7\u68C0\u67E5\u5F53\u524D\u5DE5\u4F5C\u6D41\u7F3A\u5C11\u54EA\u4E9B\u8282\u70B9\u3001\u6A21\u578B\u548C\u8F93\u5165\u56FE\u7247\uFF0C\u5217\u51FA\u53EF\u7528\u7684\u66FF\u4EE3\u9879\u3002\u5148\u4E0D\u8981\u4FEE\u6539\u3001\u4E0B\u8F7D\u6216\u8FD0\u884C\u3002",
+    suggestTune: "\u5148\u8C03\u54EA\u4E2A\u53C2\u6570\uFF1F",
+    draftTune: "\u8FD9\u4E2A\u5DE5\u4F5C\u6D41\u6700\u503C\u5F97\u5148\u8BD5\u8C03\u54EA\u4E2A\u53C2\u6570\uFF1F\u8BF7\u544A\u8BC9\u6211\u8282\u70B9\u3001\u5F53\u524D\u503C\u548C\u8C03\u6574\u540E\u7684\u9884\u671F\u6548\u679C\u3002\u5148\u4E0D\u8981\u4FEE\u6539\u6216\u8FD0\u884C\u3002",
     dockSendHint: "Enter \u6309\u5FD9\u788C\u65F6\u53D1\u9001\u8BBE\u7F6E\u53D1\u9001 \xB7 Ctrl/Cmd+Enter \u53CD\u5411\u53D1\u9001 \xB7 Shift+Enter \u6362\u884C",
     readingGraph: "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
     readGraph: "\u5DF2\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
@@ -2913,7 +2952,7 @@
     importingGraph: "\u6B63\u5728\u5BFC\u5165\u5DE5\u4F5C\u6D41",
     importedGraph: "\u5DF2\u5BFC\u5165\u5DE5\u4F5C\u6D41",
     assistantNewConfirm: "\u65B0\u5EFA\u5BF9\u8BDD\u4F1A\u6E05\u7A7A\u8F93\u5165\u6846\u91CC\u672A\u53D1\u9001\u7684\u5185\u5BB9\uFF0C\u5F53\u524D\u753B\u5E03\u4FDD\u6301\u4E0D\u53D8\u3002\u786E\u5B9A\u7EE7\u7EED\u5417\uFF1F",
-    assistantPlaceholder: "\u8BF4\u8981\u6539\u4EC0\u4E48",
+    assistantPlaceholder: "\u63D0\u4E2A\u95EE\u9898\uFF0C\u6216\u63CF\u8FF0\u60F3\u505A\u7684\u6539\u52A8",
     assistantSend: "\u53D1\u9001\u6D88\u606F",
     assistantSending: "\u6B63\u5728\u53D1\u9001\u6D88\u606F",
     assistantFailed: "\u52A9\u624B\u6CA1\u6709\u56DE\u590D",
@@ -3085,8 +3124,8 @@
       chipTitle = owned ? t("serverRunning").replace("{{pid}}", pid === "" ? "?" : pid) : t("serverExternal");
       if (status === "error") label = `${label} \xB7 ${t("error")}`;
     } else if (known) {
-      label = t("barStopped");
-      chipTitle = service.remote ? t("serverRemoteHint") : needDir ? t("serverPick") : t("serverStopped");
+      label = t(service.remote ? "barDisconnected" : "barStopped");
+      chipTitle = service.remote ? t("remoteUnavailable") : needDir && !service.configured ? t("serverPick") : t("notRunning");
     }
     const canStart = known && !service.remote && !busy && !healthy && !starting && !checking && !timedOutProcess(service) && (!needDir || service.configured);
     const canStop = known && !service.remote && owned && !busy && (state === "running" || starting || timedOutProcess(service));
@@ -3165,10 +3204,10 @@
     const known = service !== null && service !== void 0;
     const state = known ? service.state : null;
     const starting = state === "starting" || state === "restarting";
-    const needDir = String(dir ?? "").trim() === "";
+    const needDir = !service?.configured && String(dir ?? "").trim() === "";
     const idle = { stage: "none", title: "", hint: "", seconds: 0, canStart: false, needDir, dir: "" };
     if (known && service.health === false && !starting && !probeMissed(service)) {
-      if (service.remote) return { ...idle, stage: "stopped", title: t("notRunning"), hint: t("serverRemoteHint"), needDir: false };
+      if (service.remote) return { ...idle, stage: "stopped", origin: service.origin, title: t("remoteUnavailable"), hint: t("serverRemoteHint"), needDir: false };
       const failed = state === "failed" || !!service.controllerError;
       const error = failed ? String(service.controllerError || service.lastError || "").trim() : "";
       const log = failed && typeof service.logPath === "string" ? service.logPath.trim() : "";
@@ -3181,6 +3220,7 @@
         failed,
         hint,
         log,
+        origin: needDir ? service.origin : void 0,
         cpuHint: failed ? cpuModeFix(service, t, "serverCpuModeFix") : "",
         title: failed ? t("serverStartFailed") : t("notRunning"),
         seconds: 0,
@@ -4897,6 +4937,9 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
 }
 .dsh-comfyui-state { font-weight: 600; }
 .dsh-comfyui-run { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.dsh-comfyui-bar button.dsh-comfyui-run {
+  padding: 2px 0; border: 0; background: transparent; cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 3px;
+}
 .dsh-comfyui-run[data-tone="error"] { color: var(--dsw-alias-state-error-primary); font-weight: 500; }
 .dsh-comfyui-preview-link { display: flex; padding: 0; border: 0; background: none; cursor: pointer; }
 .dsh-comfyui-preview {
@@ -6324,7 +6367,19 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 .dsh-comfyui-dock-head .dsh-comfyui-dock-new { color: var(--ink2); }
 .dsh-comfyui-dock-log { overscroll-behavior: contain; padding: 14px 12px; }
 .dsh-comfyui-dock-content { display: flex; flex: none; min-width: 0; flex-direction: column; gap: 14px; }
-.dsh-comfyui-dock-empty { text-align: center; margin: 16px 8px; color: var(--ink3); font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px)); }
+.dsh-comfyui-dock-empty {
+  display: grid; gap: 8px; margin: 12px 2px; color: var(--ink2);
+  font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+}
+.dsh-comfyui-dock-empty p { margin: 0 0 4px; }
+.dsh-comfyui-suggestion {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 10px 12px; min-width: 0; border: 1px solid var(--card-stroke); border-radius: var(--r-md);
+  background: var(--elev); font: inherit; color: var(--ink); text-align: start; cursor: pointer; overflow-wrap: anywhere;
+}
+.dsh-comfyui-suggestion svg { color: var(--ink2); }
+.dsh-comfyui-suggestion:is(:hover, :focus-visible) { background: var(--hover); }
+.dsh-comfyui-suggestion:is(:hover, :focus-visible) svg { color: var(--focus); }
 .dsh-comfyui-dock-row[data-role=user] .dsh-comfyui-dock-msg {
   box-sizing: border-box; max-width: 90%; background: var(--dsw-specific-bubble, var(--active));
   border-radius: 14px 14px 4px 14px; padding: 8px 12px;
@@ -6644,6 +6699,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
             { className: "dsh-comfyui-empty-card" },
             h("span", { className: "dsh-comfyui-empty-mark" }, h(PanelIcon, { size: 20 })),
             h("h2", { className: "dsh-comfyui-empty-title" }, stage.title),
+            stopped && !stage.failed && stage.origin ? h("code", { className: "dsh-comfyui-empty-note" }, stage.origin) : null,
             stage.hint === "" ? null : h("p", { className: "dsh-comfyui-empty-hint" }, stage.hint),
             typeof stage.cpuHint === "string" && stage.cpuHint !== "" ? h(
               "p",
@@ -6705,6 +6761,8 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const counts = graphCounts(t, stats);
         const name = typeof stats.name === "string" ? stats.name : "";
         const statTitle = `${counts} \xB7 rev ${stats.revision}`;
+        const failed = run?.status === "error" && run.promptId && page !== "latest-run";
+        const failureLabel = run?.node == null ? runText : `${runText} \xB7 ${t("runNode").replace("{{node}}", () => String(run.node))}`;
         const canCancel = run !== null && run !== void 0 && run.status === "running" && typeof run.promptId === "string" && run.promptId.length > 0;
         return h(
           "header",
@@ -6793,7 +6851,14 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
                 h("span", { className: "dsh-comfyui-dot", "data-status": plan.tone, "aria-hidden": "true" }),
                 h("span", { className: "dsh-comfyui-state" }, plan.label)
               ),
-              runText === "" ? null : h("span", {
+              failed ? h("button", {
+                className: "dsh-comfyui-run",
+                type: "button",
+                "data-tone": "error",
+                title: `${failureLabel} \xB7 ${t("outputs")}`,
+                "aria-label": `${failureLabel} \xB7 ${t("outputs")}`,
+                onClick: () => onPage("latest-run", run.promptId)
+              }, failureLabel) : runText === "" ? null : h("span", {
                 className: "dsh-comfyui-run",
                 "data-tone": run?.status === "error" || run?.cancel === "failed" ? "error" : void 0,
                 title: filesTitle === "" ? runText : filesTitle
@@ -7538,7 +7603,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           h("div", { className: "dsh-comfyui-notes-body", dir: "auto", tabIndex: 0 }, item.description)
         );
       }
-      function MediaPreview({ src, name, onClose, t, run }) {
+      function MediaPreview({ src, name, onClose, t, run, onReview }) {
         const ref = useRef(null);
         const [size, setSize] = useState("");
         const [failed, setFailed] = useState(false);
@@ -7591,6 +7656,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           run ? h(
             "footer",
             null,
+            onReview && !failed ? libraryButton(t("runReview"), onReview) : null,
             h("span", null, `${t("mediaSource")} \xB7 ${run.promptId}`),
             run.startedAt != null && h("span", null, new Date(run.startedAt).toLocaleString()),
             Object.entries(run.seeds ?? {}).map(([id, seed]) => seed?.field && !seed.overridden && h("code", { key: id }, `${id}.${seed.field} = ${seed.value}`)),
@@ -7896,7 +7962,8 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           "div",
           { className: "dsh-comfyui-run-empty" },
           h("span", { className: "dsh-comfyui-empty-icon", "aria-hidden": true }, icon("latest-run", 26)),
-          h("p", { className: "dsh-comfyui-empty-title", role: "status" }, t("runEmptyTitle"))
+          h("p", { className: "dsh-comfyui-empty-title", role: "status" }, t("runEmptyTitle")),
+          h("p", { className: "dsh-comfyui-sheet-hint" }, t("runEmptyHint"))
         );
         const status = {
           queued: "queued",
@@ -7910,7 +7977,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           unknown: "runChecking"
         };
         const observation = { unreachable: "runUnreachable", missing: "runMissing" };
-        const node = run.node == null ? "" : t("runNode").replace("{{node}}", String(run.node));
+        const node = run.node == null ? "" : t("runNode").replace("{{node}}", () => String(run.node));
         const progress = run.status === "running" ? runLabel(run, t) : run.status === "error" ? node : "";
         const notice = Object.hasOwn(observation, run.observation) ? t(observation[run.observation]) : "";
         const listed = Array.isArray(props.runs) ? props.runs : [];
@@ -7952,7 +8019,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
               labelCounts.get(label2) > 1 && time ? `${label2} \xB7 ${shortId}` : label2
             );
           })) : null,
-          selected && latest && selected !== latest ? libraryButton(t("runLatest"), () => onSelect("")) : null
+          props.promptId && latest ? libraryButton(t("runLatest"), () => onSelect("")) : null
         );
         if (selected !== run.promptId) return h(
           "div",
@@ -7984,9 +8051,12 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         return h(
           React.Fragment,
           null,
-          hasFiles || choices.length > 1 ? history : null,
+          hasFiles || choices.length > 1 || props.promptId && latest ? history : null,
           info,
-          run.error ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, run.error) : null,
+          run.status === "error" && props.onDraft && run.promptId ? libraryStateBanner(run.error || label, [libraryButton(t("runDiagnose"), () => {
+            const target = { promptId: run.promptId };
+            props.onDraft([t("runDiagnoseDraft"), node, `comfyui_progress ${JSON.stringify(target)}`].filter(Boolean).join("\n"));
+          })]) : run.error ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, run.error) : null,
           Array.isArray(run.overrides) && run.overrides.length > 0 ? h("span", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runOverrides").replace("{{fields}}", () => run.overrides.map((item) => `${item.nodeId}.${item.field}`).join(", "))) : null,
           hasFiles ? h(
             "div",
@@ -7996,12 +8066,25 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
               { className: "dsh-comfyui-run-images dsh-comfyui-gallery" },
               items.map((item) => {
                 const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: "output" })}`;
-                const reusable = props.onReuse && /\.(png|jpe?g|webp)$/i.test(item.filename);
+                const supportedImage = item.kind === "image" && /\.(png|jpe?g|webp)$/i.test(item.filename);
+                const reusable = props.onReuse && supportedImage;
                 const deletable = props.canDelete && !item.subfolder && deletableMediaName(item.filename, "output");
                 return h(
                   "li",
                   { key: item.id, className: "dsh-comfyui-media-card" },
-                  mediaTile({ name: item.filename, url, kind: item.kind, t, output: true, onPreview: props.onPreview }),
+                  mediaTile({
+                    name: item.filename,
+                    url,
+                    kind: item.kind,
+                    t,
+                    output: true,
+                    onPreview: props.onPreview && ((preview) => {
+                      const target = { promptId: run.promptId, outputIds: [item.id], mode: "attach" };
+                      const reviewDraft = supportedImage && item.id && run.promptId ? `${t("runReviewDraft")}
+comfyui_outputs ${JSON.stringify(target)}` : void 0;
+                      props.onPreview({ ...preview, reviewDraft });
+                    })
+                  }),
                   reusable || deletable ? h(
                     "div",
                     { className: "dsh-comfyui-media-card-actions" },
@@ -8037,12 +8120,12 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           )
         );
       }
-      function OutputsPage({ sessionId, t, onCanvas, canDelete = false }) {
+      function OutputsPage({ sessionId, t, onCanvas, onDraft, initialPromptId, canDelete = false }) {
         const { run, busy, feedback, setError } = useLibraryTask(t);
         const sheet = useRef(null);
         const [preview, setPreview] = useState(null);
         const [copy, setCopy] = useState(null);
-        const [promptId, setPromptId] = useState("");
+        const [promptId, setPromptId] = useState(initialPromptId);
         const [query, setQuery] = useState("");
         const [page, setPage] = useState(null);
         const [body, setBody] = useState(void 0);
@@ -8108,6 +8191,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
             query,
             onQuery: setQuery,
             canDelete,
+            onDraft,
             onDelete: (item) => {
               const target = body.run;
               return run(async (signal) => {
@@ -8140,10 +8224,18 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           { className: "dsh-comfyui-page dsh-comfyui-run-sheet", ref: sheet, "aria-label": t("outputs") },
           pageHeading(t("outputTitle"), t("outputIntro"), body?.run ? libraryButton(t("runCanvas"), onCanvas, false) : null),
           content,
-          preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t })
+          preview && h(MediaPreview, {
+            ...preview,
+            onClose: () => setPreview(null),
+            t,
+            onReview: preview.reviewDraft && (() => {
+              setPreview(null);
+              onDraft(preview.reviewDraft);
+            })
+          })
         );
       }
-      function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession }) {
+      function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession, onContext }) {
         const iframeRef = useRef(null);
         const appRef = useRef(null);
         const lastForcedAtRef = useRef(0);
@@ -8172,6 +8264,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const previousService = useRef(null);
         const [service, setService] = useState(null);
         const [page, setPage] = useState("canvas");
+        const [outputTarget, setOutputTarget] = useState(null);
         useLayoutEffect(() => {
           setNotice(null);
         }, [sessionId, frameKey]);
@@ -8218,6 +8311,13 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         }, [serviceNote]);
         const serverStarting = service !== null && (service.state === "starting" || service.state === "restarting");
         const serverStopped = service !== null && service.health === false && !serverStarting && !probeMissed(service);
+        const dir = form.cwd.trim();
+        const stage = overlayPlan({ status, service, bootSeconds, dir, t });
+        const connectionIssue = serverStopped ? service.remote || stage.failed || serviceNote?.launch : status === "error" && !serverStarting;
+        const context = connectionIssue ? "connection" : !serverStarting && service?.health && editingWindow && lastSyncAt && status !== "loading" ? stats.nodes > 0 ? "workflow" : "blank" : null;
+        useLayoutEffect(() => {
+          onContext?.(context);
+        }, [context, onContext]);
         const servicePeriod = servicePollMs(service);
         const readApp = useCallback(() => {
           const app = panelApp(iframeRef.current?.contentWindow);
@@ -8371,7 +8471,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           const app = readApp();
           if (app === null) {
             setStatus("loading");
-            setMessage(t("bridgeUnavailable"));
+            setMessage("");
             return { posted: false };
           }
           try {
@@ -8875,9 +8975,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
             h("div", { className: "dsh-comfyui-notice" }, t("noSession"))
           );
         }
-        const dir = form.cwd.trim();
         const plan = barPlan({ status, service, busy: serviceBusy || serviceReadError, dir, t });
-        const stage = overlayPlan({ status, service, bootSeconds, dir, t });
         const failure = serviceNote?.tone === "error" ? serviceNote.text : stage.failed ? stage.hint : "";
         if (stage.stage === "stopped") {
           if (needsSave || serviceNote?.launch || serviceReadError) stage.canStart = false;
@@ -8891,8 +8989,9 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const serverReady = service?.health === true;
         const mode = service?.remote ? "serverRemote" : service?.configured ? "serverProfile" : service?.attached ? "serverAttached" : plan.healthy && !plan.owned ? "barExternal" : null;
         const cpuAdvice = cpuModeFix(service, t, "serverCpuModeFixHere");
-        const navigate = (next) => {
+        const navigate = (next, promptId = "") => {
           if (compact && assistantOpen) onToggleAssistant();
+          if (next === "latest-run" && page !== next) setOutputTarget({ sessionId, promptId });
           setPage(next);
           if (next === "canvas") canvasButton.current?.focus();
         };
@@ -8992,6 +9091,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
               )
             ),
             service?.remote ? hint(t("serverRemoteHint")) : plan.healthy && !plan.owned ? hint(t("serverExternalHint")) : null,
+            serverStopped && !stage.failed && (service.remote || stage.needDir) && hint(t("serverAddressHint")),
             service?.configured && !service.remote && hint(t("serverProfileHint")),
             failure && h(
               "div",
@@ -9134,7 +9234,15 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
               notice === null ? null : h("div", { className: "dsh-comfyui-toast" }, notice.text)
             ),
             settingsPage,
-            page === "latest-run" ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate("canvas"), canDelete: service?.deletable === true }) : null,
+            page === "latest-run" ? h(OutputsPage, {
+              key: sessionId,
+              sessionId,
+              t,
+              onDraft,
+              initialPromptId: outputTarget?.sessionId === sessionId ? outputTarget.promptId : "",
+              onCanvas: () => navigate("canvas"),
+              canDelete: service?.deletable === true
+            }) : null,
             ["library", "civitai", "inputs", "models"].includes(page) ? h(LibraryPage, {
               key: `${sessionId}:${frameKey}:${page}`,
               page,
@@ -9713,7 +9821,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
       function isComposingKey(event) {
         return event.isComposing === true || event.keyCode === 229;
       }
-      function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
+      function AssistantDock({ t, sessionId, context, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
         const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false));
         const [pending, setPending] = useState([]);
         const [draft, setDraft] = useState(carry?.text ?? "");
@@ -9825,7 +9933,13 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           draftRef.current = (text) => {
             setDraft((current) => current ? `${current}
 ${text}` : text);
-            requestAnimationFrame(() => inputRef.current?.focus());
+            requestAnimationFrame(() => {
+              const field = inputRef.current;
+              if (!field) return;
+              field.focus({ preventScroll: true });
+              field.setSelectionRange(field.value.length, field.value.length);
+              field.scrollTop = field.scrollHeight;
+            });
           };
           return () => {
             draftRef.current = null;
@@ -10951,6 +11065,8 @@ ${fence}`;
         const displayedError = error?.requestId !== void 0 && !pendingVisible({ id: error.requestId }) ? null : error;
         const waiting = questionLive != null;
         const badge = view.reconnecting ? "assistantReconnecting" : approvalLive != null ? "approvalOpen" : waiting ? "questionOpen" : thinking ? "assistantWorking" : view.queue.length > 0 ? "assistantQueued" : null;
+        const showStarter = !shown.length && !badge && sessionId && !busy && !inputBusy && !displayedError && !draft && !attachment && !attaching && inputPhase === "plain";
+        const suggestions = context === "workflow" ? [["canvas", "suggestExplain", "draftExplain"], ["search", "suggestCheck", "draftCheckCanvas"], ["server", "suggestTune", "draftTune"]] : context === "connection" ? [["server", "suggestConnect", "draftConnect"]] : context === "blank" ? [["library", "suggestBrowse", "draftBrowse"]] : [];
         const leading = draft.trimStart();
         const slashQuery = leading.startsWith("/") && !/^\/\S*\s/u.test(leading) ? leading.slice(1) : null;
         const slashOpen = slashQuery !== null && !slashDismissed && !attachment;
@@ -11016,7 +11132,22 @@ ${fence}`;
             h(
               "div",
               { ref: contentRef, className: "dsh-comfyui-dock-content" },
-              !shown.length && !badge ? h("p", { className: "dsh-comfyui-dock-empty" }, t("dockEmpty")) : null,
+              showStarter ? h(
+                "div",
+                { className: "dsh-comfyui-dock-empty" },
+                h("p", null, t(suggestions.length ? "dockSuggestHint" : "dockEmpty")),
+                suggestions.map(([symbol, label, question]) => h("button", {
+                  type: "button",
+                  key: question,
+                  className: "dsh-comfyui-suggestion",
+                  title: t(question),
+                  onClick: () => draftRef.current?.(t(question))
+                }, icon(
+                  /** @type {'canvas' | 'search' | 'server' | 'library'} */
+                  symbol,
+                  16
+                ), t(label), icon("right", 14)))
+              ) : null,
               view.truncated && shown.length > 0 ? h(
                 "div",
                 { className: "dsh-comfyui-dock-older" },
@@ -11257,6 +11388,7 @@ ${fence}`;
         const followRef = useRef(null);
         const assistantRef = useRef({ running: false, stop: null });
         const [approvalPending, setApprovalPending] = useState(false);
+        const [context, setContext] = useState(null);
         const [interruptHint, setInterruptHint] = useState(false);
         const dismissInterruptHint = useCallback(() => setInterruptHint(false), []);
         const opener = useRef(
@@ -11403,6 +11535,7 @@ ${fence}`;
             approvalPending,
             onToggleAssistant: toggleAssistant,
             onSession,
+            onContext: setContext,
             onRunCancelled: () => {
               if (shouldOfferStopAssistant(true, assistantRef.current?.running === true)) setInterruptHint(true);
             },
@@ -11439,6 +11572,7 @@ ${fence}`;
             followRef,
             assistantRef,
             interruptHint,
+            context,
             onApprovalChange: setApprovalPending,
             onDismissInterruptHint: dismissInterruptHint,
             t: deskT,

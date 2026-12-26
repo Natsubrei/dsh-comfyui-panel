@@ -4,7 +4,7 @@
  * rendered tree.
  */
 import assert from 'node:assert/strict'
-import { mod, en, text } from './harness.mjs'
+import { mod, en, zh, text } from './harness.mjs'
 import { plan, matrix, off, running, stopped, starting, failed } from './service-fixtures.mjs'
 
 // The stage overlay. The regression: with ComfyUI stopped, the embedded
@@ -42,6 +42,9 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(stage({ ...stopped, controllerError: 'Missing directory' }).hint, 'Missing directory')
   const remote = { ...stopped, remote: true }
   assert.deepEqual(matrix(plan(remote)), off)
+  assert.equal(plan(remote).label, en.barDisconnected)
+  assert.equal(stage(remote).title, en.remoteUnavailable)
+  assert.equal(stage(remote, { t: key => zh[key] }).title, '无法连接到远程 ComfyUI')
   assert.equal(stage(remote).canStart, false)
   assert.equal(stage(remote).hint, en.serverRemoteHint)
   const { serviceForm } = mod.__ops
@@ -63,10 +66,19 @@ const stage = (service, extra = {}) => overlayPlan({
   assert.equal(result.title, en.notRunning)
   assert.equal(result.canStart, true)
   assert.equal(result.hint, en.notRunningHint)
+  assert.equal(stage(stopped, { t: key => zh[key] }).title, 'ComfyUI 未启动')
 }
 
-// No directory configured: the hint says where to choose one, because the
-// card itself carries no buttons any more.
+// A profile-managed command needs no folder in the panel.
+{
+  const configured = stage({ ...stopped, configured: true }, { dir: '' })
+  assert.equal(configured.needDir, false)
+  assert.equal(configured.canStart, true)
+  assert.equal(configured.hint, en.notRunningHint)
+  assert.equal(plan({ ...stopped, configured: true }, { dir: '' }).chipTitle, en.notRunning)
+}
+
+// No directory configured: the hint says where to choose one.
 {
   const result = stage(stopped, { dir: '   ' })
   assert.equal(result.stage, 'stopped')
@@ -219,9 +231,17 @@ const stage = (service, extra = {}) => overlayPlan({
   }
   const buttons = tree => tree.filter(node => node.type === 'button')
 
+  {
+    const origin = 'http://127.0.0.1:8000'
+    const tree = render(stage({ ...stopped, origin }, { dir: '' }))
+    assert.equal(tree.find(node => node.type === 'code').children[0], origin)
+    assert.equal(textOf(buttons(tree)), en.settings)
+  }
+
   // Start remains directly available on the canvas when the server is stopped.
   {
-    const tree = render(stage(stopped))
+    const tree = render(stage({ ...stopped, origin: 'http://127.0.0.1:8188', settings: { cwd: '/opt/ComfyUI' } }))
+    assert.equal(textOf(tree[0]).includes('127.0.0.1'), false, 'a saved local setup only needs its folder and Start')
     assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-title').children[0], en.notRunning)
     assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-hint').children[0], en.notRunningHint)
     assert.equal(tree.find(node => node.props.className === 'dsh-comfyui-empty-note').children[0], '/opt/ComfyUI')

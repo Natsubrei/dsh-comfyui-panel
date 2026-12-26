@@ -308,6 +308,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-comfyui-empty-card' },
           h('span', { className: 'dsh-comfyui-empty-mark' }, h(PanelIcon, { size: 20 })),
           h('h2', { className: 'dsh-comfyui-empty-title' }, stage.title),
+          stopped && !stage.failed && stage.origin ? h('code', { className: 'dsh-comfyui-empty-note' }, stage.origin) : null,
           stage.hint === '' ? null : h('p', { className: 'dsh-comfyui-empty-hint' }, stage.hint),
           typeof stage.cpuHint === 'string' && stage.cpuHint !== ''
             ? h('p', { className: 'dsh-comfyui-empty-hint' },
@@ -363,6 +364,8 @@ window.__ModuleLoader__.load({
       const name = typeof stats.name === 'string' ? stats.name : ''
       // Revision stays in the tooltip alongside the synced graph name.
       const statTitle = `${counts} · rev ${stats.revision}`
+      const failed = run?.status === 'error' && run.promptId && page !== 'latest-run'
+      const failureLabel = run?.node == null ? runText : `${runText} · ${t('runNode').replace('{{node}}', () => String(run.node))}`
       const canCancel = run !== null && run !== undefined
         && run.status === 'running'
         && typeof run.promptId === 'string' && run.promptId.length > 0
@@ -413,7 +416,11 @@ window.__ModuleLoader__.load({
               h('span', { className: 'dsh-comfyui-dot', 'data-status': plan.tone, 'aria-hidden': 'true' }),
               h('span', { className: 'dsh-comfyui-state' }, plan.label),
             ),
-            runText === '' ? null : h('span', {
+            failed ? h('button', {
+              className: 'dsh-comfyui-run', type: 'button', 'data-tone': 'error',
+              title: `${failureLabel} · ${t('outputs')}`, 'aria-label': `${failureLabel} · ${t('outputs')}`,
+              onClick: () => onPage('latest-run', run.promptId),
+            }, failureLabel) : runText === '' ? null : h('span', {
               className: 'dsh-comfyui-run',
               'data-tone': run?.status === 'error' || run?.cancel === 'failed' ? 'error' : undefined,
               title: filesTitle === '' ? runText : filesTitle,
@@ -968,8 +975,8 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** @param {{src: string, name: string, onClose: () => void, t: (key: string) => string, run?: any}} props */
-    function MediaPreview({ src, name, onClose, t, run }) {
+    /** @param {{src: string, name: string, onClose: () => void, t: (key: string) => string, run?: any, onReview?: () => void}} props */
+    function MediaPreview({ src, name, onClose, t, run, onReview }) {
       const ref = useRef(null)
       const [size, setSize] = useState('')
       const [failed, setFailed] = useState(false)
@@ -999,6 +1006,7 @@ window.__ModuleLoader__.load({
           onLoad: event => setSize(`${event.currentTarget.naturalWidth} × ${event.currentTarget.naturalHeight}`),
         })),
       run ? h('footer', null,
+        onReview && !failed ? libraryButton(t('runReview'), onReview) : null,
         h('span', null, `${t('mediaSource')} · ${run.promptId}`),
         run.startedAt != null && h('span', null, new Date(run.startedAt).toLocaleString()),
         Object.entries(run.seeds ?? {}).map(([id, seed]) => seed?.field && !seed.overridden && h('code', { key: id }, `${id}.${seed.field} = ${seed.value}`)),
@@ -1217,20 +1225,21 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * @param {{run: any, runs?: {promptId: string, submittedAt?: number}[], t: (key: string) => string, promptId?: string, query?: string, onQuery?: (value: string) => void, canDelete?: boolean, onDelete?: (item: any) => void, onSelect?: (id: string) => void, onMore?: (offset: number) => void, onReuse?: (id: string) => void, onPreview?: (preview: {src: string, name: string}) => void, busy?: boolean, readFailed?: boolean}} props - the selected run and its siblings.
+     * @param {{run: any, runs?: {promptId: string, submittedAt?: number}[], t: (key: string) => string, promptId?: string, query?: string, onQuery?: (value: string) => void, canDelete?: boolean, onDelete?: (item: any) => void, onSelect?: (id: string) => void, onMore?: (offset: number) => void, onReuse?: (id: string) => void, onPreview?: (preview: {src: string, name: string, reviewDraft?: string}) => void, onDraft?: (text: string) => void, busy?: boolean, readFailed?: boolean}} props - the selected run and its siblings.
      */
     function RunSummary(props) {
       const { run, t, onSelect = () => {}, onMore = () => {} } = props
       const query = props.query ?? ''
       if (run === null) return h('div', { className: 'dsh-comfyui-run-empty' },
         h('span', { className: 'dsh-comfyui-empty-icon', 'aria-hidden': true }, icon('latest-run', 26)),
-        h('p', { className: 'dsh-comfyui-empty-title', role: 'status' }, t('runEmptyTitle')))
+        h('p', { className: 'dsh-comfyui-empty-title', role: 'status' }, t('runEmptyTitle')),
+        h('p', { className: 'dsh-comfyui-sheet-hint' }, t('runEmptyHint')))
       const status = {
         queued: 'queued', running: 'runActive', success: 'runCompleted', completed: 'runCompleted',
         error: 'runFailed', interrupted: 'runInterrupted', cancelled: 'runCancelled', lost: 'runLost', unknown: 'runChecking',
       }
       const observation = { unreachable: 'runUnreachable', missing: 'runMissing' }
-      const node = run.node == null ? '' : t('runNode').replace('{{node}}', String(run.node))
+      const node = run.node == null ? '' : t('runNode').replace('{{node}}', () => String(run.node))
       const progress = run.status === 'running' ? runLabel(run, t) : run.status === 'error' ? node : ''
       const notice = Object.hasOwn(observation, run.observation) ? t(observation[run.observation]) : ''
       const listed = Array.isArray(props.runs) ? props.runs : []
@@ -1265,7 +1274,7 @@ window.__ModuleLoader__.load({
           return h('option', { key: item.promptId, value: item.promptId, title: item.promptId },
             labelCounts.get(label) > 1 && time ? `${label} · ${shortId}` : label)
         })) : null,
-        selected && latest && selected !== latest ? libraryButton(t('runLatest'), () => onSelect('')) : null,
+        props.promptId && latest ? libraryButton(t('runLatest'), () => onSelect('')) : null,
       )
       // Keep the chooser usable on a failed switch without labeling old images as the new run.
       if (selected !== run.promptId) return h('div', { className: 'dsh-comfyui-sheet-body' }, history,
@@ -1288,9 +1297,15 @@ window.__ModuleLoader__.load({
         progress ? h('span', { className: 'dsh-comfyui-sheet-hint' }, progress) : null,
         details)
       return h(React.Fragment, null,
-        hasFiles || choices.length > 1 ? history : null,
+        hasFiles || choices.length > 1 || (props.promptId && latest) ? history : null,
         info,
-        run.error ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'alert' }, run.error) : null,
+        run.status === 'error' && props.onDraft && run.promptId
+          ? libraryStateBanner(run.error || label, [libraryButton(t('runDiagnose'), () => {
+            // Fetch details by identity. Exception text can contain paths, prompts or arbitrary node output.
+            const target = { promptId: run.promptId }
+            props.onDraft([t('runDiagnoseDraft'), node, `comfyui_progress ${JSON.stringify(target)}`].filter(Boolean).join('\n'))
+          })])
+          : run.error ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'alert' }, run.error) : null,
         Array.isArray(run.overrides) && run.overrides.length > 0
           ? h('span', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runOverrides').replace('{{fields}}', () => run.overrides.map(item => `${item.nodeId}.${item.field}`).join(', ')))
           : null,
@@ -1299,12 +1314,21 @@ window.__ModuleLoader__.load({
             ? h('ul', { className: 'dsh-comfyui-run-images dsh-comfyui-gallery' },
               items.map(item => {
                 const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: 'output' })}`
-                const reusable = props.onReuse && /\.(png|jpe?g|webp)$/i.test(item.filename)
+                const supportedImage = item.kind === 'image' && /\.(png|jpe?g|webp)$/i.test(item.filename)
+                const reusable = props.onReuse && supportedImage
                 // Delete resolves a filename at the output root only, so a
                 // subfolder item with that same filename must not offer it.
                 const deletable = props.canDelete && !item.subfolder && deletableMediaName(item.filename, 'output')
                 return h('li', { key: item.id, className: 'dsh-comfyui-media-card' },
-                  mediaTile({ name: item.filename, url, kind: item.kind, t, output: true, onPreview: props.onPreview }),
+                  mediaTile({ name: item.filename, url, kind: item.kind, t, output: true,
+                    onPreview: props.onPreview && (preview => {
+                      // The gallery may follow a newer run while the dialog is open.
+                      const target = { promptId: run.promptId, outputIds: [item.id], mode: 'attach' }
+                      const reviewDraft = supportedImage && item.id && run.promptId
+                        ? `${t('runReviewDraft')}\ncomfyui_outputs ${JSON.stringify(target)}` : undefined
+                      props.onPreview({ ...preview, reviewDraft })
+                    }),
+                  }),
                   reusable || deletable ? h('div', { className: 'dsh-comfyui-media-card-actions' },
                     reusable ? h('button', {
                       className: 'dsh-comfyui-button dsh-comfyui-reuse', type: 'button', disabled: props.busy,
@@ -1326,13 +1350,13 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** @param {{sessionId: string, t: (key: string) => string, onCanvas: () => void, canDelete?: boolean}} props */
-    function OutputsPage({ sessionId, t, onCanvas, canDelete = false }) {
+    /** @param {{sessionId: string, t: (key: string) => string, onCanvas: () => void, onDraft: (text: string) => void, initialPromptId: string, canDelete?: boolean}} props */
+    function OutputsPage({ sessionId, t, onCanvas, onDraft, initialPromptId, canDelete = false }) {
       const { run, busy, feedback, setError } = useLibraryTask(t)
       const sheet = useRef(null)
       const [preview, setPreview] = useState(null)
       const [copy, setCopy] = useState(null)
-      const [promptId, setPromptId] = useState('')
+      const [promptId, setPromptId] = useState(initialPromptId)
       const [query, setQuery] = useState('')
       const [page, setPage] = useState(null)
       const [body, setBody] = useState(undefined)
@@ -1392,7 +1416,7 @@ window.__ModuleLoader__.load({
         body === undefined
           ? (readFailed ? null : h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runLoading')))
           : h(RunSummary, {
-            run: body.run, runs: body.runs, t, busy, promptId, readFailed, query, onQuery: setQuery, canDelete,
+            run: body.run, runs: body.runs, t, busy, promptId, readFailed, query, onQuery: setQuery, canDelete, onDraft,
             onDelete: item => {
               const target = body.run
               return run(async signal => {
@@ -1419,7 +1443,9 @@ window.__ModuleLoader__.load({
       )
       return h('section', { className: 'dsh-comfyui-page dsh-comfyui-run-sheet', ref: sheet, 'aria-label': t('outputs') },
         pageHeading(t('outputTitle'), t('outputIntro'), body?.run ? libraryButton(t('runCanvas'), onCanvas, false) : null), content,
-        preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }))
+        preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t,
+          onReview: preview.reviewDraft && (() => { setPreview(null); onDraft(preview.reviewDraft) }),
+        }))
     }
 
 
@@ -1505,7 +1531,7 @@ window.__ModuleLoader__.load({
 
 
 
-    function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession }) {
+    function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession, onContext }) {
       const iframeRef = useRef(null)
       const appRef = useRef(null)
       const lastForcedAtRef = useRef(0)
@@ -1547,6 +1573,7 @@ window.__ModuleLoader__.load({
       const previousService = useRef(null)
       const [service, setService] = useState(null)
       const [page, setPage] = useState('canvas')
+      const [outputTarget, setOutputTarget] = useState(null)
       useLayoutEffect(() => { setNotice(null) }, [sessionId, frameKey])
       const canvasButton = useRef(/** @type {HTMLButtonElement | null} */ (null))
       // Clicks on page whitespace and disappearing controls can leave focus on body.
@@ -1595,6 +1622,14 @@ window.__ModuleLoader__.load({
       const serverStarting = service !== null
         && (service.state === 'starting' || service.state === 'restarting')
       const serverStopped = service !== null && service.health === false && !serverStarting && !probeMissed(service)
+      const dir = form.cwd.trim()
+      const stage = overlayPlan({ status, service, bootSeconds, dir, t })
+      // A stopped local server is waiting for Start, even if an old bridge error remains.
+      const connectionIssue = serverStopped ? service.remote || stage.failed || serviceNote?.launch : status === 'error' && !serverStarting
+      const context = connectionIssue ? 'connection'
+        : !serverStarting && service?.health && editingWindow && lastSyncAt && status !== 'loading'
+          ? stats.nodes > 0 ? 'workflow' : 'blank' : null
+      useLayoutEffect(() => { onContext?.(context) }, [context, onContext])
       // A number, not the snapshot: the interval must not be rebuilt by every
       // response, or each fetch would schedule the next one immediately.
       const servicePeriod = servicePollMs(service)
@@ -1798,8 +1833,10 @@ window.__ModuleLoader__.load({
       const pushNow = useCallback(async (force) => {
         const app = readApp()
         if (app === null) {
+          // An initial sync can precede both the service probe and iframe boot.
+          // The stage already handles stopped, starting and stalled editors.
           setStatus('loading')
-          setMessage(t('bridgeUnavailable'))
+          setMessage('')
           return { posted: false }
         }
         try {
@@ -2443,9 +2480,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      const dir = form.cwd.trim()
       const plan = barPlan({ status, service, busy: serviceBusy || serviceReadError, dir, t })
-      const stage = overlayPlan({ status, service, bootSeconds, dir, t })
       const failure = serviceNote?.tone === 'error' ? serviceNote.text : stage.failed ? stage.hint : ''
       // The canvas shortcut must never implicitly save a settings draft.
       if (stage.stage === 'stopped') {
@@ -2461,8 +2496,9 @@ window.__ModuleLoader__.load({
       const mode = service?.remote ? 'serverRemote' : service?.configured ? 'serverProfile'
         : service?.attached ? 'serverAttached' : plan.healthy && !plan.owned ? 'barExternal' : null
       const cpuAdvice = cpuModeFix(service, t, 'serverCpuModeFixHere')
-      const navigate = next => {
+      const navigate = (next, promptId = '') => {
         if (compact && assistantOpen) onToggleAssistant()
+        if (next === 'latest-run' && page !== next) setOutputTarget({ sessionId, promptId })
         setPage(next)
         if (next === 'canvas') canvasButton.current?.focus()
       }
@@ -2514,6 +2550,7 @@ window.__ModuleLoader__.load({
               }, t(service.restartRequired ? 'serverApply' : 'serverRestart'))),
           ),
           service?.remote ? hint(t('serverRemoteHint')) : plan.healthy && !plan.owned ? hint(t('serverExternalHint')) : null,
+          serverStopped && !stage.failed && (service.remote || stage.needDir) && hint(t('serverAddressHint')),
           service?.configured && !service.remote && hint(t('serverProfileHint')),
           failure && h('div', { className: 'dsh-comfyui-sheet-message', role: 'alert' }, failure,
             stage.log && h('div', null, h('code', null, stage.log))),
@@ -2611,7 +2648,9 @@ window.__ModuleLoader__.load({
             notice === null ? null : h('div', { className: 'dsh-comfyui-toast' }, notice.text),
           ),
           settingsPage,
-          page === 'latest-run' ? h(OutputsPage, { sessionId, t, onCanvas: () => navigate('canvas'), canDelete: service?.deletable === true }) : null,
+          page === 'latest-run' ? h(OutputsPage, { key: sessionId, sessionId, t, onDraft,
+            initialPromptId: outputTarget?.sessionId === sessionId ? outputTarget.promptId : '',
+            onCanvas: () => navigate('canvas'), canDelete: service?.deletable === true }) : null,
           ['library', 'civitai', 'inputs', 'models'].includes(page) ? h(LibraryPage, {
             key: `${sessionId}:${frameKey}:${page}`, page, sessionId, t, start: libraryStart, serverReady, canvasName: stats.name, discovery, onDraft,
             canDelete: service?.deletable === true,
@@ -3166,10 +3205,10 @@ window.__ModuleLoader__.load({
 
     /**
      * The session's composer. A line is admitted to the desk session, not answered here.
-     * @param {{ t: (key: string) => string, sessionId: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void, onApprovalChange: (pending: boolean) => void, assistantRef?: { current: { running: boolean, stop: (() => Promise<void>) | null } | null } | null, interruptHint?: boolean, onDismissInterruptHint?: () => void }} props - the dock's session and layout controls.
+     * @param {{ t: (key: string) => string, sessionId: string | null, context?: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void, onApprovalChange: (pending: boolean) => void, assistantRef?: { current: { running: boolean, stop: (() => Promise<void>) | null } | null } | null, interruptHint?: boolean, onDismissInterruptHint?: () => void }} props - the dock's session and layout controls.
      * @returns {any} the column.
      */
-    function AssistantDock({ t, sessionId, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
+    function AssistantDock({ t, sessionId, context, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
       /** @type {[DockView, (view: DockView) => void]} */
       const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
       /** @type {[DockSubmission[], (update: (items: DockSubmission[]) => DockSubmission[]) => void]} */
@@ -3257,7 +3296,13 @@ window.__ModuleLoader__.load({
       useLayoutEffect(() => {
         draftRef.current = text => {
           setDraft(current => current ? `${current}\n${text}` : text)
-          requestAnimationFrame(() => inputRef.current?.focus())
+          requestAnimationFrame(() => {
+            const field = inputRef.current
+            if (!field) return
+            field.focus({ preventScroll: true })
+            field.setSelectionRange(field.value.length, field.value.length)
+            field.scrollTop = field.scrollHeight
+          })
         }
         return () => { draftRef.current = null }
       }, [draftRef])
@@ -4402,6 +4447,12 @@ window.__ModuleLoader__.load({
       const displayedError = error?.requestId !== undefined && !pendingVisible({ id: error.requestId }) ? null : error
       const waiting = questionLive != null
       const badge = view.reconnecting ? 'assistantReconnecting' : approvalLive != null ? 'approvalOpen' : waiting ? 'questionOpen' : thinking ? 'assistantWorking' : view.queue.length > 0 ? 'assistantQueued' : null
+      const showStarter = !shown.length && !badge && sessionId && !busy && !inputBusy && !displayedError
+        && !draft && !attachment && !attaching && inputPhase === 'plain'
+      const suggestions = context === 'workflow'
+        ? [['canvas', 'suggestExplain', 'draftExplain'], ['search', 'suggestCheck', 'draftCheckCanvas'], ['server', 'suggestTune', 'draftTune']]
+        : context === 'connection' ? [['server', 'suggestConnect', 'draftConnect']]
+          : context === 'blank' ? [['library', 'suggestBrowse', 'draftBrowse']] : []
       // The `/` menu is a leading-token trigger, the way the native composer's
       // is: it belongs to the command name being typed and closes when the
       // reader types past it into the argument.
@@ -4465,7 +4516,13 @@ window.__ModuleLoader__.load({
         ),
         open ? h('div', { className: 'dsh-comfyui-dock-log', ref: logRef, onScroll, tabIndex: 0, 'aria-label': t('assistant') },
           h('div', { ref: contentRef, className: 'dsh-comfyui-dock-content' },
-          !shown.length && !badge ? h('p', { className: 'dsh-comfyui-dock-empty' }, t('dockEmpty')) : null,
+          showStarter ? h('div', { className: 'dsh-comfyui-dock-empty' },
+            h('p', null, t(suggestions.length ? 'dockSuggestHint' : 'dockEmpty')),
+            suggestions.map(([symbol, label, question]) => h('button', {
+              type: 'button', key: question, className: 'dsh-comfyui-suggestion', title: t(question),
+              onClick: () => draftRef.current?.(t(question)),
+            }, icon(/** @type {'canvas' | 'search' | 'server' | 'library'} */ (symbol), 16), t(label), icon('right', 14))),
+          ) : null,
           view.truncated && shown.length > 0
             ? h('div', { className: 'dsh-comfyui-dock-older' },
               h('button', {
@@ -4673,6 +4730,7 @@ window.__ModuleLoader__.load({
       const followRef = useRef(null)
       const assistantRef = useRef({ running: false, stop: null })
       const [approvalPending, setApprovalPending] = useState(false)
+      const [context, setContext] = useState(null)
       const [interruptHint, setInterruptHint] = useState(false)
       const dismissInterruptHint = useCallback(() => setInterruptHint(false), [])
       const opener = useRef(/** @type {HTMLElement | null} */ (null))
@@ -4800,7 +4858,7 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'dsh-comfyui-panel' },
             h('div', { className: 'dsh-comfyui-notice' }, failed ?? deskT('loading')),
           )
-          : h(ComfyPanel, { sessionId, t: deskT, compact, assistantOpen: open, approvalPending, onToggleAssistant: toggleAssistant, onSession,
+          : h(ComfyPanel, { sessionId, t: deskT, compact, assistantOpen: open, approvalPending, onToggleAssistant: toggleAssistant, onSession, onContext: setContext,
             onRunCancelled: () => {
               if (shouldOfferStopAssistant(true, assistantRef.current?.running === true)) setInterruptHint(true)
             },
@@ -4833,7 +4891,7 @@ window.__ModuleLoader__.load({
           onKeyDown: resizeWithKey,
         }) : null,
         h(AssistantDock, {
-          draftRef, followRef, assistantRef, interruptHint, onApprovalChange: setApprovalPending,
+          draftRef, followRef, assistantRef, interruptHint, context, onApprovalChange: setApprovalPending,
           onDismissInterruptHint: dismissInterruptHint,
           t: deskT,
           sessionId,

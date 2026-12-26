@@ -13,6 +13,8 @@ the version bump.
 
 ### Added
 
+- Empty Assistant conversations offer editable questions based on the connection and canvas. Failed runs and individual output images can also start a draft tied to the selected result.
+- The **Run failed** indicator opens the matching run in Outputs and shows the failing node when available.
 - **Steer and queue** in the Assistant: a message sent while a turn is running can queue behind it or steer the current turn. With an empty input and queued messages, Ctrl/Cmd+Enter steers every queued message. The send button names the action (**Send message**, **Queue message**, or **Steer message**).
 - The Assistant transcript now pages with DSH's window (500 messages, at least 50 messages and two turns) and offers **Load earlier** for older pages. Tool arguments and results are kept in full up to 64,000 characters, and thinking, context injections, and session recall render as collapsible rows like DSH's chat.
 - The model chip opens a DSH-style model and reasoning-effort menu: a model list with a search box when more than four models are available, an effort pane using the catalog's own names (such as Off, Low, High, Max, or Default), and a check mark on the current selection.
@@ -25,6 +27,7 @@ the version bump.
 
 ### Fixed
 
+- A stopped local server shows a neutral startup prompt. First-time setup and remote connection failures show the target address. The first sync waits for the editor without reporting a misleading API error. Profile-managed launches no longer ask for a local folder.
 - Assistant transcript paging and **Load earlier** now work across the supported DSH range: follow and page requests retry without unsupported options, hosts without `events` page through `throughSeq`, a reconnect keeps already loaded older rows, and the HTTP polling fallback requests only the newest 40 messages without dropping earlier pages.
 
 ## [0.20.1] - 2026-12-24

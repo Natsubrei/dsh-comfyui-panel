@@ -5,7 +5,19 @@ export const assistantStyles = `
 .dsh-comfyui-dock-head .dsh-comfyui-dock-new { color: var(--ink2); }
 .dsh-comfyui-dock-log { overscroll-behavior: contain; padding: 14px 12px; }
 .dsh-comfyui-dock-content { display: flex; flex: none; min-width: 0; flex-direction: column; gap: 14px; }
-.dsh-comfyui-dock-empty { text-align: center; margin: 16px 8px; color: var(--ink3); font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px)); }
+.dsh-comfyui-dock-empty {
+  display: grid; gap: 8px; margin: 12px 2px; color: var(--ink2);
+  font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+}
+.dsh-comfyui-dock-empty p { margin: 0 0 4px; }
+.dsh-comfyui-suggestion {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 10px 12px; min-width: 0; border: 1px solid var(--card-stroke); border-radius: var(--r-md);
+  background: var(--elev); font: inherit; color: var(--ink); text-align: start; cursor: pointer; overflow-wrap: anywhere;
+}
+.dsh-comfyui-suggestion svg { color: var(--ink2); }
+.dsh-comfyui-suggestion:is(:hover, :focus-visible) { background: var(--hover); }
+.dsh-comfyui-suggestion:is(:hover, :focus-visible) svg { color: var(--focus); }
 .dsh-comfyui-dock-row[data-role=user] .dsh-comfyui-dock-msg {
   box-sizing: border-box; max-width: 90%; background: var(--dsw-specific-bubble, var(--active));
   border-radius: 14px 14px 4px 14px; padding: 8px 12px;
