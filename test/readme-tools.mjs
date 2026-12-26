@@ -1,52 +1,73 @@
 /**
- * Check that each README's model-tool list matches the tools the Host registers.
+ * Check that both languages document every model tool the Host registers.
  *
- * A tool can be added without a word in a README, which is how the tab tools
- * once shipped while the list still named the old count and set. Both sides are
- * derived — the tool definitions in the Host modules, the backticked `comfyui_…`
- * names anywhere in a README — so neither list is duplicated here. The
- * translated README is checked too, because a reader of that file needs the
- * same tool names.
+ * A README may mention only part of the tool set, so coverage is checked over
+ * README.md plus docs/tools.md (and the English pair) rather than against the
+ * homepage alone. docs/tools.md and docs/tools_en.md hold the complete table,
+ * one row per registered tool. No backticked `comfyui_…` name in those four
+ * files may refer to a tool the Host modules do not register.
  *
  * Part of `npm test`.
  */
+import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const READMES = ['README.md', 'README_en.md']
 /** Host modules that define `name: 'comfyui_…'` tool registrations. */
 const HOST_TOOL_SOURCES = ['index.js', 'server/execution.js', 'server/workflow-tools.js']
+/** Each language's documents that together have to cover every tool. */
+const LANGUAGE_DOCS = [
+  ['Chinese', ['README.md', 'docs/tools.md']],
+  ['English', ['README_en.md', 'docs/tools_en.md']],
+]
+const TABLE_DOCS = ['docs/tools.md', 'docs/tools_en.md']
+const TOOL_NAME = /\bname:\s*'(comfyui_[a-z0-9_]+)'/gu
+const MENTIONED_TOOL = /`(comfyui_[a-z0-9_]+)`/gu
 
 /**
- * Every name captured by a pattern's first group in one file.
- * @param {string} file - repo-relative file to read.
+ * Every name captured by a pattern's first group.
+ * @param {string} text - file contents.
  * @param {RegExp} pattern - global pattern with the name in group 1.
  * @returns {Set<string>} the names found.
  */
-function namesIn(file, pattern) {
-  const text = readFileSync(join(ROOT, file), 'utf8')
+function namesIn(text, pattern) {
   return new Set([...text.matchAll(pattern)].map(match => match[1]))
 }
 
-const toolName = /\bname:\s*'(comfyui_[a-z0-9_]+)'/gu
-const registered = new Set(HOST_TOOL_SOURCES.flatMap(file => [...namesIn(file, toolName)]))
-let failures = 0
-
-for (const file of READMES) {
-  const documented = namesIn(file, /`(comfyui_[a-z0-9_]+)`/gu)
-  const missing = [...registered].filter(name => !documented.has(name)).sort()
-  const stale = [...documented].filter(name => !registered.has(name)).sort()
-  if (missing.length > 0) {
-    console.error(`readme tools: ${file} does not mention ${missing.join(', ')}`)
-    failures += 1
-  }
-  if (stale.length > 0) {
-    console.error(`readme tools: ${file} mentions ${stale.join(', ')}, which the Host modules do not register`)
-    failures += 1
-  }
+/**
+ * Tool names that appear in Markdown table rows.
+ * @param {string} text - file contents.
+ * @returns {Set<string>} tool names found in table rows.
+ */
+function tableNamesIn(text) {
+  const rows = text.split('\n').filter(line => line.trimStart().startsWith('|'))
+  return namesIn(rows.join('\n'), MENTIONED_TOOL)
 }
 
-if (failures > 0) process.exit(1)
+const registered = namesIn(
+  HOST_TOOL_SOURCES.map(file => readFileSync(join(ROOT, file), 'utf8')).join('\n'),
+  TOOL_NAME,
+)
+
+for (const [language, files] of LANGUAGE_DOCS) {
+  const documented = new Set()
+  for (const file of files) {
+    const mentioned = namesIn(readFileSync(join(ROOT, file), 'utf8'), MENTIONED_TOOL)
+    for (const name of mentioned) {
+      assert(registered.has(name), `${file} mentions ${name}, which the Host modules do not register`)
+      documented.add(name)
+    }
+  }
+  const missing = [...registered].filter(name => !documented.has(name)).sort()
+  assert.deepEqual(missing, [], `${language} README and tools docs must mention every registered tool`)
+}
+
+for (const file of TABLE_DOCS) {
+  const rows = tableNamesIn(readFileSync(join(ROOT, file), 'utf8'))
+  const missing = [...registered].filter(name => !rows.has(name)).sort()
+  assert.deepEqual(missing, [], `${file} tool table must list every registered tool`)
+}
+
 console.log('readme tools test passed')

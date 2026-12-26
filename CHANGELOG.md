@@ -21,6 +21,7 @@ the version bump.
 
 ### Changed
 
+- The READMEs now walk through one real workflow from reading the canvas to checking a failed run and preflighting a missing model, with new screenshots. Setup, tools, and troubleshooting moved into focused pages under `docs/`; the READMEs link to them.
 - The separate queue/steer mode button is gone. While a turn is running, Enter and Ctrl/Cmd+Enter follow DSH's busy-Enter setting (queue by default; the other gesture steers), and the send-button label reflects the action.
 - Assistant tool rows use DSH's flat disclosure layout, with a summary in the row and full input and output after expanding.
 - The Assistant toggle uses the same panel icon in both states, and **Settings** no longer shows a redundant connection-mode label.

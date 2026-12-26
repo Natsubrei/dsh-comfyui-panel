@@ -2,7 +2,7 @@
 /**
  * Re-take the README screenshots from this checkout.
  *
- * The pictures in `docs/` show the real panel, so they go stale whenever the
+ * The pictures in `assets/readme/` show the real panel, so they go stale whenever the
  * toolbar, the pages, or the surrounding DSH chrome change. Re-deriving the
  * capture by hand is slow and easy to get wrong: a fresh DSH home needs a
  * workspace before a session exists, `/object_info` style probes and a real
@@ -23,7 +23,7 @@
  *
  * Usage:
  *   node scripts/capture-readme.mjs --workflow path/to/workflow.json \
- *     [--comfyui DIR] [--out docs] [--size 1440x900] [--upstream URL]
+ *     [--comfyui DIR] [--out assets/readme] [--size 1440x900] [--upstream URL]
  *     [--workspace DIR] [--dsh PATH] [--chrome PATH] [--keep] [--log FILE] [--settings]
  *
  * `--comfyui` defaults to a sibling `../ComfyUI` checkout when one exists. The
@@ -53,7 +53,7 @@ import {
 
 const ROOT = resolve(import.meta.dirname, '..')
 const USAGE = `usage: node scripts/capture-readme.mjs [--workflow workflow.json] [--comfyui DIR]
-  [--out docs] [--size 1440x900] [--upstream http://127.0.0.1:8188/]
+  [--out assets/readme] [--size 1440x900] [--upstream http://127.0.0.1:8188/]
   [--workspace DIR] [--dsh PATH] [--chrome PATH] [--keep] [--log FILE] [--settings]`
 
 /** Where the settings page's example directory points; never a real path. */
@@ -83,7 +83,7 @@ function parseArgs(argv) {
   const options = {
     workflow: '',
     comfyui: existsSync(join(ROOT, '..', 'ComfyUI')) ? join(ROOT, '..', 'ComfyUI') : '',
-    out: join(ROOT, 'docs'),
+    out: join(ROOT, 'assets', 'readme'),
     size: [1440, 900],
     upstream: 'http://127.0.0.1:8188/',
     workspace: ROOT,
