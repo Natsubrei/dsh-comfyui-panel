@@ -38,7 +38,8 @@ import {
   outputPageAfterEmpty, outputRunAfterDelete, shouldReloadAfterClear,
 } from './media-rules.js'
 import { openCheckedWorkflow, openLibraryCopy } from './workflow-open.js'
-import { effortLabel, modelEffortChoices, resolveProjectedModel } from './assistant/model.js'
+import { modelEffortChoices, resolveProjectedModel } from './assistant/model.js'
+import { DEFAULT_BUSY_ENTER, resolveSubmitMode, watchBusyEnter } from './assistant/submission.js'
 import { createMarkdown } from './assistant/markdown.js'
 import { createCommands } from './assistant/commands.js'
 import {
@@ -3186,19 +3187,29 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       /** @type {[null | { message: string, text: string, requestId?: string, mode?: 'queue' | 'steer' }, any]} */
       const [error, setError] = useState(carry === null ? null : { message: carry.message, text: '' })
-      /** Whether the next line queues behind the running turn or interrupts it. */
-      const [sendMode, setSendMode] = useState(/** @type {'queue' | 'steer'} */ ('queue'))
+      /** DSH's `busyEnter` preference (queue or steer while a turn runs), read live from the Host. */
+      const [busyEnter, setBusyEnter] = useState(/** @type {'queue' | 'steer'} */ (DEFAULT_BUSY_ENTER))
       /** DSH's own input machine for this session, when the host exposes it. */
       const [native, setNative] = useState(/** @type {null | { sessionId: string, input: any, session: any }} */ (null))
       /** Lines the native session reports as accepted but not yet in the transcript. */
       const [nativePending, setNativePending] = useState(/** @type {{ id: string, text: string, status: string }[]} */ ([]))
       const [inputBusy, setInputBusy] = useState(false)
+      /** Native input machine's phase (`plain` while the shell holds a plain draft). */
+      const [inputPhase, setInputPhase] = useState('plain')
       /** Whether an older page is in flight behind the "Load earlier" button. */
       const [olderBusy, setOlderBusy] = useState(false)
       /** Whether the log follows new turns; a reader who scrolled up keeps their place. */
       const [stick, setStick] = useState(true)
-      /** Which menu page is open: null, "root", "model", or "preset". */
+      /** Which menu is open: null, "model", or "preset". */
       const [menu, setMenu] = useState(null)
+      /** ModelSelect's three panes: root rows, model list, or effort list. */
+      const [modelPane, setModelPane] = useState('root')
+      const [modelQuery, setModelQuery] = useState('')
+      const [modelHighlight, setModelHighlight] = useState(0)
+      const modelMenuRef = useRef(/** @type {HTMLDivElement | null} */ (null))
+      const searchInputRef = useRef(/** @type {HTMLInputElement | null} */ (null))
+      const modelCellRef = useRef(/** @type {HTMLButtonElement | null} */ (null))
+      const effortCellRef = useRef(/** @type {HTMLButtonElement | null} */ (null))
       /** Full access waits for the same confirmation the native picker shows. */
       const [confirmPreset, setConfirmPreset] = useState(null)
       /** The model catalog and permission presets the menu offers. */
@@ -3309,13 +3320,15 @@ window.__ModuleLoader__.load({
           setPending(() => [])
           setBusy(false)
           setInputBusy(false)
+          setInputPhase('plain')
           setNative(null)
           setNativePending([])
-          setSendMode('queue')
           setStick(true)
           setSlashDismissed(false)
           setSlashIndex(0)
           setMenu(null)
+          setModelPane('root')
+          setModelQuery('')
           setConfirmPreset(null)
           if (carry !== null && carry !== undefined) {
             setDraft(typeof carry.text === 'string' ? carry.text : '')
@@ -3436,6 +3449,7 @@ window.__ModuleLoader__.load({
             const stopState = input.state.subscribe(() => {
               const phase = input.state.getSnapshot()?.phase
               setInputBusy(phase === 'adjudicating' || phase === 'submitting' || phase === 'sending')
+              setInputPhase(phase === 'plain' ? 'plain' : String(phase ?? 'plain'))
             })
             lastNotice.current = 0
             const stopNotices = input.notices.subscribe(() => {
@@ -3458,11 +3472,14 @@ window.__ModuleLoader__.load({
               try { stopSession?.() } catch { /* already unsubscribed */ }
             }
             setNative({ sessionId, input, session })
-            setInputBusy(false)
+            const phase = input.state.getSnapshot?.()?.phase
+            setInputBusy(phase === 'adjudicating' || phase === 'submitting' || phase === 'sending')
+            setInputPhase(phase === 'plain' ? 'plain' : String(phase ?? 'plain'))
           } catch {
             setNative(null)
             setNativePending([])
             setInputBusy(false)
+            setInputPhase('plain')
           }
         }
         const fail = () => {
@@ -3482,13 +3499,11 @@ window.__ModuleLoader__.load({
           setNative(null)
           setNativePending([])
           setInputBusy(false)
+          setInputPhase('plain')
         }
       }, [sessionId])
       const activeNative = native !== null && native.sessionId === sessionId ? native : null
       const steerable = view.running === true
-      useEffect(() => {
-        if (!steerable && sendMode !== 'queue') setSendMode('queue')
-      }, [steerable, sendMode])
       const pendingVisible = item => !view.observed.has(item.id) && !view.queue.some(row => row.rpcId === item.id)
       useEffect(() => {
         setPending(current => current.some(item => !pendingVisible(item)) ? current.filter(pendingVisible) : current)
@@ -3546,11 +3561,11 @@ window.__ModuleLoader__.load({
       /**
        * Admit one line to the desk session.
        * @param {string} message - the trimmed text.
-       * @param {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer' }} [options] - retries keep the draft and request identity.
+       * @param {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer', source?: 'enter' | 'click' }} [options] - retries keep the draft and request identity.
        * @returns {Promise<void>}
        */
-      const admit = useCallback(async (message, options = /** @type {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer' }} */ ({})) => {
-        const { retry = false, requestId, mode: requestedMode } = options
+      const admit = useCallback(async (message, options = /** @type {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer', source?: 'enter' | 'click' }} */ ({})) => {
+        const { retry = false, requestId, mode: requestedMode, source = 'enter' } = options
         const generation = epoch.current
         const current = () => epoch.current === generation
         if (busy || inputBusy || message.length === 0) return
@@ -3603,7 +3618,7 @@ window.__ModuleLoader__.load({
             if (shellDraft !== message) activeNative.input.setDraft(message)
             const ready = activeNative.input.state.getSnapshot?.()
             if (ready?.phase === 'plain' && ready?.draft === message && (ready?.attachmentIds?.length ?? 0) === 0) {
-              activeNative.input.submit(mode, 'enter')
+              activeNative.input.submit(mode, source)
               submitted = true
             }
           } catch {
@@ -3829,6 +3844,7 @@ window.__ModuleLoader__.load({
               setOptions(current => current === null ? current : { ...current, model: selected, modelFailed: false })
             }
             finishOption(result, keepMenuOpen ? 'stay' : 'menu')
+            if (result?.ok === true && !keepMenuOpen) inputRef.current?.focus({ preventScroll: true })
           })
           .finally(() => setMenuBusy(false))
       }
@@ -3845,13 +3861,89 @@ window.__ModuleLoader__.load({
         if (options?.model == null) return []
         return modelEffortChoices(selectedModelEntry(), String(options.model.provider), t)
       }
+      const selectedModelName = () => {
+        if (options?.model == null) return t('model')
+        const entry = selectedModelEntry()
+        return typeof entry?.name === 'string' && entry.name !== '' ? entry.name : String(options.model.model)
+      }
+      /**
+       * DSH's ModelSelect trigger effort text: raw catalog effort `name`
+       * (Off/Low/High/Max) or `Default` when the provider declares none.
+       */
+      const currentEffortText = () => {
+        const entry = selectedModelEntry()
+        if (entry === null) return undefined
+        if (entry.reasoning === undefined) return options?.model?.reasoningEffort
+        const effective = currentEffortId()
+        if (effective === undefined) return t('effortDefault')
+        const match = (entry.reasoning.efforts ?? []).find(level => level?.id === effective)
+        return typeof match?.name === 'string' && match.name !== '' ? match.name : String(effective)
+      }
       const currentEffortId = () => {
         const entry = selectedModelEntry()
         return options?.model?.reasoningEffort ?? entry?.reasoning?.defaultEffort
       }
       const chooseEffort = effortId => {
         if (options?.model == null) return
-        chooseModel(options.model.provider, options.model.model, effortId, true)
+        // Same level DSH is already on closes without a round trip; a new level
+        // selects with that effort and closes on ok, like ModelSelect.chooseEffort.
+        if (currentEffortId() === effortId) {
+          setMenu(null)
+          inputRef.current?.focus({ preventScroll: true })
+          return
+        }
+        chooseModel(options.model.provider, options.model.model, effortId, false)
+      }
+      const chooseModelEntry = (provider, model) => {
+        if (options?.model != null && options.model.provider === provider && options.model.model === model) {
+          setMenu(null)
+          inputRef.current?.focus({ preventScroll: true })
+          return
+        }
+        // ModelSelect passes no reasoningEffort when switching models: the new
+        // model's default effort applies.
+        chooseModel(provider, model, undefined, false)
+      }
+      const openModelMenu = () => {
+        setOptions(null)
+        void loadOptions()
+        setModelPane('root')
+        setModelQuery('')
+        setModelHighlight(0)
+        setMenu('model')
+      }
+      const closeModelMenu = focusInput => {
+        setMenu(null)
+        setModelPane('root')
+        setModelQuery('')
+        setModelHighlight(0)
+        if (focusInput) inputRef.current?.focus({ preventScroll: true })
+      }
+      const drillModelPane = next => {
+        setModelPane(next)
+        setModelQuery('')
+        setModelHighlight(0)
+        requestAnimationFrame(() => {
+          const container = modelMenuRef.current
+          if (container === null) return
+          if (next === 'model' && searchInputRef.current !== null) searchInputRef.current.focus()
+          else {
+            const checked = container.querySelector('button[role="menuitemradio"][aria-checked="true"]')
+              ?? container.querySelector('button[role="menuitemradio"], button[role="menuitem"]')
+            checked?.focus()
+          }
+        })
+      }
+      const backModelPane = () => {
+        if (modelPane === 'root') {
+          closeModelMenu(true)
+          return
+        }
+        const previous = modelPane
+        setModelPane('root')
+        setModelQuery('')
+        setModelHighlight(0)
+        requestAnimationFrame(() => (previous === 'model' ? modelCellRef.current : effortCellRef.current)?.focus())
       }
       const choosePreset = value => {
         setMenuBusy(true)
@@ -3952,46 +4044,179 @@ window.__ModuleLoader__.load({
           h('span', { className: 'dsh-comfyui-dock-menu-label' }, row.label),
           row.detail.length > 0 ? h('span', { className: 'dsh-comfyui-dock-menu-detail' }, row.detail) : null))
 
+      const modelCell = (key, ref, label, value, onClick) => h('button', {
+        key,
+        ref,
+        type: 'button',
+        role: 'menuitem',
+        className: 'dsh-comfyui-dock-menu-cell',
+        disabled: menuBusy,
+        onClick,
+      },
+        h('span', { className: 'dsh-comfyui-dock-menu-cell-label' }, label),
+        h('span', { className: 'dsh-comfyui-dock-menu-cell-value' }, value),
+        h('span', { className: 'dsh-comfyui-dock-menu-cell-chevron', 'aria-hidden': true }, icon('right', 12)))
+      const modelOption = (key, label, selected, onClick, extra = {}) => h('button', {
+        key,
+        type: 'button',
+        role: 'menuitemradio',
+        'aria-checked': selected ? 'true' : 'false',
+        className: 'dsh-comfyui-dock-menu-option',
+        'data-highlighted': extra.highlighted === true ? 'true' : undefined,
+        title: typeof extra.title === 'string' ? extra.title : undefined,
+        disabled: menuBusy,
+        onFocus: typeof extra.onFocus === 'function' ? extra.onFocus : undefined,
+        onClick,
+      },
+        h('span', { className: 'dsh-comfyui-dock-menu-option-name' }, label),
+        h('span', { className: 'dsh-comfyui-dock-menu-option-check', 'aria-hidden': 'true' }, selected ? icon('check', 14) : null))
+
+      const modelMenuProps = () => {
+        if (menu !== 'model') return {}
+        return {
+          ref: modelMenuRef,
+          role: 'menu',
+          'aria-label': t('modelMenuAria'),
+          onKeyDown: event => {
+            if (event.defaultPrevented || isComposingKey(event.nativeEvent)) return
+            const target = event.target
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              backModelPane()
+              return
+            }
+            if (event.key === 'Tab' && event.shiftKey) {
+              event.preventDefault()
+              backModelPane()
+              return
+            }
+            const inSearch = target === searchInputRef.current
+            const container = modelMenuRef.current
+            const radios = container === null ? [] : [...container.querySelectorAll('button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled])')]
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              if (radios.length === 0) return
+              event.preventDefault()
+              if (inSearch) {
+                const choices = modelFilteredChoices()
+                if (choices.length === 0) return
+                const next = (modelHighlight + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length
+                setModelHighlight(next)
+                return
+              }
+              const current = radios.indexOf(target)
+              const next = current < 0
+                ? (event.key === 'ArrowDown' ? 0 : radios.length - 1)
+                : (current + (event.key === 'ArrowDown' ? 1 : -1) + radios.length) % radios.length
+              radios[next]?.focus()
+              return
+            }
+            if (inSearch && event.key === 'Enter' && !event.nativeEvent?.isComposing) {
+              event.preventDefault()
+              const choices = modelFilteredChoices()
+              if (choices.length === 0) return
+              const choice = choices[Math.min(modelHighlight, choices.length - 1)]
+              if (choice) chooseModelEntry(choice.provider, String(choice.model?.id ?? ''))
+              return
+            }
+            // ModelSelect: Tab from the search box picks the highlighted model;
+            // with no matches the browser moves focus to the next control.
+            if (inSearch && event.key === 'Tab' && event.shiftKey !== true) {
+              const choices = modelFilteredChoices()
+              if (choices.length === 0) return
+              event.preventDefault()
+              const choice = choices[Math.min(modelHighlight, choices.length - 1)]
+              if (choice) chooseModelEntry(choice.provider, String(choice.model?.id ?? ''))
+              return
+            }
+            if (event.key === 'Tab' && target?.getAttribute?.('role') === 'menuitemradio') {
+              event.preventDefault()
+              target.click()
+            }
+          },
+        }
+      }
+      const modelFilteredRows = () => {
+        if (options === null) return []
+        const needle = modelQuery.trim().toLowerCase()
+        return options.models
+          .map(group => ({
+            group: String(group?.id ?? ''),
+            label: typeof group?.name === 'string' ? group.name : String(group?.id ?? ''),
+            models: (Array.isArray(group?.models) ? group.models : [])
+              .filter(item => needle === '' || String(item?.name ?? item?.id ?? '').toLowerCase().includes(needle)),
+          }))
+          .filter(group => group.models.length > 0)
+      }
+      // Flat model list that keeps each model's provider (search selection).
+      const modelFilteredChoices = () => modelFilteredRows()
+        .flatMap(group => group.models.map(model => ({ provider: group.group, model })))
+
       const menuRows = () => {
         if (menu === 'model') {
           if (options === null) return [h("p", { key: "load", className: "dsh-comfyui-dock-menu-empty" }, t("loading"))]
           if (options.modelFailed) return [h("p", { key: "fail", className: "dsh-comfyui-dock-menu-empty" }, t("optionsFailed"))]
-          const rows = []
+          const modelLabel = options.model == null ? t('modelTriggerFallback') : selectedModelName()
+          const effortText = currentEffortText()
           const efforts = effortChoices()
-          if (efforts.length > 0) {
+          if (modelPane === 'root') {
+            const rows = [modelCell('cell-model', modelCellRef, t('model'), modelLabel, () => drillModelPane('model'))]
+            if (efforts.length > 0 || selectedModelEntry()?.reasoning !== undefined) {
+              rows.push(modelCell('cell-effort', effortCellRef, t('effort'), effortText ?? t('effortDefault'), () => drillModelPane('effort')))
+            }
+            return rows
+          }
+          if (modelPane === 'effort') {
             const activeEffort = currentEffortId()
-            rows.push(h('div', { key: 'effort-box', className: 'dsh-comfyui-effort-section' },
-              h('div', { className: 'dsh-comfyui-effort-head' },
-                h('span', { className: 'dsh-comfyui-dock-menu-head' }, t('effort')),
-                h('span', { className: 'dsh-comfyui-effort-current' },
-                  effortLabel(activeEffort ?? '', efforts.find(item => item.id === activeEffort)?.label, t)),
-              ),
-              h('div', { className: 'dsh-comfyui-effort-segments', role: 'radiogroup', 'aria-label': t('effort') },
-                efforts.map(item => h('button', {
-                  key: item.id ?? 'default',
-                  type: 'button',
-                  role: 'radio',
-                  className: 'dsh-comfyui-effort-option',
-                  'aria-checked': activeEffort === item.id ? 'true' : 'false',
-                  'data-active': activeEffort === item.id,
-                  title: item.id === undefined ? t('effortDefault') : item.label,
-                  disabled: menuBusy,
-                  onClick: () => chooseEffort(item.id),
-                }, item.label)),
-              ),
+            if (efforts.length === 0) return [h('p', { key: 'effort-none', className: 'dsh-comfyui-dock-menu-empty' }, t('effortEmpty'))]
+            return efforts.map(item => modelOption(
+              'e-' + (item.id ?? 'default'),
+              item.label,
+              activeEffort === item.id,
+              () => chooseEffort(item.id),
             ))
           }
-          rows.push(h('p', { key: 'models-head', className: 'dsh-comfyui-dock-menu-head' }, t('model')))
-          for (const group of options.models) {
-            const name = typeof group?.name === 'string' ? group.name : String(group?.id ?? '')
-            rows.push(h('p', { key: 'g-' + String(group?.id), className: 'dsh-comfyui-dock-menu-head' }, name))
-            for (const item of Array.isArray(group?.models) ? group.models : []) {
+          const totalModels = options.models.reduce((sum, group) => sum + (Array.isArray(group?.models) ? group.models.length : 0), 0)
+          const groups = modelFilteredRows()
+          let modelIndex = 0
+          const rows = []
+          if (totalModels > 4) {
+            rows.push(h('div', { key: 'model-search', className: 'dsh-comfyui-dock-menu-search' },
+              h('input', {
+                ref: searchInputRef,
+                type: 'text',
+                role: 'searchbox',
+                className: 'dsh-comfyui-dock-menu-search-input',
+                placeholder: t('modelSearch'),
+                'aria-label': t('modelSearch'),
+                value: modelQuery,
+                onChange: event => { setModelQuery(event.target.value); setModelHighlight(0) },
+              }),
+              modelQuery !== '' ? h('button', {
+                type: 'button',
+                className: 'dsh-comfyui-dock-menu-search-clear',
+                'aria-label': t('searchClear'),
+                title: t('searchClear'),
+                onClick: () => { setModelQuery(''); searchInputRef.current?.focus() },
+              }, icon('clear', 12)) : null))
+          }
+          for (const group of groups) {
+            rows.push(h('p', { key: 'g-' + group.group, className: 'dsh-comfyui-dock-menu-head' }, group.label))
+            for (const item of group.models) {
               const modelId = String(item?.id ?? '')
-              const active = options.model?.provider === group?.id && options.model?.model === item?.id
-              rows.push(menuRow('m-' + String(group?.id) + '-' + modelId, typeof item?.name === 'string' ? item.name : modelId, active, () => chooseModel(String(group?.id), modelId)))
+              const active = options.model?.provider === group.group && options.model?.model === item?.id
+              const label = typeof item?.name === 'string' && item.name !== '' ? item.name : modelId
+              const flatIndex = modelIndex++
+              rows.push(modelOption('m-' + group.group + '-' + modelId, label, active, () => chooseModelEntry(group.group, modelId), {
+                title: label,
+                highlighted: flatIndex === modelHighlight,
+                onFocus: () => { if (modelHighlight !== flatIndex) setModelHighlight(flatIndex) },
+              }))
             }
           }
-          if (rows.length === 0) rows.push(h("p", { key: "none", className: "dsh-comfyui-dock-menu-empty" }, t("optionsEmpty")))
+          if (groups.length === 0) {
+            rows.push(h('p', { key: 'none', className: 'dsh-comfyui-dock-menu-empty' }, totalModels === 0 ? t('modelEmpty') : t('modelSearchEmpty')))
+          }
           return rows
         }
         if (menu === 'preset') {
@@ -4044,16 +4269,57 @@ window.__ModuleLoader__.load({
         // options are read once on mount as well as when the menu opens.
         void loadOptions()
       }, [loadOptions, sessionId])
-      const send = (event, override) => {
+      // DSH's InputBar: `busyEnter` is the Host's queue/steer preference, read
+      // live from the `conversation.composer.bar` slot's `hooks.busyEnter`.
+      useEffect(() => watchBusyEnter(deskCtx, sessionId, setBusyEnter), [sessionId])
+      const plainMessageDraft = draft.trim() !== '' && inputPhase === 'plain' && !draft.trimStart().startsWith('/')
+      const primarySubmitMode = resolveSubmitMode(busyEnter, steerable, 'enter', steerable)
+      // An empty draft cannot hold an open `/` menu, so no separate command-menu check is needed.
+      const canSteerQueue = !busy && !inputBusy && !attaching && !attachment
+        && draft.trim() === '' && steerable && view.queue.length > 0
+      const steerAllQueued = useCallback(async () => {
+        if (!steerable || draft.trim() !== '') return
+        // Native DSH shell exposes `input.steerQueue()` (hub steers inbox next-turn).
+        if (activeNative !== null && typeof activeNative.input?.steerQueue === 'function') {
+          try { activeNative.input.steerQueue(); return } catch { /* fall back to per-item updates */ }
+        }
+        const queued = view.queue.filter(row => row.status === 'queued' && row.messageId)
+        if (queued.length === 0) return
+        const generation = epoch.current
+        for (const row of queued) {
+          const reply = await queueUpdate(row.messageId, { kind: 'steer' })
+          if (generation !== epoch.current) return
+          if (reply?.ok !== true) {
+            const code = reply?.error?.code
+            if (code === 'session/steer-unavailable' || code === 'session/queue-item-not-found') return
+            setNote({ tone: 'error', text: t('queueSteerFailed') })
+            return
+          }
+        }
+        void follow.current?.refresh()
+      }, [activeNative, draft, queueUpdate, steerable, t, view.queue])
+      const send = (event, gesture = 'enter') => {
         event.preventDefault()
         if (attaching || busy || inputBusy) return
         if (attachment && draft.trimStart().startsWith('/')) { setError({ message: t('dockCommandFile'), text: '' }); return }
         const line = [draft.trim(), attachment?.body].filter(Boolean).join('\n\n')
         if (line.length > 4000) { setError({ message: t('dockLimit'), text: '' }); return }
-        const preferred = override === 'steer' ? 'steer' : sendMode
-        const mode = preferred === 'steer' && steerable ? 'steer' : 'queue'
-        void admit(line, error?.text === line ? { requestId: error.requestId, mode } : { mode })
+        // Accelerated Enter on an empty draft steers everything already queued
+        // into the running turn; otherwise Ctrl/Cmd+Enter flips queue vs steer.
+        if (gesture === 'accelerated' && canSteerQueue) {
+          void steerAllQueued()
+          return
+        }
+        const mode = resolveSubmitMode(busyEnter, steerable, gesture === 'click' ? 'enter' : gesture, steerable)
+        const source = gesture === 'click' ? 'click' : 'enter'
+        void admit(line, error?.text === line ? { requestId: error.requestId, mode, source } : { mode, source })
       }
+      const triggerModelLabel = options?.model == null ? t('modelTriggerFallback') : selectedModelName()
+      const triggerEffortLabel = currentEffortText()
+      const triggerTitle = triggerEffortLabel === undefined ? triggerModelLabel : `${triggerModelLabel} · ${triggerEffortLabel}`
+      const triggerAria = t(triggerEffortLabel === undefined ? 'modelTriggerAria' : 'modelTriggerAriaEffort')
+        .replace('{{model}}', triggerModelLabel).replace('{model}', triggerModelLabel)
+        .replace('{{effort}}', triggerEffortLabel ?? '').replace('{effort}', triggerEffortLabel ?? '')
       /** @param {File} file */
       const attach = async file => {
         if (!file || attaching || busy) return
@@ -4289,25 +4555,28 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'dsh-comfyui-dock-chip',
             'data-kind': 'model',
-            title: effortChoices().length > 0 ? `${options.model.model} · ${effortLabel(currentEffortId(), undefined, t)}` : undefined,
-            onClick: () => { setOptions(null); void loadOptions(); setMenu('model') },
-          }, typeof options?.model?.model === 'string'
-            ? (effortChoices().length > 0
-              ? `${options.model.model} · ${effortLabel(currentEffortId(), undefined, t)}`
-              : options.model.model)
-            : t('model')),
+            'aria-label': triggerAria,
+            'aria-expanded': menu === 'model' ? 'true' : 'false',
+            title: triggerTitle,
+            onClick: () => {
+              if (menu === 'model') closeModelMenu(false)
+              else openModelMenu()
+            },
+          },
+            h('span', { className: 'dsh-comfyui-dock-chip-model' }, triggerModelLabel),
+            triggerEffortLabel === undefined ? null : h('span', { className: 'dsh-comfyui-dock-chip-effort' }, triggerEffortLabel)),
         ) : null,
         open && attachment ? h('div', { className: 'dsh-comfyui-dock-file' }, h('span', null, attachment.name),
           h('button', { type: 'button', 'aria-label': t('dockRemove'), className: 'dsh-comfyui-dock-action', onClick: () => setAttachment(null) }, icon('clear', 14))) : null,
-        open ? h('form', { className: 'dsh-comfyui-dock-form', onSubmit: send },
+        open ? h('form', { className: 'dsh-comfyui-dock-form', onSubmit: event => send(event, 'enter') },
           h('textarea', {
             ref: inputRef,
             title: t('dockSendHint'),
             className: 'dsh-comfyui-dock-input',
             rows: 1,
             value: draft,
-            placeholder: t('assistantPlaceholder'),
-            'aria-label': t('assistantPlaceholder'),
+            placeholder: canSteerQueue ? t('steerQueuePlaceholder') : t('assistantPlaceholder'),
+            'aria-label': canSteerQueue ? t('steerQueuePlaceholder') : t('assistantPlaceholder'),
             onPaste: event => {
               const pasted = event.clipboardData?.files?.[0]
                 ?? [...(event.clipboardData?.items ?? [])].find(item => item.kind === 'file')?.getAsFile()
@@ -4339,29 +4608,29 @@ window.__ModuleLoader__.load({
               }
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault()
-                if (event.ctrlKey || event.metaKey) send(event, 'steer')
+                if (event.ctrlKey || event.metaKey) send(event, 'accelerated')
                 else event.currentTarget.form?.requestSubmit()
               }
             },
           }),
-          h('button', {
-            type: 'button',
-            className: 'dsh-comfyui-dock-mode',
-            'data-mode': steerable && sendMode === 'steer' ? 'steer' : 'queue',
-            disabled: !steerable,
-            'aria-pressed': steerable && sendMode === 'steer',
-            'aria-label': `${t('dockSendMode')}: ${t(steerable && sendMode === 'steer' ? 'dockModeSteer' : 'dockModeQueue')}`,
-            title: steerable ? t('dockSendMode') : `${t('dockSendMode')} · ${t('assistantSteerUnavailable')}`,
-            onClick: () => setSendMode(mode => mode === 'steer' ? 'queue' : 'steer'),
-          }, t(steerable && sendMode === 'steer' ? 'dockModeSteer' : 'dockModeQueue')),
           canStop && view.running && !draft.trim() && !attachment ? h('button', {
             type: 'button', className: 'dsh-comfyui-send', 'data-stop': true, disabled: stopping,
             onClick: stopResponse, title: t('dockStop'), 'aria-label': t('dockStop'),
           }, icon('stop', 16)) : h('button', {
             className: 'dsh-comfyui-send',
-            type: 'submit',
+            type: 'button',
             disabled: busy || inputBusy || attaching || (!draft.trim() && !attachment),
-            'aria-label': busy || inputBusy ? t('assistantSending') : (steerable && sendMode === 'steer' ? `${t('assistantSend')} · ${t('dockModeSteer')}` : t('assistantSend')),
+            onClick: event => send(event, 'click'),
+            'aria-label': busy || inputBusy
+              ? t('dockSending')
+              : steerable && plainMessageDraft
+                ? t(primarySubmitMode === 'steer' ? 'dockSendSteer' : 'dockSendQueue')
+                : t('dockSendDefault'),
+            title: busy || inputBusy
+              ? t('dockSending')
+              : steerable && plainMessageDraft
+                ? t(primarySubmitMode === 'steer' ? 'dockSendSteer' : 'dockSendQueue')
+                : t('dockSendDefault'),
           }, icon('send', 17)),
           slashOpen
             ? h('div', {
@@ -4381,7 +4650,7 @@ window.__ModuleLoader__.load({
                     : h('p', { className: 'dsh-comfyui-dock-menu-head' }, section.title),
                   section.rows.map(row => menuCommand(row, slashRows[active] === row)))))
             : menu !== null
-              ? h('div', { className: 'dsh-comfyui-dock-menu' },
+              ? h('div', { className: 'dsh-comfyui-dock-menu', ...modelMenuProps() },
                 menuError.length > 0 ? h('p', { className: 'dsh-comfyui-dock-menu-error' }, menuError) : null,
                 ...menuRows())
               : null,

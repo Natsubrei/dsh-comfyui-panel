@@ -70,6 +70,19 @@ function fakeContext(overrides = {}) {
             { id: 'max', name: 'Max' },
           ],
         },
+      }, {
+        id: 'deepseek-pro',
+        name: 'DeepSeek Pro',
+        reasoning: { defaultEffort: 'high', efforts: [{ id: 'high', name: 'High' }, { id: 'max', name: 'Max' }] },
+      }, {
+        id: 'deepseek-lite',
+        name: 'DeepSeek Lite',
+      }, {
+        id: 'deepseek-vision',
+        name: 'DeepSeek Vision',
+      }, {
+        id: 'deepseek-coder',
+        name: 'DeepSeek Coder',
       }],
     }],
   }
@@ -91,13 +104,32 @@ function fakeContext(overrides = {}) {
       if (name === 'remote.models') return { catalog: async () => ({ ok: true, value: catalog }) }
       if (name === 'sessions') return overrides.sessions ?? null
       if (name === 'conversation') return overrides.conversation ?? null
+      if (name === 'slots') return overrides.slots ?? ctx.slots
       return null
     },
     locale: { bind: () => t, register: () => () => {} },
     effect: fn => fn(),
-    slots: { inject: (_name, fn) => fn(), register: () => {} },
+    slots: { inject: (_name, fn) => fn(), register: () => {}, ...(overrides.slots ?? {}) },
   }
   return { ctx, selectCalls, session, setProjection: value => { projection = value } }
+}
+
+/** A controllable SnapshotStore for `busyEnter` (the `ui-conversation` busy-enter setting). */
+function busyEnterSlots(initial = 'queue') {
+  let value = initial
+  const listeners = new Set()
+  const store = {
+    getSnapshot: () => value,
+    subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn) },
+  }
+  const entry = { locale: 'ui-conversation', inject: () => ({ hooks: { busyEnter: store } }) }
+  return {
+    slots: {
+      entries: key => (key === 'conversation.composer.bar' ? [entry] : []),
+      subscribe: () => () => {},
+    },
+    set(next) { value = next; for (const fn of [...listeners]) fn() },
+  }
 }
 
 /** Props for `AssistantDock` with spies on session-change callbacks. */
@@ -234,27 +266,127 @@ try {
     const chip = elementNodes(hookRunner.render(mod.__ops.AssistantDock, props))
       .find(node => node.props?.['data-kind'] === 'model')
     assert.ok(chip, 'model chip renders')
-    assert.equal(nodeText(chip), 'deepseek-flash · 高', 'chip shows model · effort from projected next')
+    assert.equal(nodeText(chip), 'DeepSeek FlashHigh', 'chip shows catalog model name and raw effort name')
+    assert.equal(chip.props.title, 'DeepSeek Flash · High', 'chip title separates model and effort like ModelSelect')
+    assert.ok(!nodeText(chip).includes('高'), 'effort label is never a translated 高')
 
     chip.props.onClick()
     await hookRunner.flush()
+    await hookRunner.flush()
     tree = hookRunner.render(mod.__ops.AssistantDock, props)
-    const options = elementNodes(tree).filter(node => node.props?.className === 'dsh-comfyui-effort-option')
-    // Official provider hides `off`: choices are 低 / 高 / 极高 (default effort only).
-    assert.deepEqual(options.map(option => nodeText(option)), ['低', '高', '极高'])
-    const maxOption = options.find(option => nodeText(option) === '极高')
-    assert.ok(maxOption, 'max effort option rendered')
+    const menu = () => findNode(hookRunner.render(mod.__ops.AssistantDock, props), node => node.props?.role === 'menu' && node.props?.['aria-label'] === '模型与推理等级')
+    assert.ok(menu(), 'model menu opens with role=menu and ModelSelect aria label')
+    const cells = elementNodes(menu()).filter(node => node.props?.role === 'menuitem')
+    assert.equal(cells.length, 2, 'root pane shows Model and Effort cells')
+    assert.equal(nodeText(cells[0]), '模型DeepSeek Flash')
+    assert.equal(nodeText(cells[1]), '推理等级High')
+
+    cells[1].props.onClick()
+    await hookRunner.flush()
+    const effortOptions = elementNodes(menu()).filter(node => node.props?.role === 'menuitemradio')
+    assert.deepEqual(effortOptions.map(option => nodeText(option)), ['Low', 'High', 'Max'], 'effort pane shows raw catalog names with off hidden')
+    assert.deepEqual(effortOptions.map(option => option.props['aria-checked']), ['false', 'true', 'false'])
+    const maxOption = effortOptions.find(option => nodeText(option) === 'Max')
     maxOption.props.onClick()
     await hookRunner.flush()
     assert.deepEqual(selectCalls, [{
       sessionId: 'desk-s1', provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'max',
     }], 'effort click calls session.selectModel with reasoningEffort')
 
-    tree = hookRunner.render(mod.__ops.AssistantDock, props)
-    const chipAfter = elementNodes(tree).find(node => node.props?.['data-kind'] === 'model')
-    assert.equal(nodeText(chipAfter), 'deepseek-flash · 极高', 'chip updates to chosen effort')
-    const stillOpen = elementNodes(tree).filter(node => node.props?.className === 'dsh-comfyui-effort-option')
-    assert.equal(stillOpen.length, 3, 'model menu stays open after picking an effort')
+    const chipAfter = elementNodes(hookRunner.render(mod.__ops.AssistantDock, props)).find(node => node.props?.['data-kind'] === 'model')
+    assert.equal(nodeText(chipAfter), 'DeepSeek FlashMax', 'chip updates to chosen effort')
+    assert.equal(chipAfter.props.title, 'DeepSeek Flash · Max')
+    assert.equal(menu(), undefined, 'menu closes after choosing an effort, like ModelSelect')
+
+    // Root -> Model pane -> pick another model closes the menu without effort override.
+    chipAfter.props.onClick()
+    await hookRunner.flush()
+    await hookRunner.flush()
+    const modelCell = elementNodes(menu()).find(node => node.props?.role === 'menuitem')
+    modelCell.props.onClick()
+    await hookRunner.flush()
+    const modelOptions = elementNodes(menu()).filter(node => node.props?.role === 'menuitemradio')
+    assert.deepEqual(modelOptions.map(option => nodeText(option)), [
+      'DeepSeek Flash', 'DeepSeek Pro', 'DeepSeek Lite', 'DeepSeek Vision', 'DeepSeek Coder',
+    ], 'model pane lists catalog model names')
+    assert.equal(modelOptions[0].props['aria-checked'], 'true')
+    modelOptions[0].props.onClick()
+    await hookRunner.flush()
+    assert.equal(selectCalls.length, 1, 're-choosing the current model closes without an RPC')
+    assert.equal(menu(), undefined, 'model menu closes after re-choosing current model')
+
+    // Model search (>4 models): ArrowDown highlights the next model and Enter
+    // selects it with its provider; a no-match Enter is swallowed (no form
+    // submit); Tab picks the highlighted model like DSH's ModelSelect.
+    const reopenModelPane = async () => {
+      const chipNow = elementNodes(hookRunner.render(mod.__ops.AssistantDock, props))
+        .find(node => node.props?.['data-kind'] === 'model')
+      chipNow.props.onClick()
+      await hookRunner.flush()
+      await hookRunner.flush()
+      const rootCell = elementNodes(menu()).find(node => node.props?.role === 'menuitem')
+      rootCell.props.onClick()
+      await hookRunner.flush()
+      const pane = hookRunner.render(mod.__ops.AssistantDock, props)
+      const search = elementNodes(pane).find(node => node.props?.role === 'searchbox')
+      assert.ok(search, 'search box renders when the catalog has more than 4 models')
+      search.props.ref.current = search
+      const container = menu()
+      container.props.ref.current = { querySelectorAll: () => [{}] }
+      return { pane, search }
+    }
+    const pressMenuKey = (key, target) => {
+      let prevented = false
+      const event = {
+        key,
+        shiftKey: false,
+        nativeEvent: {},
+        target,
+        preventDefault() { prevented = true },
+        stopPropagation() {},
+      }
+      elementNodes(menu()).find(node => node.props?.onKeyDown)?.props.onKeyDown(event)
+      return { get prevented() { return prevented } }
+    }
+
+    {
+      const { search } = await reopenModelPane()
+      pressMenuKey('ArrowDown', search)
+      await hookRunner.flush()
+      const enter = pressMenuKey('Enter', search)
+      await hookRunner.flush()
+      assert.equal(enter.prevented, true, 'search Enter prevents the form submit')
+      assert.deepEqual(selectCalls.at(-1), {
+        sessionId: 'desk-s1', provider: 'deepseek-official', model: 'deepseek-pro',
+      }, 'search Enter selects the highlighted model with its real provider')
+      assert.equal(menu(), undefined, 'search Enter closes the menu on success')
+    }
+    {
+      const { search } = await reopenModelPane()
+      const selectCount = selectCalls.length
+      const beforeInput = hookRunner.render(mod.__ops.AssistantDock, props)
+      const box = elementNodes(beforeInput).find(node => node.props?.role === 'searchbox')
+      box.props.onChange({ target: { value: 'no-such-model' } })
+      await hookRunner.flush()
+      const pane = hookRunner.render(mod.__ops.AssistantDock, props)
+      assert.ok(elementNodes(pane).some(node => node.props?.className === 'dsh-comfyui-dock-menu-empty'), 'search empty state renders')
+      const enter = pressMenuKey('Enter', search)
+      await hookRunner.flush()
+      assert.equal(enter.prevented, true, 'no-match search Enter still prevents implicit form submission')
+      assert.equal(selectCalls.length, selectCount, 'no-match search Enter does not select a model')
+      assert.ok(menu(), 'menu stays open on an empty search')
+
+      const clearBox = elementNodes(hookRunner.render(mod.__ops.AssistantDock, props)).find(node => node.props?.role === 'searchbox')
+      clearBox.props.onChange({ target: { value: 'Coder' } })
+      await hookRunner.flush()
+      const tab = pressMenuKey('Tab', search)
+      await hookRunner.flush()
+      assert.equal(tab.prevented, true, 'Tab in the search box is handled')
+      assert.deepEqual(selectCalls.at(-1), {
+        sessionId: 'desk-s1', provider: 'deepseek-official', model: 'deepseek-coder',
+      }, 'Tab in search picks the highlighted model like ModelSelect')
+      assert.equal(menu(), undefined, 'Tab selection closes the menu')
+    }
   }
 
   // 2. New session button: POSTs action=new, adopts returned session, never touches the canvas or tabs.
@@ -339,33 +471,42 @@ try {
     hookRunner.unmount()
   }
 
-  // 4. Steering: while the turn runs, the mode toggle and Ctrl/Cmd+Enter send
-  //    with mode steer, and pending steering rows are labelled steering.
+  // 4. DSH submit policy: no separate queue/steer button; `busyEnter` chooses
+  //    plain Enter, Ctrl/Cmd+Enter flips queue/steer (and steers the whole queue
+  //    on an empty draft), and pending steering rows are labelled steering.
   {
     hookRunner.unmount()
     const native = fakeNative()
-    const { ctx } = fakeContext({ sessions: native.sessions, conversation: native.conversation })
+    const busyEnter = busyEnterSlots('queue')
+    const { ctx } = fakeContext({ sessions: native.sessions, conversation: native.conversation, slots: busyEnter.slots })
     mod.apply({ ...ctx })
     transcript = { ok: true, sessionId: 'desk-s1', rows: [], cursor: 0, state: { running: true, cursor: 1, queue: [] } }
     const props = makeProps()
     let tree = hookRunner.render(mod.__ops.AssistantDock, props)
     await hookRunner.flush()
     tree = hookRunner.render(mod.__ops.AssistantDock, props)
-    const mode = byClass(tree, 'dsh-comfyui-dock-mode')
-    assert.ok(mode, 'mode toggle renders')
-    assert.equal(mode.props.disabled, false, 'mode toggle enables while running')
-    assert.equal(mode.props['data-mode'], 'queue', 'queue is the default mode')
-    mode.props.onClick()
+    assert.equal(byClass(tree, 'dsh-comfyui-dock-mode'), undefined, 'no separate queue/steer toggle button renders')
+    assert.equal(byClass(tree, 'dsh-comfyui-dock-menu-option'), undefined, 'no mode menu rows render')
+    // busyEnter = queue: plain Enter queues; the send button names Queue message once text is entered.
+    findNode(tree, node => node.type === 'textarea').props.onChange({ target: { value: 'queued this' } })
     await hookRunner.flush()
     tree = hookRunner.render(mod.__ops.AssistantDock, props)
-    assert.equal(byClass(tree, 'dsh-comfyui-dock-mode').props['data-mode'], 'steer', 'toggle switches to steer')
+    assert.equal(byClass(tree, 'dsh-comfyui-send').props['aria-label'], '排队发送', 'send button names busyEnter queue while running')
+    findNode(tree, node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+    await hookRunner.flush()
+    assert.deepEqual(native.calls.submit.at(-1), { mode: 'queue', source: 'enter' }, 'plain Enter queues when busyEnter is queue')
+    native.settle(true)
+    await hookRunner.flush()
 
+    // Ctrl/Cmd+Enter on a non-empty draft steers when busyEnter is queue.
     findNode(tree, node => node.type === 'textarea').props.onChange({ target: { value: 'steer this' } })
     await hookRunner.flush()
     tree = hookRunner.render(mod.__ops.AssistantDock, props)
-    findNode(tree, node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+    tree && findNode(tree, node => node.type === 'textarea').props.onKeyDown({
+      key: 'Enter', shiftKey: false, ctrlKey: true, nativeEvent: {}, preventDefault() {}, currentTarget: { form: { requestSubmit() {} } },
+    })
     await hookRunner.flush()
-    assert.deepEqual(native.calls.submit, [{ mode: 'steer', source: 'enter' }], 'toggle sends with mode steer')
+    assert.deepEqual(native.calls.submit.at(-1), { mode: 'steer', source: 'enter' }, 'Ctrl+Enter steers when busyEnter is queue')
 
     native.snapshot.pendingSubmissions = [{ requestId: 'req-1', placement: 'steering', text: 'steer this' }]
     native.emitSession()
@@ -377,22 +518,56 @@ try {
     assert.ok(nodeText(steeringPending).includes('插队中…'), 'pending steering row uses the steering label')
     assert.ok(!nodeText(steeringPending).includes('已排队'), 'pending steering row is not labelled queued')
 
-    // Ctrl/Cmd+Enter steers even in queue mode.
-    const modeAfter = byClass(tree, 'dsh-comfyui-dock-mode')
-    if (modeAfter.props['data-mode'] === 'steer') {
-      modeAfter.props.onClick()
-      await hookRunner.flush()
-      tree = hookRunner.render(mod.__ops.AssistantDock, props)
-    }
-    assert.equal(byClass(tree, 'dsh-comfyui-dock-mode').props['data-mode'], 'queue', 'back to queue mode')
+    // Live busyEnter setting flip to steer: plain Enter steers, Ctrl/Cmd+Enter queues.
+    busyEnter.set('steer')
+    await hookRunner.flush()
+    tree = hookRunner.render(mod.__ops.AssistantDock, props)
     findNode(tree, node => node.type === 'textarea').props.onChange({ target: { value: 'quick steer' } })
     await hookRunner.flush()
     tree = hookRunner.render(mod.__ops.AssistantDock, props)
-    findNode(tree, node => node.type === 'textarea').props.onKeyDown({
-      key: 'Enter', shiftKey: false, ctrlKey: true, nativeEvent: {}, preventDefault() {}, currentTarget: {},
+    assert.equal(byClass(tree, 'dsh-comfyui-send').props['aria-label'], '插话发送', 'send button names Steer when busyEnter is steer')
+    findNode(tree, node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+    await hookRunner.flush()
+    assert.deepEqual(native.calls.submit.at(-1), { mode: 'steer', source: 'enter' }, 'plain Enter steers when busyEnter is steer')
+    native.settle(true)
+    await hookRunner.flush()
+    findNode(hookRunner.render(mod.__ops.AssistantDock, props), node => node.type === 'textarea').props.onChange({ target: { value: 'queue instead' } })
+    await hookRunner.flush()
+    findNode(hookRunner.render(mod.__ops.AssistantDock, props), node => node.type === 'textarea').props.onKeyDown({
+      key: 'Enter', shiftKey: false, ctrlKey: true, metaKey: true, nativeEvent: {}, preventDefault() {}, currentTarget: { form: { requestSubmit() {} } },
     })
     await hookRunner.flush()
-    assert.deepEqual(native.calls.submit[1], { mode: 'steer', source: 'enter' }, 'Ctrl+Enter submits steer from queue mode')
+    assert.deepEqual(native.calls.submit.at(-1), { mode: 'queue', source: 'enter' }, 'Ctrl+Enter queues when busyEnter is steer')
+    native.settle(true)
+    await hookRunner.flush()
+
+    // Empty draft + Ctrl/Cmd+Enter steers all queued messages (native shell `steerQueue`).
+    native.input.steerQueue = () => { native.calls.steerQueue = (native.calls.steerQueue ?? 0) + 1 }
+    transcript = {
+      ok: true,
+      sessionId: 'desk-s1',
+      rows: [],
+      cursor: 1,
+      state: { running: true, cursor: 1, queue: [{ id: 'm-q', rpcId: 'rpc-q', placement: 'queued', content: [{ type: 'text', text: 'waiting' }] }] },
+    }
+    hookRunner.unmount()
+    tree = hookRunner.render(mod.__ops.AssistantDock, props)
+    await hookRunner.flush()
+    tree = hookRunner.render(mod.__ops.AssistantDock, props)
+    const area = findNode(tree, node => node.type === 'textarea')
+    assert.equal(area.props.placeholder, 'Cmd/Ctrl+Enter 插话发送全部排队消息', 'placeholder shows steerQueue hint when queue can be steered')
+    area.props.onKeyDown({
+      key: 'Enter', shiftKey: false, ctrlKey: true, nativeEvent: {}, preventDefault() {}, currentTarget: { form: { requestSubmit() {} } },
+    })
+    await hookRunner.flush()
+    assert.equal(native.calls.steerQueue, 1, 'empty-draft Ctrl+Enter calls native input.steerQueue()')
+    delete native.input.steerQueue
+    // Without the native shell method, the same gesture updates each queued item.
+    findNode(hookRunner.render(mod.__ops.AssistantDock, props), node => node.type === 'textarea').props.onKeyDown({
+      key: 'Enter', shiftKey: false, ctrlKey: true, nativeEvent: {}, preventDefault() {}, currentTarget: { form: { requestSubmit() {} } },
+    })
+    await hookRunner.flush()
+    assert.deepEqual(native.calls.updateQueue, [{ itemId: 'm-q', action: { kind: 'steer' } }], 'empty-draft Ctrl+Enter steers queued items via updateQueue')
     hookRunner.unmount()
   }
 

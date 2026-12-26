@@ -2383,9 +2383,12 @@
     dockQueueSteer: "Steer",
     dockQueueRemove: "Remove",
     dockQueueFailed: "The queued message could not be updated.",
-    dockSendMode: "Send mode",
-    dockModeQueue: "Queue",
-    dockModeSteer: "Steer",
+    dockSendQueue: "Queue message",
+    dockSendSteer: "Steer message",
+    dockSendDefault: "Send message",
+    dockSending: "Sending message",
+    steerQueuePlaceholder: "Cmd/Ctrl+Enter steers all queued messages",
+    queueSteerFailed: "Steering failed. Try again.",
     dockTool: "Tool",
     dockOverrides: "Temporary changes",
     dockError: "Error",
@@ -2402,7 +2405,7 @@
     toolTitleFetch: "Fetch",
     toolTitleCode: "Code",
     dockEmpty: "Ask about your workflow or describe a change.",
-    dockSendHint: "Enter to send \xB7 Ctrl/Cmd+Enter to steer \xB7 Shift+Enter for a new line",
+    dockSendHint: "Enter follows the busy-Enter setting \xB7 Ctrl/Cmd+Enter sends the other way \xB7 Shift+Enter for a new line",
     readingGraph: "Reading workflow",
     readGraph: "Read workflow",
     editingGraph: "Editing workflow",
@@ -2449,7 +2452,7 @@
     importedGraph: "Imported workflow",
     assistantNewConfirm: "Starting a new conversation clears your unsent draft. The canvas stays unchanged. Continue?",
     assistantPlaceholder: "Say what to change",
-    assistantSend: "Send",
+    assistantSend: "Send message",
     assistantSending: "Sending\u2026",
     assistantFailed: "The assistant did not answer",
     assistantClosed: "The editor is still opening.",
@@ -2475,11 +2478,15 @@
     model: "Model",
     effort: "Effort",
     effortDefault: "Default",
-    effortOff: "Off",
-    effortLow: "Low",
-    effortMedium: "Medium",
-    effortHigh: "High",
-    effortMax: "Max",
+    modelMenuAria: "Model and reasoning effort",
+    modelSearch: "Search models\u2026",
+    searchClear: "Clear search",
+    modelSearchEmpty: "No matching models.",
+    modelTriggerFallback: "Select model",
+    modelEmpty: "No models available.",
+    effortEmpty: "This model provides no reasoning effort levels.",
+    modelTriggerAria: "Select model, current {{model}}",
+    modelTriggerAriaEffort: "Select model, current {{model}}, reasoning effort {{effort}}",
     permissions: "Permissions",
     "preset.readOnly": "Read only",
     "preset.readOnlyDetail": "Look, but do not change files unless you approve it.",
@@ -2838,9 +2845,12 @@
     dockQueueSteer: "\u63D2\u961F",
     dockQueueRemove: "\u79FB\u9664",
     dockQueueFailed: "\u6392\u961F\u6D88\u606F\u66F4\u65B0\u5931\u8D25\u3002",
-    dockSendMode: "\u53D1\u9001\u65B9\u5F0F",
-    dockModeQueue: "\u6392\u961F",
-    dockModeSteer: "\u63D2\u961F",
+    dockSendQueue: "\u6392\u961F\u53D1\u9001",
+    dockSendSteer: "\u63D2\u8BDD\u53D1\u9001",
+    dockSendDefault: "\u53D1\u9001\u6D88\u606F",
+    dockSending: "\u6B63\u5728\u53D1\u9001\u6D88\u606F",
+    steerQueuePlaceholder: "Cmd/Ctrl+Enter \u63D2\u8BDD\u53D1\u9001\u5168\u90E8\u6392\u961F\u6D88\u606F",
+    queueSteerFailed: "\u63D2\u8BDD\u53D1\u9001\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002",
     dockTool: "\u5DE5\u5177",
     dockOverrides: "\u672C\u6B21\u8FD0\u884C\u7684\u4E34\u65F6\u8C03\u6574",
     dockError: "\u9519\u8BEF",
@@ -2857,7 +2867,7 @@
     toolTitleFetch: "\u7F51\u9875\u83B7\u53D6",
     toolTitleCode: "\u4EE3\u7801",
     dockEmpty: "\u53EF\u4EE5\u8BE2\u95EE\u5F53\u524D\u5DE5\u4F5C\u6D41\uFF0C\u6216\u63CF\u8FF0\u60F3\u505A\u7684\u6539\u52A8\u3002",
-    dockSendHint: "Enter \u53D1\u9001 \xB7 Ctrl/Cmd+Enter \u63D2\u961F \xB7 Shift+Enter \u6362\u884C",
+    dockSendHint: "Enter \u6309\u5FD9\u788C\u65F6\u53D1\u9001\u8BBE\u7F6E\u53D1\u9001 \xB7 Ctrl/Cmd+Enter \u53CD\u5411\u53D1\u9001 \xB7 Shift+Enter \u6362\u884C",
     readingGraph: "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
     readGraph: "\u5DF2\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
     editingGraph: "\u6B63\u5728\u7F16\u8F91\u5DE5\u4F5C\u6D41",
@@ -2904,8 +2914,8 @@
     importedGraph: "\u5DF2\u5BFC\u5165\u5DE5\u4F5C\u6D41",
     assistantNewConfirm: "\u65B0\u5EFA\u5BF9\u8BDD\u4F1A\u6E05\u7A7A\u8F93\u5165\u6846\u91CC\u672A\u53D1\u9001\u7684\u5185\u5BB9\uFF0C\u5F53\u524D\u753B\u5E03\u4FDD\u6301\u4E0D\u53D8\u3002\u786E\u5B9A\u7EE7\u7EED\u5417\uFF1F",
     assistantPlaceholder: "\u8BF4\u8981\u6539\u4EC0\u4E48",
-    assistantSend: "\u53D1\u9001",
-    assistantSending: "\u53D1\u9001\u4E2D\u2026",
+    assistantSend: "\u53D1\u9001\u6D88\u606F",
+    assistantSending: "\u6B63\u5728\u53D1\u9001\u6D88\u606F",
     assistantFailed: "\u52A9\u624B\u6CA1\u6709\u56DE\u590D",
     assistantClosed: "\u7F16\u8F91\u5668\u8FD8\u5728\u6253\u5F00\u3002",
     assistantSessionChanged: "\u5DE5\u4F5C\u53F0\u4F1A\u8BDD\u5DF2\u5207\u6362\uFF0C\u8349\u7A3F\u53EF\u91CD\u65B0\u53D1\u9001\u3002",
@@ -2928,13 +2938,17 @@
     undo: "\u64A4\u9500",
     commandFailed: "\u547D\u4EE4\u6CA1\u6709\u6267\u884C",
     model: "\u6A21\u578B",
-    effort: "\u601D\u8003\u5F3A\u5EA6",
-    effortDefault: "\u9ED8\u8BA4",
-    effortOff: "\u5173\u95ED",
-    effortLow: "\u4F4E",
-    effortMedium: "\u4E2D",
-    effortHigh: "\u9AD8",
-    effortMax: "\u6781\u9AD8",
+    effort: "\u63A8\u7406\u7B49\u7EA7",
+    effortDefault: "Default",
+    modelMenuAria: "\u6A21\u578B\u4E0E\u63A8\u7406\u7B49\u7EA7",
+    modelSearch: "\u641C\u7D22\u6A21\u578B\u2026",
+    searchClear: "\u6E05\u9664\u641C\u7D22",
+    modelSearchEmpty: "\u6CA1\u6709\u5339\u914D\u7684\u6A21\u578B\u3002",
+    modelTriggerFallback: "\u8BF7\u9009\u62E9\u6A21\u578B",
+    modelEmpty: "\u6682\u65E0\u53EF\u7528\u6A21\u578B",
+    effortEmpty: "\u5F53\u524D\u6A21\u578B\u672A\u63D0\u4F9B\u63A8\u7406\u7B49\u7EA7\u3002",
+    modelTriggerAria: "\u9009\u62E9\u6A21\u578B\uFF0C\u5F53\u524D {{model}}",
+    modelTriggerAriaEffort: "\u9009\u62E9\u6A21\u578B\uFF0C\u5F53\u524D {{model}}\uFF0C\u63A8\u7406\u7B49\u7EA7 {{effort}}",
     permissions: "\u8BBF\u95EE\u6743\u9650",
     "preset.readOnly": "\u4EC5\u53EF\u67E5\u770B",
     "preset.readOnlyDetail": "\u4E0D\u80FD\u76F4\u63A5\u6539\u6587\u4EF6\uFF0C\u6539\u52A8\u90FD\u8981\u5148\u6279\u51C6\u3002",
@@ -3347,33 +3361,103 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
   }
 
   // client/assistant/model.js
-  function effortLabel(id, fallback, t) {
-    const map = {
-      off: "effortOff",
-      low: "effortLow",
-      medium: "effortMedium",
-      high: "effortHigh",
-      max: "effortMax"
-    };
-    const key = id === void 0 || id === "" ? "effortDefault" : map[id];
-    return key !== void 0 ? t(key) : fallback || String(id || t("effortDefault"));
-  }
-  var OFF_HIDDEN_PROVIDERS = /* @__PURE__ */ new Set(["deepseek-account", "deepseek-official"]);
   function resolveProjectedModel(value) {
     const candidate = value?.next ?? value?.lastUsed ?? value;
     return candidate !== null && typeof candidate === "object" && typeof candidate.provider === "string" ? candidate : null;
   }
+  var OFF_HIDDEN_PROVIDERS = /* @__PURE__ */ new Set(["deepseek-account", "deepseek-official"]);
   function modelEffortChoices(entry, provider, t) {
-    const efforts = Array.isArray(entry?.reasoning?.efforts) ? entry.reasoning.efforts : [];
+    const reasoning = entry?.reasoning;
+    const efforts = Array.isArray(reasoning?.efforts) ? reasoning.efforts : [];
     if (efforts.length === 0) return [];
-    const defaultEffort = entry.reasoning.defaultEffort;
+    const defaultEffort = reasoning.defaultEffort;
     const hideOff = OFF_HIDDEN_PROVIDERS.has(String(provider));
     const rows = defaultEffort === void 0 ? [{ id: void 0, label: t("effortDefault") }] : [];
     for (const effort of efforts) {
       if (hideOff && effort?.id === "off" && effort.id !== defaultEffort) continue;
-      rows.push({ id: String(effort.id), label: effortLabel(String(effort.id), effort?.name, t) });
+      const name = typeof effort?.name === "string" && effort.name !== "" ? effort.name : String(effort.id);
+      rows.push({ id: String(effort.id), label: name });
     }
     return rows;
+  }
+
+  // client/assistant/submission.js
+  var DEFAULT_BUSY_ENTER = "queue";
+  function normalizeBusyEnter(value) {
+    return value === "steer" ? "steer" : DEFAULT_BUSY_ENTER;
+  }
+  function resolveSubmitMode(preferred, running, gesture, steeringAvailable) {
+    if (!running || !steeringAvailable) return "queue";
+    if (gesture === "enter") return preferred;
+    return preferred === "queue" ? "steer" : "queue";
+  }
+  function readStore(entry, sessionId) {
+    if (typeof entry?.inject !== "function") return null;
+    for (const argument of [sessionId ?? void 0, void 0]) {
+      try {
+        const store = entry.inject(argument)?.hooks?.busyEnter;
+        if (store && typeof store.getSnapshot === "function" && typeof store.subscribe === "function") {
+          return store;
+        }
+      } catch {
+      }
+    }
+    return null;
+  }
+  function watchBusyEnter(ctx, sessionId, onChange) {
+    let slots = null;
+    try {
+      slots = ctx?.get?.("slots");
+    } catch {
+      slots = null;
+    }
+    if (slots === null || slots === void 0) {
+      onChange(DEFAULT_BUSY_ENTER);
+      return () => {
+      };
+    }
+    let store = null;
+    let unsubscribeStore = null;
+    const bind = () => {
+      let next = null;
+      if (typeof slots.entries === "function") {
+        try {
+          const entries = slots.entries("conversation.composer.bar") ?? [];
+          const preferred = entries.find((entry) => entry?.locale === "ui-conversation");
+          next = preferred && readStore(preferred, sessionId) || entries.map((entry) => readStore(entry, sessionId)).find(Boolean) || null;
+        } catch {
+          next = null;
+        }
+      }
+      if (next === store) {
+        onChange(normalizeBusyEnter(store?.getSnapshot()));
+        return;
+      }
+      unsubscribeStore?.();
+      unsubscribeStore = null;
+      store = next;
+      if (store !== null) {
+        try {
+          unsubscribeStore = store.subscribe(() => onChange(normalizeBusyEnter(store.getSnapshot())));
+        } catch {
+          unsubscribeStore = null;
+        }
+      }
+      onChange(normalizeBusyEnter(store?.getSnapshot()));
+    };
+    bind();
+    let unsubscribeSlots = null;
+    if (typeof slots.subscribe === "function") {
+      try {
+        unsubscribeSlots = slots.subscribe("conversation.composer.bar", bind);
+      } catch {
+        unsubscribeSlots = null;
+      }
+    }
+    return () => {
+      unsubscribeStore?.();
+      unsubscribeSlots?.();
+    };
   }
 
   // client/assistant/markdown.js
@@ -5448,7 +5532,12 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   background: var(--dsw-alias-bg-base); color: var(--ink2);
   cursor: pointer; font: inherit; font-size: 11.5px; line-height: 18px;
 }
-.dsh-comfyui-dock-chip[data-kind="model"] { max-width: 72%; }
+.dsh-comfyui-dock-chip[data-kind="model"] { max-width: 72%; display: inline-flex; align-items: center; gap: 4px; }
+.dsh-comfyui-dock-chip-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-comfyui-dock-chip-effort {
+  flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--ink3);
+}
 .dsh-comfyui-dock-queue-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: 2px; }
 .dsh-comfyui-dock-queue-action {
   padding: 0; border: 0; border-radius: 6px;
@@ -5458,44 +5547,53 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-dock-queue-action:hover:not(:disabled) { color: var(--ink); }
 .dsh-comfyui-dock-queue-action:disabled { opacity: .45; cursor: default; }
 .dsh-comfyui-dock-queue-action:focus-visible { outline: 2px solid var(--focus, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
-.dsh-comfyui-dock-mode {
-  flex: 0 0 auto; height: 26px; max-width: 76px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: 0 9px; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--dsw-alias-bg-base); color: var(--ink2);
-  cursor: pointer; font: inherit; font-size: 11.5px; line-height: 24px;
+/* DSH ModelSelect root cells and radio options (no dot pseudo-element). */
+.dsh-comfyui-dock-menu-cell {
+  display: flex; align-items: center; gap: 6px;
+  width: 100%; height: 34px; box-sizing: border-box; padding: 0 8px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--ink);
+  cursor: pointer; font: inherit; font-size: 13px; text-align: left;
 }
-.dsh-comfyui-dock-mode[data-mode="steer"] { border-color: var(--dsw-alias-brand-primary); color: var(--primary); }
-.dsh-comfyui-dock-mode:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
-.dsh-comfyui-dock-mode:focus-visible { outline: 2px solid var(--focus, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
-.dsh-comfyui-dock-mode:disabled { opacity: .45; cursor: default; }
-.dsh-comfyui-effort-section {
-  margin: 2px 4px 8px; padding: 8px 9px 9px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
+.dsh-comfyui-dock-menu-cell:hover:not(:disabled),
+.dsh-comfyui-dock-menu-cell:focus-visible { background: var(--hover); outline: none; }
+.dsh-comfyui-dock-menu-cell:disabled { opacity: .5; cursor: default; }
+.dsh-comfyui-dock-menu-cell-label { flex: 0 0 auto; }
+.dsh-comfyui-dock-menu-cell-value {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: right; color: var(--ink3);
 }
-.dsh-comfyui-effort-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.dsh-comfyui-effort-head .dsh-comfyui-dock-menu-head { padding: 0 0 6px; margin: 0; }
-.dsh-comfyui-effort-current { padding-bottom: 6px; color: var(--accent); font-size: 11px; font-weight: 600; }
-.dsh-comfyui-effort-segments {
-  display: flex; flex-wrap: wrap; gap: 3px; padding: 2px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+.dsh-comfyui-dock-menu-cell-chevron { flex: 0 0 auto; display: inline-flex; color: var(--ink3); }
+.dsh-comfyui-dock-menu-option {
+  display: flex; align-items: center; gap: 6px;
+  width: 100%; min-height: 34px; box-sizing: border-box; padding: 5px 7px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--ink);
+  cursor: pointer; font: inherit; font-size: 13px; text-align: left;
 }
-.dsh-comfyui-effort-option {
-  flex: 1 1 0; min-width: 0; padding: 4px 6px;
-  border: 0; border-radius: 6px;
-  background: transparent; color: var(--ink2);
-  cursor: pointer; font: inherit; font-size: 11.5px; line-height: 17px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.dsh-comfyui-dock-menu-option:hover:not(:disabled),
+.dsh-comfyui-dock-menu-option[data-highlighted="true"] { background: var(--hover); }
+.dsh-comfyui-dock-menu-option:focus-visible { background: var(--hover); outline: none; }
+.dsh-comfyui-dock-menu-option:disabled { opacity: .5; cursor: default; }
+.dsh-comfyui-dock-menu-option-name {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13px; line-height: 18px;
 }
-.dsh-comfyui-effort-option:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--elev) 70%, transparent); }
-.dsh-comfyui-effort-option[data-active="true"] {
-  background: var(--elev); color: var(--ink); font-weight: 600;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 0 0 1px var(--card-stroke);
+.dsh-comfyui-dock-menu-option-check { flex: 0 0 14px; display: grid; place-items: center; color: var(--ink); }
+.dsh-comfyui-dock-menu-search {
+  position: relative; display: flex; align-items: center; margin: 2px 4px 4px;
 }
-.dsh-comfyui-effort-option:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
-.dsh-comfyui-effort-option:disabled { opacity: .55; cursor: default; }
+.dsh-comfyui-dock-menu-search-input {
+  width: 100%; box-sizing: border-box; height: 28px; padding: 0 26px 0 8px;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--dsw-alias-bg-base); color: var(--ink);
+  font: inherit; font-size: 12px;
+}
+.dsh-comfyui-dock-menu-search-input:focus-visible { outline: none; border-color: var(--focus); }
+.dsh-comfyui-dock-menu-search-clear {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
+  border: 0; border-radius: 4px; background: transparent; color: var(--ink3); cursor: pointer;
+}
+.dsh-comfyui-dock-menu-search-clear:hover { color: var(--ink); background: var(--hover); }
 .dsh-comfyui-dock-chip:hover { color: var(--ink); background: var(--hover); }
 .dsh-comfyui-dock-chip:focus-visible { outline: 2px solid var(--focus, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 .dsh-comfyui-dock-form {
@@ -6355,8 +6453,6 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
   border-color: var(--field-border); background: var(--field-background);
 }
 .dsh-comfyui-dock-chip:hover { border-color: var(--field-hover-border); }
-.dsh-comfyui-dock-mode { border-color: var(--field-border); background: var(--field-background); }
-.dsh-comfyui-dock-mode[data-mode="steer"] { border-color: var(--focus); color: var(--accent); }
 .dsh-comfyui-dock-form { padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--field-background); }
 .dsh-comfyui-desk .dsh-comfyui-dock-form:focus-within { border-color: var(--focus); box-shadow: var(--focus-halo); }
 .dsh-comfyui-dock-input { border: 0; }
@@ -9634,9 +9730,9 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const [otherSession, setOtherSession] = useState(null);
         const [busy, setBusy] = useState(false);
         const [error, setError] = useState(carry === null ? null : { message: carry.message, text: "" });
-        const [sendMode, setSendMode] = useState(
+        const [busyEnter, setBusyEnter] = useState(
           /** @type {'queue' | 'steer'} */
-          "queue"
+          DEFAULT_BUSY_ENTER
         );
         const [native, setNative] = useState(
           /** @type {null | { sessionId: string, input: any, session: any }} */
@@ -9647,9 +9743,29 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           []
         );
         const [inputBusy, setInputBusy] = useState(false);
+        const [inputPhase, setInputPhase] = useState("plain");
         const [olderBusy, setOlderBusy] = useState(false);
         const [stick, setStick] = useState(true);
         const [menu, setMenu] = useState(null);
+        const [modelPane, setModelPane] = useState("root");
+        const [modelQuery, setModelQuery] = useState("");
+        const [modelHighlight, setModelHighlight] = useState(0);
+        const modelMenuRef = useRef(
+          /** @type {HTMLDivElement | null} */
+          null
+        );
+        const searchInputRef = useRef(
+          /** @type {HTMLInputElement | null} */
+          null
+        );
+        const modelCellRef = useRef(
+          /** @type {HTMLButtonElement | null} */
+          null
+        );
+        const effortCellRef = useRef(
+          /** @type {HTMLButtonElement | null} */
+          null
+        );
         const [confirmPreset, setConfirmPreset] = useState(null);
         const [options, setOptions] = useState(null);
         const [menuBusy, setMenuBusy] = useState(false);
@@ -9775,13 +9891,15 @@ ${text}` : text);
             setPending(() => []);
             setBusy(false);
             setInputBusy(false);
+            setInputPhase("plain");
             setNative(null);
             setNativePending([]);
-            setSendMode("queue");
             setStick(true);
             setSlashDismissed(false);
             setSlashIndex(0);
             setMenu(null);
+            setModelPane("root");
+            setModelQuery("");
             setConfirmPreset(null);
             if (carry !== null && carry !== void 0) {
               setDraft(typeof carry.text === "string" ? carry.text : "");
@@ -9906,8 +10024,9 @@ ${text}` : text);
                 })));
               };
               const stopState = input.state.subscribe(() => {
-                const phase = input.state.getSnapshot()?.phase;
-                setInputBusy(phase === "adjudicating" || phase === "submitting" || phase === "sending");
+                const phase2 = input.state.getSnapshot()?.phase;
+                setInputBusy(phase2 === "adjudicating" || phase2 === "submitting" || phase2 === "sending");
+                setInputPhase(phase2 === "plain" ? "plain" : String(phase2 ?? "plain"));
               });
               lastNotice.current = 0;
               const stopNotices = input.notices.subscribe(() => {
@@ -9940,11 +10059,14 @@ ${text}` : text);
                 }
               };
               setNative({ sessionId, input, session });
-              setInputBusy(false);
+              const phase = input.state.getSnapshot?.()?.phase;
+              setInputBusy(phase === "adjudicating" || phase === "submitting" || phase === "sending");
+              setInputPhase(phase === "plain" ? "plain" : String(phase ?? "plain"));
             } catch {
               setNative(null);
               setNativePending([]);
               setInputBusy(false);
+              setInputPhase("plain");
             }
           };
           const fail = () => {
@@ -9967,13 +10089,11 @@ ${text}` : text);
             setNative(null);
             setNativePending([]);
             setInputBusy(false);
+            setInputPhase("plain");
           };
         }, [sessionId]);
         const activeNative = native !== null && native.sessionId === sessionId ? native : null;
         const steerable = view.running === true;
-        useEffect(() => {
-          if (!steerable && sendMode !== "queue") setSendMode("queue");
-        }, [steerable, sendMode]);
         const pendingVisible = (item) => !view.observed.has(item.id) && !view.queue.some((row) => row.rpcId === item.id);
         useEffect(() => {
           setPending((current) => current.some((item) => !pendingVisible(item)) ? current.filter(pendingVisible) : current);
@@ -10029,10 +10149,10 @@ ${text}` : text);
           setStick(true);
         };
         const admit = useCallback(async (message, options2 = (
-          /** @type {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer' }} */
+          /** @type {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer', source?: 'enter' | 'click' }} */
           {}
         )) => {
-          const { retry = false, requestId, mode: requestedMode } = options2;
+          const { retry = false, requestId, mode: requestedMode, source = "enter" } = options2;
           const generation = epoch.current;
           const current = () => epoch.current === generation;
           if (busy || inputBusy || message.length === 0) return;
@@ -10079,7 +10199,7 @@ ${text}` : text);
               if (shellDraft !== message) activeNative.input.setDraft(message);
               const ready = activeNative.input.state.getSnapshot?.();
               if (ready?.phase === "plain" && ready?.draft === message && (ready?.attachmentIds?.length ?? 0) === 0) {
-                activeNative.input.submit(mode, "enter");
+                activeNative.input.submit(mode, source);
                 submitted = true;
               }
             } catch {
@@ -10284,6 +10404,7 @@ ${text}`);
               setOptions((current) => current === null ? current : { ...current, model: selected, modelFailed: false });
             }
             finishOption(result, keepMenuOpen ? "stay" : "menu");
+            if (result?.ok === true && !keepMenuOpen) inputRef.current?.focus({ preventScroll: true });
           }).finally(() => setMenuBusy(false));
         };
         const selectedModelEntry = () => {
@@ -10299,13 +10420,80 @@ ${text}`);
           if (options?.model == null) return [];
           return modelEffortChoices(selectedModelEntry(), String(options.model.provider), t);
         };
+        const selectedModelName = () => {
+          if (options?.model == null) return t("model");
+          const entry = selectedModelEntry();
+          return typeof entry?.name === "string" && entry.name !== "" ? entry.name : String(options.model.model);
+        };
+        const currentEffortText = () => {
+          const entry = selectedModelEntry();
+          if (entry === null) return void 0;
+          if (entry.reasoning === void 0) return options?.model?.reasoningEffort;
+          const effective = currentEffortId();
+          if (effective === void 0) return t("effortDefault");
+          const match = (entry.reasoning.efforts ?? []).find((level) => level?.id === effective);
+          return typeof match?.name === "string" && match.name !== "" ? match.name : String(effective);
+        };
         const currentEffortId = () => {
           const entry = selectedModelEntry();
           return options?.model?.reasoningEffort ?? entry?.reasoning?.defaultEffort;
         };
         const chooseEffort = (effortId) => {
           if (options?.model == null) return;
-          chooseModel(options.model.provider, options.model.model, effortId, true);
+          if (currentEffortId() === effortId) {
+            setMenu(null);
+            inputRef.current?.focus({ preventScroll: true });
+            return;
+          }
+          chooseModel(options.model.provider, options.model.model, effortId, false);
+        };
+        const chooseModelEntry = (provider, model) => {
+          if (options?.model != null && options.model.provider === provider && options.model.model === model) {
+            setMenu(null);
+            inputRef.current?.focus({ preventScroll: true });
+            return;
+          }
+          chooseModel(provider, model, void 0, false);
+        };
+        const openModelMenu = () => {
+          setOptions(null);
+          void loadOptions();
+          setModelPane("root");
+          setModelQuery("");
+          setModelHighlight(0);
+          setMenu("model");
+        };
+        const closeModelMenu = (focusInput) => {
+          setMenu(null);
+          setModelPane("root");
+          setModelQuery("");
+          setModelHighlight(0);
+          if (focusInput) inputRef.current?.focus({ preventScroll: true });
+        };
+        const drillModelPane = (next) => {
+          setModelPane(next);
+          setModelQuery("");
+          setModelHighlight(0);
+          requestAnimationFrame(() => {
+            const container = modelMenuRef.current;
+            if (container === null) return;
+            if (next === "model" && searchInputRef.current !== null) searchInputRef.current.focus();
+            else {
+              const checked = container.querySelector('button[role="menuitemradio"][aria-checked="true"]') ?? container.querySelector('button[role="menuitemradio"], button[role="menuitem"]');
+              checked?.focus();
+            }
+          });
+        };
+        const backModelPane = () => {
+          if (modelPane === "root") {
+            closeModelMenu(true);
+            return;
+          }
+          const previous = modelPane;
+          setModelPane("root");
+          setModelQuery("");
+          setModelHighlight(0);
+          requestAnimationFrame(() => (previous === "model" ? modelCellRef.current : effortCellRef.current)?.focus());
         };
         const choosePreset = (value) => {
           setMenuBusy(true);
@@ -10396,55 +10584,185 @@ ${text}`);
             row.detail.length > 0 ? h("span", { className: "dsh-comfyui-dock-menu-detail" }, row.detail) : null
           )
         );
+        const modelCell = (key, ref, label, value, onClick) => h(
+          "button",
+          {
+            key,
+            ref,
+            type: "button",
+            role: "menuitem",
+            className: "dsh-comfyui-dock-menu-cell",
+            disabled: menuBusy,
+            onClick
+          },
+          h("span", { className: "dsh-comfyui-dock-menu-cell-label" }, label),
+          h("span", { className: "dsh-comfyui-dock-menu-cell-value" }, value),
+          h("span", { className: "dsh-comfyui-dock-menu-cell-chevron", "aria-hidden": true }, icon("right", 12))
+        );
+        const modelOption = (key, label, selected, onClick, extra = {}) => h(
+          "button",
+          {
+            key,
+            type: "button",
+            role: "menuitemradio",
+            "aria-checked": selected ? "true" : "false",
+            className: "dsh-comfyui-dock-menu-option",
+            "data-highlighted": extra.highlighted === true ? "true" : void 0,
+            title: typeof extra.title === "string" ? extra.title : void 0,
+            disabled: menuBusy,
+            onFocus: typeof extra.onFocus === "function" ? extra.onFocus : void 0,
+            onClick
+          },
+          h("span", { className: "dsh-comfyui-dock-menu-option-name" }, label),
+          h("span", { className: "dsh-comfyui-dock-menu-option-check", "aria-hidden": "true" }, selected ? icon("check", 14) : null)
+        );
+        const modelMenuProps = () => {
+          if (menu !== "model") return {};
+          return {
+            ref: modelMenuRef,
+            role: "menu",
+            "aria-label": t("modelMenuAria"),
+            onKeyDown: (event) => {
+              if (event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
+              const target = event.target;
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                backModelPane();
+                return;
+              }
+              if (event.key === "Tab" && event.shiftKey) {
+                event.preventDefault();
+                backModelPane();
+                return;
+              }
+              const inSearch = target === searchInputRef.current;
+              const container = modelMenuRef.current;
+              const radios = container === null ? [] : [...container.querySelectorAll('button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled])')];
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                if (radios.length === 0) return;
+                event.preventDefault();
+                if (inSearch) {
+                  const choices = modelFilteredChoices();
+                  if (choices.length === 0) return;
+                  const next2 = (modelHighlight + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
+                  setModelHighlight(next2);
+                  return;
+                }
+                const current = radios.indexOf(target);
+                const next = current < 0 ? event.key === "ArrowDown" ? 0 : radios.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + radios.length) % radios.length;
+                radios[next]?.focus();
+                return;
+              }
+              if (inSearch && event.key === "Enter" && !event.nativeEvent?.isComposing) {
+                event.preventDefault();
+                const choices = modelFilteredChoices();
+                if (choices.length === 0) return;
+                const choice = choices[Math.min(modelHighlight, choices.length - 1)];
+                if (choice) chooseModelEntry(choice.provider, String(choice.model?.id ?? ""));
+                return;
+              }
+              if (inSearch && event.key === "Tab" && event.shiftKey !== true) {
+                const choices = modelFilteredChoices();
+                if (choices.length === 0) return;
+                event.preventDefault();
+                const choice = choices[Math.min(modelHighlight, choices.length - 1)];
+                if (choice) chooseModelEntry(choice.provider, String(choice.model?.id ?? ""));
+                return;
+              }
+              if (event.key === "Tab" && target?.getAttribute?.("role") === "menuitemradio") {
+                event.preventDefault();
+                target.click();
+              }
+            }
+          };
+        };
+        const modelFilteredRows = () => {
+          if (options === null) return [];
+          const needle = modelQuery.trim().toLowerCase();
+          return options.models.map((group) => ({
+            group: String(group?.id ?? ""),
+            label: typeof group?.name === "string" ? group.name : String(group?.id ?? ""),
+            models: (Array.isArray(group?.models) ? group.models : []).filter((item) => needle === "" || String(item?.name ?? item?.id ?? "").toLowerCase().includes(needle))
+          })).filter((group) => group.models.length > 0);
+        };
+        const modelFilteredChoices = () => modelFilteredRows().flatMap((group) => group.models.map((model) => ({ provider: group.group, model })));
         const menuRows = () => {
           if (menu === "model") {
             if (options === null) return [h("p", { key: "load", className: "dsh-comfyui-dock-menu-empty" }, t("loading"))];
             if (options.modelFailed) return [h("p", { key: "fail", className: "dsh-comfyui-dock-menu-empty" }, t("optionsFailed"))];
-            const rows = [];
+            const modelLabel = options.model == null ? t("modelTriggerFallback") : selectedModelName();
+            const effortText = currentEffortText();
             const efforts = effortChoices();
-            if (efforts.length > 0) {
+            if (modelPane === "root") {
+              const rows2 = [modelCell("cell-model", modelCellRef, t("model"), modelLabel, () => drillModelPane("model"))];
+              if (efforts.length > 0 || selectedModelEntry()?.reasoning !== void 0) {
+                rows2.push(modelCell("cell-effort", effortCellRef, t("effort"), effortText ?? t("effortDefault"), () => drillModelPane("effort")));
+              }
+              return rows2;
+            }
+            if (modelPane === "effort") {
               const activeEffort = currentEffortId();
-              rows.push(h(
-                "div",
-                { key: "effort-box", className: "dsh-comfyui-effort-section" },
-                h(
-                  "div",
-                  { className: "dsh-comfyui-effort-head" },
-                  h("span", { className: "dsh-comfyui-dock-menu-head" }, t("effort")),
-                  h(
-                    "span",
-                    { className: "dsh-comfyui-effort-current" },
-                    effortLabel(activeEffort ?? "", efforts.find((item) => item.id === activeEffort)?.label, t)
-                  )
-                ),
-                h(
-                  "div",
-                  { className: "dsh-comfyui-effort-segments", role: "radiogroup", "aria-label": t("effort") },
-                  efforts.map((item) => h("button", {
-                    key: item.id ?? "default",
-                    type: "button",
-                    role: "radio",
-                    className: "dsh-comfyui-effort-option",
-                    "aria-checked": activeEffort === item.id ? "true" : "false",
-                    "data-active": activeEffort === item.id,
-                    title: item.id === void 0 ? t("effortDefault") : item.label,
-                    disabled: menuBusy,
-                    onClick: () => chooseEffort(item.id)
-                  }, item.label))
-                )
+              if (efforts.length === 0) return [h("p", { key: "effort-none", className: "dsh-comfyui-dock-menu-empty" }, t("effortEmpty"))];
+              return efforts.map((item) => modelOption(
+                "e-" + (item.id ?? "default"),
+                item.label,
+                activeEffort === item.id,
+                () => chooseEffort(item.id)
               ));
             }
-            rows.push(h("p", { key: "models-head", className: "dsh-comfyui-dock-menu-head" }, t("model")));
-            for (const group of options.models) {
-              const name = typeof group?.name === "string" ? group.name : String(group?.id ?? "");
-              rows.push(h("p", { key: "g-" + String(group?.id), className: "dsh-comfyui-dock-menu-head" }, name));
-              for (const item of Array.isArray(group?.models) ? group.models : []) {
+            const totalModels = options.models.reduce((sum, group) => sum + (Array.isArray(group?.models) ? group.models.length : 0), 0);
+            const groups = modelFilteredRows();
+            let modelIndex = 0;
+            const rows = [];
+            if (totalModels > 4) {
+              rows.push(h(
+                "div",
+                { key: "model-search", className: "dsh-comfyui-dock-menu-search" },
+                h("input", {
+                  ref: searchInputRef,
+                  type: "text",
+                  role: "searchbox",
+                  className: "dsh-comfyui-dock-menu-search-input",
+                  placeholder: t("modelSearch"),
+                  "aria-label": t("modelSearch"),
+                  value: modelQuery,
+                  onChange: (event) => {
+                    setModelQuery(event.target.value);
+                    setModelHighlight(0);
+                  }
+                }),
+                modelQuery !== "" ? h("button", {
+                  type: "button",
+                  className: "dsh-comfyui-dock-menu-search-clear",
+                  "aria-label": t("searchClear"),
+                  title: t("searchClear"),
+                  onClick: () => {
+                    setModelQuery("");
+                    searchInputRef.current?.focus();
+                  }
+                }, icon("clear", 12)) : null
+              ));
+            }
+            for (const group of groups) {
+              rows.push(h("p", { key: "g-" + group.group, className: "dsh-comfyui-dock-menu-head" }, group.label));
+              for (const item of group.models) {
                 const modelId = String(item?.id ?? "");
-                const active2 = options.model?.provider === group?.id && options.model?.model === item?.id;
-                rows.push(menuRow("m-" + String(group?.id) + "-" + modelId, typeof item?.name === "string" ? item.name : modelId, active2, () => chooseModel(String(group?.id), modelId)));
+                const active2 = options.model?.provider === group.group && options.model?.model === item?.id;
+                const label = typeof item?.name === "string" && item.name !== "" ? item.name : modelId;
+                const flatIndex = modelIndex++;
+                rows.push(modelOption("m-" + group.group + "-" + modelId, label, active2, () => chooseModelEntry(group.group, modelId), {
+                  title: label,
+                  highlighted: flatIndex === modelHighlight,
+                  onFocus: () => {
+                    if (modelHighlight !== flatIndex) setModelHighlight(flatIndex);
+                  }
+                }));
               }
             }
-            if (rows.length === 0) rows.push(h("p", { key: "none", className: "dsh-comfyui-dock-menu-empty" }, t("optionsEmpty")));
+            if (groups.length === 0) {
+              rows.push(h("p", { key: "none", className: "dsh-comfyui-dock-menu-empty" }, totalModels === 0 ? t("modelEmpty") : t("modelSearchEmpty")));
+            }
             return rows;
           }
           if (menu === "preset") {
@@ -10498,7 +10816,35 @@ ${text}`);
         useEffect(() => {
           void loadOptions();
         }, [loadOptions, sessionId]);
-        const send = (event, override) => {
+        useEffect(() => watchBusyEnter(deskCtx, sessionId, setBusyEnter), [sessionId]);
+        const plainMessageDraft = draft.trim() !== "" && inputPhase === "plain" && !draft.trimStart().startsWith("/");
+        const primarySubmitMode = resolveSubmitMode(busyEnter, steerable, "enter", steerable);
+        const canSteerQueue = !busy && !inputBusy && !attaching && !attachment && draft.trim() === "" && steerable && view.queue.length > 0;
+        const steerAllQueued = useCallback(async () => {
+          if (!steerable || draft.trim() !== "") return;
+          if (activeNative !== null && typeof activeNative.input?.steerQueue === "function") {
+            try {
+              activeNative.input.steerQueue();
+              return;
+            } catch {
+            }
+          }
+          const queued = view.queue.filter((row) => row.status === "queued" && row.messageId);
+          if (queued.length === 0) return;
+          const generation = epoch.current;
+          for (const row of queued) {
+            const reply = await queueUpdate(row.messageId, { kind: "steer" });
+            if (generation !== epoch.current) return;
+            if (reply?.ok !== true) {
+              const code = reply?.error?.code;
+              if (code === "session/steer-unavailable" || code === "session/queue-item-not-found") return;
+              setNote({ tone: "error", text: t("queueSteerFailed") });
+              return;
+            }
+          }
+          void follow.current?.refresh();
+        }, [activeNative, draft, queueUpdate, steerable, t, view.queue]);
+        const send = (event, gesture = "enter") => {
           event.preventDefault();
           if (attaching || busy || inputBusy) return;
           if (attachment && draft.trimStart().startsWith("/")) {
@@ -10510,10 +10856,18 @@ ${text}`);
             setError({ message: t("dockLimit"), text: "" });
             return;
           }
-          const preferred = override === "steer" ? "steer" : sendMode;
-          const mode = preferred === "steer" && steerable ? "steer" : "queue";
-          void admit(line, error?.text === line ? { requestId: error.requestId, mode } : { mode });
+          if (gesture === "accelerated" && canSteerQueue) {
+            void steerAllQueued();
+            return;
+          }
+          const mode = resolveSubmitMode(busyEnter, steerable, gesture === "click" ? "enter" : gesture, steerable);
+          const source = gesture === "click" ? "click" : "enter";
+          void admit(line, error?.text === line ? { requestId: error.requestId, mode, source } : { mode, source });
         };
+        const triggerModelLabel = options?.model == null ? t("modelTriggerFallback") : selectedModelName();
+        const triggerEffortLabel = currentEffortText();
+        const triggerTitle = triggerEffortLabel === void 0 ? triggerModelLabel : `${triggerModelLabel} \xB7 ${triggerEffortLabel}`;
+        const triggerAria = t(triggerEffortLabel === void 0 ? "modelTriggerAria" : "modelTriggerAriaEffort").replace("{{model}}", triggerModelLabel).replace("{model}", triggerModelLabel).replace("{{effort}}", triggerEffortLabel ?? "").replace("{effort}", triggerEffortLabel ?? "");
         const attach = async (file) => {
           if (!file || attaching || busy) return;
           const generation = epoch.current;
@@ -10779,17 +11133,23 @@ ${fence}`;
                 setMenu("preset");
               }
             }, presetLabel() || t("permissions")),
-            h("button", {
-              type: "button",
-              className: "dsh-comfyui-dock-chip",
-              "data-kind": "model",
-              title: effortChoices().length > 0 ? `${options.model.model} \xB7 ${effortLabel(currentEffortId(), void 0, t)}` : void 0,
-              onClick: () => {
-                setOptions(null);
-                void loadOptions();
-                setMenu("model");
-              }
-            }, typeof options?.model?.model === "string" ? effortChoices().length > 0 ? `${options.model.model} \xB7 ${effortLabel(currentEffortId(), void 0, t)}` : options.model.model : t("model"))
+            h(
+              "button",
+              {
+                type: "button",
+                className: "dsh-comfyui-dock-chip",
+                "data-kind": "model",
+                "aria-label": triggerAria,
+                "aria-expanded": menu === "model" ? "true" : "false",
+                title: triggerTitle,
+                onClick: () => {
+                  if (menu === "model") closeModelMenu(false);
+                  else openModelMenu();
+                }
+              },
+              h("span", { className: "dsh-comfyui-dock-chip-model" }, triggerModelLabel),
+              triggerEffortLabel === void 0 ? null : h("span", { className: "dsh-comfyui-dock-chip-effort" }, triggerEffortLabel)
+            )
           ) : null,
           open && attachment ? h(
             "div",
@@ -10799,15 +11159,15 @@ ${fence}`;
           ) : null,
           open ? h(
             "form",
-            { className: "dsh-comfyui-dock-form", onSubmit: send },
+            { className: "dsh-comfyui-dock-form", onSubmit: (event) => send(event, "enter") },
             h("textarea", {
               ref: inputRef,
               title: t("dockSendHint"),
               className: "dsh-comfyui-dock-input",
               rows: 1,
               value: draft,
-              placeholder: t("assistantPlaceholder"),
-              "aria-label": t("assistantPlaceholder"),
+              placeholder: canSteerQueue ? t("steerQueuePlaceholder") : t("assistantPlaceholder"),
+              "aria-label": canSteerQueue ? t("steerQueuePlaceholder") : t("assistantPlaceholder"),
               onPaste: (event) => {
                 const pasted = event.clipboardData?.files?.[0] ?? [...event.clipboardData?.items ?? []].find((item) => item.kind === "file")?.getAsFile();
                 if (!pasted) return;
@@ -10838,21 +11198,11 @@ ${fence}`;
                 }
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
-                  if (event.ctrlKey || event.metaKey) send(event, "steer");
+                  if (event.ctrlKey || event.metaKey) send(event, "accelerated");
                   else event.currentTarget.form?.requestSubmit();
                 }
               }
             }),
-            h("button", {
-              type: "button",
-              className: "dsh-comfyui-dock-mode",
-              "data-mode": steerable && sendMode === "steer" ? "steer" : "queue",
-              disabled: !steerable,
-              "aria-pressed": steerable && sendMode === "steer",
-              "aria-label": `${t("dockSendMode")}: ${t(steerable && sendMode === "steer" ? "dockModeSteer" : "dockModeQueue")}`,
-              title: steerable ? t("dockSendMode") : `${t("dockSendMode")} \xB7 ${t("assistantSteerUnavailable")}`,
-              onClick: () => setSendMode((mode) => mode === "steer" ? "queue" : "steer")
-            }, t(steerable && sendMode === "steer" ? "dockModeSteer" : "dockModeQueue")),
             canStop && view.running && !draft.trim() && !attachment ? h("button", {
               type: "button",
               className: "dsh-comfyui-send",
@@ -10863,9 +11213,11 @@ ${fence}`;
               "aria-label": t("dockStop")
             }, icon("stop", 16)) : h("button", {
               className: "dsh-comfyui-send",
-              type: "submit",
+              type: "button",
               disabled: busy || inputBusy || attaching || !draft.trim() && !attachment,
-              "aria-label": busy || inputBusy ? t("assistantSending") : steerable && sendMode === "steer" ? `${t("assistantSend")} \xB7 ${t("dockModeSteer")}` : t("assistantSend")
+              onClick: (event) => send(event, "click"),
+              "aria-label": busy || inputBusy ? t("dockSending") : steerable && plainMessageDraft ? t(primarySubmitMode === "steer" ? "dockSendSteer" : "dockSendQueue") : t("dockSendDefault"),
+              title: busy || inputBusy ? t("dockSending") : steerable && plainMessageDraft ? t(primarySubmitMode === "steer" ? "dockSendSteer" : "dockSendQueue") : t("dockSendDefault")
             }, icon("send", 17)),
             slashOpen ? h(
               "div",
@@ -10886,7 +11238,7 @@ ${fence}`;
               ))
             ) : menu !== null ? h(
               "div",
-              { className: "dsh-comfyui-dock-menu" },
+              { className: "dsh-comfyui-dock-menu", ...modelMenuProps() },
               menuError.length > 0 ? h("p", { className: "dsh-comfyui-dock-menu-error" }, menuError) : null,
               ...menuRows()
             ) : null

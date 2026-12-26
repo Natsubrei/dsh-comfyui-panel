@@ -117,10 +117,16 @@ const {
     { id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' },
   ]
   const zhLabel = key => zh[key] ?? key
-  // Official DeepSeek routes hide `off` in the picker; other providers offer it.
+  // Like DSH ModelSelect, labels are the catalog's own `name` (never 低/高),
+  // and official DeepSeek routes hide `off` unless it is the default.
   assert.deepEqual(
     modelEffortChoices({ reasoning: { defaultEffort: 'high', efforts } }, 'deepseek-official', zhLabel),
-    [{ id: 'low', label: '低' }, { id: 'high', label: '高' }],
+    [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }],
+  )
+  assert.deepEqual(
+    modelEffortChoices({ reasoning: { defaultEffort: 'off', efforts } }, 'deepseek-official', zhLabel),
+    [{ id: 'off', label: 'Off' }, { id: 'low', label: 'Low' }, { id: 'high', label: 'High' }],
+    'off stays offered when it is the provider default',
   )
   assert.deepEqual(
     modelEffortChoices({ reasoning: { efforts } }, 'custom', zhLabel).map(item => item.id),
