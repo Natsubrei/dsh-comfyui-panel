@@ -933,10 +933,12 @@ export function apply(ctx, rawConfig = {}) {
     if (expectedSessionId !== undefined && (typeof expectedSessionId !== 'string' || expectedSessionId.length === 0)) {
       return json({ ok: false, error: 'invalid sessionId' }, 400)
     }
+    const mode = body?.mode === undefined ? 'queue' : body.mode
     const result = await sendDeskMessage(body?.message, {
       sessionId: deskSessionId,
       expectedSessionId,
-      prompt: async (sessionId, text) => {
+      mode,
+      prompt: async (sessionId, text, placement) => {
         const sessions = sessionController()
         if (sessions === null || typeof sessions.prompt !== 'function') {
           throw new Error('No session service is available')
@@ -944,7 +946,7 @@ export function apply(ctx, rawConfig = {}) {
         await sessions.prompt({
           requestId,
           sessionId,
-          mode: 'queue',
+          mode: placement,
           content: [{ type: 'text', text }],
         }, request.signal)
       },

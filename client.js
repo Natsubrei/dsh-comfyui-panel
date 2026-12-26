@@ -2316,12 +2316,19 @@
     dockAttachmentError: "Paste a non-empty UTF-8 text, Markdown or JSON file. Upload images in Inputs.",
     dockLimit: "Message and attachments must fit within 4,000 characters.",
     dockCommandFile: "Remove attachments before running a command.",
+    dockQueueEdit: "Edit",
+    dockQueueSteer: "Steer",
+    dockQueueRemove: "Remove",
+    dockQueueFailed: "The queued message could not be updated.",
+    dockSendMode: "Send mode",
+    dockModeQueue: "Queue",
+    dockModeSteer: "Steer",
     dockTool: "Tool",
     dockOverrides: "Temporary changes",
     dockError: "Error",
     dockDetails: "Details",
     dockEmpty: "Ask about your workflow or describe a change.",
-    dockSendHint: "Enter to send \xB7 Shift+Enter for a new line",
+    dockSendHint: "Enter to send \xB7 Ctrl/Cmd+Enter to steer \xB7 Shift+Enter for a new line",
     readingGraph: "Reading workflow",
     readGraph: "Read workflow",
     editingGraph: "Editing workflow",
@@ -2460,6 +2467,8 @@
     assistantThinking: "Thinking\u2026",
     assistantWorking: "Working",
     assistantQueued: "Queued",
+    assistantSteering: "Steering\u2026",
+    assistantSteerUnavailable: "Only available while the assistant is running",
     assistantReconnecting: "Reconnecting\u2026",
     assistantTurnFailed: "Turn failed",
     assistantTurnAborted: "Turn cancelled",
@@ -2748,12 +2757,19 @@
     dockAttachmentError: "\u8BF7\u7C98\u8D34\u975E\u7A7A UTF-8 \u6587\u672C\u3001Markdown \u6216 JSON \u6587\u4EF6\u3002\u56FE\u7247\u8BF7\u5230\u8F93\u5165\u9875\u4E0A\u4F20\u3002",
     dockLimit: "\u6D88\u606F\u4E0E\u9644\u4EF6\u5408\u8BA1\u4E0D\u80FD\u8D85\u8FC7 4000 \u4E2A\u5B57\u7B26\u3002",
     dockCommandFile: "\u6267\u884C\u547D\u4EE4\u524D\u8BF7\u79FB\u9664\u9644\u4EF6\u3002",
+    dockQueueEdit: "\u7F16\u8F91",
+    dockQueueSteer: "\u63D2\u961F",
+    dockQueueRemove: "\u79FB\u9664",
+    dockQueueFailed: "\u6392\u961F\u6D88\u606F\u66F4\u65B0\u5931\u8D25\u3002",
+    dockSendMode: "\u53D1\u9001\u65B9\u5F0F",
+    dockModeQueue: "\u6392\u961F",
+    dockModeSteer: "\u63D2\u961F",
     dockTool: "\u5DE5\u5177",
     dockOverrides: "\u672C\u6B21\u8FD0\u884C\u7684\u4E34\u65F6\u8C03\u6574",
     dockError: "\u9519\u8BEF",
     dockDetails: "\u8BE6\u60C5",
     dockEmpty: "\u53EF\u4EE5\u8BE2\u95EE\u5F53\u524D\u5DE5\u4F5C\u6D41\uFF0C\u6216\u63CF\u8FF0\u60F3\u505A\u7684\u6539\u52A8\u3002",
-    dockSendHint: "Enter \u53D1\u9001 \xB7 Shift+Enter \u6362\u884C",
+    dockSendHint: "Enter \u53D1\u9001 \xB7 Ctrl/Cmd+Enter \u63D2\u961F \xB7 Shift+Enter \u6362\u884C",
     readingGraph: "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
     readGraph: "\u5DF2\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
     editingGraph: "\u6B63\u5728\u7F16\u8F91\u5DE5\u4F5C\u6D41",
@@ -2892,6 +2908,8 @@
     assistantThinking: "\u6B63\u5728\u601D\u8003\u2026",
     assistantWorking: "\u5904\u7406\u4E2D",
     assistantQueued: "\u5DF2\u6392\u961F",
+    assistantSteering: "\u63D2\u961F\u4E2D\u2026",
+    assistantSteerUnavailable: "\u4EC5\u52A9\u624B\u8FD0\u884C\u65F6\u53EF\u63D2\u961F",
     assistantReconnecting: "\u6B63\u5728\u91CD\u8FDE\u2026",
     assistantTurnFailed: "\u672C\u8F6E\u5931\u8D25",
     assistantTurnAborted: "\u672C\u8F6E\u5DF2\u53D6\u6D88",
@@ -4220,7 +4238,16 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
     for (const item of state?.queue ?? []) {
       if (!["queued", "steering"].includes(item.placement) || admitted.has(item.rpcId) || admitted.has(item.id)) continue;
       const text = dockText(item.content);
-      if (text !== "") queue.push({ id: "queue-" + item.id, role: "user", text, status: "queued", rpcId: item.rpcId });
+      if (text !== "") {
+        queue.push({
+          id: "queue-" + item.id,
+          role: "user",
+          text,
+          status: item.placement === "steering" ? "steering" : "queued",
+          rpcId: item.rpcId,
+          messageId: item.id
+        });
+      }
     }
     const running = turn !== null && (state === null || turn.seq > state.cursor) ? turn.running : state?.running === true;
     return { rows, queue, running, reconnecting, truncated, live, observed };
@@ -5161,6 +5188,26 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
   cursor: pointer; font: inherit; font-size: 11.5px; line-height: 18px;
 }
 .dsh-comfyui-dock-chip[data-kind="model"] { max-width: 72%; }
+.dsh-comfyui-dock-queue-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: 2px; }
+.dsh-comfyui-dock-queue-action {
+  padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink3);
+  cursor: pointer; font: inherit; font-size: 11px; line-height: 16px;
+}
+.dsh-comfyui-dock-queue-action:hover:not(:disabled) { color: var(--ink); }
+.dsh-comfyui-dock-queue-action:disabled { opacity: .45; cursor: default; }
+.dsh-comfyui-dock-queue-action:focus-visible { outline: 2px solid var(--focus, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.dsh-comfyui-dock-mode {
+  flex: 0 0 auto; height: 26px; max-width: 76px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0 9px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--dsw-alias-bg-base); color: var(--ink2);
+  cursor: pointer; font: inherit; font-size: 11.5px; line-height: 24px;
+}
+.dsh-comfyui-dock-mode[data-mode="steer"] { border-color: var(--dsw-alias-brand-primary); color: var(--primary); }
+.dsh-comfyui-dock-mode:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
+.dsh-comfyui-dock-mode:focus-visible { outline: 2px solid var(--focus, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.dsh-comfyui-dock-mode:disabled { opacity: .45; cursor: default; }
 .dsh-comfyui-effort-section {
   margin: 2px 4px 8px; padding: 8px 9px 9px;
   border-radius: 10px;
@@ -5963,6 +6010,8 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
   border-color: var(--field-border); background: var(--field-background);
 }
 .dsh-comfyui-dock-chip:hover { border-color: var(--field-hover-border); }
+.dsh-comfyui-dock-mode { border-color: var(--field-border); background: var(--field-background); }
+.dsh-comfyui-dock-mode[data-mode="steer"] { border-color: var(--focus); color: var(--accent); }
 .dsh-comfyui-dock-form { padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--field-background); }
 .dsh-comfyui-desk .dsh-comfyui-dock-form:focus-within { border-color: var(--focus); box-shadow: var(--focus-halo); }
 .dsh-comfyui-dock-input { font-size: var(--body); border: 0; }
@@ -9009,7 +9058,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           fault !== "" ? h("p", { className: "dsh-comfyui-approval-fault", role: "alert" }, fault) : null
         );
       }
-      function DockRow({ row, t, sessionId = null, asked = null, approval = null, resolveText = void 0 }) {
+      function DockRow({ row, t, sessionId = null, asked = null, approval = null, resolveText = void 0, queueRunning = false, onEditQueue = null, onSteerQueue = null, onRemoveQueue = null }) {
         const [expanded, setExpanded] = useState(false);
         const [preview, setPreview] = useState(null);
         const images = row.images?.length ? h(DockImages, { images: row.images, sessionId, t }) : null;
@@ -9108,7 +9157,21 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
             stamp.length > 0 ? h("span", null, stamp) : null,
             tokens.length > 0 ? h("span", null, tokens) : null,
             row.status === "queued" ? h("span", null, t("assistantQueued")) : null,
+            row.status === "steering" ? h("span", null, t("assistantSteering")) : null,
             row.status === "sending" ? h("span", null, t("assistantSending")) : null,
+            (row.status === "queued" || row.status === "steering") && row.messageId && (onEditQueue || onRemoveQueue) ? h(
+              "span",
+              { className: "dsh-comfyui-dock-queue-actions" },
+              onEditQueue ? h("button", { type: "button", className: "dsh-comfyui-dock-queue-action", onClick: () => onEditQueue(row) }, t("dockQueueEdit")) : null,
+              row.status === "queued" && onSteerQueue ? h("button", {
+                type: "button",
+                className: "dsh-comfyui-dock-queue-action",
+                disabled: !queueRunning,
+                title: queueRunning ? void 0 : t("assistantSteerUnavailable"),
+                onClick: () => onSteerQueue(row)
+              }, t("dockQueueSteer")) : null,
+              onRemoveQueue ? h("button", { type: "button", className: "dsh-comfyui-dock-queue-action", onClick: () => onRemoveQueue(row) }, t("dockQueueRemove")) : null
+            ) : null,
             row.role === "assistant" && row.status !== "streaming" ? h(CopyRow, { text: row.text, t }) : null
           )
         );
@@ -9130,6 +9193,19 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const [otherSession, setOtherSession] = useState(null);
         const [busy, setBusy] = useState(false);
         const [error, setError] = useState(carry === null ? null : { message: carry.message, text: "" });
+        const [sendMode, setSendMode] = useState(
+          /** @type {'queue' | 'steer'} */
+          "queue"
+        );
+        const [native, setNative] = useState(
+          /** @type {null | { sessionId: string, input: any, session: any }} */
+          null
+        );
+        const [nativePending, setNativePending] = useState(
+          /** @type {{ id: string, text: string, status: string }[]} */
+          []
+        );
+        const [inputBusy, setInputBusy] = useState(false);
         const [stick, setStick] = useState(true);
         const [menu, setMenu] = useState(null);
         const [confirmPreset, setConfirmPreset] = useState(null);
@@ -9211,6 +9287,12 @@ ${text}` : text);
         const follow = useRef(null);
         const busyRef = useRef(false);
         busyRef.current = busy;
+        const sentText = useRef("");
+        const sentMode = useRef(
+          /** @type {'queue' | 'steer'} */
+          "queue"
+        );
+        const lastNotice = useRef(0);
         const epoch = useRef(0);
         const [boundSession, setBoundSession] = useState(sessionId);
         useLayoutEffect(() => {
@@ -9249,6 +9331,10 @@ ${text}` : text);
             setView(dockView(createDockHistory().read(), null, false));
             setPending(() => []);
             setBusy(false);
+            setInputBusy(false);
+            setNative(null);
+            setNativePending([]);
+            setSendMode("queue");
             setStick(true);
             setSlashDismissed(false);
             setSlashIndex(0);
@@ -9294,6 +9380,124 @@ ${text}` : text);
           }, controller.signal);
           return () => controller.abort();
         }, [sessionId, onSession]);
+        useEffect(() => {
+          if (sessionId === null) {
+            setNative(null);
+            setNativePending([]);
+            setInputBusy(false);
+            return void 0;
+          }
+          const sessions = remoteNamespace(deskCtx, "sessions");
+          const conversation = remoteNamespace(deskCtx, "conversation");
+          if (sessions === null || typeof sessions.retain !== "function" || typeof conversation?.input?.for !== "function") {
+            setNative(null);
+            setNativePending([]);
+            setInputBusy(false);
+            return void 0;
+          }
+          let reference;
+          try {
+            reference = sessions.retain(sessionId, { source: "comfyuiDesk" });
+          } catch {
+            setNative(null);
+            setNativePending([]);
+            setInputBusy(false);
+            return void 0;
+          }
+          let cancelled = false;
+          let teardown = () => {
+          };
+          const attach2 = (binding) => {
+            if (cancelled) return;
+            try {
+              const input = conversation.input.for(binding.ctx);
+              if (typeof input?.submit !== "function" || typeof input?.state?.subscribe !== "function" || typeof input?.notices?.subscribe !== "function") {
+                throw new Error("native input unavailable");
+              }
+              const session = binding.session;
+              const publishPending = () => {
+                let snapshot = null;
+                try {
+                  snapshot = session.getSnapshot?.() ?? null;
+                } catch {
+                  snapshot = null;
+                }
+                const list = Array.isArray(snapshot?.pendingSubmissions) ? snapshot.pendingSubmissions : [];
+                setNativePending(list.map((item) => ({
+                  id: String(item.requestId),
+                  text: typeof item.text === "string" ? item.text : "",
+                  status: item.placement === "steering" ? "steering" : item.placement === "queued" ? "queued" : "sending"
+                })));
+              };
+              const stopState = input.state.subscribe(() => {
+                const phase = input.state.getSnapshot()?.phase;
+                setInputBusy(phase === "adjudicating" || phase === "submitting" || phase === "sending");
+              });
+              lastNotice.current = 0;
+              const stopNotices = input.notices.subscribe(() => {
+                const notice = input.notices.getSnapshot();
+                if (!notice || typeof notice.text !== "string" || notice.seq === lastNotice.current) return;
+                lastNotice.current = notice.seq;
+                if (notice.level === "error") {
+                  const text = sentText.current;
+                  if (text !== "") setDraft((current) => current.trim() === "" || current.trim() === text ? text : current);
+                  setError({ message: notice.text, text, mode: sentMode.current });
+                } else {
+                  setNote({ tone: "ok", text: notice.text });
+                }
+              });
+              const stopSession = typeof session?.subscribe === "function" ? session.subscribe(publishPending) : () => {
+              };
+              publishPending();
+              teardown = () => {
+                try {
+                  stopState?.();
+                } catch {
+                }
+                try {
+                  stopNotices?.();
+                } catch {
+                }
+                try {
+                  stopSession?.();
+                } catch {
+                }
+              };
+              setNative({ sessionId, input, session });
+              setInputBusy(false);
+            } catch {
+              setNative(null);
+              setNativePending([]);
+              setInputBusy(false);
+            }
+          };
+          const fail = () => {
+            if (cancelled) return;
+            setNative(null);
+            setNativePending([]);
+            setInputBusy(false);
+          };
+          const ready = reference?.ready;
+          if (ready && typeof ready.then === "function") ready.then(attach2, fail);
+          else if (reference?.binding) attach2(reference.binding);
+          else fail();
+          return () => {
+            cancelled = true;
+            teardown();
+            try {
+              reference?.release?.();
+            } catch {
+            }
+            setNative(null);
+            setNativePending([]);
+            setInputBusy(false);
+          };
+        }, [sessionId]);
+        const activeNative = native !== null && native.sessionId === sessionId ? native : null;
+        const steerable = view.running === true;
+        useEffect(() => {
+          if (!steerable && sendMode !== "queue") setSendMode("queue");
+        }, [steerable, sendMode]);
         const pendingVisible = (item) => !view.observed.has(item.id) && !view.queue.some((row) => row.rpcId === item.id);
         useEffect(() => {
           setPending((current) => current.some((item) => !pendingVisible(item)) ? current.filter(pendingVisible) : current);
@@ -9301,9 +9505,10 @@ ${text}` : text);
         const thinking = !view.reconnecting && view.running && questionLive == null && approvalLive == null;
         const workingTool = view.rows.at(-1)?.status === "running";
         useEffect(() => {
-          if (view.running) setCanStop(typeof deskRemote("session")?.cancel === "function");
+          const nativeStop = activeNative !== null && typeof activeNative.session?.cancel === "function";
+          if (view.running) setCanStop(typeof deskRemote("session")?.cancel === "function" || nativeStop);
           else setCanStop(false);
-        }, [view.running, sessionId, open, view.reconnecting]);
+        }, [view.running, sessionId, open, view.reconnecting, activeNative]);
         useLayoutEffect(() => {
           const log = logRef.current;
           if (!log || !open || !stick) return void 0;
@@ -9336,13 +9541,13 @@ ${text}` : text);
           setStick(true);
         };
         const admit = useCallback(async (message, options2 = (
-          /** @type {{ retry?: boolean, requestId?: string }} */
+          /** @type {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer' }} */
           {}
         )) => {
-          const { retry = false, requestId } = options2;
+          const { retry = false, requestId, mode: requestedMode } = options2;
           const generation = epoch.current;
           const current = () => epoch.current === generation;
-          if (busy || message.length === 0) return;
+          if (busy || inputBusy || message.length === 0) return;
           if (sessionId === null) {
             setError({ message: t("assistantClosed"), text: message });
             return;
@@ -9368,11 +9573,52 @@ ${text}` : text);
             void follow.current?.refresh();
             return;
           }
+          const mode = requestedMode === "steer" && steerable ? "steer" : "queue";
+          let shellDraft = null;
+          if (activeNative !== null) {
+            try {
+              const shell = activeNative.input.state.getSnapshot?.();
+              if (shell?.phase === "plain" && (shell.attachmentIds?.length ?? 0) === 0 && (shell.draft === "" || shell.draft === message)) shellDraft = shell.draft;
+            } catch {
+              shellDraft = null;
+            }
+          }
+          if (activeNative !== null && shellDraft !== null) {
+            sentText.current = message;
+            sentMode.current = mode;
+            let submitted = false;
+            try {
+              if (shellDraft !== message) activeNative.input.setDraft(message);
+              const ready = activeNative.input.state.getSnapshot?.();
+              if (ready?.phase === "plain" && ready?.draft === message && (ready?.attachmentIds?.length ?? 0) === 0) {
+                activeNative.input.submit(mode, "enter");
+                submitted = true;
+              }
+            } catch {
+            }
+            if (submitted) {
+              if (!retry) {
+                setDraft("");
+                setAttachment(null);
+              } else setDraft((value) => value.trim() === message ? "" : value);
+              setError(null);
+              following.current = true;
+              setStick(true);
+              void follow.current?.refresh();
+              return;
+            }
+            if (shellDraft !== message) {
+              try {
+                activeNative.input.setDraft(shellDraft);
+              } catch {
+              }
+            }
+          }
           const id = requestId ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
           const failed = (detail) => {
             setPending((current2) => current2.filter((item) => item.id !== id));
             setDraft((current2) => current2 === "" ? message : current2);
-            setError({ message: detail || t("assistantFailed"), text: message, requestId: id });
+            setError({ message: detail || t("assistantFailed"), text: message, requestId: id, mode });
           };
           setBusy(true);
           setError(null);
@@ -9387,7 +9633,7 @@ ${text}` : text);
             const response = await fetch(DESK_CHAT_URL, {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ message, sessionId, requestId: id })
+              body: JSON.stringify({ message, sessionId, requestId: id, mode })
             });
             if (!current()) return;
             const body = await response.json().catch(() => null);
@@ -9395,7 +9641,7 @@ ${text}` : text);
             if (response.status === 409 && typeof body?.sessionId === "string" && body.sessionId !== sessionId) {
               setPending((current2) => current2.filter((item) => item.id !== id));
               setDraft((current2) => current2 === "" ? message : current2);
-              setError({ message: t("assistantSessionChanged"), text: "" });
+              setError({ message: t("assistantSessionChanged"), text: "", mode });
               if (inputRef.current?.value?.trim()) {
                 setError(null);
                 setOtherSession(body.sessionId);
@@ -9411,7 +9657,7 @@ ${text}` : text);
           } finally {
             if (current()) setBusy(false);
           }
-        }, [busy, onSession, sessionId, t]);
+        }, [activeNative, busy, inputBusy, onSession, sessionId, steerable, t]);
         const remoteCall = async (fn) => {
           try {
             return await fn();
@@ -9419,6 +9665,52 @@ ${text}` : text);
             return null;
           }
         };
+        const queueUpdate = useCallback(async (itemId, action) => {
+          if (activeNative !== null && typeof activeNative.session?.updateQueue === "function") {
+            return remoteCall(() => activeNative.session.updateQueue(itemId, action));
+          }
+          const remote = deskRemote("session");
+          if (remote === null || typeof remote.updateQueue !== "function") return null;
+          return remoteCall(() => remote.updateQueue({ sessionId, itemId, action }));
+        }, [activeNative, sessionId]);
+        const queueFailure = (reply) => {
+          const code = reply?.error?.code;
+          if (code === "session/queue-item-not-found") {
+            void follow.current?.refresh();
+            return;
+          }
+          if (code === "session/steer-unavailable") {
+            setNote({ tone: "error", text: t("assistantSteerUnavailable") });
+            void follow.current?.refresh();
+            return;
+          }
+          setError({ message: reply?.error?.message || t("dockQueueFailed"), text: "" });
+        };
+        const runQueueAction = useCallback(async (row, action, onDone) => {
+          if (!row?.messageId) return;
+          const generation = epoch.current;
+          const reply = await queueUpdate(row.messageId, action);
+          if (generation !== epoch.current) return;
+          if (reply?.ok !== true) {
+            queueFailure(reply);
+            return;
+          }
+          if (onDone) onDone(row);
+          else void follow.current?.refresh();
+        }, [queueUpdate, t]);
+        const editQueueRow = useCallback((row) => runQueueAction(row, { kind: "remove" }, (edited) => {
+          const text = typeof edited.text === "string" ? edited.text : "";
+          setDraft((current) => current.trim() === "" ? text : `${current.trimEnd()}
+${text}`);
+          setError(null);
+          requestAnimationFrame(() => inputRef.current?.focus());
+        }), [runQueueAction]);
+        const steerQueueRow = useCallback(async (row) => {
+          await runQueueAction(row, { kind: "steer" });
+        }, [runQueueAction]);
+        const removeQueueRow = useCallback(async (row) => {
+          await runQueueAction(row, { kind: "remove" });
+        }, [runQueueAction]);
         const loadOptions = useCallback(async () => {
           const generation = epoch.current;
           const session = deskRemote("session");
@@ -9718,9 +10010,9 @@ ${text}` : text);
         useEffect(() => {
           void loadOptions();
         }, [loadOptions, sessionId]);
-        const send = (event) => {
+        const send = (event, override) => {
           event.preventDefault();
-          if (attaching || busy) return;
+          if (attaching || busy || inputBusy) return;
           if (attachment && draft.trimStart().startsWith("/")) {
             setError({ message: t("dockCommandFile"), text: "" });
             return;
@@ -9730,7 +10022,9 @@ ${text}` : text);
             setError({ message: t("dockLimit"), text: "" });
             return;
           }
-          void admit(line, error?.text === line ? { requestId: error.requestId } : {});
+          const preferred = override === "steer" ? "steer" : sendMode;
+          const mode = preferred === "steer" && steerable ? "steer" : "queue";
+          void admit(line, error?.text === line ? { requestId: error.requestId, mode } : { mode });
         };
         const attach = async (file) => {
           if (!file || attaching || busy) return;
@@ -9761,10 +10055,11 @@ ${fence}`;
           if (!sessionId || stopping) return;
           const generation = epoch.current;
           setStopping(true);
-          const reply = await remoteCall(() => deskRemote("session")?.cancel({ sessionId }));
+          const nativeStop = activeNative !== null && typeof activeNative.session?.cancel === "function";
+          const reply = nativeStop ? await remoteCall(() => activeNative.session.cancel()) : await remoteCall(() => deskRemote("session")?.cancel({ sessionId }));
           if (generation !== epoch.current) return;
           setStopping(false);
-          if (reply?.ok !== true) setNote({ tone: "error", text: reply?.error?.message || t("dockStopFailed") });
+          if (reply?.ok !== true) setNote({ tone: "error", text: nativeStop ? t("dockStopFailed") : reply?.error?.message || t("dockStopFailed") });
           void follow.current?.refresh();
         };
         if (assistantRef) assistantRef.current = { running: view.running === true, stop: stopResponse };
@@ -9772,7 +10067,7 @@ ${fence}`;
           if (interruptHint && !view.running) onDismissInterruptHint?.();
         }, [interruptHint, view.running, onDismissInterruptHint]);
         const startNew = () => {
-          if (busy) return;
+          if (busy || inputBusy) return;
           if ((draft.trim() || attachment || attaching) && !window.confirm(t("assistantNewConfirm"))) return;
           const generation = epoch.current;
           setBusy(true);
@@ -9806,6 +10101,9 @@ ${fence}`;
         shown.push(...view.queue);
         for (const item of pending.filter(pendingVisible)) {
           shown.push({ id: "pending-" + item.id, role: "user", text: item.text, status: item.accepted ? "queued" : "sending" });
+        }
+        for (const item of nativePending.filter(pendingVisible)) {
+          shown.push({ id: "native-" + item.id, role: "user", text: item.text, status: item.status });
         }
         const displayedError = error?.requestId !== void 0 && !pendingVisible({ id: error.requestId }) ? null : error;
         const waiting = questionLive != null;
@@ -9858,7 +10156,7 @@ ${fence}`;
             h("button", {
               type: "button",
               className: "dsh-comfyui-button dsh-comfyui-dock-new",
-              disabled: busy || sessionId === null,
+              disabled: busy || inputBusy || sessionId === null,
               onClick: startNew
             }, t("assistantNew")),
             floating && h("button", {
@@ -9885,7 +10183,11 @@ ${fence}`;
                 asked: askedRow?.id === row.id ? questionLive : null,
                 approval: approvalRow?.id === row.id ? approvalLive : null,
                 resolveText: approvalRow?.id === row.id ? resolveLocaleText : void 0,
-                questionTick: askedRow?.id === row.id ? questionTick : 0
+                questionTick: askedRow?.id === row.id ? questionTick : 0,
+                queueRunning: steerable,
+                onEditQueue: editQueueRow,
+                onSteerQueue: steerQueueRow,
+                onRemoveQueue: removeQueueRow
               })),
               questionLive && askedRow == null ? h(QuestionCard, {
                 key: questionLive.key ?? questionLive.callId ?? "live-question",
@@ -9952,11 +10254,11 @@ ${fence}`;
             { className: "dsh-comfyui-dock-error", role: "alert" },
             h("span", { className: "dsh-comfyui-dock-error-text" }, displayedError.message),
             h("button", { type: "button", className: "dsh-comfyui-dock-action", "aria-label": t("dockDismiss"), onClick: () => setError(null) }, icon("clear", 14)),
-            displayedError.text.length > 0 && !busy ? h("button", {
+            displayedError.text.length > 0 && !busy && !inputBusy ? h("button", {
               type: "button",
               className: "dsh-comfyui-dock-retry",
               onClick: () => {
-                void admit(displayedError.text, { retry: true, requestId: displayedError.requestId });
+                void admit(displayedError.text, { retry: true, requestId: displayedError.requestId, mode: displayedError.mode });
               }
             }, t("retry")) : null
           ) : null,
@@ -10036,10 +10338,21 @@ ${fence}`;
                 }
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
+                  if (event.ctrlKey || event.metaKey) send(event, "steer");
+                  else event.currentTarget.form?.requestSubmit();
                 }
               }
             }),
+            h("button", {
+              type: "button",
+              className: "dsh-comfyui-dock-mode",
+              "data-mode": steerable && sendMode === "steer" ? "steer" : "queue",
+              disabled: !steerable,
+              "aria-pressed": steerable && sendMode === "steer",
+              "aria-label": `${t("dockSendMode")}: ${t(steerable && sendMode === "steer" ? "dockModeSteer" : "dockModeQueue")}`,
+              title: steerable ? t("dockSendMode") : `${t("dockSendMode")} \xB7 ${t("assistantSteerUnavailable")}`,
+              onClick: () => setSendMode((mode) => mode === "steer" ? "queue" : "steer")
+            }, t(steerable && sendMode === "steer" ? "dockModeSteer" : "dockModeQueue")),
             canStop && view.running && !draft.trim() && !attachment ? h("button", {
               type: "button",
               className: "dsh-comfyui-send",
@@ -10051,8 +10364,8 @@ ${fence}`;
             }, icon("stop", 16)) : h("button", {
               className: "dsh-comfyui-send",
               type: "submit",
-              disabled: busy || attaching || !draft.trim() && !attachment,
-              "aria-label": busy ? t("assistantSending") : t("assistantSend")
+              disabled: busy || inputBusy || attaching || !draft.trim() && !attachment,
+              "aria-label": busy || inputBusy ? t("assistantSending") : steerable && sendMode === "steer" ? `${t("assistantSend")} \xB7 ${t("dockModeSteer")}` : t("assistantSend")
             }, icon("send", 17)),
             slashOpen ? h(
               "div",
@@ -10375,6 +10688,7 @@ ${fence}`;
           commandSections,
           slashMenu,
           watchDesk,
+          dockView,
           dockWidthBounds,
           isComposingKey,
           QuestionCard,

@@ -283,7 +283,16 @@ export function dockView(history, state, reconnecting) {
   for (const item of state?.queue ?? []) {
     if (!['queued', 'steering'].includes(item.placement) || admitted.has(item.rpcId) || admitted.has(item.id)) continue
     const text = dockText(item.content)
-    if (text !== '') queue.push({ id: 'queue-' + item.id, role: 'user', text, status: 'queued', rpcId: item.rpcId })
+    if (text !== '') {
+      queue.push({
+        id: 'queue-' + item.id,
+        role: 'user',
+        text,
+        status: item.placement === 'steering' ? 'steering' : 'queued',
+        rpcId: item.rpcId,
+        messageId: item.id,
+      })
+    }
   }
   const running = turn !== null && (state === null || turn.seq > state.cursor) ? turn.running : state?.running === true
   return { rows, queue, running, reconnecting, truncated, live, observed }

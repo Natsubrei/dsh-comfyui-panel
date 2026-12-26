@@ -2967,8 +2967,8 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** @param {{row: DockTranscriptRow, t: (key: string) => string, sessionId?: string | null, asked?: any, approval?: any, resolveText?: (value: any) => string}} props */
-    function DockRow({ row, t, sessionId = null, asked = null, approval = null, resolveText = undefined }) {
+    /** @param {{row: DockTranscriptRow, t: (key: string) => string, sessionId?: string | null, asked?: any, approval?: any, resolveText?: (value: any) => string, queueRunning?: boolean, onEditQueue?: ((row: any) => void) | null, onSteerQueue?: ((row: any) => void) | null, onRemoveQueue?: ((row: any) => void) | null}} props */
+    function DockRow({ row, t, sessionId = null, asked = null, approval = null, resolveText = undefined, queueRunning = false, onEditQueue = null, onSteerQueue = null, onRemoveQueue = null }) {
       const [expanded, setExpanded] = useState(false)
       const [preview, setPreview] = useState(null)
       const images = row.images?.length ? h(DockImages, { images: row.images, sessionId, t }) : null
@@ -3041,7 +3041,26 @@ window.__ModuleLoader__.load({
           stamp.length > 0 ? h("span", null, stamp) : null,
           tokens.length > 0 ? h("span", null, tokens) : null,
           row.status === 'queued' ? h('span', null, t('assistantQueued')) : null,
+          row.status === 'steering' ? h('span', null, t('assistantSteering')) : null,
           row.status === 'sending' ? h('span', null, t('assistantSending')) : null,
+          (row.status === 'queued' || row.status === 'steering') && row.messageId && (onEditQueue || onRemoveQueue)
+            ? h('span', { className: 'dsh-comfyui-dock-queue-actions' },
+              onEditQueue
+                ? h('button', { type: 'button', className: 'dsh-comfyui-dock-queue-action', onClick: () => onEditQueue(row) }, t('dockQueueEdit'))
+                : null,
+              row.status === 'queued' && onSteerQueue
+                ? h('button', {
+                  type: 'button',
+                  className: 'dsh-comfyui-dock-queue-action',
+                  disabled: !queueRunning,
+                  title: queueRunning ? undefined : t('assistantSteerUnavailable'),
+                  onClick: () => onSteerQueue(row),
+                }, t('dockQueueSteer'))
+                : null,
+              onRemoveQueue
+                ? h('button', { type: 'button', className: 'dsh-comfyui-dock-queue-action', onClick: () => onRemoveQueue(row) }, t('dockQueueRemove'))
+                : null)
+            : null,
           row.role === "assistant" && row.status !== 'streaming' ? h(CopyRow, { text: row.text, t }) : null))
     }
 
@@ -3074,8 +3093,15 @@ window.__ModuleLoader__.load({
       const following = useRef(true)
       const [otherSession, setOtherSession] = useState(null)
       const [busy, setBusy] = useState(false)
-      /** @type {[null | { message: string, text: string, requestId?: string }, any]} */
+      /** @type {[null | { message: string, text: string, requestId?: string, mode?: 'queue' | 'steer' }, any]} */
       const [error, setError] = useState(carry === null ? null : { message: carry.message, text: '' })
+      /** Whether the next line queues behind the running turn or interrupts it. */
+      const [sendMode, setSendMode] = useState(/** @type {'queue' | 'steer'} */ ('queue'))
+      /** DSH's own input machine for this session, when the host exposes it. */
+      const [native, setNative] = useState(/** @type {null | { sessionId: string, input: any, session: any }} */ (null))
+      /** Lines the native session reports as accepted but not yet in the transcript. */
+      const [nativePending, setNativePending] = useState(/** @type {{ id: string, text: string, status: string }[]} */ ([]))
+      const [inputBusy, setInputBusy] = useState(false)
       /** Whether the log follows new turns; a reader who scrolled up keeps their place. */
       const [stick, setStick] = useState(true)
       /** Which menu page is open: null, "root", "model", or "preset". */
@@ -3146,6 +3172,9 @@ window.__ModuleLoader__.load({
       const follow = useRef(null)
       const busyRef = useRef(false)
       busyRef.current = busy
+      const sentText = useRef('')
+      const sentMode = useRef(/** @type {'queue' | 'steer'} */ ('queue'))
+      const lastNotice = useRef(0)
       // Bumped when the session prop changes, so a frame already in flight from
       // the previous follow cannot publish into the next conversation.
       const epoch = useRef(0)
@@ -3185,6 +3214,10 @@ window.__ModuleLoader__.load({
           setView(dockView(createDockHistory().read(), null, false))
           setPending(() => [])
           setBusy(false)
+          setInputBusy(false)
+          setNative(null)
+          setNativePending([])
+          setSendMode('queue')
           setStick(true)
           setSlashDismissed(false)
           setSlashIndex(0)
@@ -3228,6 +3261,109 @@ window.__ModuleLoader__.load({
         }, controller.signal)
         return () => controller.abort()
       }, [sessionId, onSession])
+      // The dock draws its own rows, but when the host exposes DSH's services
+      // the native input machine still owns submission, queue edits and cancel.
+      // Without them (older hosts, unit tests) every path falls back to HTTP.
+      useEffect(() => {
+        if (sessionId === null) {
+          setNative(null)
+          setNativePending([])
+          setInputBusy(false)
+          return undefined
+        }
+        const sessions = remoteNamespace(deskCtx, 'sessions')
+        const conversation = remoteNamespace(deskCtx, 'conversation')
+        if (sessions === null || typeof sessions.retain !== 'function' || typeof conversation?.input?.for !== 'function') {
+          setNative(null)
+          setNativePending([])
+          setInputBusy(false)
+          return undefined
+        }
+        let reference
+        try {
+          reference = sessions.retain(sessionId, { source: 'comfyuiDesk' })
+        } catch {
+          setNative(null)
+          setNativePending([])
+          setInputBusy(false)
+          return undefined
+        }
+        let cancelled = false
+        let teardown = () => {}
+        const attach = binding => {
+          if (cancelled) return
+          try {
+            const input = conversation.input.for(binding.ctx)
+            if (typeof input?.submit !== 'function' || typeof input?.state?.subscribe !== 'function' || typeof input?.notices?.subscribe !== 'function') {
+              throw new Error('native input unavailable')
+            }
+            const session = binding.session
+            const publishPending = () => {
+              let snapshot = null
+              try { snapshot = session.getSnapshot?.() ?? null } catch { snapshot = null }
+              const list = Array.isArray(snapshot?.pendingSubmissions) ? snapshot.pendingSubmissions : []
+              setNativePending(list.map(item => ({
+                id: String(item.requestId),
+                text: typeof item.text === 'string' ? item.text : '',
+                status: item.placement === 'steering' ? 'steering' : item.placement === 'queued' ? 'queued' : 'sending',
+              })))
+            }
+            const stopState = input.state.subscribe(() => {
+              const phase = input.state.getSnapshot()?.phase
+              setInputBusy(phase === 'adjudicating' || phase === 'submitting' || phase === 'sending')
+            })
+            lastNotice.current = 0
+            const stopNotices = input.notices.subscribe(() => {
+              const notice = input.notices.getSnapshot()
+              if (!notice || typeof notice.text !== 'string' || notice.seq === lastNotice.current) return
+              lastNotice.current = notice.seq
+              if (notice.level === 'error') {
+                const text = sentText.current
+                if (text !== '') setDraft(current => current.trim() === '' || current.trim() === text ? text : current)
+                setError({ message: notice.text, text, mode: sentMode.current })
+              } else {
+                setNote({ tone: 'ok', text: notice.text })
+              }
+            })
+            const stopSession = typeof session?.subscribe === 'function' ? session.subscribe(publishPending) : () => {}
+            publishPending()
+            teardown = () => {
+              try { stopState?.() } catch { /* already unsubscribed */ }
+              try { stopNotices?.() } catch { /* already unsubscribed */ }
+              try { stopSession?.() } catch { /* already unsubscribed */ }
+            }
+            setNative({ sessionId, input, session })
+            setInputBusy(false)
+          } catch {
+            setNative(null)
+            setNativePending([])
+            setInputBusy(false)
+          }
+        }
+        const fail = () => {
+          if (cancelled) return
+          setNative(null)
+          setNativePending([])
+          setInputBusy(false)
+        }
+        const ready = reference?.ready
+        if (ready && typeof ready.then === 'function') ready.then(attach, fail)
+        else if (reference?.binding) attach(reference.binding)
+        else fail()
+        return () => {
+          cancelled = true
+          teardown()
+          try { reference?.release?.() } catch { /* already released */ }
+          setNative(null)
+          setNativePending([])
+          setInputBusy(false)
+        }
+      }, [sessionId])
+      const activeNative = native !== null && native.sessionId === sessionId ? native : null
+      const steerable = view.running === true
+      useEffect(() => {
+        if (!steerable && sendMode !== 'queue') setSendMode('queue')
+      }, [steerable, sendMode])
       const pendingVisible = item => !view.observed.has(item.id) && !view.queue.some(row => row.rpcId === item.id)
       useEffect(() => {
         setPending(current => current.some(item => !pendingVisible(item)) ? current.filter(pendingVisible) : current)
@@ -3235,9 +3371,10 @@ window.__ModuleLoader__.load({
       const thinking = !view.reconnecting && view.running && questionLive == null && approvalLive == null
       const workingTool = view.rows.at(-1)?.status === 'running'
       useEffect(() => {
-        if (view.running) setCanStop(typeof deskRemote('session')?.cancel === 'function')
+        const nativeStop = activeNative !== null && typeof activeNative.session?.cancel === 'function'
+        if (view.running) setCanStop(typeof deskRemote('session')?.cancel === 'function' || nativeStop)
         else setCanStop(false)
-      }, [view.running, sessionId, open, view.reconnecting])
+      }, [view.running, sessionId, open, view.reconnecting, activeNative])
       useLayoutEffect(() => {
         const log = logRef.current
         if (!log || !open || !stick) return undefined
@@ -3270,14 +3407,14 @@ window.__ModuleLoader__.load({
       /**
        * Admit one line to the desk session.
        * @param {string} message - the trimmed text.
-       * @param {{ retry?: boolean, requestId?: string }} [options] - retries keep the draft and request identity.
+       * @param {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer' }} [options] - retries keep the draft and request identity.
        * @returns {Promise<void>}
        */
-      const admit = useCallback(async (message, options = /** @type {{ retry?: boolean, requestId?: string }} */ ({})) => {
-        const { retry = false, requestId } = options
+      const admit = useCallback(async (message, options = /** @type {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer' }} */ ({})) => {
+        const { retry = false, requestId, mode: requestedMode } = options
         const generation = epoch.current
         const current = () => epoch.current === generation
-        if (busy || message.length === 0) return
+        if (busy || inputBusy || message.length === 0) return
         if (sessionId === null) {
           setError({ message: t('assistantClosed'), text: message })
           return
@@ -3306,11 +3443,52 @@ window.__ModuleLoader__.load({
           void follow.current?.refresh()
           return
         }
+        const mode = requestedMode === 'steer' && steerable ? 'steer' : 'queue'
+        // When DSH's input machine is attached it owns the turn; the dock only
+        // hands it the line. The shell is shared with the native composer, so
+        // touch it only while it holds nothing the user owns: a plain phase,
+        // no attachments, and an empty draft (or the same line on retry).
+        let shellDraft = null
+        if (activeNative !== null) {
+          try {
+            const shell = activeNative.input.state.getSnapshot?.()
+            if (shell?.phase === 'plain' && (shell.attachmentIds?.length ?? 0) === 0
+              && (shell.draft === '' || shell.draft === message)) shellDraft = shell.draft
+          } catch { shellDraft = null }
+        }
+        if (activeNative !== null && shellDraft !== null) {
+          sentText.current = message
+          sentMode.current = mode
+          let submitted = false
+          try {
+            if (shellDraft !== message) activeNative.input.setDraft(message)
+            const ready = activeNative.input.state.getSnapshot?.()
+            if (ready?.phase === 'plain' && ready?.draft === message && (ready?.attachmentIds?.length ?? 0) === 0) {
+              activeNative.input.submit(mode, 'enter')
+              submitted = true
+            }
+          } catch {
+            // Fall through to the HTTP bridge: the native machine refused the line.
+          }
+          if (submitted) {
+            if (!retry) { setDraft(''); setAttachment(null) }
+            else setDraft(value => value.trim() === message ? '' : value)
+            setError(null)
+            following.current = true
+            setStick(true)
+            void follow.current?.refresh()
+            return
+          }
+          // Put back only what this attempt changed: shellDraft is '' here.
+          if (shellDraft !== message) {
+            try { activeNative.input.setDraft(shellDraft) } catch { /* best effort */ }
+          }
+        }
         const id = requestId ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
         const failed = detail => {
           setPending(current => current.filter(item => item.id !== id))
           setDraft(current => current === '' ? message : current)
-          setError({ message: detail || t('assistantFailed'), text: message, requestId: id })
+          setError({ message: detail || t('assistantFailed'), text: message, requestId: id, mode })
         }
         setBusy(true)
         setError(null)
@@ -3323,7 +3501,7 @@ window.__ModuleLoader__.load({
           const response = await fetch(DESK_CHAT_URL, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ message, sessionId, requestId: id }),
+            body: JSON.stringify({ message, sessionId, requestId: id, mode }),
           })
           if (!current()) return
           const body = await response.json().catch(() => null)
@@ -3331,7 +3509,7 @@ window.__ModuleLoader__.load({
           if (response.status === 409 && typeof body?.sessionId === 'string' && body.sessionId !== sessionId) {
             setPending(current => current.filter(item => item.id !== id))
             setDraft(current => current === '' ? message : current)
-            setError({ message: t('assistantSessionChanged'), text: '' })
+            setError({ message: t('assistantSessionChanged'), text: '', mode })
             if (inputRef.current?.value?.trim()) {
               setError(null)
               setOtherSession(body.sessionId)
@@ -3347,7 +3525,7 @@ window.__ModuleLoader__.load({
         } finally {
           if (current()) setBusy(false)
         }
-      }, [busy, onSession, sessionId, t])
+      }, [activeNative, busy, inputBusy, onSession, sessionId, steerable, t])
       const remoteCall = async fn => {
         try {
           return await fn()
@@ -3355,6 +3533,45 @@ window.__ModuleLoader__.load({
           return null
         }
       }
+      const queueUpdate = useCallback(async (itemId, action) => {
+        if (activeNative !== null && typeof activeNative.session?.updateQueue === 'function') {
+          return remoteCall(() => activeNative.session.updateQueue(itemId, action))
+        }
+        const remote = deskRemote('session')
+        if (remote === null || typeof remote.updateQueue !== 'function') return null
+        return remoteCall(() => remote.updateQueue({ sessionId, itemId, action }))
+      }, [activeNative, sessionId])
+      const queueFailure = reply => {
+        const code = reply?.error?.code
+        if (code === 'session/queue-item-not-found') { void follow.current?.refresh(); return }
+        if (code === 'session/steer-unavailable') {
+          setNote({ tone: 'error', text: t('assistantSteerUnavailable') })
+          void follow.current?.refresh()
+          return
+        }
+        setError({ message: reply?.error?.message || t('dockQueueFailed'), text: '' })
+      }
+      const runQueueAction = useCallback(async (row, action, onDone) => {
+        if (!row?.messageId) return
+        const generation = epoch.current
+        const reply = await queueUpdate(row.messageId, action)
+        if (generation !== epoch.current) return
+        if (reply?.ok !== true) { queueFailure(reply); return }
+        if (onDone) onDone(row)
+        else void follow.current?.refresh()
+      }, [queueUpdate, t])
+      const editQueueRow = useCallback(row => runQueueAction(row, { kind: 'remove' }, edited => {
+        const text = typeof edited.text === 'string' ? edited.text : ''
+        setDraft(current => current.trim() === '' ? text : `${current.trimEnd()}\n${text}`)
+        setError(null)
+        requestAnimationFrame(() => inputRef.current?.focus())
+      }), [runQueueAction])
+      const steerQueueRow = useCallback(async row => {
+        await runQueueAction(row, { kind: 'steer' })
+      }, [runQueueAction])
+      const removeQueueRow = useCallback(async row => {
+        await runQueueAction(row, { kind: 'remove' })
+      }, [runQueueAction])
       const loadOptions = useCallback(async () => {
         const generation = epoch.current
         const session = deskRemote('session')
@@ -3688,13 +3905,15 @@ window.__ModuleLoader__.load({
         // options are read once on mount as well as when the menu opens.
         void loadOptions()
       }, [loadOptions, sessionId])
-      const send = event => {
+      const send = (event, override) => {
         event.preventDefault()
-        if (attaching || busy) return
+        if (attaching || busy || inputBusy) return
         if (attachment && draft.trimStart().startsWith('/')) { setError({ message: t('dockCommandFile'), text: '' }); return }
         const line = [draft.trim(), attachment?.body].filter(Boolean).join('\n\n')
         if (line.length > 4000) { setError({ message: t('dockLimit'), text: '' }); return }
-        void admit(line, error?.text === line ? { requestId: error.requestId } : {})
+        const preferred = override === 'steer' ? 'steer' : sendMode
+        const mode = preferred === 'steer' && steerable ? 'steer' : 'queue'
+        void admit(line, error?.text === line ? { requestId: error.requestId, mode } : { mode })
       }
       /** @param {File} file */
       const attach = async file => {
@@ -3721,10 +3940,13 @@ window.__ModuleLoader__.load({
         if (!sessionId || stopping) return
         const generation = epoch.current
         setStopping(true)
-        const reply = await remoteCall(() => deskRemote('session')?.cancel({ sessionId }))
+        const nativeStop = activeNative !== null && typeof activeNative.session?.cancel === 'function'
+        const reply = nativeStop
+          ? await remoteCall(() => activeNative.session.cancel())
+          : await remoteCall(() => deskRemote('session')?.cancel({ sessionId }))
         if (generation !== epoch.current) return
         setStopping(false)
-        if (reply?.ok !== true) setNote({ tone: 'error', text: reply?.error?.message || t('dockStopFailed') })
+        if (reply?.ok !== true) setNote({ tone: 'error', text: nativeStop ? t('dockStopFailed') : (reply?.error?.message || t('dockStopFailed')) })
         void follow.current?.refresh()
       }
       if (assistantRef) assistantRef.current = { running: view.running === true, stop: stopResponse }
@@ -3732,7 +3954,7 @@ window.__ModuleLoader__.load({
         if (interruptHint && !view.running) onDismissInterruptHint?.()
       }, [interruptHint, view.running, onDismissInterruptHint])
       const startNew = () => {
-        if (busy) return
+        if (busy || inputBusy) return
         if ((draft.trim() || attachment || attaching) && !window.confirm(t('assistantNewConfirm'))) return
         const generation = epoch.current
         setBusy(true)
@@ -3767,6 +3989,9 @@ window.__ModuleLoader__.load({
       shown.push(...view.queue)
       for (const item of pending.filter(pendingVisible)) {
         shown.push({ id: 'pending-' + item.id, role: 'user', text: item.text, status: item.accepted ? 'queued' : 'sending' })
+      }
+      for (const item of nativePending.filter(pendingVisible)) {
+        shown.push({ id: 'native-' + item.id, role: 'user', text: item.text, status: item.status })
       }
       const displayedError = error?.requestId !== undefined && !pendingVisible({ id: error.requestId }) ? null : error
       const waiting = questionLive != null
@@ -3821,7 +4046,7 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button',
             className: 'dsh-comfyui-button dsh-comfyui-dock-new',
-            disabled: busy || sessionId === null,
+            disabled: busy || inputBusy || sessionId === null,
             onClick: startNew,
           }, t('assistantNew')),
           floating && h('button', {
@@ -3844,6 +4069,10 @@ window.__ModuleLoader__.load({
             approval: approvalRow?.id === row.id ? approvalLive : null,
             resolveText: approvalRow?.id === row.id ? resolveLocaleText : undefined,
             questionTick: askedRow?.id === row.id ? questionTick : 0,
+            queueRunning: steerable,
+            onEditQueue: editQueueRow,
+            onSteerQueue: steerQueueRow,
+            onRemoveQueue: removeQueueRow,
           })),
           questionLive && askedRow == null
             ? h(QuestionCard, {
@@ -3893,11 +4122,11 @@ window.__ModuleLoader__.load({
         open && displayedError !== null ? h('div', { className: 'dsh-comfyui-dock-error', role: 'alert' },
           h('span', { className: 'dsh-comfyui-dock-error-text' }, displayedError.message),
           h('button', { type: 'button', className: 'dsh-comfyui-dock-action', 'aria-label': t('dockDismiss'), onClick: () => setError(null) }, icon('clear', 14)),
-          displayedError.text.length > 0 && !busy
+          displayedError.text.length > 0 && !busy && !inputBusy
             ? h('button', {
               type: 'button',
               className: 'dsh-comfyui-dock-retry',
-              onClick: () => { void admit(displayedError.text, { retry: true, requestId: displayedError.requestId }) },
+              onClick: () => { void admit(displayedError.text, { retry: true, requestId: displayedError.requestId, mode: displayedError.mode }) },
             }, t('retry'))
             : null) : null,
         open ? h('div', {
@@ -3964,18 +4193,29 @@ window.__ModuleLoader__.load({
               }
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault()
-                event.currentTarget.form?.requestSubmit()
+                if (event.ctrlKey || event.metaKey) send(event, 'steer')
+                else event.currentTarget.form?.requestSubmit()
               }
             },
           }),
+          h('button', {
+            type: 'button',
+            className: 'dsh-comfyui-dock-mode',
+            'data-mode': steerable && sendMode === 'steer' ? 'steer' : 'queue',
+            disabled: !steerable,
+            'aria-pressed': steerable && sendMode === 'steer',
+            'aria-label': `${t('dockSendMode')}: ${t(steerable && sendMode === 'steer' ? 'dockModeSteer' : 'dockModeQueue')}`,
+            title: steerable ? t('dockSendMode') : `${t('dockSendMode')} · ${t('assistantSteerUnavailable')}`,
+            onClick: () => setSendMode(mode => mode === 'steer' ? 'queue' : 'steer'),
+          }, t(steerable && sendMode === 'steer' ? 'dockModeSteer' : 'dockModeQueue')),
           canStop && view.running && !draft.trim() && !attachment ? h('button', {
             type: 'button', className: 'dsh-comfyui-send', 'data-stop': true, disabled: stopping,
             onClick: stopResponse, title: t('dockStop'), 'aria-label': t('dockStop'),
           }, icon('stop', 16)) : h('button', {
             className: 'dsh-comfyui-send',
             type: 'submit',
-            disabled: busy || attaching || (!draft.trim() && !attachment),
-            'aria-label': busy ? t('assistantSending') : t('assistantSend'),
+            disabled: busy || inputBusy || attaching || (!draft.trim() && !attachment),
+            'aria-label': busy || inputBusy ? t('assistantSending') : (steerable && sendMode === 'steer' ? `${t('assistantSend')} · ${t('dockModeSteer')}` : t('assistantSend')),
           }, icon('send', 17)),
           slashOpen
             ? h('div', {
@@ -4211,7 +4451,7 @@ window.__ModuleLoader__.load({
         TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay,
         projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync,
         parseMarkdown, parseInline, renderInline, renderMarkdown, modelEffortChoices, resolveProjectedModel, commandOutcome, AssistantDock,
-        ComfyPanel, DockRow, commandSections, slashMenu, watchDesk, dockWidthBounds, isComposingKey,
+        ComfyPanel, DockRow, commandSections, slashMenu, watchDesk, dockView, dockWidthBounds, isComposingKey,
         QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction,
         approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank,
         createWorkflowFileChecker, adoptWorkflowFileName, dockImageKey, dockImagesKey, loadDockImages, DockImages,

@@ -449,12 +449,14 @@ export async function ensureDeskSession({ read, save, create, resume, discard })
  * @param {{
  *   sessionId: () => Promise<string>,
  *   expectedSessionId?: string,
- *   prompt: (sessionId: string, text: string) => Promise<void>,
+ *   mode?: 'queue' | 'steer',
+ *   prompt: (sessionId: string, text: string, mode: 'queue' | 'steer') => Promise<void>,
  * }} adapters - where the session id comes from, and how a line is admitted.
  * @returns {Promise<{ ok: true, sessionId: string } | { ok: false, status: number, error: string, sessionId?: string }>} the turn.
  */
-export async function sendDeskMessage(message, { sessionId, expectedSessionId, prompt }) {
+export async function sendDeskMessage(message, { sessionId, expectedSessionId, mode = 'queue', prompt }) {
   if (typeof message !== 'string') return { ok: false, status: 400, error: 'message must be a string' }
+  if (mode !== 'queue' && mode !== 'steer') return { ok: false, status: 400, error: 'mode must be queue or steer' }
   const text = message.trim()
   if (text.length === 0) return { ok: false, status: 400, error: 'message is empty' }
   if (text.length > MAX_MESSAGE) return { ok: false, status: 400, error: 'message is too long' }
@@ -469,7 +471,7 @@ export async function sendDeskMessage(message, { sessionId, expectedSessionId, p
     return { ok: false, status: 409, error: 'The desk session changed', sessionId: id }
   }
   try {
-    await prompt(id, text)
+    await prompt(id, text, mode)
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     return { ok: false, status: 502, error: detail || 'The session did not accept the message' }

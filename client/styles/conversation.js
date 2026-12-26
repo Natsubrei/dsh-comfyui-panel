@@ -285,6 +285,26 @@ export const conversationStyles = `
   cursor: pointer; font: inherit; font-size: 11.5px; line-height: 18px;
 }
 .dsh-comfyui-dock-chip[data-kind="model"] { max-width: 72%; }
+.dsh-comfyui-dock-queue-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: 2px; }
+.dsh-comfyui-dock-queue-action {
+  padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink3);
+  cursor: pointer; font: inherit; font-size: 11px; line-height: 16px;
+}
+.dsh-comfyui-dock-queue-action:hover:not(:disabled) { color: var(--ink); }
+.dsh-comfyui-dock-queue-action:disabled { opacity: .45; cursor: default; }
+.dsh-comfyui-dock-queue-action:focus-visible { outline: 2px solid var(--focus, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.dsh-comfyui-dock-mode {
+  flex: 0 0 auto; height: 26px; max-width: 76px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0 9px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--dsw-alias-bg-base); color: var(--ink2);
+  cursor: pointer; font: inherit; font-size: 11.5px; line-height: 24px;
+}
+.dsh-comfyui-dock-mode[data-mode="steer"] { border-color: var(--dsw-alias-brand-primary); color: var(--primary); }
+.dsh-comfyui-dock-mode:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
+.dsh-comfyui-dock-mode:focus-visible { outline: 2px solid var(--focus, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.dsh-comfyui-dock-mode:disabled { opacity: .45; cursor: default; }
 .dsh-comfyui-effort-section {
   margin: 2px 4px 8px; padding: 8px 9px 9px;
   border-radius: 10px;

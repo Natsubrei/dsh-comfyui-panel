@@ -230,6 +230,27 @@ import { mod } from './harness.mjs'
   }
 }
 
+// Steering lines must read as steering, not as queued lines, and queued rows
+// must carry their queue item id so the dock can edit, steer or remove them.
+{
+  const { dockView } = mod.__ops
+  const history = { turn: null, rows: [], truncated: false, live: '', observed: new Set() }
+  const view = dockView(history, {
+    cursor: 1,
+    running: true,
+    queue: [
+      { id: 'q1', placement: 'queued', rpcId: 'rpc-1', content: [{ type: 'text', text: 'waiting' }] },
+      { id: 's1', placement: 'steering', rpcId: 'rpc-2', content: [{ type: 'text', text: 'interrupt' }] },
+      { id: 'c1', placement: 'context', rpcId: 'rpc-3', content: [{ type: 'text', text: 'hidden' }] },
+    ],
+  }, false)
+  assert.deepEqual(
+    view.queue.map(row => [row.text, row.status, row.messageId]),
+    [['waiting', 'queued', 'q1'], ['interrupt', 'steering', 's1']],
+    'steering shows as steering, never as queued; context rows stay hidden',
+  )
+}
+
 
 // Image attachments on tool rows are read through `session.attachment` and
 // turned into `data:` URLs. Fallback polling rebuilds `row.images` every 2s;

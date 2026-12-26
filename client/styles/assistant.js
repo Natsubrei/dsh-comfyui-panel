@@ -50,6 +50,8 @@ export const assistantStyles = `
   border-color: var(--field-border); background: var(--field-background);
 }
 .dsh-comfyui-dock-chip:hover { border-color: var(--field-hover-border); }
+.dsh-comfyui-dock-mode { border-color: var(--field-border); background: var(--field-background); }
+.dsh-comfyui-dock-mode[data-mode="steer"] { border-color: var(--focus); color: var(--accent); }
 .dsh-comfyui-dock-form { padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--field-background); }
 .dsh-comfyui-desk .dsh-comfyui-dock-form:focus-within { border-color: var(--focus); box-shadow: var(--focus-halo); }
 .dsh-comfyui-dock-input { font-size: var(--body); border: 0; }

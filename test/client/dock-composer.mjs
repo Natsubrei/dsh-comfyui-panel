@@ -28,6 +28,35 @@ import { mod, en, zh, text } from './harness.mjs'
   assert.ok(tree.find(node => node?.props?.['data-role'] === 'user') !== undefined, 'the row is the user turn')
 }
 
+// A line the agent is about to interrupt says so, and a pending line offers
+// the queue edits the native panel does.
+{
+  const { DockRow } = mod.__ops
+  const walk = node => {
+    if (node === null || node === undefined || typeof node !== 'object') return []
+    if (Array.isArray(node)) return node.flatMap(walk)
+    return [node, ...(node.children ?? []).flatMap(walk)]
+  }
+  const labels = tree => walk(tree).filter(node => node?.props?.className === 'dsh-comfyui-dock-queue-action')
+  const steer = DockRow({ row: { id: 's1', role: 'user', text: 'now', status: 'steering', messageId: 'm1' }, t: text })
+  assert.equal(walk(steer).some(node => node?.children?.includes(text('assistantSteering'))), true, 'a steering row reads as steering')
+  assert.equal(walk(steer).some(node => node?.children?.includes(text('assistantQueued'))), false, 'it is not labelled queued')
+  assert.equal(labels(steer).some(node => node.children?.includes(text('dockQueueSteer'))), false, 'a steering row does not offer steering again')
+  const queued = DockRow({
+    row: { id: 'q1', role: 'user', text: 'later', status: 'queued', messageId: 'm2' },
+    t: text,
+    queueRunning: false,
+    onEditQueue: () => {},
+    onSteerQueue: () => {},
+    onRemoveQueue: () => {},
+  })
+  const buttons = labels(queued)
+  assert.equal(buttons.length, 3, 'a queued row offers edit, steer and remove')
+  assert.equal(buttons.find(node => node.children?.includes(text('dockQueueSteer')))?.props?.disabled, true, 'steering a queued row waits for a running turn')
+  const idle = DockRow({ row: { id: 'q1', role: 'user', text: 'later', status: 'queued', messageId: 'm2' }, t: text })
+  assert.equal(labels(idle).length, 0, 'without handlers the row stays read-only')
+}
+
 // A slash command answers on the session, not on this column, so its own text
 // is the only place its outcome can show up. Every shape the Host may answer
 // with has to end up on that line, including the refusals.

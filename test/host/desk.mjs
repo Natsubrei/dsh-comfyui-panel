@@ -94,6 +94,22 @@ export async function runDesk() {
   assert.equal(deskPrompts.length, 1)
   assert.equal(deskPrompts[0].sessionId, 'desk-session')
   assert.equal(deskPrompts[0].content[0].text, 'set steps to 20')
+  assert.equal(deskPrompts[0].mode, 'queue', 'a chat without a mode queues behind the running turn')
+  const steerSent = await host.fetches.get('/api/comfyui/desk/chat').fetch(new Request('http://127.0.0.1/api/comfyui/desk/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'change that now', mode: 'steer' }),
+  }))
+  assert.equal(steerSent.status, 200)
+  assert.equal(deskPrompts.length, 2)
+  assert.equal(deskPrompts[1].mode, 'steer', 'an explicit steer reaches the session as a steer')
+  const badMode = await host.fetches.get('/api/comfyui/desk/chat').fetch(new Request('http://127.0.0.1/api/comfyui/desk/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'bad mode', mode: 'now' }),
+  }))
+  assert.equal(badMode.status, 400)
+  assert.equal(deskPrompts.length, 2, 'an unknown mode never reaches the session')
   assert.equal(storage.state.desk.get('session').sessionId, 'desk-session')
   assert.deepEqual(deskRenames, [{ sessionId: 'desk-session', title: 'ComfyUI' }])
   const transcript = await readDeskTranscript()
