@@ -32,9 +32,9 @@
  * workflow once; its saved files go to the throwaway home and disappear with
  * it. With `--upstream`, the script skips the run and the outputs picture, and
  * leaves settings.png alone unless `--settings` is also passed.
- * Node labels on the canvas look simplified at low zoom because ComfyUI's
- * level-of-detail rendering drops node text below its zoom threshold; fit
- * the view (or pass a compact workflow) before expecting readable labels.
+ * The capture starts ComfyUI with its own user directory, so the pictures use
+ * a clean profile: the installed frontend counts as seen (no release popup
+ * over the graph) and nothing in the real ComfyUI user directory changes.
  * `--keep` keeps the throwaway home for debugging.
  */
 import assert from 'node:assert/strict'
@@ -278,6 +278,7 @@ async function main() {
 
   try {
     await mkdir(join(root, 'node_modules'))
+    await mkdir(join(root, 'user', 'default'), { recursive: true })
     await symlink(ROOT, join(root, 'node_modules', 'dsh-comfyui-panel'), 'dir')
     const patch = join(root, 'capture.patch.json')
     /** @param {any} config - plugin config for the throwaway Host. */
@@ -289,7 +290,8 @@ async function main() {
         supervise: {
           enabled: true,
           command: join(comfyui, '.venv', 'bin', 'python'),
-          args: ['main.py', '--listen', '127.0.0.1', '--port', String(port), '--output-directory', join(root, 'output')],
+          args: ['main.py', '--listen', '127.0.0.1', '--port', String(port),
+            '--output-directory', join(root, 'output'), '--user-directory', join(root, 'user')],
           cwd: comfyui,
           logPath: join(root, 'comfyui.log'),
         },
@@ -338,6 +340,20 @@ async function main() {
     assert.equal(status.health, true, 'ComfyUI is reachable')
     console.log(`host: ${origin} · comfyui: ${state.managed ? status.state : `external at ${options.upstream}`}`)
 
+    if (managed) {
+      // Read the installed frontend version so the fresh profile does not treat
+      // the run as an upgrade and open its release popup over the graph.
+      const stats = await fetch(`http://127.0.0.1:${String(port)}/system_stats`, { signal: AbortSignal.timeout(6000) })
+        .then(response => response.json()).catch(() => null)
+      const installed = typeof stats?.system?.comfyui_frontend_version === 'string' ? stats.system.comfyui_frontend_version : null
+      await writeFile(join(root, 'user', 'default', 'comfy.settings.json'), JSON.stringify({
+        ...installed === null ? {} : { 'Comfy.InstalledVersion': installed },
+        'Comfy.TutorialCompleted': true,
+        'Comfy.Minimap.Visible': false,
+        'Comfy.RightSidePanel.IsOpen': false,
+      }, null, 2))
+    }
+
     browser = await Browser.launch({ chrome: options.chrome, width: options.size[0], height: options.size[1], args: ['--lang=en-US'] })
     await browser.setCookie({ ...cookie, url: origin })
     await browser.goto(origin)
@@ -362,6 +378,12 @@ async function main() {
     }
     await browser.move(600, 700)
     await sleep(1500)
+    // A fresh profile can still surface the release notes over the graph.
+    const whatsNew = `document.querySelector('${DOM.frame}').contentDocument.querySelector('.whats-new-popup-container')`
+    if (await browser.evaluate(`${whatsNew} !== null`)) {
+      await browser.evaluate(`${whatsNew}?.querySelector('button[aria-label="Close"]')?.click()`)
+      await browser.waitFor(`${whatsNew} === null`, { label: 'the what’s-new popup to close' })
+    }
     // ComfyUI can show its template picker over the graph on first launch.
     const templates = `document.querySelector('${DOM.frame}').contentDocument.querySelector('[role="dialog"]')`
     if (await browser.evaluate(`${templates}?.innerText.includes('Templates') === true`)) {

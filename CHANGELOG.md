@@ -11,6 +11,22 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- **Steer and queue** in the Assistant: a message sent while a turn is running can queue behind it or steer the current turn. With an empty input and queued messages, Ctrl/Cmd+Enter steers every queued message. The send button names the action (**Send message**, **Queue message**, or **Steer message**).
+- The Assistant transcript now pages with DSH's window (500 messages, at least 50 messages and two turns) and offers **Load earlier** for older pages. Tool arguments and results are kept in full up to 64,000 characters, and thinking, context injections, and session recall render as collapsible rows like DSH's chat.
+- The model chip opens a DSH-style model and reasoning-effort menu: a model list with a search box when more than four models are available, an effort pane using the catalog's own names (such as Off, Low, High, Max, or Default), and a check mark on the current selection.
+
+### Changed
+
+- The separate queue/steer mode button is gone. While a turn is running, Enter and Ctrl/Cmd+Enter follow DSH's busy-Enter setting (queue by default; the other gesture steers), and the send-button label reflects the action.
+- Assistant tool rows use DSH's flat disclosure layout, with a summary in the row and full input and output after expanding.
+- The Assistant toggle uses the same panel icon in both states, and **Settings** no longer shows a redundant connection-mode label.
+
+### Fixed
+
+- Assistant transcript paging and **Load earlier** now work across the supported DSH range: follow and page requests retry without unsupported options, hosts without `events` page through `throughSeq`, a reconnect keeps already loaded older rows, and the HTTP polling fallback requests only the newest 40 messages without dropping earlier pages.
+
 ## [0.20.1] - 2026-12-24
 
 ### Changed
