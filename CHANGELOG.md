@@ -11,6 +11,11 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- Settings can copy a diagnostic report without server addresses, local paths, credentials or workflow contents. If clipboard access is blocked, you can select the report manually.
+- The DSH plugin manager now shows localized setup and trust information with a bundled illustration.
+
 ### Changed
 
 - `comfyui_outputs` now omits raw `outputs` by default. Metadata pages include `total` and up to eight files. Pass `includeRaw=true` with a prompt ID to restore the full field.

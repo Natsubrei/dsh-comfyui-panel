@@ -57,6 +57,8 @@ With supervision enabled, Settings shows **Managed by profile** and hides the st
 
 ## Troubleshoot startup
 
+Choose **Settings → Connection → Copy diagnostics** to paste a report into an issue. It includes versions, host OS, process management, storage and sync status, canvas counts and the last service or sync error category. Unknown values appear as `null`. The report excludes server addresses, paths, workflow contents, credentials and raw error messages. If clipboard access is blocked, copy the text below the button manually.
+
 ### Startup failed or timed out
 
 Check the error and log path on the canvas or in Settings. If startup times out while the process is still running, wait or stop it before trying again. The `diagnostics` field in `comfyui_status` also suggests troubleshooting steps.

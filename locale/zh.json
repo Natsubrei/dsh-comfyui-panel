@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "ComfyUI 面板",
-    "description": "在 DeepSeek Harness Web UI 里使用 ComfyUI 编辑器，模型可读取、编辑并运行工作流。",
-    "detail": "README.md"
+    "description": "从 DSH 侧边栏打开 ComfyUI，让助手读取工作流、检查依赖、调整节点并运行，在“输出”页查看结果。需要已有的 ComfyUI，可在“设置”中启动本机服务。ComfyUI 和自定义节点的网页脚本可使用你的 DSH 登录会话，请只连接可信服务器并安装可信节点。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

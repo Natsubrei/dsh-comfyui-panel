@@ -1,11 +1,6 @@
 /**
- * Run the real-runtime contract when a Harness checkout is next to this repo.
- *
- * The contract needs the built Harness packages, so CI (which has no checkout)
- * cannot run it. A machine that does have one gets it as part of `npm test`,
- * and a DSH API drift then fails the next ordinary test run instead of waiting
- * for a release. A missing checkout is a skip, not a failure; `npm run contract`
- * stays the explicit command that does fail.
+ * Auto-detect a neighboring checkout for npm test. An explicit DSH_ROOT
+ * (checkout or installed CLI) must work. CI also runs npm run contract directly.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -16,7 +11,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const dsh = resolve(process.env.DSH_ROOT ?? join(root, '..', 'deepseek-harness'))
 const built = join(dsh, 'packages', 'core', 'tools', 'lib', 'index.js')
 
-if (!existsSync(built)) {
+if (process.env.DSH_ROOT === undefined && !existsSync(built)) {
   console.log(`contract skipped: no built DSH checkout at ${dsh}`)
   process.exit(0)
 }

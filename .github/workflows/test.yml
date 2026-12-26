@@ -3,8 +3,7 @@ name: test
 # The plugin ships without runtime dependencies; the checks are plain `node`
 # scripts. TypeScript and @types/node are dev-only, for the `checkJs` pass that
 # catches the calls a mocked test cannot — a wrong argument count, a stale
-# result shape. The real-runtime contract needs a DeepSeek Harness checkout next
-# to this one: `npm test` runs it when one is present and skips it here.
+# result shape. A separate job runs the mandatory contract against published DSH.
 
 on:
   push:
@@ -19,6 +18,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dsh-contract:
+    name: DSH ${{ matrix.dsh }} contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        dsh: ['0.1.2-alpha.4', '0.2.2-rc.5', '0.3.0-rc.5']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install isolated DSH runtime
+        run: npm install --prefix "$RUNNER_TEMP/runtime" --ignore-scripts --no-audit --no-fund --no-save "@deepseek-ai/dsh@${{ matrix.dsh }}"
+      - name: Run mandatory runtime contract
+        run: DSH_ROOT="$RUNNER_TEMP/runtime/node_modules/@deepseek-ai/dsh" npm run contract
+
   test:
     name: test (${{ matrix.os }}, node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}

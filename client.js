@@ -2203,6 +2203,8 @@
     graphDetails: "Workflow details",
     diagnostics: "Diagnostics",
     storagePaths: "Asset folders",
+    copyDiagnostics: "Copy diagnostics",
+    diagnosticsManual: "Clipboard unavailable. Select and copy the report below.",
     serverLogPath: "Log file",
     processor: "Processing",
     serverRequired: "Enter a ComfyUI directory to save.",
@@ -2686,6 +2688,8 @@
     graphDetails: "\u5DE5\u4F5C\u6D41\u8BE6\u60C5",
     diagnostics: "\u8BCA\u65AD\u4FE1\u606F",
     storagePaths: "\u7D20\u6750\u76EE\u5F55",
+    copyDiagnostics: "\u590D\u5236\u8BCA\u65AD\u4FE1\u606F",
+    diagnosticsManual: "\u65E0\u6CD5\u8BBF\u95EE\u526A\u8D34\u677F\uFF0C\u8BF7\u9009\u4E2D\u4E0B\u65B9\u62A5\u544A\u624B\u52A8\u590D\u5236\u3002",
     serverLogPath: "\u65E5\u5FD7\u6587\u4EF6",
     processor: "\u8BA1\u7B97\u65B9\u5F0F",
     serverRequired: "\u586B\u5199 ComfyUI \u76EE\u5F55\u540E\u5373\u53EF\u4FDD\u5B58\u3002",
@@ -3125,6 +3129,29 @@
     codeBlock: "\u4EE3\u7801",
     retry: "\u91CD\u8BD5"
   };
+
+  // client/diagnostics.js
+  function diagnosticText(service, status, stats, lastError) {
+    const info = service?.diagnostics;
+    const version = (value) => typeof value === "string" && /^v?\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:alpha|beta|rc)\.\d{1,6})?$/u.test(value) ? value : null;
+    const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
+    const management = !service ? null : service.remote ? "connection-only" : service.configured ? "profile" : service.attached ? "adopted" : service.health && !service.pid ? "external" : "panel";
+    return JSON.stringify({
+      plugin: version(info?.plugin),
+      dsh: version(info?.dsh),
+      platform: ["linux", "win32", "darwin", "freebsd", "android"].includes(info?.platform) ? info.platform : null,
+      comfyui: version(info?.backend),
+      frontend: version(service?.frontend?.installed),
+      online: typeof service?.health === "boolean" ? service.health : null,
+      management,
+      storage: ["storage", "memory"].includes(info?.storage) ? info.storage : null,
+      sync: ["loading", "syncing", "ready", "error"].includes(status) ? status : null,
+      nodes: count(stats?.nodes),
+      links: count(stats?.links),
+      revision: count(stats?.revision),
+      lastError: ["service-read", "service-action", "sync"].includes(lastError) ? lastError : null
+    }, null, 2);
+  }
 
   // client/service-model.js
   function probeMissed(service) {
@@ -8354,6 +8381,13 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
         const [serviceEdits, setServiceEdits] = useState({});
         const { values: form, dirty: settingsDirty, editable, needsSave } = serviceForm(service, serviceEdits);
         const [serviceReadError, setServiceReadError] = useState(false);
+        const lastError = useRef(null);
+        const [copyResult, setCopyResult] = useState("");
+        useEffect(() => {
+          if (copyResult !== "copied") return;
+          const timer = setTimeout(() => setCopyResult(""), 2e3);
+          return () => clearTimeout(timer);
+        }, [copyResult]);
         const [refreshing, setRefreshing] = useState(false);
         const [checkedPath, setCheckedPath] = useState(null);
         const [serviceBusy, setServiceBusy] = useState(false);
@@ -8442,7 +8476,10 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
             setServiceReadError(false);
             if (manual) setServiceNote({ tone: "refresh", text: tRef.current("serverRefreshed") });
           } catch {
-            if (!request.signal.aborted) setServiceReadError(true);
+            if (!request.signal.aborted) {
+              lastError.current = "service-read";
+              setServiceReadError(true);
+            }
           } finally {
             if (servicePoll.current === request) servicePoll.current = null;
             if (manual) setRefreshing(false);
@@ -8478,6 +8515,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
             if (body.settings) setServiceEdits({});
             if (action === "save" && data.durable !== false && !data.restartRequired) setServiceNote({ tone: "ok", text: t("serverSaved") });
           } catch (error) {
+            lastError.current = "service-action";
             setServiceNote({
               tone: "error",
               launch: action === "start" || action === "restart",
@@ -8538,6 +8576,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
             applySync(app, result);
             return result;
           } catch (error) {
+            lastError.current = "sync";
             setStatus("error");
             setMessage(error instanceof Error ? error.message : String(error));
             throw error;
@@ -8644,7 +8683,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
             connectionId: connectionIdRef.current
           };
           rememberReceipt(body);
-          let lastError = null;
+          let lastError2 = null;
           for (let attempt = 0; attempt <= retries; attempt += 1) {
             try {
               const response = await fetch(COMMAND_RESULT_URL, {
@@ -8656,12 +8695,12 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
                 markReceiptAccepted(body.id);
                 return true;
               }
-              lastError = new Error(`command result HTTP ${response.status}`);
+              lastError2 = new Error(`command result HTTP ${response.status}`);
             } catch (error) {
-              lastError = error;
+              lastError2 = error;
             }
           }
-          if (retries > 0) console.warn("dsh-comfyui: failed to post command result; it will be resent on the next poll", lastError);
+          if (retries > 0) console.warn("dsh-comfyui: failed to post command result; it will be resent on the next poll", lastError2);
           return false;
         }, [rememberReceipt]);
         useEffect(() => {
@@ -8962,6 +9001,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
               forceNextRef.current = false;
               applySync(app, await loop.push(force));
             } catch (error) {
+              lastError.current = "sync";
               setStatus("error");
               setMessage(error instanceof Error ? error.message : String(error));
             }
@@ -9164,6 +9204,28 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
             ),
             serviceNote?.tone === "refresh" && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, serviceNote.text),
             service?.durable === false && h("div", { className: "dsh-comfyui-sheet-message", role: "status" }, t("serverMemory")),
+            h(
+              "div",
+              { className: "dsh-comfyui-library-row" },
+              libraryButton(t("copyDiagnostics"), async () => {
+                const report = diagnosticText(service, status, stats, lastError.current);
+                setCopyResult(await copyText(report) ? "copied" : report);
+              }, false),
+              copyResult === "copied" && h("span", { role: "status" }, t("copied"))
+            ),
+            copyResult && copyResult !== "copied" && h(
+              "div",
+              { role: "alert" },
+              hint(t("diagnosticsManual")),
+              h("textarea", {
+                readOnly: true,
+                rows: 6,
+                style: { width: "100%", boxSizing: "border-box" },
+                "aria-label": t("diagnostics"),
+                value: copyResult,
+                onFocus: (event) => event.target.select()
+              })
+            ),
             (service?.pid || service?.logPath || lastSyncAt > 0) && h(
               "details",
               { className: "dsh-comfyui-diagnostic" },

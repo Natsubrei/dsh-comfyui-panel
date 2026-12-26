@@ -13,6 +13,7 @@
  *
  * Part of `npm test`.
  */
+import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -97,7 +98,14 @@ for (const file of shipped) {
 const locales = existsSync(join(ROOT, 'locale'))
   ? readdirSync(join(ROOT, 'locale')).filter(name => name.endsWith('.json')).sort()
   : []
-if (locales.length === 0) fail('no locale/*.json: the detail page has no document for any language')
+// Check the files npm actually includes, even when ignore rules change.
+const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+  cwd: ROOT, encoding: 'utf8', shell: process.platform === 'win32',
+}))
+const packed = new Set(pack.files.map(file => file.path))
+for (const name of ['en.json', 'zh.json']) {
+  if (!packed.has(`locale/${name}`)) fail(`locale/${name} does not ship`)
+}
 for (const name of locales) {
   const path = join('locale', name)
   let meta
@@ -113,15 +121,15 @@ for (const name of locales) {
   }
   const detail = typeof meta?.detail === 'string' ? meta.detail : null
   if (detail === null) continue
-  if (!existsSync(join(ROOT, detail))) fail(`${path}: meta.detail ${detail} does not exist`)
-  else if (!shipped.has(detail)) fail(`${path}: meta.detail ${detail} does not ship`)
-}
-// Chinese is the default document, so the README a language without a locale
-// file falls back to has to be the one `zh.json` names.
-if (!locales.includes('zh.json')) fail('locale/zh.json is the Chinese document the package README also serves')
-else {
-  const defaultDetail = JSON.parse(readFileSync(join(ROOT, 'locale', 'zh.json'), 'utf8'))?.meta?.detail
-  if (defaultDetail !== 'README.md') fail(`locale/zh.json names ${String(defaultDetail)}; the package README is README.md`)
+  const expected = name === 'en.json' ? 'docs/DETAIL.md' : `docs/DETAIL.${name.slice(0, -5)}.md`
+  if (detail !== expected || !packed.has(detail)) {
+    fail(`${path}: expected a packaged detail document at ${expected}, got ${detail}`)
+    continue
+  }
+  const markdown = readFileSync(join(ROOT, detail), 'utf8').trim()
+  const image = /^!\[([^\]\r\n]+)\]\(([\w.-]+\.svg)\)$/u.exec(markdown)
+  if (!image || !image[1].trim()) fail(`${detail}: expected one local SVG with alternative text`)
+  else if (!packed.has(`docs/${image[2]}`)) fail(`${detail}: docs/${image[2]} does not ship`)
 }
 
 if (failures.length > 0) {

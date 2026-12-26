@@ -4,8 +4,30 @@
  * rendered tree.
  */
 import assert from 'node:assert/strict'
+import { tmpdir } from 'node:os'
+import { diagnosticText } from '../../client/diagnostics.js'
 import { mod, en, zh, text } from './harness.mjs'
 import { plan, matrix, off, running, stopped, starting, failed } from './service-fixtures.mjs'
+
+{
+  const secret = `Cookie: private ${tmpdir()}/model https://user:key@host/`
+  const service = {
+    health: true, remote: true, origin: secret, logPath: secret, error: secret,
+    diagnostics: { plugin: '0.21.0', dsh: '0.3.0-rc.5', platform: 'linux', backend: '0.47.0', storage: 'memory' },
+    frontend: { installed: '1.61.13', warning: secret },
+  }
+  const stats = { name: secret, prompt: secret, workflow: secret, nodes: 8, links: 3, revision: 2 }
+  assert.deepEqual(JSON.parse(diagnosticText(service, 'ready', stats, 'service-read')), {
+    plugin: '0.21.0', dsh: '0.3.0-rc.5', platform: 'linux', comfyui: '0.47.0', frontend: '1.61.13',
+    online: true, management: 'connection-only', storage: 'memory', sync: 'ready',
+    nodes: 8, links: 3, revision: 2, lastError: 'service-read',
+  })
+  service.frontend.installed = `1.2.3-${secret}`
+  service.diagnostics.backend = secret
+  const rejected = JSON.parse(diagnosticText(service, secret, { nodes: secret }, secret))
+  for (const key of ['frontend', 'comfyui', 'sync', 'nodes', 'lastError']) assert.equal(rejected[key], null)
+  assert.equal(JSON.parse(diagnosticText(null, 'loading', null, null)).online, null)
+}
 
 // The stage overlay. The regression: with ComfyUI stopped, the embedded
 // frontend never exposes `comfyAPI.app`, so the bridge stays `loading` and the

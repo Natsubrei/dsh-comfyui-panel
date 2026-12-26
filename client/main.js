@@ -30,6 +30,7 @@ import {
 import { describeTool, prettyDetail, toolDetail, toolSummary, toolTitle } from './assistant/tools.js'
 import { createIcons } from './icons.js'
 import { en, zh } from './i18n.js'
+import { diagnosticText } from './diagnostics.js'
 import {
   barPlan, cpuModeFix, overlayPlan, probeMissed, serviceForm, servicePollMs, shouldReloadEditor,
 } from './service-model.js'
@@ -1600,6 +1601,13 @@ window.__ModuleLoader__.load({
       const [serviceEdits, setServiceEdits] = useState({})
       const { values: form, dirty: settingsDirty, editable, needsSave } = serviceForm(service, serviceEdits)
       const [serviceReadError, setServiceReadError] = useState(false)
+      const lastError = useRef(null)
+      const [copyResult, setCopyResult] = useState('')
+      useEffect(() => {
+        if (copyResult !== 'copied') return
+        const timer = setTimeout(() => setCopyResult(''), 2000)
+        return () => clearTimeout(timer)
+      }, [copyResult])
       const [refreshing, setRefreshing] = useState(false)
       const [checkedPath, setCheckedPath] = useState(null)
       const [serviceBusy, setServiceBusy] = useState(false)
@@ -1713,7 +1721,10 @@ window.__ModuleLoader__.load({
           setServiceReadError(false)
           if (manual) setServiceNote({ tone: 'refresh', text: tRef.current('serverRefreshed') })
         } catch {
-          if (!request.signal.aborted) setServiceReadError(true)
+          if (!request.signal.aborted) {
+            lastError.current = 'service-read'
+            setServiceReadError(true)
+          }
         } finally {
           if (servicePoll.current === request) servicePoll.current = null
           if (manual) setRefreshing(false)
@@ -1751,6 +1762,7 @@ window.__ModuleLoader__.load({
           if (body.settings) setServiceEdits({})
           if (action === 'save' && data.durable !== false && !data.restartRequired) setServiceNote({ tone: 'ok', text: t('serverSaved') })
         } catch (error) {
+          lastError.current = 'service-action'
           setServiceNote({
             tone: 'error',
             launch: action === 'start' || action === 'restart',
@@ -1844,6 +1856,7 @@ window.__ModuleLoader__.load({
           applySync(app, result)
           return result
         } catch (error) {
+          lastError.current = 'sync'
           setStatus('error')
           setMessage(error instanceof Error ? error.message : String(error))
           throw error
@@ -2380,6 +2393,7 @@ window.__ModuleLoader__.load({
             forceNextRef.current = false
             applySync(app, await loop.push(force))
           } catch (error) {
+            lastError.current = 'sync'
             setStatus('error')
             setMessage(error instanceof Error ? error.message : String(error))
           }
@@ -2562,6 +2576,16 @@ window.__ModuleLoader__.load({
             stage.log && h('div', null, h('code', null, stage.log))),
           serviceNote?.tone === 'refresh' && h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, serviceNote.text),
           service?.durable === false && h('div', { className: 'dsh-comfyui-sheet-message', role: 'status' }, t('serverMemory')),
+          h('div', { className: 'dsh-comfyui-library-row' },
+            libraryButton(t('copyDiagnostics'), async () => {
+              const report = diagnosticText(service, status, stats, lastError.current)
+              setCopyResult(await copyText(report) ? 'copied' : report)
+            }, false),
+            copyResult === 'copied' && h('span', { role: 'status' }, t('copied'))),
+          copyResult && copyResult !== 'copied' && h('div', { role: 'alert' },
+            hint(t('diagnosticsManual')),
+            h('textarea', { readOnly: true, rows: 6, style: { width: '100%', boxSizing: 'border-box' },
+              'aria-label': t('diagnostics'), value: copyResult, onFocus: event => event.target.select() })),
           (service?.pid || service?.logPath || lastSyncAt > 0) && h('details', { className: 'dsh-comfyui-diagnostic' },
             h('summary', null, t('diagnostics')),
             service?.pid ? h('div', null, 'PID ', h('code', null, service.pid)) : null,

@@ -25,6 +25,10 @@ export async function runService() {
   assert.equal(initialService.remote, false)
   assert.equal(initialService.settings, null)
   assert.equal(initialService.frontend.status, 'verified')
+  assert.equal(initialService.diagnostics.backend, '0.47.0')
+  assert.equal(initialService.diagnostics.platform, process.platform)
+  assert.equal(initialService.diagnostics.storage, 'storage')
+  assert.match(initialService.diagnostics.plugin, /^\d+\.\d+\.\d+/u)
   assert.ok(initialService.detected === null || typeof initialService.detected === 'string')
 
   comfyRoot = mkdtempSync(join(tmpdir(), 'dsh-comfyui-service-'))

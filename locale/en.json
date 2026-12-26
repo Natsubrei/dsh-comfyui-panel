@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "ComfyUI Panel",
-    "description": "The ComfyUI editor inside the DeepSeek Harness Web UI. The model can read, edit, and run the workflow.",
-    "detail": "README_en.md"
+    "description": "Open ComfyUI in the DSH sidebar. Ask the assistant to read a workflow, check dependencies, edit nodes and run it. View results in Outputs. Requires an existing ComfyUI installation. You can start a local server in Settings. Scripts from ComfyUI and custom nodes can use your signed-in DSH session. Use only trusted servers and node packs.",
+    "detail": "docs/DETAIL.md"
   }
 }

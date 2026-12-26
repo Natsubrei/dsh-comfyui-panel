@@ -45,6 +45,9 @@
     "README_en.md",
     "locale/*.json",
     "docs/supervise.md",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
+    "docs/preview.svg",
     "CHANGELOG.md",
     "LICENSE",
     "SECURITY.md"

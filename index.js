@@ -15,8 +15,8 @@
  *
  * Tools and the digest are registered on each participating Agent's context.
  */
-import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { digestLine } from './server/projection.js'
 import { createWorkflowStore, RunOwnerNotDurable } from './server/storage.js'
@@ -52,6 +52,19 @@ export { applySeedControls, applyPromptOverrides, collectOutputImages, outputIma
 
 /** Required Host services: the HTTP carrier, its auth admission, and the Tool registry. */
 export const inject = ['webServer', 'connection', 'tools']
+
+const pluginVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
+// A profile may contain another DSH version. Check the running CLI instead.
+function runningVersion() {
+  try {
+    const entry = realpathSync(process.argv[1])
+    const manifest = JSON.parse(readFileSync(join(dirname(entry), '..', 'package.json'), 'utf8'))
+    return manifest.name === '@deepseek-ai/dsh' ? manifest.version : null
+  } catch {
+    return null
+  }
+}
+const dshVersion = runningVersion()
 
 /** Host plugin body. */
 export function apply(ctx, rawConfig = {}) {
@@ -1062,6 +1075,11 @@ export function apply(ctx, rawConfig = {}) {
       deletable: mediaDeleteRoots().allowed,
       durable: !store.settingsPending,
       health: stats.ok === true,
+      diagnostics: {
+        plugin: pluginVersion, dsh: dshVersion, platform: process.platform,
+        backend: stats.ok ? stats.data?.system?.comfyui_version ?? null : null,
+        storage: persistence().backend,
+      },
       frontend: frontendReport(stats.ok === true ? stats.data : null),
     }
   }

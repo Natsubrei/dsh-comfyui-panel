@@ -8,8 +8,8 @@
  * `ToolRuntime`, `SystemPrompt`, and `HostConnectionService`, then drives the
  * public routes and tools the panel and model use.
  *
- * The DSH checkout is found at `../deepseek-harness` by default; override it
- * with `DSH_ROOT`. Nothing here writes outside the test's temp directory.
+ * Set DSH_ROOT to a built checkout or the directory of an installed
+ * @deepseek-ai/dsh CLI. No profile or model provider is loaded.
  * Named workflows use an in-memory ComfyUI userdata mock on a random port,
  * so this file never touches a ComfyUI process on the machine.
  */
@@ -17,6 +17,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
+import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -26,7 +27,19 @@ import { createUserdata } from './userdata.mjs'
 const here = import.meta.dirname
 const root = resolve(process.env.DSH_ROOT ?? join(here, '..', '..', 'deepseek-harness'))
 
-const ENTRIES = {
+const requireDSH = createRequire(join(root, 'package.json'))
+const manifest = existsSync(join(root, 'package.json')) ? requireDSH('./package.json') : null
+const cli = manifest?.name === '@deepseek-ai/dsh'
+assert.ok(cli || existsSync(join(root, 'packages/core/tools/lib/index.js')),
+  `Set DSH_ROOT to an installed @deepseek-ai/dsh or built checkout, got ${root}`)
+const ENTRIES = cli ? {
+  cordis: 'cordis',
+  scope: 'dsh-scope',
+  systemPrompt: 'dsh-system-prompt',
+  tools: 'dsh-tools',
+  executor: 'dsh-tool-executor-native',
+  connection: 'dsh-client-connection',
+} : {
   cordis: 'vendor/cordis/lib/index.js',
   scope: 'packages/core/scope/lib/index.js',
   systemPrompt: 'packages/core/system-prompt/lib/index.js',
@@ -35,22 +48,53 @@ const ENTRIES = {
   connection: 'packages/client/connection/lib/index.js',
 }
 
-for (const entry of Object.values(ENTRIES)) {
-  if (!existsSync(join(root, entry))) {
-    console.error(`dsh-contract: missing ${entry} under ${root}`)
-    console.error('dsh-contract: set DSH_ROOT to the deepseek-harness checkout.')
-    process.exit(1)
-  }
+const load = async entry => {
+  const file = cli ? requireDSH.resolve(`@deepseek-ai/${entry}`) : join(root, entry)
+  return import(pathToFileURL(file).href)
 }
 
-const load = async entry => import(pathToFileURL(join(root, entry)).href)
+console.log('Testing DSH', root, cli ? manifest.version : 'checkout')
 
 const { Context } = await load(ENTRIES.cordis)
 const { createScope } = await load(ENTRIES.scope)
 const { default: SystemPrompt, renderContextSnapshot } = await load(ENTRIES.systemPrompt)
 const { default: ToolRuntime } = await load(ENTRIES.tools)
-const { HostConnectionService } = await load(ENTRIES.connection)
+const { HostConnectionService, ConnectionAuthentication } = await load(ENTRIES.connection)
 const { apply, inject } = await import(pathToFileURL(join(here, '..', 'index.js')).href)
+
+// Exercise the shipped browser bundle under Cordis, without a browser or a
+// profile. DSH 0.3 publishes SlotCore separately from the Web shell.
+async function checkSidebar() {
+  const { mod } = await import('./client/harness.mjs')
+  const client = new Context()
+  /** @type {any} */
+  let core
+  if (cli && manifest.version.startsWith('0.3.')) {
+    window.__ModuleLoader__.load = module => { core = new (module.factory(requireDSH).SlotCore)() }
+    await load('dsh-client-ui-slots/client')
+    core.register({ name: 'root', children: { 'sidebar.panellist': { kind: 'list' }, main: { kind: 'keyed' } } }, () => null)
+  }
+  const entries = new Map()
+  client.provide('locale', { bind: () => key => key, register: () => () => {} })
+  client.provide('slots', {
+    inject: (_name, fn) => fn(),
+    register(options, component) {
+      assert.equal(typeof component, 'function')
+      const dispose = core?.register(options, component)
+      entries.set(options.name, options)
+      return () => { dispose?.(); entries.delete(options.name) }
+    },
+  })
+  const fiber = client.plugin(Object.assign(inner => mod.apply(inner), { inject: ['slots', 'locale'] }))
+  await fiber.await()
+  assert.equal(entries.get('sidebar.panellist')?.id, 'comfyui')
+  assert.equal(entries.get('main')?.key, 'comfyui')
+  if (core) assert.equal(core.entriesOfSlot('sidebar.panellist').length, 1)
+  await fiber.dispose()
+  assert.equal(entries.size, 0)
+  if (core) assert.equal(core.entriesOfSlot('sidebar.panellist').length, 0)
+  delete globalThis.window
+}
 
 const SESSION_ID = 'contract-session'
 const WORKFLOW = {
@@ -121,22 +165,35 @@ const IMPORT_WORKFLOW = {
 
 const ctx = new Context()
 
-await ctx.plugin(SystemPrompt, {})
-await ctx.plugin(ToolRuntime)
+if (SystemPrompt.inject?.includes('sessionProjections')) {
+  const { SessionDataService } = await load('dsh-session-data')
+  const { SessionProjectionRegistry } = await load('dsh-session-projection')
+  await ctx.plugin(SessionDataService).await()
+  await ctx.plugin(SessionProjectionRegistry).await()
+}
+await ctx.plugin(SystemPrompt, {}).await()
+await ctx.plugin(ToolRuntime).await()
 
-// `ToolRuntime` only dispatches; a composition that calls `ctx.tools.execute`
-// needs an executor, and the shipped Web app loads the native one.
-const executorModule = await load(ENTRIES.executor)
-const executorFiber = ctx.plugin(Object.assign(
-  inner => { executorModule.apply(inner) },
-  { inject: executorModule.inject },
-))
-await executorFiber.await()
+// DSH 0.1 has built-in dispatch, 0.2 an executor and 0.3 a root registry.
+const singleCall = cli && manifest.version.startsWith('0.1.')
+const schemas = (owner = undefined) => ctx.tools.schemas ? ctx.tools.schemas(owner) : ctx.tools.getAll(owner)
+let executorFiber
+if (!singleCall) {
+  const executorModule = await load(ctx.tools.setRoot ? 'dsh-tool-registry-native' : ENTRIES.executor)
+  executorFiber = ctx.plugin(Object.assign(
+    inner => { executorModule.apply(inner) },
+    { inject: executorModule.inject },
+  ))
+  await executorFiber.await()
+}
 
 const connectionFiber = ctx.plugin(inner => {
-  // The constructor's arguments are a request context list and browser auth;
-  // both are irrelevant to exact-Fetch registration and dispatch.
-  new HostConnectionService(inner, [], {})
+  if (ConnectionAuthentication) {
+    new ConnectionAuthentication(inner)
+    inner.inject(['connection.authentication'], child => { new HostConnectionService(child, []) })
+  } else {
+    new HostConnectionService(inner, [], {})
+  }
 })
 await connectionFiber.await()
 assert.ok(ctx.connection !== undefined, 'HostConnectionService should provide `connection`')
@@ -220,18 +277,17 @@ const post = (path, body) => shared.fetch(new Request(`http://host${path}`, {
  * @returns {Promise<any>} the canonical execution result.
  */
 async function callTool(name, args, callId, signal = AbortSignal.timeout(5000)) {
-  const batch = await ctx.tools.execute({
+  const result = singleCall ? await ctx.tools.execute({ name, arguments: args, callId, agent, signal }) : (await ctx.tools.execute({
     calls: [{ type: 'tool-call', id: callId, name, arguments: JSON.stringify(args) }],
     signal,
     agent,
-  })
-  const outcome = batch.results[0]
-  assert.ok(outcome !== undefined, `${name} should settle`)
-  if (outcome.result.isError) {
-    const text = outcome.result.content.map(part => part.text ?? '').join('')
+  })).results[0]?.result
+  assert.ok(result !== undefined, `${name} should settle`)
+  if (result.isError) {
+    const text = result.content.map(part => part.text ?? '').join('')
     throw new Error(`${name} failed: ${text}`)
   }
-  return outcome.result
+  return result
 }
 
 /** @param {any} result - a successful native tool result. */
@@ -242,6 +298,7 @@ function toolJson(result) {
 let tempDir
 let workflowDir
 try {
+  await checkSidebar()
   // ── Routes are accepted by the real Connection service ───────────────────
   // Reaching this point means every `connection.fetch.register` path is a
   // valid exact route under `/api`; the previous ad-hoc invalid path failed
@@ -288,15 +345,15 @@ try {
     'comfyui_workflow_save',
     'comfyui_workflow_switch',
   ]
-  assert.deepEqual(ctx.tools.schemas(agent).map(tool => tool.name).sort(), expected)
-  const schemas = Object.fromEntries(ctx.tools.schemas(agent).map(tool => [tool.name, tool]))
-  assert.equal(schemas.comfyui_workflow_load?.parameters?.properties?.source, undefined)
-  assert.equal(schemas.comfyui_workflow_save?.parameters?.properties?.overwrite?.type, 'boolean')
-  assert.equal(schemas.comfyui_workflow_import?.parameters?.properties?.overwrite?.type, 'boolean')
-  assert.deepEqual(ctx.tools.schemas().map(tool => tool.name), [],
+  assert.deepEqual(schemas(agent).map(tool => tool.name).sort(), expected)
+  const definitions = Object.fromEntries(schemas(agent).map(tool => [tool.name, tool]))
+  assert.equal(definitions.comfyui_workflow_load?.parameters?.properties?.source, undefined)
+  assert.equal(definitions.comfyui_workflow_save?.parameters?.properties?.overwrite?.type, 'boolean')
+  assert.equal(definitions.comfyui_workflow_import?.parameters?.properties?.overwrite?.type, 'boolean')
+  assert.deepEqual(schemas().map(tool => tool.name), [],
     'ComfyUI tools must not leak into the global registry')
   const outsider = { id: 'someone-else' }
-  assert.deepEqual(ctx.tools.schemas(outsider).map(tool => tool.name), [],
+  assert.deepEqual(schemas(outsider).map(tool => tool.name), [],
     'ComfyUI tools must not leak into another session')
 
   const graphResult = await callTool('comfyui_graph_read', {}, 'contract-graph-read')
@@ -365,7 +422,7 @@ try {
   assert.match((await legacyRead.json()).error, /Unknown library action/u)
   assert.equal(tables.get('workflows').get('kept'), legacyRecord)
   assert.equal(tables.get('workflows').size, 1)
-  assert.equal(schemas.comfyui_library?.parameters?.properties?.action?.enum?.includes('legacy'), false)
+  assert.equal(definitions.comfyui_library?.parameters?.properties?.action?.enum?.includes('legacy'), false)
   await assert.rejects(callTool('comfyui_library', { action: 'legacy', name: 'kept' }, 'contract-library-legacy-tool'))
   assert.equal(tables.get('workflows').get('kept'), legacyRecord)
 
@@ -547,11 +604,23 @@ try {
 
   const deskCalls = []
   let deskRunning = false
-  ctx.provide('sessionController', {
+  // Keep the final submission in memory. On npm releases dispatch through
+  // the real controller's public methods, with no provider or model calls.
+  const commands = {
     async create() {
       deskCalls.push('create')
       return { sessionId: 'contract-desk' }
     },
+    async prompt(request) {
+      deskCalls.push(request)
+      return { accepted: true }
+    },
+  }
+  const sessionApi = cli ? (await load('dsh-api-session-controller')).SessionController.prototype : commands
+  const receiver = { commands, ctx: {} }
+  ctx.provide('sessionController', {
+    create: sessionApi.create.bind(receiver),
+    prompt: sessionApi.prompt.bind(receiver),
     async resolveAgent(sessionId) {
       deskCalls.push('resolve')
       return { agent: { id: sessionId } }
@@ -580,6 +649,15 @@ try {
   const deskOpenedBody = await deskOpened.json()
   assert.equal(deskOpened.status, 200)
   assert.equal(deskOpenedBody.sessionId, 'contract-desk')
+  assert.ok(deskCalls.includes('create'))
+  const message = await post('/api/comfyui/desk/chat', {
+    sessionId: 'contract-desk', requestId: 'contract-message', message: 'set steps to 20',
+  })
+  assert.equal(message.status, 200)
+  assert.deepEqual(deskCalls.at(-1), {
+    sessionId: 'contract-desk', requestId: 'contract-message', mode: 'queue',
+    content: [{ type: 'text', text: 'set steps to 20' }],
+  })
   const resumesAfterOpen = deskCalls.filter(call => call === 'resolve').length
   assert.ok(resumesAfterOpen >= 1)
   const currentBound = await shared.fetch(new Request('http://host/api/comfyui/desk?current=1'), ctx.connection.browserPeer)
@@ -623,7 +701,7 @@ try {
   assert.equal(unloaded.retryable, false)
   assert.match(unloaded.error, /unloaded after the panel took the command/)
   assert.equal((await (await parked).json()).command, null, 'unload releases delivered fetches')
-  assert.deepEqual(ctx.tools.schemas(agent).map(tool => tool.name), [])
+  assert.deepEqual(schemas(agent).map(tool => tool.name), [])
 
   // The temp fixture must not be handed to a real supervisor by accident.
   assert.ok(tempDir.startsWith(resolve(tmpdir()) + sep))
@@ -636,5 +714,5 @@ try {
   await Promise.resolve(pluginFiber.dispose()).catch(() => {})
   await scopeFiber.dispose().catch(() => {})
   await connectionFiber.dispose().catch(() => {})
-  await executorFiber.dispose().catch(() => {})
+  await executorFiber?.dispose().catch(() => {})
 }
