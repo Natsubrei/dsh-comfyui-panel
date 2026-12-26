@@ -108,12 +108,35 @@ function pathOf(requestUrl) {
   return index === -1 ? requestUrl : requestUrl.slice(0, index)
 }
 
+const CACHEABLE_ASSET_EXTENSIONS = new Set([
+  '.js', '.mjs', '.cjs', '.css', '.woff', '.woff2', '.ttf', '.otf', '.eot',
+  '.wasm',
+])
+
+function hasContentHash(pathname) {
+  const name = pathname.slice(pathname.lastIndexOf('/') + 1)
+  const dot = name.lastIndexOf('.')
+  if (dot === -1 || !CACHEABLE_ASSET_EXTENSIONS.has(name.slice(dot).toLowerCase())) return false
+  // Match hex digests or Vite/Rolldown's eight-character base64url suffix
+  // (which may start with "-"). Avoid ordinary lowercase words like "settings"
+  // and all-digit dates.
+  const hash = /-([\w-]{8}|[a-fA-F0-9]{6,64})$/u.exec(name.slice(0, dot))?.[1]
+  if (!hash) return false
+  if (/^[a-fA-F0-9]+$/u.test(hash)) return /[a-fA-F]/u.test(hash)
+  return !/^[a-z]+$/u.test(hash)
+}
+
 /**
  * Build the panel proxy handlers bound to one Host apply() lifetime.
  * @param {{ ctx: any, config: { forwardAuthorization?: boolean }, upstream: URL, prefix: string }} deps
  */
 export function createProxy({ ctx, config, upstream, prefix }) {
   const basePath = upstream.pathname.replace(/\/+$/, '')
+  const assetsPath = `${basePath}/assets/`
+  // Keep IPv6 brackets in the Host header, but strip them for socket APIs.
+  const hostname = upstream.hostname.replace(/^\[|\]$/gu, '')
+  // RFC 6066 excludes IP literals from SNI. An empty servername disables it.
+  const servername = net.isIP(hostname) === 0 ? hostname : ''
 
   function isAdmitted(request, peer) {
     try {
@@ -156,17 +179,18 @@ export function createProxy({ ctx, config, upstream, prefix }) {
     delete headers.referer
     const upstreamRequest = transport.request({
       protocol: target.protocol,
-      hostname: target.hostname,
+      hostname,
       port: target.port || (target.protocol === 'https:' ? 443 : 80),
       method: req.method,
       path: `${target.pathname}${target.search}`,
       headers,
-      servername: target.hostname,
+      ...(target.protocol === 'https:' ? { servername } : {}),
     }, upstreamResponse => {
       const headersOut = filterResponseHeaders(upstreamResponse.headers)
       rewriteLocation(headersOut, target)
-      allowAssetCaching(headersOut, target)
-      res.writeHead(upstreamResponse.statusCode ?? 502, headersOut)
+      const statusCode = upstreamResponse.statusCode ?? 502
+      if (req.method === 'GET' || req.method === 'HEAD') allowAssetCaching(headersOut, target, statusCode)
+      res.writeHead(statusCode, headersOut)
       upstreamResponse.pipe(res)
     })
     upstreamRequest.on('error', error => {
@@ -191,8 +215,8 @@ export function createProxy({ ctx, config, upstream, prefix }) {
     const target = targetUrl(req.url)
     const port = target.port || (target.protocol === 'https:' ? 443 : 80)
     const upstreamSocket = target.protocol === 'https:'
-      ? tls.connect({ host: target.hostname, port: Number(port), servername: target.hostname })
-      : net.connect({ host: target.hostname, port: Number(port) })
+      ? tls.connect({ host: hostname, port: Number(port), servername })
+      : net.connect({ host: hostname, port: Number(port) })
   
     const fail = (error) => {
       if (!socket.destroyed) {
@@ -252,11 +276,19 @@ export function createProxy({ ctx, config, upstream, prefix }) {
   /**
    * The ComfyUI frontend serves hashed bundles under /assets/ with
    * `Cache-Control: no-store`, which makes every panel open re-download them.
-   * Hashed names are safe to cache forever; everything else keeps the upstream
+   * Only successful responses for explicitly content-hashed assets are safe to
+   * cache forever; errors, unversioned names, and non-assets keep the upstream
    * policy.
    */
-  function allowAssetCaching(headers, target) {
-    if (!target.pathname.includes('/assets/')) return
+  function allowAssetCaching(headers, target, statusCode) {
+    if (statusCode !== 200) return
+    if (!target.pathname.startsWith(assetsPath)) return
+    if (!hasContentHash(target.pathname)) return
+    // A missing bundle can fall back to the frontend's HTML entry point.
+    if (/^text\/html\b/iu.test(headers['content-type'])) return
+    // Replace ComfyUI's no-store for hashed bundles, but keep an upstream
+    // response that explicitly restricts sharing or revalidation.
+    if (/\b(?:private|no-cache)\b/iu.test(String(headers['cache-control'] ?? ''))) return
     headers['cache-control'] = 'public, max-age=31536000, immutable'
   }
   

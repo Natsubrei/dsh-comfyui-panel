@@ -29,6 +29,8 @@ Process management requires an HTTP root URL on `127.0.0.1`, `localhost` or `[::
 | `restartDelayMs`, `maxRestarts` | `5000` ms and `5` attempts. |
 | `probeIntervalMs`, `startTimeoutMs` | `20000` ms between probes and `120000` ms to wait for startup. |
 
+When `upstream` uses `[::1]`, also set `--listen ::1` in `args`; the default child command listens on IPv4 `127.0.0.1` only.
+
 The plugin uses a healthy upstream without starting a duplicate. If it can identify a single listener PID and verify its working directory against `cwd`, it adopts the process and enables **Stop**. Ambiguous listeners remain **External**. Stop those processes where they were launched. On unload, the plugin cancels monitoring and stops children it started during that load. Adopted and external processes keep running.
 
 Health checks use `/system_stats`. If startup times out and the child is still alive, wait for a successful probe or use **Stop** before starting again. When heavy jobs make it slow to answer, adjust the startup or restart settings for the workload.

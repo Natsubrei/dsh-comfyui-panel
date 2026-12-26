@@ -10,8 +10,8 @@
  *
  * Snapshot consistency: before and after capturing the UI workflow and the
  * API prompt, the active tab and normalized workflow are compared. A change
- * mid-capture retries a limited number of times so the posted UI graph and
- * prompt are less likely to come from different editor states.
+ * mid-capture retries a limited number of times. An unstable snapshot is
+ * discarded and the next tick retries, even if the graph changed back.
  *
  * Mixed sync: forced pushes (AI edit, tab switch, live read, 30s full sync)
  * run immediately. Ordinary change detection from the 1.2s poll is debounced
@@ -114,6 +114,13 @@ export function createSync({
   function reset() {
     epoch += 1
     generation += 1
+    const skipped = { posted: false, ...snapshot(), hostRevision: null }
+    dropDebounce(skipped)
+    latest = Promise.resolve(skipped)
+    owedToHost = false
+    confirmedEditor = false
+    catchUpScheduled = false
+    catchUpRunning = false
     lastJson = ''
     lastTabsJson = ''
     lastEditorName = undefined
@@ -159,12 +166,10 @@ export function createSync({
   /**
    * Capture UI workflow + API prompt with a before/after consistency check.
    * @param {any} view
-   * @returns {Promise<{ workflow: any, prompt: any, selection: number[], editorName: string | null, tabs: any[], clientId: any, semantic: any, json: string, tabsJson: string, attempts: number }>}
+   * @param {number} started
    */
-  async function captureConsistent(view) {
+  async function captureConsistent(view, started) {
     const attempts = Math.max(1, snapshotRetries)
-    /** @type {any} */
-    let last = null
     for (let attempt = 0; attempt < attempts; attempt++) {
       const tabBefore = typeof view.activeTabId === 'function' ? view.activeTabId() : null
       const workflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
@@ -187,14 +192,14 @@ export function createSync({
       } catch {
         // A graph that cannot be converted yet still syncs.
       }
+      if (started !== generation || allow?.() === false) return null
       const tabAfter = typeof view.activeTabId === 'function' ? view.activeTabId() : null
       const afterWorkflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
-      const sigAfter = JSON.stringify(afterWorkflow)
+      if (tabBefore !== tabAfter || sigBefore !== JSON.stringify(afterWorkflow)) continue
       const json = `${sigBefore}|${selection.join(',')}`
-      last = { workflow, prompt, selection, editorName, tabs, clientId, semantic, json, tabsJson, attempts: attempt + 1 }
-      if (tabBefore === tabAfter && sigBefore === sigAfter) return last
+      return { workflow, prompt, editorName, tabs, clientId, semantic, json, tabsJson, attempts: attempt + 1 }
     }
-    return last
+    return null
   }
 
   function clearDebounce() {
@@ -320,11 +325,7 @@ export function createSync({
     }
     // Fast path for unchanged non-forced pushes uses a sync serialize only.
     // Consistency retries and toPrompt run after `latest` is claimed.
-    const clientId = view.clientId()
-    if (clientId !== lastClientId) {
-      lastClientId = clientId
-      force = true
-    }
+    if (view.clientId() !== lastClientId) force = true
     const workflowPeek = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
     const selectionPeek = view.selection()
     const jsonPeek = `${JSON.stringify(workflowPeek)}|${selectionPeek.join(',')}`
@@ -352,31 +353,37 @@ export function createSync({
     })
     // Claim `latest` before any await so `settled()` waits on this push.
     latest = run
-    /** @param {number | null} [hostRevision] */
-    const latestView = async (hostRevision = null) => {
+    const latestView = async () => {
       if (epoch !== startedEpoch) return { posted: false, ...snapshot(), hostRevision: null }
-      return { ...await latest, hostRevision }
+      const result = await latest
+      if (epoch !== startedEpoch) return { posted: false, ...snapshot(), hostRevision: null }
+      return result
     }
     void send().then(finish, fail)
     return run
 
     async function send() {
-      const captured = await captureConsistent(view)
-      let { workflow, prompt, selection, editorName, tabs, clientId: capturedClientId, semantic, json, tabsJson } = captured
-      if (capturedClientId !== lastClientId) lastClientId = capturedClientId
+      const captured = await captureConsistent(view, started)
+      if (started !== generation) return latestView()
+      if (allow?.() === false) return { posted: false, held: true, ...snapshot(), hostRevision: null }
+      if (captured === null) {
+        lastJson = ''
+        lastTabsJson = ''
+        return { posted: false, reason: 'unstable', ...snapshot(), hostRevision: null }
+      }
+      const { workflow, prompt, editorName, tabs, clientId: capturedClientId, semantic, json, tabsJson } = captured
       const renamed = lastEditorName === undefined ? editorName !== null : lastEditorName !== editorName
       // Re-check after capture: a debounced wait may have seen a change that
       // was undone before the post, or a forced push may still be unchanged.
       const adoptRetry = noteEditorName(editorName, lastHostName)
       const adoptRetryDue = adoptRetry !== null && adoptRetry.tries > 0 && now() >= adoptRetry.nextAt
-      if (!force && !adoptRetryDue && json === lastJson && !renamed && tabsJson === lastTabsJson) {
+      if (!force && !adoptRetryDue && capturedClientId === lastClientId && json === lastJson && !renamed && tabsJson === lastTabsJson) {
         return { posted: false, ...snapshot() }
       }
-      if (started !== generation) return latestView()
+      lastClientId = capturedClientId
       lastJson = json
       lastTabsJson = tabsJson
       onPost?.()
-      revision += 1
       const nodes = Array.isArray(workflow.nodes) ? workflow.nodes.length : 0
       const links = Array.isArray(workflow.links) ? workflow.links.length : 0
       try {
@@ -386,7 +393,8 @@ export function createSync({
           workflow,
           prompt,
           semantic,
-          revision,
+          // The Host compares content and can keep the same revision on a forced sync.
+          revision: revision + 1,
           clientId: capturedClientId,
           file: editorName,
           pushedAt,
@@ -394,15 +402,15 @@ export function createSync({
           ...(typeof syncConnectionId === 'string' && syncConnectionId.length > 0 ? { connectionId: syncConnectionId } : {}),
           ...(renamed && editorName !== null ? { name: editorName } : {}),
         })
-        const savedRevision = Number.isSafeInteger(saved?.revision) ? saved.revision : null
-        const hostRevision = saved?.accepted === true ? savedRevision : null
-        if (started !== generation) return latestView(hostRevision)
+        const savedRevision = Number.isSafeInteger(saved?.revision) && saved.revision >= 0 ? saved.revision : null
+        const hostRevision = saved?.ok !== false && saved?.accepted === true ? savedRevision : null
+        if (started !== generation) return latestView()
         // A 2xx whose body is not a sync receipt (`null` from `post`'s JSON
         // fallback, or `{ ok: false }` from a proxy) did not confirm storage.
         // Throw so the catch forgets both signatures and the next tick retries.
         // (Older test doubles omit `ok`/`accepted`; `accepted: undefined` with
         // a receipt object still counts as before.)
-        if (saved === null || saved === undefined || saved?.ok === false) {
+        if (savedRevision === null || saved?.ok === false) {
           throw new Error(typeof saved?.error === 'string' && saved.error !== ''
             ? saved.error
             : 'The Host returned an unreadable workflow sync response')
@@ -431,14 +439,33 @@ export function createSync({
               snapshotAttempts: captured.attempts,
             }
           }
+          if (saved?.reason === 'stale') {
+            // The Host kept a newer snapshot (another window or a clock jump).
+            // Forget both signatures so the next tick retries with a fresh stamp.
+            lastJson = ''
+            lastTabsJson = ''
+            return {
+              posted: true,
+              accepted: false,
+              reason: 'stale',
+              revision,
+              hostRevision: null,
+              name: displayName,
+              nodes,
+              links,
+              tabs: lastTabs,
+              at: lastAt,
+              adoptName: null,
+              snapshotAttempts: captured.attempts,
+            }
+          }
           throw new Error('The Host already received a newer workflow snapshot')
         }
-        revision = Math.max(revision, savedRevision ?? revision)
+        revision = savedRevision
         lastEditorName = editorName
         const hostName = typeof saved?.name === 'string' && saved.name.length > 0 ? saved.name : null
-        const hostRenamed = lastHostName !== hostName
         lastHostName = hostName
-        if (saved !== null && saved !== undefined) displayName = hostName
+        displayName = hostName
         lastNodes = nodes
         lastLinks = links
         lastTabs = tabs.length
@@ -480,26 +507,27 @@ export function createSync({
 
   /** @returns {Promise<any>} the newest push that decided to post. */
   function settled() {
-    if (debounceWait !== null) return debounceWait.promise.then(() => latest)
-    return latest
+    return debounceWait?.promise ?? latest
   }
 
   function scheduleCatchUp() {
     if (catchUpScheduled || catchUpRunning || !owedToHost || !confirmedEditor) return
+    const scheduledEpoch = epoch
     catchUpScheduled = true
-    queueMicrotask(() => { void runCatchUp() })
+    queueMicrotask(() => { if (epoch === scheduledEpoch) void runCatchUp() })
   }
 
   async function runCatchUp() {
     catchUpScheduled = false
     if (!owedToHost || !confirmedEditor || catchUpRunning) return
+    const startedEpoch = epoch
     catchUpRunning = true
     try {
       await push(true)
     } catch {
       // The next poll that still confirms this window is the editor can retry.
     } finally {
-      catchUpRunning = false
+      if (epoch === startedEpoch) catchUpRunning = false
     }
   }
 

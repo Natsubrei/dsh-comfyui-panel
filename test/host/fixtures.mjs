@@ -365,9 +365,16 @@ export const upstream = http.createServer((req, res) => {
     })
     return
   }
-  if (req.url === '/assets/app-abc123.js') {
-    res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' })
-    res.end('console.log("app")')
+  if (requestPath.startsWith('/assets/')) {
+    const status = requestPath === '/assets/missing-abc123.js' ? 404
+      : requestPath === '/assets/error-abc123.js' ? 500
+        : requestPath === '/assets/partial-abc123.js' ? 206
+          : 200
+    const type = requestPath === '/assets/fallback-abc123.js' ? 'text/html'
+      : requestPath.endsWith('.json') ? 'application/json' : 'text/javascript'
+    const cache = requestPath === '/assets/private-abc123.js' ? 'private, no-cache' : 'no-store'
+    res.writeHead(status, { 'content-type': type, 'cache-control': cache })
+    res.end('')
     return
   }
   if (requestPath.startsWith('/object_info/')) {

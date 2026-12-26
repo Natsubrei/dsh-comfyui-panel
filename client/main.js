@@ -1668,17 +1668,13 @@ window.__ModuleLoader__.load({
       }, [sessionId, t])
       postRef.current = post
       if (loopRef.current === null || loopRef.current.sessionId !== sessionId) {
-        const previous = loopRef.current?.sync ?? null
-        if (previous !== null) {
-          // Carry the last pushed signature into the new session's loop so
-          // switching conversations re-posts the visible canvas to it, rather
-          // than pausing or opening tabs.
-          previous.reset?.()
-        }
+        // Cancel pending reads before the next conversation takes over the canvas.
+        loopRef.current?.sync.reset()
         loopRef.current = {
           sessionId,
           sync: createSync({
             sessionId,
+            allow: () => loopRef.current?.sync === loop,
             editor: readEditor,
             post: payload => postRef.current(payload),
             now: () => Date.now(),
@@ -1807,6 +1803,10 @@ window.__ModuleLoader__.load({
        * @returns {void}
        */
       const applySync = useCallback((app, result) => {
+        if (result.reason === 'unstable') {
+          setStatus('syncing')
+          return
+        }
         if (result.posted !== true) return
         // A snapshot the Host refused because this window is not the editor
         // was not stored. Do not show it as a successful sync.
@@ -1862,8 +1862,11 @@ window.__ModuleLoader__.load({
       // Conversations share the visible canvas: switching or creating a session
       // never opens or switches editor tabs. Push the current canvas into the new
       // session's mirror right away so its assistant reads and edits this graph.
+      useLayoutEffect(() => {
+        setStats(loop.snapshot())
+        setLastSyncAt(0)
+      }, [loop])
       useEffect(() => {
-        loop.reset()
         let cancelled = false
         void (async () => {
           try {
@@ -1874,7 +1877,10 @@ window.__ModuleLoader__.load({
             // The 1.2s tick retries while the editor is reachable.
           }
         })()
-        return () => { cancelled = true }
+        return () => {
+          cancelled = true
+          loop.reset()
+        }
       }, [sessionId, loop, pushNow])
 
       const editorHooks = useCallback(() => ({
@@ -2009,7 +2015,7 @@ window.__ModuleLoader__.load({
               })
               if (!response.ok) throw new Error(`command poll HTTP ${response.status}`)
               const data = await response.json()
-              if (typeof data?.editing === 'boolean') {
+              if (!disposed && sessionRef.current === sessionId && typeof data?.editing === 'boolean') {
                 setEditingWindow(data.editing)
                 // Confirmation, not the initial editingWindow=true default.
                 // If this window was rejected as not_editor before it held
@@ -2364,7 +2370,7 @@ window.__ModuleLoader__.load({
           if (document.visibilityState !== 'visible') return
           const app = readApp()
           if (app === null) {
-            setStatus(current => current === 'ready' ? 'loading' : current)
+            setStatus(current => current === 'ready' || current === 'syncing' ? 'loading' : current)
             return
           }
           try {

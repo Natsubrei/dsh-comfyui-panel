@@ -11,6 +11,15 @@ the version bump.
 
 ## [Unreleased]
 
+### Fixed
+
+- If the canvas or active tab keeps changing while ComfyUI builds the API prompt, the panel discards the snapshot after three attempts and retries on the next sync.
+- Switching conversations or reloading the editor cancels pending syncs so the previous conversation cannot pick up edits from the new canvas.
+- The panel shows the workflow revision returned by the Host. Repeated syncs of an unchanged graph and failed requests no longer advance it.
+- A superseded sync reports the revision that actually landed, and a Host `stale` refusal retries on the next tick instead of showing an error.
+- HTTP and WebSocket proxy connections now work with IPv6 addresses such as `http://[::1]:8188`.
+- The proxy limits year-long caching to successful responses for hashed scripts, styles, fonts, and WebAssembly. Base64url hashes from Vite and Rolldown are recognized; unversioned files, error responses, and responses marked `private` or `no-cache` keep the upstream cache policy.
+
 ## [0.21.0] - 2026-12-26
 
 ### Added

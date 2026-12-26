@@ -1561,6 +1561,13 @@
     function reset() {
       epoch += 1;
       generation += 1;
+      const skipped = { posted: false, ...snapshot(), hostRevision: null };
+      dropDebounce(skipped);
+      latest = Promise.resolve(skipped);
+      owedToHost = false;
+      confirmedEditor = false;
+      catchUpScheduled = false;
+      catchUpRunning = false;
       lastJson = "";
       lastTabsJson = "";
       lastEditorName = void 0;
@@ -1586,9 +1593,8 @@
       }
       return workflow;
     }
-    async function captureConsistent(view) {
+    async function captureConsistent(view, started) {
       const attempts = Math.max(1, snapshotRetries);
-      let last = null;
       for (let attempt = 0; attempt < attempts; attempt++) {
         const tabBefore = typeof view.activeTabId === "function" ? view.activeTabId() : null;
         const workflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
@@ -1609,14 +1615,14 @@
           prompt = converted?.output ?? null;
         } catch {
         }
+        if (started !== generation || allow?.() === false) return null;
         const tabAfter = typeof view.activeTabId === "function" ? view.activeTabId() : null;
         const afterWorkflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
-        const sigAfter = JSON.stringify(afterWorkflow);
+        if (tabBefore !== tabAfter || sigBefore !== JSON.stringify(afterWorkflow)) continue;
         const json = `${sigBefore}|${selection.join(",")}`;
-        last = { workflow, prompt, selection, editorName, tabs, clientId, semantic, json, tabsJson, attempts: attempt + 1 };
-        if (tabBefore === tabAfter && sigBefore === sigAfter) return last;
+        return { workflow, prompt, editorName, tabs, clientId, semantic, json, tabsJson, attempts: attempt + 1 };
       }
-      return last;
+      return null;
     }
     function clearDebounce() {
       if (debounceHandle !== null) {
@@ -1717,11 +1723,7 @@
       if (graph === null || graph === void 0 || typeof graph.serialize !== "function") {
         throw new Error(bridgeError?.() ?? "The editor is not ready");
       }
-      const clientId = view.clientId();
-      if (clientId !== lastClientId) {
-        lastClientId = clientId;
-        force = true;
-      }
+      if (view.clientId() !== lastClientId) force = true;
       const workflowPeek = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
       const selectionPeek = view.selection();
       const jsonPeek = `${JSON.stringify(workflowPeek)}|${selectionPeek.join(",")}`;
@@ -1748,27 +1750,34 @@
         fail = reject;
       });
       latest = run;
-      const latestView = async (hostRevision = null) => {
+      const latestView = async () => {
         if (epoch !== startedEpoch) return { posted: false, ...snapshot(), hostRevision: null };
-        return { ...await latest, hostRevision };
+        const result = await latest;
+        if (epoch !== startedEpoch) return { posted: false, ...snapshot(), hostRevision: null };
+        return result;
       };
       void send().then(finish, fail);
       return run;
       async function send() {
-        const captured = await captureConsistent(view);
-        let { workflow, prompt, selection, editorName, tabs, clientId: capturedClientId, semantic, json, tabsJson } = captured;
-        if (capturedClientId !== lastClientId) lastClientId = capturedClientId;
+        const captured = await captureConsistent(view, started);
+        if (started !== generation) return latestView();
+        if (allow?.() === false) return { posted: false, held: true, ...snapshot(), hostRevision: null };
+        if (captured === null) {
+          lastJson = "";
+          lastTabsJson = "";
+          return { posted: false, reason: "unstable", ...snapshot(), hostRevision: null };
+        }
+        const { workflow, prompt, editorName, tabs, clientId: capturedClientId, semantic, json, tabsJson } = captured;
         const renamed = lastEditorName === void 0 ? editorName !== null : lastEditorName !== editorName;
         const adoptRetry2 = noteEditorName(editorName, lastHostName);
         const adoptRetryDue2 = adoptRetry2 !== null && adoptRetry2.tries > 0 && now() >= adoptRetry2.nextAt;
-        if (!force && !adoptRetryDue2 && json === lastJson && !renamed && tabsJson === lastTabsJson) {
+        if (!force && !adoptRetryDue2 && capturedClientId === lastClientId && json === lastJson && !renamed && tabsJson === lastTabsJson) {
           return { posted: false, ...snapshot() };
         }
-        if (started !== generation) return latestView();
+        lastClientId = capturedClientId;
         lastJson = json;
         lastTabsJson = tabsJson;
         onPost?.();
-        revision += 1;
         const nodes = Array.isArray(workflow.nodes) ? workflow.nodes.length : 0;
         const links = Array.isArray(workflow.links) ? workflow.links.length : 0;
         try {
@@ -1778,7 +1787,8 @@
             workflow,
             prompt,
             semantic,
-            revision,
+            // The Host compares content and can keep the same revision on a forced sync.
+            revision: revision + 1,
             clientId: capturedClientId,
             file: editorName,
             pushedAt,
@@ -1786,10 +1796,10 @@
             ...typeof syncConnectionId === "string" && syncConnectionId.length > 0 ? { connectionId: syncConnectionId } : {},
             ...renamed && editorName !== null ? { name: editorName } : {}
           });
-          const savedRevision = Number.isSafeInteger(saved?.revision) ? saved.revision : null;
-          const hostRevision = saved?.accepted === true ? savedRevision : null;
-          if (started !== generation) return latestView(hostRevision);
-          if (saved === null || saved === void 0 || saved?.ok === false) {
+          const savedRevision = Number.isSafeInteger(saved?.revision) && saved.revision >= 0 ? saved.revision : null;
+          const hostRevision = saved?.ok !== false && saved?.accepted === true ? savedRevision : null;
+          if (started !== generation) return latestView();
+          if (savedRevision === null || saved?.ok === false) {
             throw new Error(typeof saved?.error === "string" && saved.error !== "" ? saved.error : "The Host returned an unreadable workflow sync response");
           }
           if (saved?.accepted === false) {
@@ -1811,14 +1821,31 @@
                 snapshotAttempts: captured.attempts
               };
             }
+            if (saved?.reason === "stale") {
+              lastJson = "";
+              lastTabsJson = "";
+              return {
+                posted: true,
+                accepted: false,
+                reason: "stale",
+                revision,
+                hostRevision: null,
+                name: displayName,
+                nodes,
+                links,
+                tabs: lastTabs,
+                at: lastAt,
+                adoptName: null,
+                snapshotAttempts: captured.attempts
+              };
+            }
             throw new Error("The Host already received a newer workflow snapshot");
           }
-          revision = Math.max(revision, savedRevision ?? revision);
+          revision = savedRevision;
           lastEditorName = editorName;
           const hostName = typeof saved?.name === "string" && saved.name.length > 0 ? saved.name : null;
-          const hostRenamed = lastHostName !== hostName;
           lastHostName = hostName;
-          if (saved !== null && saved !== void 0) displayName = hostName;
+          displayName = hostName;
           lastNodes = nodes;
           lastLinks = links;
           lastTabs = tabs.length;
@@ -1855,25 +1882,26 @@
       }
     }
     function settled() {
-      if (debounceWait !== null) return debounceWait.promise.then(() => latest);
-      return latest;
+      return debounceWait?.promise ?? latest;
     }
     function scheduleCatchUp() {
       if (catchUpScheduled || catchUpRunning || !owedToHost || !confirmedEditor) return;
+      const scheduledEpoch = epoch;
       catchUpScheduled = true;
       queueMicrotask(() => {
-        void runCatchUp();
+        if (epoch === scheduledEpoch) void runCatchUp();
       });
     }
     async function runCatchUp() {
       catchUpScheduled = false;
       if (!owedToHost || !confirmedEditor || catchUpRunning) return;
+      const startedEpoch = epoch;
       catchUpRunning = true;
       try {
         await push(true);
       } catch {
       } finally {
-        catchUpRunning = false;
+        if (epoch === startedEpoch) catchUpRunning = false;
       }
     }
     function setEditing(isEditor) {
@@ -8345,14 +8373,12 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
         }, [sessionId, t]);
         postRef.current = post;
         if (loopRef.current === null || loopRef.current.sessionId !== sessionId) {
-          const previous = loopRef.current?.sync ?? null;
-          if (previous !== null) {
-            previous.reset?.();
-          }
+          loopRef.current?.sync.reset();
           loopRef.current = {
             sessionId,
             sync: createSync({
               sessionId,
+              allow: () => loopRef.current?.sync === loop,
               editor: readEditor,
               post: (payload) => postRef.current(payload),
               now: () => Date.now(),
@@ -8452,6 +8478,10 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
           });
         }, []);
         const applySync = useCallback((app, result) => {
+          if (result.reason === "unstable") {
+            setStatus("syncing");
+            return;
+          }
           if (result.posted !== true) return;
           if (result.accepted === false) {
             setStatus((current) => current === "syncing" ? "ready" : current);
@@ -8492,8 +8522,11 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
             return false;
           }
         }, [pushNow]);
+        useLayoutEffect(() => {
+          setStats(loop.snapshot());
+          setLastSyncAt(0);
+        }, [loop]);
         useEffect(() => {
-          loop.reset();
           let cancelled = false;
           void (async () => {
             try {
@@ -8505,6 +8538,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
           })();
           return () => {
             cancelled = true;
+            loop.reset();
           };
         }, [sessionId, loop, pushNow]);
         const editorHooks = useCallback(() => ({
@@ -8620,7 +8654,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
                 });
                 if (!response.ok) throw new Error(`command poll HTTP ${response.status}`);
                 const data = await response.json();
-                if (typeof data?.editing === "boolean") {
+                if (!disposed && sessionRef.current === sessionId && typeof data?.editing === "boolean") {
                   setEditingWindow(data.editing);
                   loopRef.current?.sync?.setEditing?.(data.editing);
                 }
@@ -8889,7 +8923,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
             if (document.visibilityState !== "visible") return;
             const app = readApp();
             if (app === null) {
-              setStatus((current) => current === "ready" ? "loading" : current);
+              setStatus((current) => current === "ready" || current === "syncing" ? "loading" : current);
               return;
             }
             try {

@@ -53,6 +53,44 @@ import { mod } from './harness.mjs'
   assert.equal(calls[0].prompt[1].class_type, 'B', 'prompt matches the stable graph')
 }
 
+// Even when the final graph returns to the previous signature, retry on the
+// next ordinary tick. A changing tab is just as unsafe as a changing widget.
+for (const moving of ['graph', 'tab']) {
+  let changes = 0
+  let movingNow = false
+  let posting = 0
+  const calls = []
+  const serialize = () => ({ nodes: [{ id: 1, type: 'A', widgets_values: [moving === 'graph' ? changes % 3 : 0] }] })
+  const sync = mod.__ops.createSync({
+    sessionId: 'unstable', debounceMs: 0, now: () => 10 + changes,
+    editor: () => ({
+      graph: () => ({ serialize }), serialize, selection: () => [], name: () => null,
+      tabs: () => [], activeTabId: () => moving === 'tab' ? String(changes) : 'fixed',
+      clientId: () => 'c1', project: () => null,
+      toPrompt: async () => {
+        if (movingNow) changes++
+        return { output: { 1: { inputs: { value: serialize().nodes[0].widgets_values[0] } } } }
+      },
+    }),
+    onPost: () => { posting++ },
+    post: async body => { calls.push(body); return { accepted: true, revision: 1 } },
+  })
+  await sync.push(true)
+  const before = sync.snapshot()
+  movingNow = true
+  const unstable = await sync.push(true)
+  assert.equal(changes, 3)
+  assert.equal(unstable.posted, false)
+  assert.equal(unstable.hostRevision, null)
+  assert.deepEqual(sync.snapshot(), before)
+  assert.equal(posting, 1)
+  assert.equal(calls.length, 1, `no mixed snapshot after repeated ${moving} changes`)
+  movingNow = false
+  assert.equal((await sync.push(false)).posted, true)
+  assert.equal(calls.length, 2)
+  assert.equal((await sync.push(false)).posted, false)
+}
+
 // Debounced ordinary changes coalesce; force bypasses the wait.
 {
   const { createSync } = mod.__ops
@@ -117,9 +155,50 @@ import { mod } from './harness.mjs'
   await forced
   assert.equal(calls.length, 3)
   assert.equal(calls[2].workflow.nodes[0].type, 'Forced')
+
+  state.workflow.nodes[0].type = 'Before switch'
+  const first = sync.push(false)
+  const second = sync.push(false)
+  const waiting = sync.settled()
+  const staleTimer = clock.timers[0]
+  sync.reset()
+  assert.equal(clock.timers.length, 0, 'reset cancels the pending debounce')
+  state.workflow.nodes[0].type = 'After switch'
+  staleTimer.fn()
+  for (const result of await Promise.all([first, second, waiting])) assert.equal(result.posted, false)
+  assert.equal(calls.length, 3, 'no old session post reads the new canvas')
+  assert.equal((await sync.push(true)).posted, true, 'the reset loop can sync a reloaded iframe')
+  assert.equal(calls[3].workflow.nodes[0].type, 'After switch')
 }
 
-
+// Reset while prompt conversion is suspended. The old view must never be
+// read again, even to check whether it needs a second capture.
+{
+  /** @type {((value: any) => void) | undefined} */
+  let release
+  let retired = false
+  let posts = 0
+  const serialize = () => {
+    assert.equal(retired, false, 'the old editor was read after reset')
+    return { nodes: [] }
+  }
+  const sync = mod.__ops.createSync({
+    sessionId: 'old', now: Date.now,
+    editor: () => ({
+      graph: () => ({ serialize }), serialize, selection: () => [], name: () => null,
+      tabs: () => [], clientId: () => null, project: () => null,
+      toPrompt: () => new Promise(resolve => { release = resolve }),
+    }),
+    post: async () => { posts++; return { accepted: true, revision: 1 } },
+  })
+  const inFlight = sync.push(true)
+  sync.reset()
+  retired = true
+  assert.ok(release)
+  release({ output: {} })
+  assert.equal((await inFlight).posted, false)
+  assert.equal(posts, 0)
+}
 
 // A debounced change must not post after the canvas is held for a session switch,
 // and settled() must wait for that debounce instead of the previous push.

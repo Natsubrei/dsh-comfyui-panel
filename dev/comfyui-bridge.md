@@ -23,6 +23,7 @@ The editor runs in a same-origin iframe under `/comfyui/`. Access the app throug
 
 - Convert graph coordinates with `screen = (graph + ds.offset) * ds.scale`.
 - The panel and Host strip `extra.ds` before comparing or storing workflows so that panning, zooming, and resizing leave `revision` unchanged.
+- The revision shown in the panel is the one returned by the Host. Forced syncs of an unchanged graph and failed requests do not advance it.
 - `Comfy.Canvas.FitView` can zoom in on the selection. The panel then fits the bounds of all nodes. It checks again at 700 ms intervals, up to twice, in case the frontend restores a cached view. It skips empty graphs to avoid the “Empty canvas” notification.
 
 ## Draft protection
@@ -30,7 +31,9 @@ The editor runs in a same-origin iframe under `/comfyui/`. Access the app throug
 - Programmatic edits can bypass the change tracker’s mouse and keyboard listeners. The panel calls `activeWorkflow.changeTracker.captureCanvasState()` after edits and before checking `isModified` in the workflow library. Older frontends use `checkState()`.
 - **Open workflow** in the library reuses a tab with the path `workflows/<name>.json` and preserves unsaved edits. The `comfyui_workflow_load` tool reloads the file from disk. Use `comfyui_workflow_switch` to resume editing an open tab.
 - A blank draft tab is closed after a load only if it was empty before, is still empty afterwards, is inactive, and uniquely owns its path.
-- Conversations are decoupled from editor tabs. **New session** and switching conversations never open or close editor tabs. Switching sessions resets the sync loop and pushes the currently visible canvas into the new session's Host mirror.
+- Conversations are decoupled from editor tabs. **New session** and switching conversations never open or close editor tabs. Switching sessions resets the sync loop, cancelling its debounce and pending readers, and pushes the currently visible canvas into the new session's Host mirror.
+- If the canvas or active tab still differs after three `graphToPrompt()` attempts, the panel discards that snapshot without posting it and retries on the next tick. A superseded generation or a reset epoch never posts.
+- A Host `stale` refusal (another window or a clock jump) is not an error: the panel stays ready and retries with a fresh stamp on the next tick.
 - Closing the active tab switches to a neighbor first. In `dirtyClose`, confirm saves, deny discards, and cancel keeps the tab open. Programmatic tab close awaits `closeWorkflow(workflow, { warnIfUnsaved: false })` so its own confirmation does not double-prompt, treats `false` as not closed, and syncs only after the tab has actually closed.
 
 ## Workflow names and switching

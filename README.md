@@ -68,12 +68,12 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 ## 快速上手
 
 1. 从 DSH 左侧栏打开 **ComfyUI**。默认连接 `http://127.0.0.1:8188`，顶栏显示 **服务在线** 或 **外部运行** 后即可打开工作流。
-2. 本机服务还没启动时，到 **设置** 填 ComfyUI 目录，点 **检测目录**，再点 **保存并启动**。使用其他端口或远程服务前，先[更改连接地址](./docs/configuration.md#更改连接地址)。
+2. 本机服务还没启动时，到 **设置** 填 ComfyUI 目录，点 **检测目录**，再点 **保存并启动**。使用其他端口或远程服务前，先[更改连接地址](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration.md#更改连接地址)。
 3. 在 **我的工作流** 里选文件，点 **预检 → 打开工作流**；本地文件点 **导入 JSON / ZIP**。同步后在右侧助手提问，或点空会话里的建议开始。
 
 ## 文档
 
-- [使用指南](./docs/guide.md)：发送消息与附件、斜杠命令、模型与权限、工作流预检、Civitai 发现与导入、输入与模型、运行与输出。
-- [配置与排障](./docs/configuration.md)：启动本机服务、更改连接地址、用 profile 管理服务、启动失败与 CUDA 报错、兼容性与安全。
-- [助手工具](./docs/tools.md)：18 个助手工具的参数与用途，编辑和运行工作流时的注意事项。
-- [supervise 配置](./docs/supervise.md)：自定义启动命令、环境变量、健康检查和重启策略。
+- [使用指南](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/guide.md)：发送消息与附件、斜杠命令、模型与权限、工作流预检、Civitai 发现与导入、输入与模型、运行与输出。
+- [配置与排障](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration.md)：启动本机服务、更改连接地址、用 profile 管理服务、启动失败与 CUDA 报错、兼容性与安全。
+- [助手工具](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools.md)：18 个助手工具的参数与用途，编辑和运行工作流时的注意事项。
+- [supervise 配置](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md)：自定义启动命令、环境变量、健康检查和重启策略。

@@ -4,6 +4,7 @@
  * `post`.
  */
 import assert from 'node:assert/strict'
+import { createSessionStore } from '../../server/session-store.js'
 import { mod } from './harness.mjs'
 
 // The sync loop used to be a 127-line callback reachable only through a
@@ -27,7 +28,7 @@ import { mod } from './harness.mjs'
     prompt: { output: { 1: { class_type: 'Test' } } },
   })
 
-  const makeSync = (state, responses = []) => {
+  const makeSync = (state, responses = [], store = null) => {
     const calls = []
     const sync = createSync({
       sessionId: 'session-1',
@@ -45,6 +46,11 @@ import { mod } from './harness.mjs'
       }),
       post: async payload => {
         calls.push(payload)
+        if (store) {
+          const saved = store.sync(payload.sessionId, payload)
+          assert.ok(saved.ok && saved.accepted)
+          return { accepted: true, revision: saved.state.revision }
+        }
         const next = responses.shift()
         if (next instanceof Error) throw next
         return next ?? { revision: payload.revision, name: state.name }
@@ -225,7 +231,8 @@ import { mod } from './harness.mjs'
     release?.()
     const stale = await older
     assert.equal(stale.posted, true, 'the caller renders the newer push')
-    assert.equal(stale.hostRevision, null, 'the newer revision cannot confirm the discarded snapshot')
+    assert.equal(stale.hostRevision, 4, 'the caller receives the revision that landed')
+    assert.equal(stale.revision, 4)
     assert.equal((await newer).hostRevision, 4)
     assert.equal(bodies.length, 2)
     assert.ok(bodies[1].pushedAt > bodies[0].pushedAt, 'the later snapshot has the later stamp')
@@ -259,6 +266,7 @@ import { mod } from './harness.mjs'
     const rejected = await sync.push(true)
     assert.equal(rejected.reason, 'not_editor')
     assert.equal(rejected.accepted, false)
+    assert.equal(sync.snapshot().revision, 0, 'a view-only window cannot claim a sync')
     assert.equal(sync.owesHost(), true)
     assert.equal((await sync.push(false)).posted, false, 'an unchanged rejected graph is not reposted by a quiet tick')
     assert.equal(calls.length, 1)
@@ -287,6 +295,19 @@ import { mod } from './harness.mjs'
     await new Promise(resolve => setImmediate(resolve))
     await sync.settled()
     assert.equal(calls.length, 2, 'a late not_editor after editing was confirmed is retried once')
+    assert.equal(sync.owesHost(), false)
+  }
+
+  // A confirmation can queue a catch-up just before switching sessions.
+  {
+    const { sync, calls } = makeSync(makeState(), [
+      { accepted: false, reason: 'not_editor', revision: 1 },
+    ])
+    await sync.push(true)
+    sync.setEditing(true)
+    sync.reset()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls.length, 1, 'reset retires the queued catch-up')
     assert.equal(sync.owesHost(), false)
   }
 
@@ -381,7 +402,8 @@ import { mod } from './harness.mjs'
     release?.(state.prompt)
     const skipped = await older
     assert.equal(skipped.posted, true, 'the bar observes the push that lands')
-    assert.equal(skipped.hostRevision, null, 'the edit snapshot was never posted')
+    assert.equal(skipped.hostRevision, 1, 'the caller receives the revision of the push that landed')
+    assert.equal(skipped.revision, 1)
     assert.equal((await newer).hostRevision, 1)
     assert.equal(bodies.length, 1, 'the superseded conversion does not post the old graph')
     assert.equal(bodies[0].workflow.nodes[0].id, 2)
@@ -446,7 +468,27 @@ import { mod } from './harness.mjs'
     const second = await sync.push(true)
     assert.equal(second.hostRevision, 49, 'a no-op sync keeps the acknowledged Host revision in the edit receipt')
     assert.equal(calls[1].revision, 50, 'the next body grows from the adopted number')
-    assert.equal(sync.snapshot().revision, 50)
+    assert.equal(second.revision, 49, 'the panel shows the Host revision, not the proposal')
+    assert.equal(sync.snapshot().revision, 49)
+  }
+
+  // Exercise the Host's content comparison, including the next real edit.
+  {
+    const store = createSessionStore({ persist() {}, releaseCommands() {} })
+    try {
+      const state = makeState()
+      const { sync } = makeSync(state, [], store)
+      for (const expected of [1, 1, 1, 2]) {
+        if (expected === 2) state.workflow.nodes[0].type = 'Changed'
+        const result = await sync.push(true)
+        assert.equal(store.get('session-1').revision, expected)
+        assert.equal(result.revision, expected)
+        assert.equal(result.hostRevision, expected)
+        assert.equal(sync.snapshot().revision, expected)
+      }
+    } finally {
+      await store.close()
+    }
   }
 
   // A rejected POST is not a successful sync: it reports no sync time or
@@ -461,7 +503,7 @@ import { mod } from './harness.mjs'
     await assert.rejects(sync.push(true), /HTTP 500/)
     assert.equal(sync.snapshot().at, 0, 'a rejected post claims no sync time')
     assert.equal(sync.snapshot().name, null, 'or a name it never got back')
-    assert.equal(sync.snapshot().revision, 1, 'the local counter still advances before the POST, as before')
+    assert.equal(sync.snapshot().revision, 0, 'a failed post has no confirmed revision')
     assert.equal((await sync.push(false)).posted, true, 'the forgotten signature makes the next tick retry')
     assert.equal(calls.length, 2)
   }
@@ -504,8 +546,8 @@ import { mod } from './harness.mjs'
     assert.equal(calls[2].workflow.nodes.length, 2)
   }
 
-  // Host non-acceptance (`accepted: false`, non-`not_editor` reason) must also
-  // forget `lastTabsJson` so tabs-only state is not stuck.
+  // A Host `stale` refusal is quiet: the panel stays ready and forgets both
+  // signatures so the next tick retries instead of showing an error.
   {
     const state = makeState()
     const { sync, calls } = makeSync(state, [
@@ -515,9 +557,72 @@ import { mod } from './harness.mjs'
     ])
     await sync.push(true)
     state.tabs = [{ name: 'portrait', path: 'workflows/portrait.json', temporary: false, modified: false, active: true }]
-    await assert.rejects(sync.push(false), /already received a newer workflow snapshot/)
+    const refused = await sync.push(false)
+    assert.equal(refused.posted, true)
+    assert.equal(refused.accepted, false)
+    assert.equal(refused.reason, 'stale')
+    assert.equal(refused.hostRevision, null)
     assert.equal((await sync.push(false)).posted, true, 'a refused tabs update is retried')
     assert.deepEqual(calls[2].tabs.map(tab => tab.name), ['portrait'])
+  }
+
+  // The real Host refuses an out-of-order push as stale. The panel retries
+  // with a fresh stamp once its clock moves past the stored one.
+  {
+    const store = createSessionStore({ persist() {}, releaseCommands() {} })
+    try {
+      const state = makeState()
+      let clock = 1700000000000
+      let posts = 0
+      const sync = createSync({
+        sessionId: 'session-1',
+        debounceMs: 0,
+        editor: () => ({
+          graph: () => ({ serialize: () => state.workflow }),
+          serialize: () => state.workflow,
+          selection: () => state.selection,
+          name: () => state.name,
+          tabs: () => state.tabs ?? [],
+          clientId: () => state.clientId,
+          project: () => ({}),
+          toPrompt: () => Promise.resolve(state.prompt),
+        }),
+        post: async payload => {
+          posts += 1
+          const saved = store.sync(payload.sessionId, payload)
+          assert.ok(saved.ok)
+          return {
+            accepted: saved.accepted,
+            ...(saved.reason ? { reason: saved.reason } : {}),
+            revision: saved.state.revision,
+            name: saved.state.name,
+          }
+        },
+        now: () => clock,
+      })
+      const seeded = store.sync('session-1', {
+        workflow: state.workflow,
+        prompt: state.prompt,
+        revision: 1,
+        pushedAt: clock * 1000 + 5,
+      })
+      assert.ok(seeded.ok)
+      assert.equal(seeded.accepted, true)
+      const refused = await sync.push(true)
+      assert.equal(posts, 1)
+      assert.equal(refused.posted, true)
+      assert.equal(refused.accepted, false)
+      assert.equal(refused.reason, 'stale')
+      assert.equal(refused.hostRevision, null)
+      assert.equal(sync.snapshot().revision, 0, 'a refused push does not move the revision')
+      clock += 1
+      const retried = await sync.push(false)
+      assert.equal(posts, 2)
+      assert.equal(retried.posted, true)
+      assert.equal(retried.hostRevision, store.get('session-1').revision)
+    } finally {
+      await store.close()
+    }
   }
 
   // A resolved `null` (unparseable 2xx body in `main.js` `post`) or `{ ok: false }`
@@ -529,6 +634,7 @@ import { mod } from './harness.mjs'
     const replies = [
       null,
       { ok: false, error: 'proxy rejected body' },
+      { ok: true, accepted: true },
       { ok: true, accepted: true, revision: 3, name: null },
     ]
     const sync = createSync({
@@ -554,8 +660,10 @@ import { mod } from './harness.mjs'
     assert.equal(sync.snapshot().at, 0, 'an unreadable response claims no sync time')
     state.tabs = [{ name: 'second', path: 'workflows/second.json', temporary: false, modified: false, active: true }]
     await assert.rejects(sync.push(false), /proxy rejected body/)
+    await assert.rejects(sync.push(false), /unreadable workflow sync response/)
+    assert.equal(sync.snapshot().revision, 0)
     assert.equal((await sync.push(false)).posted, true, 'a non-accepted resolved body is retried on push(false)')
-    assert.deepEqual(calls[2].tabs.map(tab => tab.name), ['second'])
+    assert.deepEqual(calls[3].tabs.map(tab => tab.name), ['second'])
     assert.equal(sync.snapshot().at > 0, true)
   }
 

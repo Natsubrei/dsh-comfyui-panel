@@ -68,12 +68,12 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 ## Quick start
 
 1. Open **ComfyUI** from the DSH sidebar. The panel connects to `http://127.0.0.1:8188` by default; the top bar shows **Server online** or **External** once it's ready to open workflows.
-2. If your local server is stopped, open **Settings**, enter the ComfyUI directory, choose **Check directory**, then **Save and start**. For another port or a remote server, [change the connection address](./docs/configuration_en.md#change-the-connection-address) first.
+2. If your local server is stopped, open **Settings**, enter the ComfyUI directory, choose **Check directory**, then **Save and start**. For another port or a remote server, [change the connection address](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration_en.md#change-the-connection-address) first.
 3. Pick a file under **My workflows**, click **Preview**, then **Open workflow**. For a local file, click **Import JSON / ZIP**. Once it syncs, ask the assistant on the right or start from a suggestion in the empty conversation.
 
 ## Docs
 
-- [User guide](./docs/guide_en.md): messages and attachments, slash commands, models and permissions, workflow preflight, Civitai discovery and imports, inputs and models, runs and outputs.
-- [Configuration and troubleshooting](./docs/configuration_en.md): start a local server, change the connection address, manage the server from a profile, startup failures and CUDA errors, compatibility and security.
-- [Assistant tools](./docs/tools_en.md): parameters and purpose of all 18 assistant tools, plus notes on editing and running workflows.
-- [Supervise configuration](./docs/supervise.md): custom start commands, environment variables, health checks, and restart policy.
+- [User guide](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/guide_en.md): messages and attachments, slash commands, models and permissions, workflow preflight, Civitai discovery and imports, inputs and models, runs and outputs.
+- [Configuration and troubleshooting](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration_en.md): start a local server, change the connection address, manage the server from a profile, startup failures and CUDA errors, compatibility and security.
+- [Assistant tools](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools_en.md): parameters and purpose of all 18 assistant tools, plus notes on editing and running workflows.
+- [Supervise configuration](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md): custom start commands, environment variables, health checks, and restart policy.

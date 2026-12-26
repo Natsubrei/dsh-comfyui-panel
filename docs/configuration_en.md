@@ -44,6 +44,8 @@ The ComfyUI frontend and custom node interfaces run in an iframe on the DSH orig
 
 The panel can start and stop local servers over a direct HTTP connection. Use `127.0.0.1`, `localhost`, or `[::1]` with an explicit non-default port such as `8188`. The URL must point to the root and contain no credentials, query, or fragment.
 
+With `[::1]`, also make ComfyUI listen on that address (`--listen ::1`). The default start command listens on `127.0.0.1` only; see [Supervise configuration](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md).
+
 - **Connection only** applies to remote servers, HTTPS addresses, and proxies with a path prefix, among others. Start and stop ComfyUI on the server host. Enabling `supervise` does not change this mode for these addresses.
 - **External** means the server is ready to use. The panel takes control of an existing server only if it can identify the process listening on the port and verify its working directory. On Windows, an existing server usually appears as **External**. Stop it where you started it.
 
