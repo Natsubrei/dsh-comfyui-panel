@@ -384,10 +384,11 @@ import { mod } from './harness.mjs'
     assert.equal(await handle.loadOlder(), true)
     assert.deepEqual(pageCalls, [{
       address: { kind: 'session', sessionId: 'ses-page' },
+      throughSeq: 10,
       beforeSeq: 10,
       maxMessages: 500,
       turnWindow: { minMessages: 50, minTurns: 2 },
-    }], 'the older page is requested before the window first seq with the DSH window')
+    }], 'the older page is requested before the window first seq with the DSH window and its paging bound')
     const last = views.at(-1)
     assert.deepEqual(last.rows.map(row => row.text), ['older one', 'older two', 'newer one', 'newer two'])
     assert.equal(last.truncated, false, 'the oldest page ends the older link')
@@ -412,11 +413,13 @@ import { mod } from './harness.mjs'
   const controller = new AbortController()
   const views = []
   const loads = []
+  const windows = []
   try {
     const handle = watchDesk('ses-http', {
       lookup: () => ({}),
-      load: async (_signal, beforeSeq) => {
+      load: async (_signal, beforeSeq, window) => {
         loads.push(beforeSeq)
+        windows.push(window)
         if (beforeSeq === undefined) {
           return {
             ok: true, sessionId: 'ses-http', cursor: 12, turn: null, state: null,
@@ -442,6 +445,142 @@ import { mod } from './harness.mjs'
     last = views.at(-1)
     assert.deepEqual(last.rows.map(row => row.text), ['oldest', 'newest'], 'a newest-window poll never drops loaded history')
     assert.equal(last.truncated, false, 'older history being exhausted stays exhausted')
+    assert.deepEqual(loads, [undefined, 12, undefined], 'a later poll asks only for the newest rows')
+    assert.deepEqual(windows, [undefined, undefined, { maxMessages: 40 }], 'a later poll uses the light newest window')
+  } finally {
+    controller.abort()
+  }
+}
+
+// An older Host rejects follow fields it does not declare: the dock drops
+// assistantStream first, then the turn window, and still opens the journal.
+// Its `page` has no `turnWindow` either, and still pages by `throughSeq`.
+{
+  const { watchDesk } = mod.__ops
+  const hang = signal => new Promise(resolve => {
+    if (signal.aborted) resolve(undefined)
+    else signal.addEventListener('abort', () => resolve(undefined), { once: true })
+  })
+  const until = async predicate => {
+    const start = Date.now()
+    while (!predicate()) {
+      if (Date.now() - start > 1000) throw new Error('timed out waiting for a desk view')
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+  }
+  const rec = (seq, text) => ({ type: 'event', event: { type: 'user/message', seq, data: {
+    role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }],
+  } } })
+  const controller = new AbortController()
+  const views = []
+  const requests = []
+  const pageCalls = []
+  try {
+    const handle = watchDesk('ses-old', {
+      lookup: () => ({
+        follow(request, signal) {
+          requests.push(request)
+          if ('assistantStream' in request || 'turnWindow' in request) {
+            throw Object.assign(new Error('args fields do not match the descriptor'), { code: 'gateway/arguments-invalid' })
+          }
+          return (async function* () {
+            yield { type: 'snapshot', cursor: 11, hasMore: true, records: [rec(10, 'newer one'), rec(11, 'newer two')] }
+            await hang(signal)
+          })()
+        },
+        async page(request) {
+          pageCalls.push(request)
+          if ('turnWindow' in request) {
+            throw Object.assign(new Error('args fields do not match the descriptor'), { code: 'gateway/arguments-invalid' })
+          }
+          return { records: [rec(8, 'older one')], hasMore: false }
+        },
+      }),
+      load: async () => { throw new Error('a live journal must not poll the Host route') },
+      identify: async () => null,
+      publish: view => { views.push(view) },
+      adopt: () => {},
+      retryMs: 1000,
+    }, controller.signal)
+    await until(() => views.at(-1)?.truncated === true)
+    assert.deepEqual(requests, [
+      { address: { kind: 'session', sessionId: 'ses-old' }, maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 }, assistantStream: true },
+      { address: { kind: 'session', sessionId: 'ses-old' }, maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } },
+      { address: { kind: 'session', sessionId: 'ses-old' }, maxMessages: 500 },
+    ], 'each rejected follow field is dropped once and remembered')
+    assert.equal(await handle.loadOlder(), true)
+    assert.deepEqual(pageCalls, [
+      { address: { kind: 'session', sessionId: 'ses-old' }, throughSeq: 10, beforeSeq: 10, maxMessages: 500 },
+    ], 'an older page asks with throughSeq and reuses the window the Host already accepted')
+    const last = views.at(-1)
+    assert.deepEqual(last.rows.map(row => row.text), ['older one', 'newer one', 'newer two'])
+    assert.equal(last.truncated, false)
+  } finally {
+    controller.abort()
+  }
+}
+
+// A reconnect snapshot only carries the newest window; the rows the reader
+// paged in stay in front of it and an exhausted older link stays exhausted.
+{
+  const { watchDesk } = mod.__ops
+  const hang = signal => new Promise(resolve => {
+    if (signal.aborted) resolve(undefined)
+    else signal.addEventListener('abort', () => resolve(undefined), { once: true })
+  })
+  const until = async predicate => {
+    const start = Date.now()
+    while (!predicate()) {
+      if (Date.now() - start > 1000) throw new Error('timed out waiting for a desk view')
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+  }
+  const rec = (seq, text) => ({ type: 'event', event: { type: 'user/message', seq, data: {
+    role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }],
+  } } })
+  const controller = new AbortController()
+  const views = []
+  let follows = 0
+  /** @type {(value?: any) => void} */
+  let dropStream = () => {}
+  const drop = new Promise(resolve => { dropStream = resolve })
+  try {
+    const handle = watchDesk('ses-reconnect', {
+      lookup: () => ({
+        follow(_request, signal) {
+          follows += 1
+          const call = follows
+          return (async function* () {
+            yield { type: 'snapshot', cursor: 11, hasMore: true, records: [rec(10, 'newer one'), rec(11, 'newer two')] }
+            if (call === 1) {
+              await drop
+              throw new Error('the journal stream dropped')
+            }
+            await hang(signal)
+          })()
+        },
+        async page() {
+          return { records: [rec(8, 'older one'), rec(9, 'older two')], hasMore: false }
+        },
+      }),
+      load: async () => ({ ok: false }),
+      identify: async () => null,
+      publish: view => { views.push(view) },
+      adopt: () => {},
+      retryMs: 10,
+    }, controller.signal)
+    await until(() => views.at(-1)?.truncated === true)
+    assert.equal(await handle.loadOlder(), true)
+    const older = views.at(-1)
+    assert.deepEqual(older.rows.map(row => row.text), ['older one', 'older two', 'newer one', 'newer two'])
+    assert.equal(older.truncated, false)
+    const base = views.length
+    dropStream()
+    await until(() => follows >= 2 && views.length >= base + 2)
+    const last = views.at(-1)
+    assert.deepEqual(last.rows.map(row => row.text), ['older one', 'older two', 'newer one', 'newer two'], 'a reconnect window keeps the paged-in older rows')
+    assert.equal(last.truncated, false, 'an exhausted older link stays exhausted after a reconnect')
+    assert.equal(await handle.loadOlder(), false)
   } finally {
     controller.abort()
   }

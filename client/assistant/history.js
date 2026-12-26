@@ -11,6 +11,8 @@ import { parseClientQuestions, questionAnswersMatching, questionRecord } from '.
 
 /** DSH's own first-page window: whole turns until 50 messages and two turns, capped at 500 messages. */
 export const DOCK_HISTORY_WINDOW = { maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } }
+/** The light newest window the HTTP fallback polls with; older pages stay in the merges. */
+export const DOCK_POLL_WINDOW = { maxMessages: 40 }
 /** How many admitted rpcIds the queue dedupe remembers. */
 const DOCK_OBSERVED_LIMIT = 200
 export const dockTurnLabels = new Map([
@@ -101,6 +103,23 @@ function recordsBaseSeq(records) {
     if (typeof seq === 'number' && (base === undefined || seq < base)) base = seq
   }
   return base
+}
+
+/**
+ * The rows already shown that a fresh window or page does not carry: rows
+ * older than its first seq, which a reconnect or an older page must keep.
+ * @param {readonly DockTranscriptRow[]} rows - rows already shown.
+ * @param {readonly DockTranscriptRow[]} windowRows - rows of the fresh window.
+ * @param {number | undefined} windowBase - first seq of the fresh window.
+ * @returns {DockTranscriptRow[]} the older rows absent from the window.
+ */
+function olderShownRows(rows, windowRows, windowBase) {
+  const known = new Set(windowRows.map(row => row.id))
+  return rows.filter(row => {
+    if (known.has(row.id)) return false
+    const seq = Number.parseInt(String(row.id), 10)
+    return Number.isFinite(seq) && (typeof windowBase !== 'number' || seq < windowBase)
+  })
 }
 
 /**
@@ -437,7 +456,7 @@ export function dockView(history, state, reconnecting) {
  * only the desk session id, so another window's New is adopted without a
  * second copy of the history.
  * @param {string} sessionId - the desk session to display.
- * @param {{ lookup: () => any, load: (signal: AbortSignal, beforeSeq?: number) => Promise<any>, publish: (view: DockView) => void, adopt: (id: string) => void | boolean, identify?: (signal: AbortSignal) => Promise<string | null>, retryMs?: number }} options - session I/O and the view destination. `adopt` returning false keeps this subscription.
+ * @param {{ lookup: () => any, load: (signal: AbortSignal, beforeSeq?: number, window?: { maxMessages: number }) => Promise<any>, publish: (view: DockView) => void, adopt: (id: string) => void | boolean, identify?: (signal: AbortSignal) => Promise<string | null>, retryMs?: number }} options - session I/O and the view destination. `adopt` returning false keeps this subscription.
  * @param {AbortSignal} signal - the owner unmounted or changed sessions.
  */
 export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, retryMs = 2000 }, signal) {
@@ -457,9 +476,34 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
   /** @type {ReturnType<typeof createDockHistory> | null} */
   let activeJournal = null
   let olderBusy = false
-  let loadedOlder = false
   let olderExhausted = false
+  /** Follow request features this host accepted; a host that rejects one never gets it again. */
+  let followAssistantStream = true
+  let followTurnWindow = true
   const alive = () => !signal.aborted && !replaced
+  /**
+   * Merge the older rows this dock already showed in front of a fresh window
+   * or page read: a reconnect or an older page never drops paged-in history.
+   * @param {readonly DockTranscriptRow[]} rows - rows currently shown.
+   * @param {ReturnType<ReturnType<typeof createDockHistory>['read']> & { baseSeq?: number }} read - fresh window read.
+   * @param {number | undefined} previousBase - first seq of the oldest loaded page.
+   */
+  const foldOlder = (rows, read, previousBase) => {
+    const kept = olderShownRows(rows, read.rows, read.baseSeq)
+    if (kept.length === 0) return read
+    let baseSeq = read.baseSeq
+    for (const row of kept) {
+      const seq = Number.parseInt(String(row.id), 10)
+      if (Number.isFinite(seq) && (typeof baseSeq !== 'number' || seq < baseSeq)) baseSeq = seq
+    }
+    if (typeof previousBase === 'number' && (typeof baseSeq !== 'number' || previousBase < baseSeq)) baseSeq = previousBase
+    const observed = new Set(read.observed)
+    for (const row of kept) {
+      if (typeof row.rpcId === 'string') observed.add(row.rpcId)
+      if (typeof row.messageId === 'string') observed.add(row.messageId)
+    }
+    return { ...read, rows: [...kept, ...read.rows], observed, baseSeq }
+  }
   /**
    * The sample the column should trust.
    *
@@ -505,7 +549,9 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
     if (!alive() || native || polling) return
     polling = true
     try {
-      const body = await load(signal)
+      // Once rows are shown, poll only the newest messages: older rows stay in
+      // the merge, and a full window every 2s would re-ship every tool output.
+      const body = await load(signal, undefined, history.rows.length > 0 ? DOCK_POLL_WINDOW : undefined)
       if (!alive() || native || body?.ok !== true) return
       if (typeof body.sessionId === 'string' && body.sessionId !== sessionId) {
         if (adopt(body.sessionId) === false) return
@@ -528,7 +574,9 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
         return previous !== undefined && JSON.stringify(row) === JSON.stringify(previous) ? previous : row
       })
       const sameRows = rows.length === history.rows.length && rows.every((row, index) => row === history.rows[index])
-      const truncated = olderExhausted ? false : loadedOlder ? history.truncated : body.truncated === true
+      // A poll of the newest window cannot tell whether older history exists:
+      // only the first full window and loadOlder decide the older link.
+      const truncated = olderExhausted ? false : history.rows.length === 0 ? body.truncated === true : history.truncated
       const baseSeq = kept.length > 0 && typeof history.baseSeq === 'number'
         ? history.baseSeq
         : (typeof body.baseSeq === 'number' ? body.baseSeq : history.baseSeq)
@@ -557,13 +605,27 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
       if (native && activeJournal !== null && typeof remote?.page === 'function') {
         let result
         try {
-          result = await remote.page({ address: { kind: 'session', sessionId }, beforeSeq: history.baseSeq, ...DOCK_HISTORY_WINDOW }, signal)
+          // DSH before 0.2.2 requires `throughSeq`; with it equal to the window
+          // first seq the page ends before that seq, the same cut loadOlder uses.
+          const pageBase = { address: { kind: 'session', sessionId }, throughSeq: history.baseSeq, beforeSeq: history.baseSeq }
+          const page = followTurnWindow
+            ? { ...pageBase, ...DOCK_HISTORY_WINDOW }
+            : { ...pageBase, maxMessages: DOCK_HISTORY_WINDOW.maxMessages }
+          try {
+            result = await remote.page(page, signal)
+          } catch (error) {
+            const code = /** @type {{ code?: string } | null} */ (error)?.code
+            if (!followTurnWindow || (code !== 'gateway/input-invalid' && code !== 'gateway/arguments-invalid')) throw error
+            followTurnWindow = false
+            result = await remote.page({ ...pageBase, maxMessages: DOCK_HISTORY_WINDOW.maxMessages }, signal)
+          }
         } catch { return false }
-        const page = result?.value ?? result
-        if (!alive() || page === null || typeof page !== 'object' || !Array.isArray(page.records)) return false
-        activeJournal.prepend(page.records, page.hasMore === true)
-        history = activeJournal.read()
-        olderExhausted = page.hasMore !== true
+        const snapshot = result?.value ?? result
+        if (!alive() || snapshot === null || typeof snapshot !== 'object' || !Array.isArray(snapshot.records)) return false
+        activeJournal.prepend(snapshot.records, snapshot.hasMore === true)
+        const window = activeJournal.read()
+        history = { ...foldOlder(history.rows, window, history.baseSeq), truncated: snapshot.hasMore === true }
+        olderExhausted = snapshot.hasMore !== true
         show()
         return true
       }
@@ -571,7 +633,6 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
       if (!alive() || body?.ok !== true || !Array.isArray(body.rows)) return false
       const known = new Set(history.rows.map(row => row.id))
       const olderRows = body.rows.filter(row => !known.has(row.id))
-      loadedOlder = true
       olderExhausted = body.truncated !== true
       history = {
         ...history,
@@ -605,17 +666,17 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
     }
   }
   const follow = async () => {
-    let assistantStream = true
     while (alive()) {
       const remote = lookup()
       if (typeof remote?.follow === 'function') {
         const journal = createDockHistory()
         activeJournal = journal
-        loadedOlder = false
-        olderExhausted = false
         try {
-          const request = { address: { kind: 'session', sessionId }, ...DOCK_HISTORY_WINDOW }
-          const frames = remote.follow(assistantStream ? { ...request, assistantStream: true } : request, signal)
+          const request = {
+            address: { kind: 'session', sessionId },
+            ...(followTurnWindow ? DOCK_HISTORY_WINDOW : { maxMessages: DOCK_HISTORY_WINDOW.maxMessages }),
+          }
+          const frames = remote.follow(followAssistantStream ? { ...request, assistantStream: true } : request, signal)
           for await (const frame of frames) {
             if (!alive()) return
             if (!native && frame.type !== 'snapshot') throw new Error('Session follow did not open with a snapshot')
@@ -623,15 +684,24 @@ export function watchDesk(sessionId, { lookup, load, publish, adopt, identify, r
             native = true
             openedNative = true
             httpState = null
-            history = journal.read()
+            const window = journal.read()
+            const read = foldOlder(history.rows, window, history.baseSeq)
+            const older = read.rows.length > window.rows.length
+            history = { ...read, truncated: olderExhausted ? false : older ? true : read.truncated }
             show()
           }
         } catch (error) {
           const code = /** @type {{ code?: string } | null} */ (error)?.code
-          if (assistantStream && !native && (code === 'gateway/input-invalid' || code === 'gateway/arguments-invalid')) {
-            assistantStream = false
+          if (!native && (code === 'gateway/input-invalid' || code === 'gateway/arguments-invalid')) {
             if (activeJournal === journal) activeJournal = null
-            continue
+            if (followAssistantStream) {
+              followAssistantStream = false
+              continue
+            }
+            if (followTurnWindow) {
+              followTurnWindow = false
+              continue
+            }
           }
         }
         if (activeJournal === journal) activeJournal = null

@@ -863,6 +863,21 @@ export function apply(ctx, rawConfig = {}) {
         return json({ ok: false, error: 'beforeSeq must be a non-negative integer' }, 400)
       }
     }
+    const maxRaw = url.searchParams.get('maxMessages')
+    let maxMessages
+    if (maxRaw !== null) {
+      maxMessages = Number(maxRaw)
+      if (maxRaw.trim() === '' || !Number.isSafeInteger(maxMessages) || maxMessages <= 0 || Object.is(maxMessages, -0)) {
+        return json({ ok: false, error: 'maxMessages must be a positive integer' }, 400)
+      }
+    }
+    // DSH validates `turnWindow.minMessages <= maxMessages`; a lighter poll
+    // window drops the turn window, which no longer fits under 50 messages.
+    const window = maxMessages === undefined
+      ? DOCK_HISTORY_WINDOW
+      : maxMessages >= DOCK_HISTORY_WINDOW.turnWindow.minMessages
+        ? { maxMessages, turnWindow: DOCK_HISTORY_WINDOW.turnWindow }
+        : { maxMessages }
     let sessionId
     try {
       sessionId = await deskSessionId()
@@ -876,14 +891,35 @@ export function apply(ctx, rawConfig = {}) {
       return json({ ok: false, error: 'No session service is available' }, 502)
     }
     try {
-      const page = await readEvents.call(sessions, {
-        address: { kind: 'session', sessionId },
-        ...DOCK_HISTORY_WINDOW,
-        ...(beforeSeq === undefined ? {} : { beforeSeq }),
-      }, request.signal)
       const state = typeof sessions.state === 'function'
         ? await Promise.resolve().then(() => sessions.state({ sessionId }, request.signal)).catch(() => null)
         : null
+      const requestBody = {
+        address: { kind: 'session', sessionId },
+        ...window,
+        ...(beforeSeq === undefined ? {} : { beforeSeq }),
+      }
+      let page
+      if (typeof sessions.events === 'function') {
+        page = await sessions.events.call(sessions, requestBody, request.signal)
+      } else {
+        // DSH before 0.2.2 has only `page`, which requires `throughSeq`, and
+        // before 0.1.7 had no `turnWindow`; the log end bounds the newest
+        // window and the paged first seq bounds every older page.
+        const throughSeq = beforeSeq ?? (typeof state?.cursor === 'number' ? state.cursor : undefined)
+        if (throughSeq === undefined) return json({ ok: false, error: 'The session cursor is unavailable' }, 502)
+        const pageRequest = { ...requestBody, throughSeq }
+        try {
+          page = await sessions.page.call(sessions, pageRequest, request.signal)
+        } catch (error) {
+          const code = /** @type {{ code?: string } | null} */ (error)?.code
+          if (!('turnWindow' in pageRequest) || (code !== 'gateway/input-invalid' && code !== 'gateway/arguments-invalid')) throw error
+          page = await sessions.page.call(sessions, {
+            address: pageRequest.address, maxMessages: pageRequest.maxMessages,
+            ...(beforeSeq === undefined ? {} : { beforeSeq }), throughSeq,
+          }, request.signal)
+        }
+      }
       // `hasMore` is the history page's own "older records exist"; the page
       // window is DSH's own, so the dock can ask for the page before `baseSeq`.
       const records = page?.records ?? []

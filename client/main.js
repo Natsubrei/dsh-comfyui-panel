@@ -3180,6 +3180,8 @@ window.__ModuleLoader__.load({
       const [canStop, setCanStop] = useState(false)
       const contentRef = useRef(null)
       const following = useRef(true)
+      /** Scroll position kept while "Load earlier" prepends an older page. */
+      const olderAnchor = useRef(/** @type {null | { top: number, height: number, count: number, first: string | null }} */ (null))
       const [otherSession, setOtherSession] = useState(null)
       const [busy, setBusy] = useState(false)
       /** @type {[null | { message: string, text: string, requestId?: string, mode?: 'queue' | 'steer' }, any]} */
@@ -3332,10 +3334,12 @@ window.__ModuleLoader__.load({
         let identityProbe = true
         follow.current = watchDesk(sessionId, {
           lookup: () => deskRemote('session'),
-          load: async (signal, beforeSeq) => {
-            const url = beforeSeq === undefined
-              ? DESK_TRANSCRIPT_URL
-              : `${DESK_TRANSCRIPT_URL}?beforeSeq=${encodeURIComponent(String(beforeSeq))}`
+          load: async (signal, beforeSeq, window) => {
+            const params = new URLSearchParams()
+            if (beforeSeq !== undefined) params.set('beforeSeq', String(beforeSeq))
+            if (window !== undefined && typeof window.maxMessages === 'number') params.set('maxMessages', String(window.maxMessages))
+            const query = params.toString()
+            const url = query === '' ? DESK_TRANSCRIPT_URL : `${DESK_TRANSCRIPT_URL}?${query}`
             return (await fetch(url, { signal })).json()
           },
           publish: next => { if (current()) setView(next) },
@@ -3361,10 +3365,27 @@ window.__ModuleLoader__.load({
       const loadOlderPage = useCallback(async () => {
         if (olderBusy) return
         const generation = epoch.current
+        const log = logRef.current
+        const wasFollowing = following.current
+        // Prepending rows must keep the reader on the same line: remember the
+        // scroll offset and restore it once the older page has been laid out.
+        olderAnchor.current = log === null ? null : {
+          top: log.scrollTop, height: log.scrollHeight, count: view.rows.length,
+          first: view.rows.length > 0 ? view.rows[0].id : null,
+        }
+        following.current = false
+        setStick(false)
         setOlderBusy(true)
-        try { await follow.current?.loadOlder?.() }
+        let loaded = false
+        try { loaded = (await follow.current?.loadOlder?.()) === true }
         finally { if (epoch.current === generation) setOlderBusy(false) }
-      }, [olderBusy])
+        // Nothing was paged in: give the reader back the follow state.
+        if (!loaded && epoch.current === generation) {
+          olderAnchor.current = null
+          following.current = wasFollowing
+          setStick(wasFollowing)
+        }
+      }, [olderBusy, view.rows.length])
       // The dock draws its own rows, but when the host exposes DSH's services
       // the native input machine still owns submission, queue edits and cancel.
       // Without them (older hosts, unit tests) every path falls back to HTTP.
@@ -3492,6 +3513,20 @@ window.__ModuleLoader__.load({
       }, [open, stick, sessionId])
       useLayoutEffect(() => {
         const log = logRef.current
+        const anchor = olderAnchor.current
+        if (anchor !== null) {
+          const first = view.rows.length > 0 ? view.rows[0].id : null
+          if (first === anchor.first && view.rows.length <= anchor.count) {
+            // The older page has not arrived yet: a pending row or a status
+            // change must not consume the anchor meant for the prepend.
+            return
+          }
+          olderAnchor.current = null
+          if (first !== anchor.first && view.rows.length > anchor.count && log !== null) {
+            log.scrollTop = anchor.top + (log.scrollHeight - anchor.height)
+          }
+          return
+        }
         if (log && following.current) log.scrollTop = log.scrollHeight
       }, [view, pending, questionLive, approvalLive])
       useLayoutEffect(() => {

@@ -30,7 +30,7 @@ export async function runDesk() {
   }]
   /** @type {(sessionId: string) => void | Promise<void>} */
   let beforeDeskResume = () => {}
-  host.services.set('sessionController', {
+  const sessionController = {
     async create() {
       deskCreated += 1
       return { sessionId: deskCreated === 1 ? 'desk-session' : `desk-session-${deskCreated}` }
@@ -57,7 +57,8 @@ export async function runDesk() {
       deskPrompts.push(request)
       return { accepted: true }
     },
-  })
+  }
+  host.services.set('sessionController', sessionController)
 
   const readDesk = () => host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk'))
   const currentDesk = () => host.fetches.get('/api/comfyui/desk').fetch(new Request('http://127.0.0.1/api/comfyui/desk?current=1'))
@@ -138,6 +139,72 @@ export async function runDesk() {
     )
     assert.equal(response.status, 400, `beforeSeq=${JSON.stringify(bad)} is rejected`)
     assert.deepEqual(await response.json(), { ok: false, error: 'beforeSeq must be a non-negative integer' })
+  }
+  // A lighter poll window drops the turn window (it no longer fits under 50
+  // messages) and still pages before the window first seq.
+  const polledTranscript = await host.fetches.get('/api/comfyui/desk/transcript').fetch(
+    new Request('http://127.0.0.1/api/comfyui/desk/transcript?maxMessages=40'),
+  )
+  assert.equal(polledTranscript.status, 200)
+  await polledTranscript.json()
+  assert.deepEqual(deskEventsRequests.at(-1), {
+    address: { kind: 'session', sessionId: 'desk-session' },
+    maxMessages: 40,
+  }, 'a light poll window asks for 40 messages and no turn window')
+  const wideTranscript = await host.fetches.get('/api/comfyui/desk/transcript').fetch(
+    new Request('http://127.0.0.1/api/comfyui/desk/transcript?maxMessages=60&beforeSeq=9'),
+  )
+  assert.equal(wideTranscript.status, 200)
+  await wideTranscript.json()
+  assert.deepEqual(deskEventsRequests.at(-1), {
+    address: { kind: 'session', sessionId: 'desk-session' },
+    maxMessages: 60,
+    turnWindow: { minMessages: 50, minTurns: 2 },
+    beforeSeq: 9,
+  }, 'a poll window of 50 or more still keeps whole DSH turns')
+  for (const bad of ['abc', '0', '-1', '1.5', '', '1e21']) {
+    const response = await host.fetches.get('/api/comfyui/desk/transcript').fetch(
+      new Request('http://127.0.0.1/api/comfyui/desk/transcript?maxMessages=' + bad),
+    )
+    assert.equal(response.status, 400, `maxMessages=${JSON.stringify(bad)} is rejected`)
+    assert.deepEqual(await response.json(), { ok: false, error: 'maxMessages must be a positive integer' })
+  }
+  // A Host before 0.2.2 has only `page`: it needs `throughSeq` (the log end
+  // for the newest window, the paged seq for an older page), and before 0.1.7
+  // rejects `turnWindow`. The route retries without it once.
+  {
+    const pageRequests = []
+    let rejectWindow = true
+    host.services.set('sessionController', {
+      ...sessionController,
+      events: undefined,
+      async page(request) {
+        pageRequests.push(request)
+        if (rejectWindow && 'turnWindow' in request) {
+          throw Object.assign(new Error('args fields do not match the descriptor'), { code: 'gateway/arguments-invalid' })
+        }
+        return { hasMore: false, records: deskRecords, cursor: 9 }
+      },
+    })
+    const body = await (await readDeskTranscript()).json()
+    assert.equal(body.ok, true)
+    assert.deepEqual(pageRequests, [
+      { address: { kind: 'session', sessionId: 'desk-session' }, maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 }, throughSeq: 9 },
+      { address: { kind: 'session', sessionId: 'desk-session' }, maxMessages: 500, throughSeq: 9 },
+    ], 'the log end bounds the newest page and a rejected turn window is dropped')
+    rejectWindow = false
+    pageRequests.length = 0
+    await (await host.fetches.get('/api/comfyui/desk/transcript').fetch(
+      new Request('http://127.0.0.1/api/comfyui/desk/transcript?beforeSeq=7'),
+    )).json()
+    assert.deepEqual(pageRequests, [{
+      address: { kind: 'session', sessionId: 'desk-session' },
+      maxMessages: 500,
+      turnWindow: { minMessages: 50, minTurns: 2 },
+      beforeSeq: 7,
+      throughSeq: 7,
+    }], 'an older page is bounded by its own first seq')
+    host.services.set('sessionController', sessionController)
   }
   deskRecords = [
     { type: 'event', event: { type: 'user/message', seq: 1, data: {

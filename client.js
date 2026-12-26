@@ -4095,6 +4095,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
 
   // client/assistant/history.js
   var DOCK_HISTORY_WINDOW = { maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } };
+  var DOCK_POLL_WINDOW = { maxMessages: 40 };
   var DOCK_OBSERVED_LIMIT = 200;
   var dockTurnLabels = /* @__PURE__ */ new Map([
     ["error", "assistantTurnFailed"],
@@ -4156,6 +4157,14 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       if (typeof seq === "number" && (base === void 0 || seq < base)) base = seq;
     }
     return base;
+  }
+  function olderShownRows(rows, windowRows, windowBase) {
+    const known = new Set(windowRows.map((row) => row.id));
+    return rows.filter((row) => {
+      if (known.has(row.id)) return false;
+      const seq = Number.parseInt(String(row.id), 10);
+      return Number.isFinite(seq) && (typeof windowBase !== "number" || seq < windowBase);
+    });
   }
   function dockImages(content) {
     if (!Array.isArray(content)) return [];
@@ -4466,9 +4475,26 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
     let identifying = false;
     let activeJournal = null;
     let olderBusy = false;
-    let loadedOlder = false;
     let olderExhausted = false;
+    let followAssistantStream = true;
+    let followTurnWindow = true;
     const alive = () => !signal.aborted && !replaced;
+    const foldOlder = (rows, read, previousBase) => {
+      const kept = olderShownRows(rows, read.rows, read.baseSeq);
+      if (kept.length === 0) return read;
+      let baseSeq = read.baseSeq;
+      for (const row of kept) {
+        const seq = Number.parseInt(String(row.id), 10);
+        if (Number.isFinite(seq) && (typeof baseSeq !== "number" || seq < baseSeq)) baseSeq = seq;
+      }
+      if (typeof previousBase === "number" && (typeof baseSeq !== "number" || previousBase < baseSeq)) baseSeq = previousBase;
+      const observed = new Set(read.observed);
+      for (const row of kept) {
+        if (typeof row.rpcId === "string") observed.add(row.rpcId);
+        if (typeof row.messageId === "string") observed.add(row.messageId);
+      }
+      return { ...read, rows: [...kept, ...read.rows], observed, baseSeq };
+    };
     const preferredState = () => {
       if (remoteState === null) return httpState;
       if (httpState === null || native) return remoteState;
@@ -4505,7 +4531,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       if (!alive() || native || polling) return;
       polling = true;
       try {
-        const body = await load(signal);
+        const body = await load(signal, void 0, history.rows.length > 0 ? DOCK_POLL_WINDOW : void 0);
         if (!alive() || native || body?.ok !== true) return;
         if (typeof body.sessionId === "string" && body.sessionId !== sessionId) {
           if (adopt(body.sessionId) === false) return;
@@ -4524,7 +4550,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           return previous !== void 0 && JSON.stringify(row) === JSON.stringify(previous) ? previous : row;
         });
         const sameRows = rows.length === history.rows.length && rows.every((row, index) => row === history.rows[index]);
-        const truncated = olderExhausted ? false : loadedOlder ? history.truncated : body.truncated === true;
+        const truncated = olderExhausted ? false : history.rows.length === 0 ? body.truncated === true : history.truncated;
         const baseSeq = kept.length > 0 && typeof history.baseSeq === "number" ? history.baseSeq : typeof body.baseSeq === "number" ? body.baseSeq : history.baseSeq;
         history = {
           cursor,
@@ -4551,15 +4577,28 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         if (native && activeJournal !== null && typeof remote?.page === "function") {
           let result;
           try {
-            result = await remote.page({ address: { kind: "session", sessionId }, beforeSeq: history.baseSeq, ...DOCK_HISTORY_WINDOW }, signal);
+            const pageBase = { address: { kind: "session", sessionId }, throughSeq: history.baseSeq, beforeSeq: history.baseSeq };
+            const page = followTurnWindow ? { ...pageBase, ...DOCK_HISTORY_WINDOW } : { ...pageBase, maxMessages: DOCK_HISTORY_WINDOW.maxMessages };
+            try {
+              result = await remote.page(page, signal);
+            } catch (error) {
+              const code = (
+                /** @type {{ code?: string } | null} */
+                error?.code
+              );
+              if (!followTurnWindow || code !== "gateway/input-invalid" && code !== "gateway/arguments-invalid") throw error;
+              followTurnWindow = false;
+              result = await remote.page({ ...pageBase, maxMessages: DOCK_HISTORY_WINDOW.maxMessages }, signal);
+            }
           } catch {
             return false;
           }
-          const page = result?.value ?? result;
-          if (!alive() || page === null || typeof page !== "object" || !Array.isArray(page.records)) return false;
-          activeJournal.prepend(page.records, page.hasMore === true);
-          history = activeJournal.read();
-          olderExhausted = page.hasMore !== true;
+          const snapshot = result?.value ?? result;
+          if (!alive() || snapshot === null || typeof snapshot !== "object" || !Array.isArray(snapshot.records)) return false;
+          activeJournal.prepend(snapshot.records, snapshot.hasMore === true);
+          const window2 = activeJournal.read();
+          history = { ...foldOlder(history.rows, window2, history.baseSeq), truncated: snapshot.hasMore === true };
+          olderExhausted = snapshot.hasMore !== true;
           show();
           return true;
         }
@@ -4567,7 +4606,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         if (!alive() || body?.ok !== true || !Array.isArray(body.rows)) return false;
         const known = new Set(history.rows.map((row) => row.id));
         const olderRows = body.rows.filter((row) => !known.has(row.id));
-        loadedOlder = true;
         olderExhausted = body.truncated !== true;
         history = {
           ...history,
@@ -4606,17 +4644,17 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       }
     };
     const follow = async () => {
-      let assistantStream = true;
       while (alive()) {
         const remote = lookup();
         if (typeof remote?.follow === "function") {
           const journal = createDockHistory();
           activeJournal = journal;
-          loadedOlder = false;
-          olderExhausted = false;
           try {
-            const request = { address: { kind: "session", sessionId }, ...DOCK_HISTORY_WINDOW };
-            const frames = remote.follow(assistantStream ? { ...request, assistantStream: true } : request, signal);
+            const request = {
+              address: { kind: "session", sessionId },
+              ...followTurnWindow ? DOCK_HISTORY_WINDOW : { maxMessages: DOCK_HISTORY_WINDOW.maxMessages }
+            };
+            const frames = remote.follow(followAssistantStream ? { ...request, assistantStream: true } : request, signal);
             for await (const frame of frames) {
               if (!alive()) return;
               if (!native && frame.type !== "snapshot") throw new Error("Session follow did not open with a snapshot");
@@ -4624,7 +4662,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               native = true;
               openedNative = true;
               httpState = null;
-              history = journal.read();
+              const window2 = journal.read();
+              const read = foldOlder(history.rows, window2, history.baseSeq);
+              const older = read.rows.length > window2.rows.length;
+              history = { ...read, truncated: olderExhausted ? false : older ? true : read.truncated };
               show();
             }
           } catch (error) {
@@ -4632,10 +4673,16 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               /** @type {{ code?: string } | null} */
               error?.code
             );
-            if (assistantStream && !native && (code === "gateway/input-invalid" || code === "gateway/arguments-invalid")) {
-              assistantStream = false;
+            if (!native && (code === "gateway/input-invalid" || code === "gateway/arguments-invalid")) {
               if (activeJournal === journal) activeJournal = null;
-              continue;
+              if (followAssistantStream) {
+                followAssistantStream = false;
+                continue;
+              }
+              if (followTurnWindow) {
+                followTurnWindow = false;
+                continue;
+              }
             }
           }
           if (activeJournal === journal) activeJournal = null;
@@ -9583,6 +9630,10 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const [canStop, setCanStop] = useState(false);
         const contentRef = useRef(null);
         const following = useRef(true);
+        const olderAnchor = useRef(
+          /** @type {null | { top: number, height: number, count: number, first: string | null }} */
+          null
+        );
         const [otherSession, setOtherSession] = useState(null);
         const [busy, setBusy] = useState(false);
         const [error, setError] = useState(carry === null ? null : { message: carry.message, text: "" });
@@ -9752,8 +9803,12 @@ ${text}` : text);
           let identityProbe = true;
           follow.current = watchDesk(sessionId, {
             lookup: () => deskRemote("session"),
-            load: async (signal, beforeSeq) => {
-              const url = beforeSeq === void 0 ? DESK_TRANSCRIPT_URL : `${DESK_TRANSCRIPT_URL}?beforeSeq=${encodeURIComponent(String(beforeSeq))}`;
+            load: async (signal, beforeSeq, window2) => {
+              const params = new URLSearchParams();
+              if (beforeSeq !== void 0) params.set("beforeSeq", String(beforeSeq));
+              if (window2 !== void 0 && typeof window2.maxMessages === "number") params.set("maxMessages", String(window2.maxMessages));
+              const query = params.toString();
+              const url = query === "" ? DESK_TRANSCRIPT_URL : `${DESK_TRANSCRIPT_URL}?${query}`;
               return (await fetch(url, { signal })).json();
             },
             publish: (next) => {
@@ -9781,13 +9836,29 @@ ${text}` : text);
         const loadOlderPage = useCallback(async () => {
           if (olderBusy) return;
           const generation = epoch.current;
+          const log = logRef.current;
+          const wasFollowing = following.current;
+          olderAnchor.current = log === null ? null : {
+            top: log.scrollTop,
+            height: log.scrollHeight,
+            count: view.rows.length,
+            first: view.rows.length > 0 ? view.rows[0].id : null
+          };
+          following.current = false;
+          setStick(false);
           setOlderBusy(true);
+          let loaded = false;
           try {
-            await follow.current?.loadOlder?.();
+            loaded = await follow.current?.loadOlder?.() === true;
           } finally {
             if (epoch.current === generation) setOlderBusy(false);
           }
-        }, [olderBusy]);
+          if (!loaded && epoch.current === generation) {
+            olderAnchor.current = null;
+            following.current = wasFollowing;
+            setStick(wasFollowing);
+          }
+        }, [olderBusy, view.rows.length]);
         useEffect(() => {
           if (sessionId === null) {
             setNative(null);
@@ -9932,6 +10003,18 @@ ${text}` : text);
         }, [open, stick, sessionId]);
         useLayoutEffect(() => {
           const log = logRef.current;
+          const anchor = olderAnchor.current;
+          if (anchor !== null) {
+            const first = view.rows.length > 0 ? view.rows[0].id : null;
+            if (first === anchor.first && view.rows.length <= anchor.count) {
+              return;
+            }
+            olderAnchor.current = null;
+            if (first !== anchor.first && view.rows.length > anchor.count && log !== null) {
+              log.scrollTop = anchor.top + (log.scrollHeight - anchor.height);
+            }
+            return;
+          }
           if (log && following.current) log.scrollTop = log.scrollHeight;
         }, [view, pending, questionLive, approvalLive]);
         useLayoutEffect(() => {

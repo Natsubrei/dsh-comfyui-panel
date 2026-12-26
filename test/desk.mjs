@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptRows, transcriptSnapshot, transcriptTurn } from '../server/desk.js'
-import { createDockHistory } from '../client/assistant/history.js'
+import { createDockHistory, dockRowsFromRecords } from '../client/assistant/history.js'
 
 {
   const calls = []
@@ -261,6 +261,52 @@ import { createDockHistory } from '../client/assistant/history.js'
   ])
   assert.deepEqual(transcriptRows([]), [])
   assert.deepEqual(transcriptRows([{ type: 'event', event: { type: 'step/start', seq: 1, data: {} } }]), [])
+}
+
+{
+  // The Host and the dock fold the same durable records into the same rows:
+  // context labels, reasoning signatures, tools and timings must not drift
+  // between the two copies of the fold rules.
+  const records = [
+    { type: 'event', event: { type: 'turn/start', seq: 1, time: 1000, data: { turn: 1 } } },
+    { type: 'event', event: { type: 'user/message', seq: 2, time: 1100, data: {
+      role: 'user', source: { kind: 'user', rpcId: 'rpc-1' },
+      content: [{ type: 'text', text: 'set steps to 20' }],
+    } } },
+    { type: 'event', event: { type: 'user/message', seq: 3, time: 1150, data: {
+      role: 'user', source: { kind: 'agent' }, content: [{ type: 'text', text: 'AGENTS.md contents' }],
+    } } },
+    { type: 'event', event: { type: 'user/message', seq: 4, time: 1160, data: {
+      role: 'user', source: { kind: 'session-reference', references: [{ label: 'docs/spec.md' }] },
+      content: [{ type: 'text', text: 'recalled notes' }],
+    } } },
+    { type: 'event', event: { type: 'tool/call', seq: 5, time: 1200, data: {
+      callId: 'call-1', name: 'comfyui_run', arguments: '{"wait":true}',
+    } } },
+    { type: 'event', event: { type: 'tool/result', seq: 6, time: 2400, data: {
+      toolCallId: 'call-1', message: { role: 'tool', content: [{ type: 'text', text: 'prompt_id p1' }] },
+    } } },
+    { type: 'event', event: { type: 'assistant/message', seq: 7, time: 2500, data: {
+      message: {
+        role: 'assistant', source: { kind: 'model' },
+        content: [
+          { type: 'reasoning', text: '<signature>sig</signature>\nPlan the edit' },
+          { type: 'text', text: 'Done.' },
+        ],
+      },
+      usage: { outputTokens: 12 },
+    } } },
+    { type: 'event', event: { type: 'turn/end', seq: 8, time: 2600, data: { turn: 1, outcome: { kind: 'completed' } } } },
+  ]
+  assert.deepEqual(dockRowsFromRecords(records), transcriptRows(records), 'the dock and the Host fold the same rows')
+  assert.deepEqual(transcriptRows(records).map(row => [row.id, row.role]), [
+    ['2', 'user'],
+    ['3', 'context'],
+    ['4', 'context'],
+    ['5', 'tool'],
+    ['7-reasoning', 'reasoning'],
+    ['7', 'assistant'],
+  ])
 }
 
 
