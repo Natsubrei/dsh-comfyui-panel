@@ -203,7 +203,6 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 - [助手工具](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools.md)：18 个助手工具的参数与用途，编辑和运行工作流时的注意事项。
 - [supervise 配置](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md)：自定义启动命令、环境变量、健康检查和重启策略。
 - [安全说明](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/SECURITY.md)：凭据、访问权限、代理和文件删除边界。
-- [English README](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/README_en.md)
 
 ## 开发与验证
 

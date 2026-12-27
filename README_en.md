@@ -203,7 +203,6 @@ If DSH provides no configuration editor, `supervise.enabled` or `forwardAuthoriz
 - [Assistant tools](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools_en.md): parameters and purpose of the 18 assistant tools, plus caveats when editing and running workflows.
 - [Supervise configuration](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md): custom start commands, environment variables, health checks and restart policies.
 - [Security](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/SECURITY.md): credentials, access controls, proxy and file deletion boundaries.
-- [中文 README](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/README.md)
 
 ## Development and verification
 
