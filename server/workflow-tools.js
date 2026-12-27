@@ -5,7 +5,8 @@ import { MAX_NODES, digestLine, layoutReport, projectFromWorkflow, projectGroups
 import { FRONTEND_NODE_INFO } from './dependencies.js'
 import { validWorkflowName } from './session-store.js'
 import { MAX_WORKFLOW_BYTES, validateWorkflow } from './workflow-file.js'
-import { mkdir, mkdtemp, readFile, writeFile, stat } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { lstat, mkdir, mkdtemp, open, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -28,6 +29,8 @@ export function createWorkflowTools(deps) {
   } = deps
   /** @type {{ current: Promise<unknown> }} */
   const workflowWritesHolder = workflowWritesRef
+  /** @type {Promise<string> | null} */
+  let screenshotDirectory = null
 
   function graphReadTool(sessionId) {
     return {
@@ -360,10 +363,25 @@ export function createWorkflowTools(deps) {
         }
         const bytes = Buffer.from(dataUrl.slice(comma + 1), 'base64')
         if (bytes.byteLength === 0) throw new Error('The panel returned an empty image')
-        const directory = join(tmpdir(), 'dsh-comfyui')
-        await mkdir(directory, { recursive: true })
-        const file = join(directory, `panel-${sessionId.slice(0, 8)}-${Date.now()}.png`)
-        await writeFile(file, bytes)
+        let directory = screenshotDirectory
+        if (directory === null) {
+          directory = mkdtemp(join(tmpdir(), 'dsh-comfyui-')).catch(error => {
+            screenshotDirectory = null
+            throw error
+          })
+          screenshotDirectory = directory
+        }
+        const file = join(await directory, `panel-${randomUUID()}.png`)
+        const handle = await open(
+          file,
+          constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0),
+          0o600,
+        )
+        try {
+          await handle.writeFile(bytes)
+        } finally {
+          await handle.close()
+        }
         return {
           text: JSON.stringify({
             path: file,
@@ -578,32 +596,81 @@ export function createWorkflowTools(deps) {
   }
   
   /**
-   * Resolve a path against the session workspace and reject escapes from it.
-   * @param {string} value - the requested path, or a file name for the default.
-   * @param {{ agent?: { session?: { header?: { cwd?: string } } } }} exec - tool execution context.
-   * @returns {string} an absolute path inside the session workspace.
+   * @param {string} root - the session workspace root.
+   * @param {string} [detail] - why the path was rejected.
+   * @returns {Error} the boundary error.
    */
-  function workspaceFile(value, exec) {
+  function workspaceEscape(root, detail = '') {
+    return new Error(`path must stay inside the session workspace (${root})${detail ? `; ${detail}` : ''}`)
+  }
+
+  /**
+   * Resolve a path inside the session workspace.
+   * Every existing component below the workspace root is checked with lstat so
+   * a symlink cannot smuggle a read or write outside the workspace.
+   * @param {string} value - the requested path.
+   * @param {{ agent?: { session?: { header?: { cwd?: string } } } }} exec - tool execution context.
+   * @param {boolean} [write] - create missing parent directories for an export.
+   * @returns {Promise<{ root: string, target: string, base: string, resolved: string }>} the lexical and canonical locations.
+   */
+  async function resolveWorkspace(value, exec, write = false) {
     const root = resolve(sessionDirectory(exec))
     const target = resolve(root, value)
     const edge = relative(root, target)
-    if (edge === '..' || edge.startsWith(`..${sep}`) || isAbsolute(edge)) {
-      throw new Error(`path must stay inside the session workspace (${root})`)
+    if (edge === '..' || edge.startsWith(`..${sep}`) || isAbsolute(edge)) throw workspaceEscape(root)
+    const base = await realpath(root)
+    const parts = edge === '' ? [] : edge.split(sep)
+    let resolved = base
+    for (let index = 0; index < parts.length; index++) {
+      resolved = join(resolved, parts[index])
+      let info
+      try {
+        info = await lstat(resolved)
+      } catch (error) {
+        if (/** @type {any} */ (error)?.code !== 'ENOENT') throw error
+        if (!write || index === parts.length - 1) break
+        try {
+          await mkdir(resolved)
+        } catch (mkdirError) {
+          if (/** @type {any} */ (mkdirError)?.code !== 'EEXIST') throw mkdirError
+        }
+        info = await lstat(resolved)
+      }
+      if (info.isSymbolicLink()) throw workspaceEscape(root, 'symlinks are not allowed')
+      if (index < parts.length - 1 && !info.isDirectory()) throw workspaceEscape(root)
     }
-    return target
+    return { root, target, base, resolved }
   }
-  
+
+  function defaultWorkflowName(label) {
+    const safe = String(label).replace(/[^\p{L}\p{N}._ -]+/gu, '_').trim() || 'workflow'
+    return `comfyui-${safe}.json`
+  }
+
+  function requestedWorkflowPath(value, label) {
+    if (typeof value === 'string' && value.trim().length > 0) return value.trim()
+    return defaultWorkflowName(label)
+  }
+
+  /**
+   * Resolve a path inside the session workspace, rejecting symlinks below it.
+   * @param {string} value - the requested path.
+   * @param {{ agent?: { session?: { header?: { cwd?: string } } } }} exec - tool execution context.
+   * @returns {Promise<string>} an absolute path inside the session workspace.
+   */
+  async function workspaceFile(value, exec) {
+    return (await resolveWorkspace(value, exec)).target
+  }
+
   /**
    * Resolve where an export should be written, defaulting inside the workspace.
    * @param {unknown} value - the requested `path`, if any.
    * @param {{ agent?: { session?: { header?: { cwd?: string } } } }} exec - tool execution context.
    * @param {string} label - fallback name for the default file.
-   * @returns {string} an absolute path inside the session workspace.
+   * @returns {Promise<string>} an absolute path inside the session workspace.
    */
-  function workflowFile(value, exec, label) {
-    if (typeof value === 'string' && value.trim().length > 0) return workspaceFile(value.trim(), exec)
-    const safe = String(label).replace(/[^\p{L}\p{N}._ -]+/gu, '_').trim() || 'workflow'
-    return workspaceFile(`comfyui-${safe}.json`, exec)
+  async function workflowFile(value, exec, label) {
+    return workspaceFile(requestedWorkflowPath(value, label), exec)
   }
   
   /**
@@ -1045,10 +1112,21 @@ export function createWorkflowTools(deps) {
           nodes = workflow.nodes.length
           links = workflow.links?.length ?? 0
         }
-        const target = workflowFile(args?.path, exec, label)
+        const { root, target, base, resolved } = await resolveWorkspace(requestedWorkflowPath(args?.path, label), exec, true)
         const text = `${JSON.stringify(workflow, null, 2)}\n`
-        await mkdir(dirname(target), { recursive: true })
-        await writeFile(target, text)
+        const parent = await realpath(dirname(resolved))
+        const parentEdge = relative(base, parent)
+        if (parentEdge === '..' || parentEdge.startsWith(`..${sep}`) || isAbsolute(parentEdge)) throw workspaceEscape(root)
+        const handle = await open(
+          resolved,
+          constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW || 0),
+          0o600,
+        )
+        try {
+          await handle.writeFile(text)
+        } finally {
+          await handle.close()
+        }
         return {
           text: JSON.stringify({
             path: target,
@@ -1107,11 +1185,25 @@ export function createWorkflowTools(deps) {
       async execute(args, exec) {
         const requested = typeof args?.path === 'string' ? args.path.trim() : ''
         if (requested.length === 0) throw new Error('path is required')
-        const target = workspaceFile(requested, exec)
-        const info = await stat(target).catch(() => null)
-        if (info === null || !info.isFile()) throw new Error(`No file at ${target}`)
-        if (info.size > MAX_WORKFLOW_BYTES) throw new Error(`Workflow file is larger than 12 MB: ${target}`)
-        const text = await readFile(target, 'utf8')
+        const { root, target, resolved } = await resolveWorkspace(requested, exec)
+        let handle
+        try {
+          handle = await open(resolved, constants.O_RDONLY | (constants.O_NOFOLLOW || 0))
+        } catch (error) {
+          const code = /** @type {any} */ (error)?.code
+          if (code === 'ENOENT' || code === 'EISDIR') throw new Error(`No file at ${target}`)
+          if (code === 'ELOOP') throw workspaceEscape(root, 'symlinks are not allowed')
+          throw error
+        }
+        let text
+        try {
+          const info = await handle.stat()
+          if (!info.isFile()) throw new Error(`No file at ${target}`)
+          if (info.size > MAX_WORKFLOW_BYTES) throw new Error(`Workflow file is larger than 12 MB: ${target}`)
+          text = await handle.readFile('utf8')
+        } finally {
+          await handle.close()
+        }
         let workflow
         try {
           workflow = JSON.parse(text)

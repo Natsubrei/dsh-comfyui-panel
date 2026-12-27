@@ -1086,7 +1086,7 @@ export function apply(ctx, rawConfig = {}) {
     // by the first view that sees it healthy. Without this the panel would show
     // it as External forever and no button could manage it.
     if (stats.ok === true) {
-      await service.adopt(true).catch(error => ctx.logger?.warn(`dsh-comfyui: could not adopt ComfyUI: ${String(error)}`))
+      await service.adopt(true, { cached: true }).catch(error => ctx.logger?.warn(`dsh-comfyui: could not adopt ComfyUI: ${String(error)}`))
     }
     const snapshot = service.snapshot(stats.ok === true)
     const identity = JSON.stringify([stats.ok, snapshot.pid, snapshot.restarts])

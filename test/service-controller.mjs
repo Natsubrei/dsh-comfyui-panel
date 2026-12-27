@@ -358,6 +358,35 @@ for (const operation of ['start', 'adopt']) {
   await pending
 }
 
+// Discovery commands are asynchronous, and status polling can reuse the last
+// external-listener decision without repeating the process lookup or log.
+{
+  let lookups = 0
+  let logs = 0
+  const controller = createServiceController({
+    upstream: 'http://127.0.0.1:8188', config: { enabled: false }, probe: async () => true,
+    logger: { info() { logs += 1 }, warn() {} },
+    findListener: async () => {
+      await new Promise(resolve => setImmediate(resolve))
+      lookups += 1
+      return 5151
+    },
+    serves: async () => false,
+    makeSupervisor: () => assert.fail('an external listener must not create a supervisor'),
+  })
+  controller.restore({ cwd, autoStart: false })
+  const first = await controller.adopt(true, { cached: true })
+  assert.equal(first.state, 'external')
+  assert.equal(first.pid, 5151)
+  await controller.adopt(true, { cached: true })
+  assert.equal(lookups, 1, 'cached polling does not re-query the listener')
+  assert.equal(logs, 1, 'an unchanged external server logs once')
+  await controller.adopt(true)
+  assert.equal(lookups, 2, 'an explicit adopt still rechecks')
+  assert.equal(logs, 1)
+  await controller.shutdown()
+}
+
 // Real supervisor logic, virtual time, and no real processes or network calls.
 mock.timers.enable({ apis: ['Date', 'setInterval'] })
 try {
@@ -447,6 +476,31 @@ try {
     await tick(5000)
     assert.equal(controller.snapshot().state, 'stopped')
     assert.equal(calls.probes, probes, 'a late health result cannot re-arm monitoring')
+  }
+  {
+    let lookups = 0
+    let logs = 0
+    const controller = createServiceController({
+      upstream: 'http://127.0.0.1:8188', config: { enabled: false }, probe: async () => true,
+      logger: { info() { logs += 1 }, warn() {} },
+      findListener: async () => { lookups += 1; return 6161 },
+      serves: async () => false,
+    })
+    controller.restore({ cwd, autoStart: false })
+    try {
+      await controller.adopt(true, { cached: true })
+      await controller.adopt(true, { cached: true })
+      assert.equal(lookups, 1)
+      await tick(29_999)
+      await controller.adopt(true, { cached: true })
+      assert.equal(lookups, 1, 'the cached decision is valid for 30 seconds')
+      await tick(1)
+      await controller.adopt(true, { cached: true })
+      assert.equal(lookups, 2, 'the cached decision expires after 30 seconds')
+      assert.equal(logs, 1, 'an unchanged external server does not repeat its log')
+    } finally {
+      await controller.shutdown()
+    }
   }
 } finally {
   mock.timers.reset()

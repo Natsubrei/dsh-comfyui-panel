@@ -3,7 +3,7 @@
  * load, switch and close through the panel channel.
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -16,6 +16,7 @@ export async function runWorkflows() {
   // export talk to that directory; only load needs the panel.
   {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-comfyui-workflows-'))
+    const outsideDir = mkdtempSync(join(tmpdir(), 'dsh-comfyui-outside-'))
     const workflowExec = {
       agent: { session: { id: 's1', header: { cwd: dir } } },
       signal: new AbortController().signal,
@@ -163,7 +164,7 @@ export async function runWorkflows() {
       const dotExported = parse(await s1.tools.get('comfyui_workflow_export').execute({ name: 'checked', path: dotName }, workflowExec))
       assert.equal(dotExported.path, dotTarget)
       assert.deepEqual(JSON.parse(readFileSync(dotTarget, 'utf8')), checkedGraph)
-      // Import resolves `path` through workspaceFile (saveNamedWorkflow still
+      // Import resolves `path` inside the workspace (saveNamedWorkflow still
       // enforces visible workflow names, so give it an explicit destination name).
       const dotImportName = 'notes-from-dotfile'
       const dotImported = parse(await importWorkflow({ path: dotName, name: dotImportName }))
@@ -177,6 +178,39 @@ export async function runWorkflows() {
         s1.tools.get('comfyui_workflow_export').execute({ path: parentEscape }, workflowExec),
         /inside the session workspace/,
       )
+      // A symlink below the workspace must not turn an export or import into a
+      // read or write outside it. A normal Windows shell cannot create these.
+      const outsideText = JSON.stringify({ nodes: [{ id: 7, type: 'Outside' }], links: [] })
+      const outsideFile = join(outsideDir, 'outside.json')
+      writeFileSync(outsideFile, outsideText)
+      let symlinks = false
+      try {
+        symlinkSync(outsideFile, join(dir, 'linked.json'))
+        symlinkSync(outsideDir, join(dir, 'linked-dir'), 'dir')
+        symlinks = true
+      } catch (error) {
+        if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'ENOSYS'].includes(error?.code)) throw error
+      }
+      if (symlinks) {
+        await assert.rejects(
+          s1.tools.get('comfyui_workflow_export').execute({ name: 'portrait', path: 'linked.json' }, workflowExec),
+          /symlink/i,
+        )
+        assert.equal(readFileSync(outsideFile, 'utf8'), outsideText, 'export must not overwrite a file outside the workspace')
+        await assert.rejects(importWorkflow({ path: 'linked.json' }), /symlink/i, 'import must not read a linked file outside the workspace')
+        await assert.rejects(
+          s1.tools.get('comfyui_workflow_export').execute({ name: 'portrait', path: 'linked-dir/new.json' }, workflowExec),
+          /symlink/i,
+          'export must not create files through a linked directory',
+        )
+        assert.equal(existsSync(join(outsideDir, 'new.json')), false)
+        await assert.rejects(importWorkflow({ path: 'linked-dir/outside.json' }), /symlink/i, 'import must not traverse a linked directory')
+        await assert.rejects(
+          s1.tools.get('comfyui_workflow_export').execute({ name: 'portrait', path: 'linked-dir/outside.json' }, workflowExec),
+          /symlink/i,
+        )
+        assert.equal(readFileSync(outsideFile, 'utf8'), outsideText)
+      }
 
       const pollLoad = startPoll()
       await delay(30)
@@ -485,6 +519,7 @@ export async function runWorkflows() {
       }
     } finally {
       rmSync(dir, { recursive: true, force: true })
+      rmSync(outsideDir, { recursive: true, force: true })
     }
   }
 }

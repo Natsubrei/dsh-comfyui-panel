@@ -26,6 +26,9 @@ the version bump.
 
 ### Fixed
 
+- Workflow imports and exports reject symlinks below the session workspace, so they cannot read or write files outside it.
+- External ComfyUI detection no longer blocks the Host event loop with synchronous process commands, and status polling reuses a confirmed external-listener result for 30 seconds.
+- ComfyUI screenshots are written to a private temporary directory with random names and private file permissions.
 - If the canvas or active tab keeps changing while ComfyUI builds the API prompt, the panel discards the snapshot after three attempts and retries on the next sync.
 - Switching conversations or reloading the editor cancels pending syncs so the previous conversation cannot pick up edits from the new canvas.
 - The panel shows the workflow revision returned by the Host. Repeated syncs of an unchanged graph and failed requests no longer advance it.

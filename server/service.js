@@ -11,7 +11,7 @@
  * `supervise` config block. When enabled it owns the launch plan for the
  * lifetime of the plugin. Remote and proxied upstreams are connection-only.
  */
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, posix, resolve, win32 } from 'node:path'
@@ -390,23 +390,30 @@ export function uniqueListener(listing) {
 }
 
 /**
+ * Run a short-lived discovery command without blocking the Host event loop.
+ * @param {string} command - the executable to run.
+ * @param {string[]} args - its arguments.
+ * @returns {Promise<string | null>} stdout, or null when the command fails.
+ */
+function runTool(command, args) {
+  return new Promise(resolve => {
+    execFile(command, args, { encoding: 'utf8', timeout: 2000 }, (error, stdout) => {
+      resolve(error ? null : stdout)
+    })
+  })
+}
+
+/**
  * The pid listening on `port`, or null when the platform will not name it.
  * `ss` is Linux's; `lsof` covers macOS and everything else.
+ * @param {number} port - the upstream port.
+ * @returns {Promise<number | null>} the unique listener pid, or null.
  */
-function listenerPid(port) {
-  try {
-    const listing = execFileSync('ss', ['-ltnpH', `sport = :${port}`], { encoding: 'utf8', timeout: 2000 })
-    if (listing.trim()) return uniqueListener(listing)
-  } catch {
-    // No ss on this machine.
-  }
-  try {
-    const listing = execFileSync('lsof', ['-tiTCP:' + port, '-sTCP:LISTEN'], { encoding: 'utf8', timeout: 2000 })
-    return uniqueListener(listing)
-  } catch {
-    // Neither tool could name the listener.
-  }
-  return null
+async function listenerPid(port) {
+  const listing = await runTool('ss', ['-ltnpH', `sport = :${port}`])
+  if (listing !== null && listing.trim()) return uniqueListener(listing)
+  const fallback = await runTool('lsof', ['-tiTCP:' + port, '-sTCP:LISTEN'])
+  return fallback === null ? null : uniqueListener(fallback)
 }
 
 /**
@@ -425,18 +432,11 @@ function readProcCwd(pid) {
 /**
  * The process working directory from `lsof`.
  * @param {number} pid - the listener.
- * @returns {string | null} the path, or null when `lsof` cannot name it.
+ * @returns {Promise<string | null>} the path, or null when `lsof` cannot name it.
  */
-function readLsofCwd(pid) {
-  try {
-    const listing = execFileSync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], {
-      encoding: 'utf8',
-      timeout: 2000,
-    })
-    return cwdFromLsof(listing)
-  } catch {
-    return null
-  }
+async function readLsofCwd(pid) {
+  const listing = await runTool('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'])
+  return listing === null ? null : cwdFromLsof(listing)
 }
 
 /**
@@ -444,11 +444,11 @@ function readLsofCwd(pid) {
  * `/proc` is authoritative when it names a directory, so a mismatch does not spawn `lsof`.
  * @param {number} pid - the listener.
  * @param {string} directory - the configured ComfyUI checkout.
- * @returns {boolean} true when the named working directory is that checkout.
+ * @returns {Promise<boolean>} true when the named working directory is that checkout.
  */
-function servesDirectory(pid, directory) {
+async function servesDirectory(pid, directory) {
   const fromProc = readProcCwd(pid)
-  const fromLsof = fromProc !== null ? null : readLsofCwd(pid)
+  const fromLsof = fromProc !== null ? null : await readLsofCwd(pid)
   return checkoutMatches(adoptDirectory(fromProc, fromLsof), directory)
 }
 
@@ -491,6 +491,9 @@ export function createServiceController({
    * `ss`, `lsof`, or `/proc`, so every external server lands here with no pid.
    */
   let externalUnnamed = false
+  /** When the external-listener decision was last checked. */
+  let externalCheckedAt = 0
+  const EXTERNAL_RECHECK_MS = 30_000
 
   // A failed boot can still have a live child awaiting Stop or a late probe.
   /** @param {{state: string, pid?: number | null}} current */
@@ -588,6 +591,7 @@ export function createServiceController({
       if (health !== true) {
         externalPid = null
         externalUnnamed = false
+        externalCheckedAt = 0
       }
       return { ...snapshot(health), health }
     },
@@ -603,8 +607,9 @@ export function createServiceController({
      * It may run more than once: a reload or a late start can leave a healthy
      * server unowned, so the status path calls this whenever it sees one.
      * @param healthy - a probe result the caller already has, to avoid a second request.
+     * @param {{ cached?: boolean }} [options] - `cached` reuses a recent external-listener decision.
      */
-    async adopt(healthy) {
+    async adopt(healthy, { cached = false } = {}) {
       const before = generation
       const reachable = healthy ?? await probe().catch(() => false)
       if (remote || closed || before !== generation || reachable !== true) return snapshot(reachable)
@@ -623,19 +628,28 @@ export function createServiceController({
         return snapshot(reachable)
       }
       const port = endpoint.port
-      const pid = findListener(port)
-      if (pid === null || !serves(pid, plan.cwd)) {
+      if (cached && (externalPid !== null || externalUnnamed) && Date.now() - externalCheckedAt < EXTERNAL_RECHECK_MS) {
+        return snapshot(true)
+      }
+      const pid = await findListener(port)
+      if (closed || before !== generation) return snapshot(reachable)
+      const matched = pid !== null && await serves(pid, plan.cwd)
+      if (closed || before !== generation) return snapshot(reachable)
+      if (pid === null || !matched) {
+        const changed = pid !== externalPid || (pid === null) !== externalUnnamed
         externalPid = pid
         // A platform that cannot name the listener still has a server there.
         // Reporting "stopped" would tell the panel the port is empty.
         externalUnnamed = pid === null
-        logger?.info(`dsh-comfyui: ComfyUI is listening upstream but was not started from ${plan.cwd}; leaving it external`)
+        externalCheckedAt = Date.now()
+        if (changed) logger?.info(`dsh-comfyui: ComfyUI is listening upstream but was not started from ${plan.cwd}; leaving it external`)
         return snapshot(true)
       }
       const target = ensureSupervisor()
       if (typeof target.attach === 'function') target.attach(pid)
       externalPid = null
       externalUnnamed = false
+      externalCheckedAt = 0
       return snapshot(true)
     },
     /** Validate and normalize a candidate without changing the active settings. */
@@ -654,6 +668,7 @@ export function createServiceController({
       lastError = null
       externalPid = null
       externalUnnamed = false
+      externalCheckedAt = 0
       return snapshot()
     },
     /** Save panel settings; does not start anything. */
@@ -668,6 +683,7 @@ export function createServiceController({
       requireLocal()
       externalPid = null
       externalUnnamed = false
+      externalCheckedAt = 0
       const snap = supervisor?.snapshot()
       if (snap && managed(snap)) return snapshot()
       supervisor?.cancel?.()

@@ -3,7 +3,8 @@
  * and body caps, and the screenshot round trip.
  */
 import assert from 'node:assert/strict'
-import { readFileSync, rmSync } from 'node:fs'
+import { readFileSync, rmSync, statSync } from 'node:fs'
+import { basename, dirname } from 'node:path'
 import {
   delay, diagnosticRow, execOf, host, parse, restoredScope,
 } from './fixtures.mjs'
@@ -268,6 +269,12 @@ export async function runEdit() {
     assert.equal(shot.width, 800)
     assert.equal(shot.height, 600)
     assert.deepEqual(readFileSync(shot.path), png, 'the written file must be the panel bytes')
+    assert.match(basename(shot.path), /^panel-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.png$/u)
+    assert.match(basename(dirname(shot.path)), /^dsh-comfyui-.{6}$/u)
+    if (process.platform !== 'win32') {
+      assert.equal(statSync(dirname(shot.path)).mode & 0o777, 0o700, 'the screenshot directory is private')
+      assert.equal(statSync(shot.path).mode & 0o777, 0o600, 'the screenshot file is private')
+    }
     rmSync(shot.path, { force: true })
   }
 
