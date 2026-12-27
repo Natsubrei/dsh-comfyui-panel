@@ -1,9 +1,6 @@
 name: test
 
-# The plugin ships without runtime dependencies; the checks are plain `node`
-# scripts. TypeScript and @types/node are dev-only, for the `checkJs` pass that
-# catches the calls a mocked test cannot — a wrong argument count, a stale
-# result shape. A separate job runs the mandatory contract against published DSH.
+# Run the plugin with its production dependencies against isolated DSH releases.
 
 on:
   push:
@@ -25,12 +22,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dsh: ['0.1.2-alpha.4', '0.2.2-rc.5', '0.3.0-rc.5']
+        dsh: ['0.1.2-alpha.4', '0.2.2-rc.5', '0.3.0-rc.5', '0.4.0-rc.1']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install plugin runtime dependencies
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Install isolated DSH runtime
         run: npm install --prefix "$RUNNER_TEMP/runtime" --ignore-scripts --no-audit --no-fund --no-save "@deepseek-ai/dsh@${{ matrix.dsh }}"
       - name: Run mandatory runtime contract

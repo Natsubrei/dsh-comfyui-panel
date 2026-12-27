@@ -49,7 +49,7 @@ These actions work on the current canvas and one run at a time. The assistant do
 
 ## Install
 
-The plugin connects to an existing ComfyUI server. If you need to set one up, follow the [ComfyUI installation guide](https://docs.comfy.org/installation). This version of the plugin supports DSH `>=0.1.2-alpha.4 <0.4.0-0`. To install DSH with npm, use a Node.js version in the `engines.node` range for your DSH release and run `npm i -g @deepseek-ai/dsh`.
+The plugin connects to an existing ComfyUI server. If you need to set one up, follow the [ComfyUI installation guide](https://docs.comfy.org/installation). This version of the plugin supports DSH `>=0.1.2-alpha.4 <0.4.0-0 || 0.4.0-rc.1`. To install DSH with npm, use a Node.js version in the `engines.node` range for your DSH release and run `npm i -g @deepseek-ai/dsh`.
 
 In the DSH web or desktop app, open **Plugins → Add plugin → Install a third-party plugin** from the left sidebar and enter `dsh-comfyui-panel`.
 

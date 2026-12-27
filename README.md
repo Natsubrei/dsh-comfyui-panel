@@ -49,7 +49,7 @@
 
 ## 安装
 
-插件需要连接已有的 ComfyUI 服务。如果还没装 ComfyUI，请先看[官方安装指南](https://docs.comfy.org/installation)。本版插件支持 DSH `>=0.1.2-alpha.4 <0.4.0-0`。用 npm 安装 DSH 时，请按对应版本的 `engines.node` 选择 Node.js，再运行 `npm i -g @deepseek-ai/dsh`。
+插件需要连接已有的 ComfyUI 服务。如果还没装 ComfyUI，请先看[官方安装指南](https://docs.comfy.org/installation)。本版插件支持 DSH `>=0.1.2-alpha.4 <0.4.0-0 || 0.4.0-rc.1`。用 npm 安装 DSH 时，请按对应版本的 `engines.node` 选择 Node.js，再运行 `npm i -g @deepseek-ai/dsh`。
 
 在 DSH 网页版或桌面版左侧栏打开 **插件 → 添加插件 → 安装第三方插件**，输入 `dsh-comfyui-panel` 并安装。
 
