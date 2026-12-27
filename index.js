@@ -16,40 +16,33 @@
  * Tools and the digest are registered on each participating Agent's context.
  */
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { digestLine } from './server/projection.js'
-import { createWorkflowStore, RunOwnerNotDurable } from './server/storage.js'
+import { createWorkflowStore } from './server/storage.js'
 import { createServiceController, frontendReport, planFromSettings } from './server/service.js'
 import { deleteLocalMedia, resolveDeleteRoots } from './server/file-delete.js'
-import { needsCpuMode } from './server/supervisor.js'
+import { layerDiagnostics } from './server/diagnostics.js'
+import { createUpstream } from './server/upstream.js'
 import { createCommandChannel } from './server/commands.js'
 import { createConnection } from './server/connection.js'
-import { createSessionStore, submissionOrder } from './server/session-store.js'
+import { createSessionStore } from './server/session-store.js'
 import { checkWorkflowDependencies } from './server/dependencies.js'
 import { createLibrary } from './server/library.js'
-import { MAX_WORKFLOW_BYTES } from './server/workflow-file.js'
 import { PERIODS, SORTS } from './server/civitai.js'
-import { listRunOutputs } from './server/outputs.js'
-import { createRunTracker, queueHas, queuePrompt, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './server/run-tracker.js'
-import { DOCK_HISTORY_WINDOW, DeskSessionMissing, ensureDeskSession, sendDeskMessage, transcriptSnapshot, transcriptTurn } from './server/desk.js'
+import { createRunTracker, queuePrompt } from './server/run-tracker.js'
+import { DeskSessionMissing, ensureDeskSession } from './server/desk.js'
+import { createDeskRoutes } from './server/desk-routes.js'
 
-import { createProxy, redactCookieHeader, redactRawHeaderPairs } from './server/proxy.js'
+import { createProxy } from './server/proxy.js'
 import {
-  createExecution, applySeedControls, applyPromptOverrides, collectOutputImages, outputImageMediaType,
-  clampOffset, outputPage, createDeletedOutputTracker, MAX_OUTPUT_IMAGE_BYTES, OUTPUT_IMAGE_TIMEOUT_MS,
+  createExecution,
+  clampOffset, outputPage, createDeletedOutputTracker,
 } from './server/execution.js'
 import { createWorkflowTools } from './server/workflow-tools.js'
 export { takeCommand } from './server/commands.js'
 export { redactCookieHeader, redactRawHeaderPairs } from './server/proxy.js'
 export { applySeedControls, applyPromptOverrides, collectOutputImages, outputImageMediaType } from './server/execution.js'
-
-/**
- * One row of `comfyui_status.diagnostics`. `ok: false` names a broken layer and
- * carries the next step in `action`; `warn: true` with `ok: true` marks a layer
- * that works but is degraded.
- * @typedef {{ layer: string, ok: boolean, warn?: boolean, detail: string, action?: string }} DiagnosticRow
- */
 
 /** Required Host services: the HTTP carrier, its auth admission, and the Tool registry. */
 export const inject = ['webServer', 'connection', 'tools']
@@ -71,6 +64,7 @@ const dshVersion = runningVersion()
 export function apply(ctx, rawConfig = {}) {
   const config = normalizeConfig(rawConfig)
   const upstream = config.upstream
+  const { fetchJson, fetchBytes } = createUpstream(upstream)
   const connection = createConnection(ctx, upstream, config.supervise.enabled || config.forwardAuthorization)
   const base = rawConfig?.connectionBase
   // Preserve the original desk and storage domain on the first switch and on return.
@@ -91,11 +85,13 @@ export function apply(ctx, rawConfig = {}) {
   let cachedDeviceType = null
 
   let deskId = null
+  let deskSwitchedAt
   const store = createWorkflowStore(ctx, ctx.logger, restoreWorkflows, scope)
   const commands = createCommandChannel()
   const sessionStore = createSessionStore({
     logger: ctx.logger,
     releaseCommands: sessionId => commands.release(sessionId),
+    editingConnection: commands.editingConnection,
     // The desk canvas must stay resident across clears even when it is idle.
     isPinned: sessionId => sessionId === deskId,
     persist: (sessionId, state) => store.save({
@@ -129,9 +125,7 @@ export function apply(ctx, rawConfig = {}) {
   /** @type {Map<string, Promise<any[] | null>>} */
   const promptObservations = new Map()
 
-  const workflowWritesRef = { current: Promise.resolve() }
   const { proxyHttp, proxyWebSocket } = createProxy({ ctx, config, upstream, prefix })
-
 
   /**
    * Directory that export/import paths resolve against.
@@ -146,23 +140,22 @@ export function apply(ctx, rawConfig = {}) {
   const execution = createExecution({
     sessionStore, store, tracker, runWaits, commands,
     fetchJson, fetchBytes, clientId, ctx,
-    json, delay, clamp,
+    delay, clamp,
     sessionDirectory,
     objectInfoCache,
   })
   wakeRun = execution.wakeRun
   const {
-    rememberSubmission, claimRun, claimOwner, persistCancellation, cancelledRecord,
-    pauseForRun, requireRun, recentRuns, readRun, refreshRun,
+    rememberSubmission, claimOwner, cancelledRecord,
+    requireRun, recentRuns, readRun,
     runTool, cancelTool, cancelSessionRun, progressTool, outputsTool,
     downloadOutputImage,
     textOutput,
   } = execution
 
   const workflow = createWorkflowTools({
-    sessionStore, commands, store, fetchJson, fetchBytes,
-    clientId, ctx, json, delay,
-    objectInfoCache, workflowWritesRef,
+    sessionStore, commands, store, fetchJson,
+    objectInfoCache,
     textOutput, clamp,
     checkDependencies,
   })
@@ -204,9 +197,6 @@ export function apply(ctx, rawConfig = {}) {
       },
     }
   }
-
-
-
 
   ctx.logger?.info(`dsh-comfyui: upstream ${upstream.origin}, panel ${prefix}/`)
 
@@ -266,22 +256,30 @@ export function apply(ctx, rawConfig = {}) {
     sessionStore.release(sessionId)
   })
 
-  function registerRoute(route) {
-    return ctx.connection.fetch.register({
-      ...route,
+  /**
+   * @param {string} name
+   * @param {('GET' | 'POST')[]} methods
+   * @param {(request: Request) => Promise<Response>} handle
+   */
+  function registerRoute(name, methods, handle) {
+    ctx.effect(() => ctx.connection.fetch.register({
+      path: `/api/comfyui/${name}`,
+      methods,
+      // Streaming requests would give even GET a body, which DSH rejects.
+      requestBody: 'buffered',
       async fetch(request) {
         const id = request.headers.get('x-comfyui-server')
         if (id && id !== connection.view.id) {
           return Response.json({ ok: false, error: 'stale' }, { status: 409, headers: { 'x-comfyui-stale': '1' } })
         }
-        const response = await route.fetch(request)
-        if (route.path === '/api/comfyui/desk') {
+        const response = await handle(request)
+        if (name === 'desk') {
           response.headers.set('x-comfyui-server', connection.view.id)
           response.headers.set('x-comfyui-prefix', prefix)
         }
         return response
       },
-    })
+    }), `dsh-comfyui: ${name} route`)
   }
 
   ctx.effect(() => ctx.webServer.register({
@@ -296,79 +294,6 @@ export function apply(ctx, rawConfig = {}) {
     auth: 'required',
     handler: proxyWebSocket,
   }), 'dsh-comfyui: websocket proxy')
-
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/state',
-      methods: ['GET', 'POST'],
-      requestBody: 'buffered',
-      fetch: request => bridgeState(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: bridge route')
-
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/events',
-      methods: ['POST'],
-      requestBody: 'buffered',
-      fetch: request => bridgeEvents(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: event route')
-
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/cancel',
-      methods: ['POST'],
-      requestBody: 'buffered',
-      fetch: request => bridgeCancel(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: cancel route')
-
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/commands/poll',
-      methods: ['POST'],
-      requestBody: 'buffered',
-      fetch: request => bridgeCommandPoll(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: command poll route')
-
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/commands/result',
-      methods: ['POST'],
-      requestBody: 'buffered',
-      fetch: request => bridgeCommandResult(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: command result route')
-
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/commands/status',
-      methods: ['GET'],
-      // DSH builds a streaming Request unless the route asks for a buffered
-      // body, and a GET Request cannot carry a body. Without this the live
-      // Host answers GET /api/comfyui/commands/status with an empty 400.
-      requestBody: 'buffered',
-      fetch: request => bridgeCommandStatus(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: command status route')
-
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/service',
-      methods: ['GET', 'POST'],
-      requestBody: 'buffered',
-      fetch: request => bridgeService(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: service route')
 
   const library = createLibrary({
     fetchJson, checkDependencies, downloadOutputImage,
@@ -395,59 +320,22 @@ export function apply(ctx, rawConfig = {}) {
       return readRun(sessionId, promptId, true)
     },
   })
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/library', methods: ['POST'], requestBody: 'buffered',
-      async fetch(request) {
-        try {
-          const result = await library.panel(request)
-          if (result && typeof result === 'object' && 'input' in result) invalidateObjectInfo()
-          if (result !== null && typeof result === 'object' && 'deleted' in result && result.deleted === true && 'scope' in result && result.scope === 'input') invalidateObjectInfo()
-          return json(result)
-        }
-        catch (error) {
-          const code = typeof error?.code === 'string' && error.code.length > 0 ? error.code : undefined
-          return json({ error: error instanceof Error ? error.message : 'Library request failed', ...(code ? { code } : {}) }, 400)
-        }
-      },
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: library route')
+
+  async function bridgeLibrary(request) {
+    try {
+      const result = await library.panel(request)
+      if (result && typeof result === 'object' && ('input' in result ||
+        ('deleted' in result && result.deleted === true && 'scope' in result && result.scope === 'input'))) {
+        invalidateObjectInfo()
+      }
+      return json(result)
+    } catch (error) {
+      const code = typeof error?.code === 'string' && error.code.length > 0 ? error.code : undefined
+      return json({ error: error instanceof Error ? error.message : 'Library request failed', ...(code ? { code } : {}) }, 400)
+    }
+  }
 
   let deskSessionQueue = Promise.resolve()
-
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/desk',
-      methods: ['GET', 'POST'],
-      requestBody: 'buffered',
-      fetch: request => bridgeDesk(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: desk session route')
-
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/desk/transcript',
-      methods: ['GET'],
-      requestBody: 'buffered',
-      fetch: request => bridgeDeskTranscript(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: desk transcript route')
-
-  ctx.effect(() => {
-    const dispose = registerRoute({
-      path: '/api/comfyui/desk/chat',
-      methods: ['POST'],
-      requestBody: 'buffered',
-      fetch: request => bridgeDeskChat(request),
-    })
-    return () => { void dispose() }
-  }, 'dsh-comfyui: desk chat route')
-
-  // ── HTTP proxy ──────────────────────────────────────────────────────────
-
 
   // ── Workflow bridge ─────────────────────────────────────────────────────
 
@@ -502,6 +390,7 @@ export function apply(ctx, rawConfig = {}) {
     if (sessionId.length === 0) return json({ ok: false, error: 'sessionId is required' }, 400)
     const synced = sessionStore.sync(sessionId, body)
     if (synced.ok === false) return json({ ok: false, error: synced.error }, 400)
+    if (!synced.state) return json({ ok: true, accepted: false, reason: synced.reason, revision: 0 })
     registerSessionTools(sessionId)
     return json({ ok: true, accepted: synced.accepted, ...(synced.reason ? { reason: synced.reason } : {}), ...summary(synced.state) })
   }
@@ -590,8 +479,9 @@ export function apply(ctx, rawConfig = {}) {
           // history must tie it to the socket this session synced.
           const prompt = await observePrompt(promptId)
           const metadata = prompt?.[3]
+          const switchedAt = sessionId === deskId ? deskSwitchedAt : undefined
           if ((metadata?.dsh_session_id == null || metadata.dsh_session_id === sessionId)
-            && sessionStore.isPanelClient(sessionId, metadata?.client_id)
+            && sessionStore.isPanelClient(sessionId, metadata?.client_id, switchedAt, metadata?.create_time)
             && await claimOwner(sessionId, promptId)) {
             await rememberSubmission(sessionId, promptId, {
               at: event.at,
@@ -715,16 +605,11 @@ export function apply(ctx, rawConfig = {}) {
     if (sessionId.length === 0) return json({ ok: false, error: 'sessionId is required' }, 400)
     if (!knownSession(sessionId)) return json({ ok: false, error: 'unknown session' }, 400)
     const connectionId = typeof body?.connectionId === 'string' ? body.connectionId : undefined
-    const polled = commands.poll(sessionId, {
+    const answer = await commands.poll(sessionId, {
       timeoutMs: body?.timeoutMs,
       signal: request.signal,
       connectionId,
     })
-    // Record the connection that holds edit rights, not whichever window polled
-    // last. poll() decides that before it waits.
-    const editing = commands.editingConnection(sessionId)
-    if (editing !== null) sessionStore.setConnectionId(sessionId, editing)
-    const answer = await polled
     return json(answer.body, answer.status)
   }
 
@@ -844,6 +729,7 @@ export function apply(ctx, rawConfig = {}) {
           } catch {}
         },
       })
+      if (sessionId !== deskId) deskSwitchedAt = Date.now()
       deskId = sessionId
       registerSessionTools(sessionId)
       return sessionId
@@ -852,194 +738,24 @@ export function apply(ctx, rawConfig = {}) {
     return operation
   }
 
-  /**
-   * @param {Request} request - GET opens the desk, or reads its current id with `current=1`.
-   * @returns {Promise<Response>} the id, or why it could not be created.
-   */
-  async function bridgeDesk(request) {
-    if (request.method !== 'GET' && request.method !== 'POST') {
-      return json({ ok: false, error: 'method not allowed' }, 405)
-    }
-    if (request.method === 'GET' && new URL(request.url).searchParams.get('current') === '1') {
-      // A healthy session stream still needs to see New from another page.
-      // Checking the binding must not create or reactivate an agent.
-      return json({ ok: true, sessionId: deskId, current: true })
-    }
-    try {
-      if (request.method === 'POST') {
-        let body
-        try {
-          body = JSON.parse(await request.text())
-        } catch {
-          return json({ ok: false, error: 'invalid JSON body' }, 400)
-        }
-        if (body?.action !== 'new') return json({ ok: false, error: 'unknown action' }, 400)
-        const sessionId = await deskSessionId({ replace: true })
-        return json({ ok: true, sessionId })
-      }
-      const sessionId = await deskSessionId()
-      return json({ ok: true, sessionId })
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
-      return json({ ok: false, error: detail || 'The desk session is unavailable' }, 502)
-    }
-  }
+  const { bridgeDesk, bridgeDeskTranscript, bridgeDeskChat } = createDeskRoutes({
+    deskSessionId,
+    getDeskId: () => deskId,
+    sessionController,
+    json,
+  })
 
-  /**
-   * @param {Request} request - GET returns the desk session's turns.
-   * @returns {Promise<Response>} the rows the dock renders.
-   */
-  async function bridgeDeskTranscript(request) {
-    if (request.method !== 'GET') return json({ ok: false, error: 'method not allowed' }, 405)
-    const url = new URL(request.url)
-    const beforeRaw = url.searchParams.get('beforeSeq')
-    let beforeSeq
-    if (beforeRaw !== null) {
-      beforeSeq = Number(beforeRaw)
-      if (beforeRaw.trim() === '' || !Number.isSafeInteger(beforeSeq) || beforeSeq < 0 || Object.is(beforeSeq, -0)) {
-        return json({ ok: false, error: 'beforeSeq must be a non-negative integer' }, 400)
-      }
-    }
-    const maxRaw = url.searchParams.get('maxMessages')
-    let maxMessages
-    if (maxRaw !== null) {
-      maxMessages = Number(maxRaw)
-      if (maxRaw.trim() === '' || !Number.isSafeInteger(maxMessages) || maxMessages <= 0 || Object.is(maxMessages, -0)) {
-        return json({ ok: false, error: 'maxMessages must be a positive integer' }, 400)
-      }
-    }
-    // DSH validates `turnWindow.minMessages <= maxMessages`; a lighter poll
-    // window drops the turn window, which no longer fits under 50 messages.
-    const window = maxMessages === undefined
-      ? DOCK_HISTORY_WINDOW
-      : maxMessages >= DOCK_HISTORY_WINDOW.turnWindow.minMessages
-        ? { maxMessages, turnWindow: DOCK_HISTORY_WINDOW.turnWindow }
-        : { maxMessages }
-    let sessionId
-    try {
-      sessionId = await deskSessionId()
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
-      return json({ ok: false, error: detail || 'The desk session is unavailable' }, 502)
-    }
-    const sessions = sessionController()
-    const readEvents = sessions?.events ?? sessions?.page
-    if (typeof readEvents !== 'function') {
-      return json({ ok: false, error: 'No session service is available' }, 502)
-    }
-    try {
-      const state = typeof sessions.state === 'function'
-        ? await Promise.resolve().then(() => sessions.state({ sessionId }, request.signal)).catch(() => null)
-        : null
-      const requestBody = {
-        address: { kind: 'session', sessionId },
-        ...window,
-        ...(beforeSeq === undefined ? {} : { beforeSeq }),
-      }
-      let page
-      if (typeof sessions.events === 'function') {
-        page = await sessions.events.call(sessions, requestBody, request.signal)
-      } else {
-        // DSH before 0.2.2 has only `page`, which requires `throughSeq`, and
-        // before 0.1.7 had no `turnWindow`; the log end bounds the newest
-        // window and the paged first seq bounds every older page.
-        const throughSeq = beforeSeq ?? (typeof state?.cursor === 'number' ? state.cursor : undefined)
-        if (throughSeq === undefined) return json({ ok: false, error: 'The session cursor is unavailable' }, 502)
-        const pageRequest = { ...requestBody, throughSeq }
-        try {
-          page = await sessions.page.call(sessions, pageRequest, request.signal)
-        } catch (error) {
-          const code = /** @type {{ code?: string } | null} */ (error)?.code
-          if (!('turnWindow' in pageRequest) || (code !== 'gateway/input-invalid' && code !== 'gateway/arguments-invalid')) throw error
-          page = await sessions.page.call(sessions, {
-            address: pageRequest.address, maxMessages: pageRequest.maxMessages,
-            ...(beforeSeq === undefined ? {} : { beforeSeq }), throughSeq,
-          }, request.signal)
-        }
-      }
-      // `hasMore` is the history page's own "older records exist"; the page
-      // window is DSH's own, so the dock can ask for the page before `baseSeq`.
-      const records = page?.records ?? []
-      const transcript = transcriptSnapshot(records)
-      const baseSeq = records.reduce((min, record) => {
-        const seq = record?.type === 'event' ? record.event?.seq : undefined
-        return typeof seq === 'number' && (min === undefined || seq < min) ? seq : min
-      }, undefined)
-      const admitted = new Set(transcript.observed)
-      for (const row of transcript.rows) {
-        if (row.role !== 'user') continue
-        if (typeof row.rpcId === 'string') admitted.add(row.rpcId)
-        if (typeof row.messageId === 'string') admitted.add(row.messageId)
-      }
-      return json({
-        ok: true,
-        sessionId,
-        rows: transcript.rows,
-        truncated: page?.hasMore === true,
-        ...(baseSeq === undefined ? {} : { baseSeq }),
-        cursor: page?.cursor ?? records.at(-1)?.event?.seq ?? -1,
-        turn: transcriptTurn(records),
-        state: state === null ? null : {
-          cursor: state.cursor,
-          running: state.running,
-          queue: Array.isArray(state.queue) ? state.queue
-            .filter(item => item.placement !== 'context' && !admitted.has(item.rpcId) && !admitted.has(item.id))
-            .map(item => ({
-              id: item.id,
-              rpcId: item.rpcId,
-              placement: item.placement,
-              content: Array.isArray(item.content) ? item.content.filter(part => part?.type === 'text') : [],
-            })) : null,
-        },
-      })
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
-      return json({ ok: false, error: detail || 'The transcript could not be read' }, 502)
-    }
-  }
-
-  /**
-   * @param {Request} request - POST sends one line into the desk session.
-   * @returns {Promise<Response>} acceptance, or why the line was refused.
-   */
-  async function bridgeDeskChat(request) {
-    if (request.method !== 'POST') return json({ ok: false, error: 'method not allowed' }, 405)
-    let body
-    try {
-      const text = await request.text()
-      if (text.length > 20_000) return json({ ok: false, error: 'message is too large' }, 413)
-      body = JSON.parse(text)
-    } catch {
-      return json({ ok: false, error: 'invalid JSON body' }, 400)
-    }
-    const requestId = body?.requestId === undefined ? randomUUID() : body.requestId
-    if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(requestId)) {
-      return json({ ok: false, error: 'invalid requestId' }, 400)
-    }
-    const expectedSessionId = body?.sessionId
-    if (expectedSessionId !== undefined && (typeof expectedSessionId !== 'string' || expectedSessionId.length === 0)) {
-      return json({ ok: false, error: 'invalid sessionId' }, 400)
-    }
-    const mode = body?.mode === undefined ? 'queue' : body.mode
-    const result = await sendDeskMessage(body?.message, {
-      sessionId: deskSessionId,
-      expectedSessionId,
-      mode,
-      prompt: async (sessionId, text, placement) => {
-        const sessions = sessionController()
-        if (sessions === null || typeof sessions.prompt !== 'function') {
-          throw new Error('No session service is available')
-        }
-        await sessions.prompt({
-          requestId,
-          sessionId,
-          mode: placement,
-          content: [{ type: 'text', text }],
-        }, request.signal)
-      },
-    })
-    return json(result, result.ok === true ? 200 : result.status)
-  }
+  registerRoute('state', ['GET', 'POST'], bridgeState)
+  registerRoute('events', ['POST'], bridgeEvents)
+  registerRoute('cancel', ['POST'], bridgeCancel)
+  registerRoute('commands/poll', ['POST'], bridgeCommandPoll)
+  registerRoute('commands/result', ['POST'], bridgeCommandResult)
+  registerRoute('commands/status', ['GET'], bridgeCommandStatus)
+  registerRoute('service', ['GET', 'POST'], bridgeService)
+  registerRoute('library', ['POST'], bridgeLibrary)
+  registerRoute('desk', ['GET', 'POST'], bridgeDesk)
+  registerRoute('desk/transcript', ['GET'], bridgeDeskTranscript)
+  registerRoute('desk/chat', ['POST'], bridgeDeskChat)
 
   // ── Service bridge ──────────────────────────────────────────────────────
   // The panel manages the ComfyUI process here; no profile configuration is
@@ -1214,158 +930,6 @@ export function apply(ctx, rawConfig = {}) {
     sessionStore.trackTools(sessionId, dispose)
   }
 
-  /**
-   * One row per layer between the model and a ComfyUI run, in request order.
-   * Every fact here is already held by this Host; the helper sends nothing and
-   * probes nothing. `warn` marks a layer that still works but is degraded — an
-   * unreported frontend version, or a synced workflow without an API prompt.
-   *
-   * @param {string} sessionId - the session whose panel and workflow are described.
-   * @param {{ ok: boolean, status: number, data: any, error?: string }} health - the one `/system_stats` read.
-   * @returns {DiagnosticRow[]} the rows `comfyui_status` reports.
-   */
-  function layerDiagnostics(sessionId, health) {
-    const upstreamOk = health.ok === true
-    const frontend = frontendReport(upstreamOk ? health.data : null)
-    const state = sessionStore.get(sessionId)
-    const persistenceFacts = persistence()
-    const serviceFacts = service.snapshot(upstreamOk)
-    const panelConnected = commands.connected(sessionId)
-    const commandWaiting = commands.waiting(sessionId)
-    const synced = state !== undefined
-    const hasPrompt = synced && state.prompt !== null && state.prompt !== undefined
-    const supervised = serviceFacts.owned === true
-    const starting = serviceFacts.state === 'starting' || serviceFacts.state === 'restarting'
-    const failure = health.status > 0 ? `HTTP ${health.status}` : (health.error ?? 'no response')
-    const pid = Number.isInteger(serviceFacts.pid) ? ` (pid ${serviceFacts.pid})` : ''
-    const startAdvice = serviceFacts.remote
-      ? 'This address is connection-only. Check ComfyUI where it runs and verify the upstream address.'
-      : serviceFacts.state === 'failed' && serviceFacts.owned && serviceFacts.pid != null
-        ? `The process is still running${pid}. Wait for it to respond or stop it before starting again.`
-        : 'Start ComfyUI from the panel, or point upstream at a running server.'
-
-    /** @type {DiagnosticRow} */
-    const supervisor = serviceFacts.state === 'failed' || (!upstreamOk && serviceFacts.controllerError)
-      ? {
-          layer: 'supervisor',
-          ok: false,
-          detail: `ComfyUI failed to start: ${serviceFacts.controllerError ?? serviceFacts.lastError ?? 'the supervisor stopped restarting it'}.`,
-          action: serviceFacts.owned && serviceFacts.pid != null ? startAdvice
-            : serviceFacts.configured ? 'Check the profile supervise command, working directory and log.'
-            : needsCpuMode(serviceFacts.lastError) && serviceFacts.settings?.cpuMode !== true
-            ? 'This PyTorch has no CUDA or ROCm, so an NVIDIA or AMD GPU stays unused. Run on CPU in Settings starts it slowly. Install the CUDA build for NVIDIA or the ROCm build for AMD (https://docs.comfy.org/installation), then leave Run on CPU off.'
-            : 'Check the configured ComfyUI directory and its log, then start it again from the panel.',
-        }
-      : starting
-        ? {
-            layer: 'supervisor',
-            ok: true,
-            detail: `The panel is bringing ComfyUI up (${serviceFacts.state})${pid}.`,
-          }
-        : upstreamOk
-          ? {
-              layer: 'supervisor',
-              ok: true,
-              detail: supervised && serviceFacts.state !== 'external'
-                ? `The panel manages the ComfyUI process${pid}.`
-                : 'ComfyUI answers on its own; the panel does not manage this process.',
-            }
-          : supervised
-            ? {
-                layer: 'supervisor',
-                ok: false,
-                detail: serviceFacts.state === 'running'
-                  ? `The panel-managed ComfyUI process is not answering${pid}.`
-                  : 'The panel manages ComfyUI, but it is not running.',
-                action: serviceFacts.state === 'running'
-                  ? 'Restart ComfyUI from the panel, or check its log.'
-                  : 'Start ComfyUI from the panel.',
-              }
-            : {
-                layer: 'supervisor',
-                ok: false,
-                detail: 'ComfyUI is not running and the panel is not managing it.',
-                action: startAdvice,
-              }
-
-    return [
-      {
-        layer: 'upstream',
-        ok: upstreamOk,
-        detail: upstreamOk
-          ? `Upstream ${upstream.origin} answered /system_stats with HTTP ${health.status}.`
-          : `Upstream ${upstream.origin} did not answer /system_stats: ${failure}.`,
-        ...(upstreamOk ? {} : { action: startAdvice }),
-      },
-      {
-        layer: 'frontend',
-        ok: frontend.status !== 'mismatch',
-        ...(frontend.status === 'verified' ? {} : { warn: true }),
-        detail: frontend.status === 'verified'
-          ? `ComfyUI reports the verified frontend ${frontend.expected}.`
-          : frontend.status === 'mismatch'
-            ? `ComfyUI reports frontend ${frontend.installed}, but this panel was verified against ${frontend.expected}.`
-            : upstreamOk
-              ? `ComfyUI did not report a frontend version; this panel was verified against ${frontend.expected}.`
-              : 'The frontend version is unknown until the upstream answers.',
-        ...(frontend.status === 'mismatch'
-          ? { action: `Install the ${frontend.expected} frontend, or update this plugin for ${frontend.installed}.` }
-          : {}),
-      },
-      {
-        layer: 'panel',
-        ok: panelConnected,
-        detail: panelConnected
-          ? 'The ComfyUI panel is connected in this session.'
-          : 'The ComfyUI panel is not connected in this session.',
-        ...(panelConnected ? {} : { action: 'Return to ComfyUI and wait for Connected.' }),
-      },
-      {
-        layer: 'commandChannel',
-        // `connected` covers a 15 s freshness window, so a connected panel with
-        // no parked poll is usually between long-polls; that is a warning, not
-        // a fault. A panel that stops polling altogether drops out of
-        // `connected` within the window and fails this row.
-        ok: commandWaiting || panelConnected,
-        ...(panelConnected && !commandWaiting ? { warn: true } : {}),
-        detail: commandWaiting
-          ? 'The panel is waiting for commands.'
-          : panelConnected
-            ? 'The panel is connected; no command long-poll is parked right now.'
-            : 'No panel is waiting for commands.',
-        ...(panelConnected
-          ? {}
-          : { action: 'Return to ComfyUI so it can take commands.' }),
-      },
-      {
-        layer: 'storage',
-        ok: persistenceFacts.backend === 'storage',
-        detail: persistenceFacts.backend === 'storage'
-          ? 'Session drafts persist in the dsh_comfyui storage domain.'
-          : `Session drafts are kept in memory only (${persistenceFacts.reason ?? 'the storage domain is unavailable'}).`,
-        ...(persistenceFacts.backend === 'storage'
-          ? {}
-          : { action: 'Fix the storage backend, or export the workflow to a file with comfyui_workflow_export.' }),
-      },
-      supervisor,
-      {
-        layer: 'workflow',
-        ok: synced,
-        ...(synced && !hasPrompt ? { warn: true } : {}),
-        detail: !synced
-          ? 'No workflow has synced in this session.'
-          : hasPrompt
-            ? `Workflow revision ${state.revision} is synced with an API prompt for ${Object.keys(state.prompt).length} nodes.`
-            : `Workflow revision ${state.revision} is synced, but no API prompt is available to run it.`,
-        ...(synced
-          ? hasPrompt
-            ? {}
-            : { action: 'Wait for the panel to finish syncing, or re-open the workflow in the editor so app.graphToPrompt() returns a prompt.' }
-          : { action: 'Return to ComfyUI and wait for the workflow to sync.' }),
-      },
-    ]
-  }
-
   function statusTool(sessionId) {
     return {
       name: 'comfyui_status',
@@ -1373,11 +937,15 @@ export function apply(ctx, rawConfig = {}) {
       parameters: { type: 'object', properties: {}, additionalProperties: false },
       output: textOutput(),
       async execute() {
-        const state = sessionStore.get(sessionId)
         const health = await readSystemStats()
         // Status is the one tool that already probes; adopting here covers a
         // panel that is closed when the server starts late.
         if (health.ok === true) await service.adopt(true).catch(() => {})
+        const state = sessionStore.get(sessionId)
+        const panelConnected = commands.connected(sessionId)
+        const serviceFacts = service.snapshot(health.ok === true)
+        const persistenceFacts = persistence()
+        const frontend = frontendReport(health.ok === true ? health.data : null)
         return {
           text: JSON.stringify({
             sessionId,
@@ -1385,97 +953,26 @@ export function apply(ctx, rawConfig = {}) {
             connected: health.ok === true,
             system: health.ok === true ? health.data : null,
             error: health.ok === true ? undefined : (health.error ?? `HTTP ${health.status}`),
-            panelConnected: commands.connected(sessionId),
+            panelConnected,
             workflow: state === undefined ? null : summary(state),
             progress: sessionStore.latestRun(sessionId),
-            persistence: persistence(),
-            service: service.snapshot(health.ok === true),
-            frontend: frontendReport(health.ok === true ? health.data : null),
-            diagnostics: layerDiagnostics(sessionId, health),
+            persistence: persistenceFacts,
+            service: serviceFacts,
+            frontend,
+            diagnostics: layerDiagnostics({
+              health, origin: upstream.origin, frontend, state, persistenceFacts, serviceFacts,
+              panelConnected, commandWaiting: commands.waiting(sessionId),
+            }),
           }, null, 2),
         }
       },
     }
-  }
-
-
-
-  /**
-   * Request one path on the ComfyUI upstream and decode its JSON body.
-   * @param path - path below the upstream root, e.g. `/system_stats`; it may carry a query string.
-   * @param timeoutMs - abort budget in milliseconds.
-   * @param init - extra fetch options.
-   * @returns {Promise<{ok: boolean, status: number, data: any, error?: string}>} the outcome; `error` is set only on a transport failure.
-   */
-  async function fetchJson(path, timeoutMs, init = {}) {
-    const target = new URL(upstream.href)
-    const basePath = target.pathname.replace(/\/+$/, '')
-    const queryIndex = path.indexOf('?')
-    const pathname = queryIndex === -1 ? path : path.slice(0, queryIndex)
-    target.pathname = `${basePath}${pathname}`
-    target.search = queryIndex === -1 ? '' : path.slice(queryIndex)
-    const deadline = AbortSignal.timeout(timeoutMs)
-    const signal = init.signal == null ? deadline : AbortSignal.any([deadline, init.signal])
-    const response = await fetch(target, { ...init, signal })
-    const text = await response.text()
-    let data
-    try {
-      data = text.length === 0 ? null : JSON.parse(text)
-    } catch {
-      data = text
-    }
-    return { ok: response.ok, status: response.status, data }
-  }
-
-  /**
-   * Request one binary path (with its query) from the ComfyUI upstream.
-   * @param path - path and query below the upstream root, e.g. `/view?filename=a.png`.
-   * @param {AbortSignal} [signal] - caller cancellation in addition to the fetch budget.
-   * @returns {Promise<{ok: boolean, status: number, bytes?: Uint8Array, mediaType?: string, error?: string}>} the outcome; `error` is set when the body was refused.
-   */
-  async function fetchBytes(path, signal, maxBytes = MAX_OUTPUT_IMAGE_BYTES) {
-    const target = new URL(upstream.href)
-    const basePath = target.pathname.replace(/\/+$/, '')
-    const queryIndex = path.indexOf('?')
-    target.pathname = `${basePath}${queryIndex === -1 ? path : path.slice(0, queryIndex)}`
-    target.search = queryIndex === -1 ? '' : path.slice(queryIndex)
-    const budget = AbortSignal.timeout(OUTPUT_IMAGE_TIMEOUT_MS)
-    const response = await fetch(target, { signal: signal === undefined ? budget : AbortSignal.any([signal, budget]) })
-    if (!response.ok) return { ok: false, status: response.status, error: `HTTP ${response.status}` }
-    const declared = Number(response.headers.get('content-length') ?? '')
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      return { ok: false, status: response.status, error: `the file is larger than the ${maxBytes / (1024 * 1024)} MB cap` }
-    }
-    const reader = response.body?.getReader()
-    if (reader === undefined) return { ok: false, status: response.status, error: 'the image response had no body' }
-    /** @type {Uint8Array[]} */
-    const chunks = []
-    let total = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {})
-        return { ok: false, status: response.status, error: `the file is larger than the ${maxBytes / (1024 * 1024)} MB cap` }
-      }
-      chunks.push(value)
-    }
-    const bytes = new Uint8Array(total)
-    let offset = 0
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-    const mediaType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
-    return { ok: true, status: response.status, bytes, mediaType }
   }
 }
 
 /** The panel and the ComfyUI frontend both derive their API base from this path. */
 const PANEL_PREFIX = '/comfyui'
 
-/** Most output images one run result carries; a longer list would bloat the message. */
 /** Workflow sync POST body cap (characters of JSON text). */
 const MAX_STATE_BODY_CHARS = 12_000_000
 /** Command-result POST body cap (screenshot PNG data URLs). */
@@ -1489,8 +986,6 @@ export const BODY_SIZE_LIMITS = {
   commandResultChars: MAX_COMMAND_RESULT_CHARS,
   uploadImageBytes: MAX_UPLOAD_IMAGE_BYTES,
 }
-
-/** Cookie names the DSH web UI uses for admission. They must not reach ComfyUI. */
 
 function normalizeConfig(raw) {
   const upstream = new URL(raw?.upstream ?? 'http://127.0.0.1:8188')
@@ -1542,7 +1037,6 @@ function normalizeSupervise(raw) {
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
-
 
 function json(value, status = 200) {
   return new Response(JSON.stringify(value), {

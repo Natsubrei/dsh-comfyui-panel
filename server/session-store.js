@@ -26,7 +26,7 @@ const MAX_SESSIONS = 64
  * @property {TabRecord[]} tabs - the workflows the panel's editor has open, in tab order.
  * @property {number} revision - the descriptive revision the model reads.
  * @property {number | null} [pushedAt] - stamp of the snapshot this record came from. Memory only.
- * @property {string | null} [connectionId] - the panel connection that currently holds edit rights. Memory only.
+ * @property {string | null} [socketWindow] - window that reported clientId. Never grants edit rights.
  * @property {string | null} [activeTabId] - path of the editor tab marked active. Memory only.
  * @property {string} graphSignature - JSON of the normalized UI workflow alone (no prompt, no selection).
  * @property {number} nodes - node count of `workflow`.
@@ -114,10 +114,9 @@ const MAX_SESSIONS = 64
  * @typedef {object} SessionStore
  * @property {(sessionId: string) => SessionState | undefined} get
  * @property {(record: PersistedSession) => void} restore
- * @property {(sessionId: string, body: StateSyncBody) => { ok: true, accepted: boolean, reason?: string, state: SessionState } | { ok: false, error: string }} sync
- * @property {(sessionId: string, connectionId: string | null) => void} setConnectionId
+ * @property {(sessionId: string, body: StateSyncBody) => { ok: true, accepted: boolean, reason?: string, state: SessionState | undefined } | { ok: false, error: string }} sync
  * @property {(sessionId: string, name: string) => void} rename
- * @property {(sessionId: string, clientId: unknown) => boolean} isPanelClient
+ * @property {(sessionId: string, clientId: unknown, switchedAt?: number, createdAt?: number) => boolean} isPanelClient
  * @property {() => SubmissionTicket} beginSubmission
  * @property {(sessionId: string, promptId: string, order: SubmissionOrder, ticket?: SubmissionTicket) => SubmissionOrder} noteSubmission
  * @property {(sessionId: string) => RunBucket['submission']} latestSubmission
@@ -146,9 +145,10 @@ const MAX_SESSIONS = 64
  * @param {{ warn?: (message: string) => void }} [options.logger] - where a failed write is reported.
  * @param {number} [options.maxSessions] - how many session records may stay in memory before the oldest idle ones are dropped.
  * @param {(sessionId: string) => boolean} [options.isPinned] - whether a session must stay in memory regardless of age.
+ * @param {(sessionId: string) => string | null} [options.editingConnection] - current window from the command channel.
  * @returns {SessionStore} the store.
  */
-export function createSessionStore({ persist, releaseCommands, logger, maxSessions = MAX_SESSIONS, isPinned = () => false }) {
+export function createSessionStore({ persist, releaseCommands, logger, maxSessions = MAX_SESSIONS, isPinned = () => false, editingConnection = () => null }) {
   const sessionLimit = Number.isFinite(maxSessions) ? Math.max(1, Math.floor(maxSessions)) : MAX_SESSIONS
   /** @type {Map<string, SessionState>} */
   const sessions = new Map()
@@ -231,7 +231,7 @@ export function createSessionStore({ persist, releaseCommands, logger, maxSessio
    *
    * @param {string} sessionId - the session that synced.
    * @param {StateSyncBody} body - the parsed bridge body.
-   * @returns {{ ok: true, accepted: boolean, reason?: string, state: SessionState } | { ok: false, error: string }} the current record and whether this snapshot was accepted, or why the body was refused.
+   * @returns {{ ok: true, accepted: boolean, reason?: string, state: SessionState | undefined } | { ok: false, error: string }} the current record and whether this snapshot was accepted, or why the body was refused.
    */
   function sync(sessionId, body) {
     // View-only canvas state (zoom/pan) is not an edit; drop it before the
@@ -252,12 +252,12 @@ export function createSessionStore({ persist, releaseCommands, logger, maxSessio
     // window that already lost edit rights must not overwrite the mirror the
     // current editor is syncing. When no holder exists yet (first sync before
     // any command poll), accept the snapshot so a single window still works.
-    const holder = previous?.connectionId ?? null
+    const holder = editingConnection(sessionId)
     const syncConnection = typeof body?.connectionId === 'string' && body.connectionId.length > 0
       ? body.connectionId
       : null
     // Omit connectionId (older clients / tests) keeps pushedAt-only ordering.
-    if (previous !== undefined && holder !== null && syncConnection !== null && syncConnection !== holder) {
+    if (holder !== null && syncConnection !== null && syncConnection !== holder) {
       return { ok: true, accepted: false, reason: 'not_editor', state: previous }
     }
     // The panel reports the name its editor would save under, but only when
@@ -320,6 +320,7 @@ export function createSessionStore({ persist, releaseCommands, logger, maxSessio
     const signature = JSON.stringify([workflow, prompt, semantic])
     const changed = previous === undefined || previous.signature !== signature
     const tabs = body?.tabs === undefined ? (previous?.tabs ?? []) : sanitizeTabs(body.tabs)
+    const socket = sanitizeClientId(body?.clientId)
     /** @type {SessionState} */
     const state = {
       workflow,
@@ -335,14 +336,13 @@ export function createSessionStore({ persist, releaseCommands, logger, maxSessio
       // only reach the client that queued the prompt, so a run the model
       // starts has to use the panel's id or it never shows up in the UI.
       // Kept in memory only: it changes with the page, not with the workflow.
-      clientId: sanitizeClientId(body?.clientId) ?? previous?.clientId ?? null,
+      clientId: socket ?? previous?.clientId ?? null,
+      socketWindow: socket ? syncConnection : previous?.socketWindow ?? null,
       // Open tabs follow the page the same way. A sync without the field — an
       // older panel, or a body built before the list existed — keeps the last
       // list instead of blanking it.
       tabs,
       activeTabId: activeTabIdOf(tabs),
-      // Edit rights follow the panel that is polling; sync does not invent them.
-      connectionId: previous?.connectionId ?? null,
       pushedAt: pushedAt ?? previous?.pushedAt ?? null,
       // The panel's counter restarts with the page while the Host may hold a
       // higher persisted revision; keep the descriptive revision monotonic.
@@ -373,22 +373,6 @@ export function createSessionStore({ persist, releaseCommands, logger, maxSessio
     state.name = name
     state.nameSource = 'tool'
     schedulePersist(sessionId)
-  }
-
-  /**
-   * Remember which panel connection currently holds edit rights for a session.
-   *
-   * Polling is the source of truth: the newest live connection replaces the
-   * previous one. A null clears the claim when the channel forgets the session.
-   * @param {string} sessionId - the session whose panel is polling.
-   * @param {string | null} connectionId - the connection id, or null to clear.
-   */
-  function setConnectionId(sessionId, connectionId) {
-    const state = sessions.get(sessionId)
-    if (state === undefined) return
-    state.connectionId = typeof connectionId === 'string' && connectionId.length > 0
-      ? connectionId
-      : null
   }
 
   /** Debounced persistence: the panel syncs about once per second while editing. */
@@ -426,7 +410,7 @@ export function createSessionStore({ persist, releaseCommands, logger, maxSessio
       // next sync replaces this list.
       tabs: [],
       activeTabId: null,
-      connectionId: null,
+      socketWindow: null,
       revision: record.revision,
       pushedAt: null,
       nodes: Array.isArray(workflow.nodes) ? workflow.nodes.length : 0,
@@ -441,11 +425,18 @@ export function createSessionStore({ persist, releaseCommands, logger, maxSessio
   /**
    * @param {string} sessionId - the session that synced the editor.
    * @param {unknown} clientId - the socket identified by an upstream queue or history entry.
+   * @param {number} [switchedAt] - start of the active desk binding, absent for other sessions.
+   * @param {number} [createdAt] - ComfyUI queue time in milliseconds.
    */
-  function isPanelClient(sessionId, clientId) {
-    if (typeof clientId !== 'string' || sessions.get(sessionId)?.clientId !== clientId) return false
+  function isPanelClient(sessionId, clientId, switchedAt = undefined, createdAt = undefined) {
+    const current = sessions.get(sessionId)
+    if (typeof clientId !== 'string' || current?.clientId !== clientId) return false
     for (const [otherId, state] of sessions) {
-      if (otherId !== sessionId && state.clientId === clientId) return false
+      if (otherId === sessionId || state.clientId !== clientId) continue
+      // An editor keeps its socket across New conversation. Only the active
+      // desk in that same window may claim a run created since the switch.
+      if (!current.socketWindow || current.socketWindow !== state.socketWindow ||
+        switchedAt === undefined || !Number.isFinite(createdAt) || createdAt < switchedAt) return false
     }
     return true
   }
@@ -727,7 +718,6 @@ export function createSessionStore({ persist, releaseCommands, logger, maxSessio
     get,
     restore,
     sync,
-    setConnectionId,
     rename,
     isPanelClient,
     beginSubmission,

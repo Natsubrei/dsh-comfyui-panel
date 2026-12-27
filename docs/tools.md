@@ -32,8 +32,8 @@
 - **查找节点**时，可以用 `nodeIds`、`nodeTypes` 或 `search` 筛选（空数组 `[]` 表示不匹配任何节点），用 `upstreamDepth` 和 `downstreamDepth` 扩展查询。`includeWidgets`、`includeConnections`、`fullWidgets` 和 `limit` 控制返回内容。
 - **编辑或运行前**，将读取到的 `revision` 作为 `expectedRevision` 传给工具。`comfyui_edit` 要求它是非负整数，否则直接报错。收到 `WORKFLOW_CHANGED` 时请重新读取画布。编辑默认在第一处失败时停止，保留之前的修改。`atomic: true` 会在失败时回滚。`ATOMIC_SNAPSHOT_UNAVAILABLE` 表示未能创建快照，画布未变。遇到 `syncError` 时先检查画布再重试。
 - **临时调整参数**可以用 `overrides`，只对本次运行生效。支持数值、文本、布尔值和下拉选项。能获取 `/object_info` 时，工具还会检查类型、范围和可选值。无效参数返回 `INVALID_OVERRIDES`，部分输出未通过校验时返回 `node_errors`。`SaveImage` 写入 PNG 的工作流仍使用画布上的参数。
-- **查询进度或输出**时，将运行结果的 `prompt_id` 作为 `promptId` 传入。面板打开时，Host 收到执行事件后也会跟踪在编辑器中点 **Run** 发起的任务。连续 30 分钟无法确认状态时会显示 `lost`，可再按 `promptId` 查询。
+- **查询进度或输出**时，将运行结果的 `prompt_id` 作为 `promptId` 传入。面板打开时，Host 会核对编辑器中手动发起的任务，确认归属后才开始跟踪。新旧会话共用连接时，还需核对窗口和 `create_time`。连续 30 分钟无法确认状态时会显示 `lost`，可再按 `promptId` 查询。
 - **提交结果未知**（`submission_unknown`）时，先将 `submissionId` 传给 `comfyui_progress`，避免重复提交。`recovered` 表示已找回，`expired` 表示记录已过期或本会话没有这条记录。
-- **取消任务后**，`deleted` 表示已从队列删除，`interrupt_requested` 表示已请求中断，`interrupted` 表示已确认中断。`durable: false` 表示记录暂存在内存中，后续查询会重试保存。
+- **取消任务后**，`cancelled: true` 且 `action` 为 `deleted`（已从队列删除）或 `interrupted`（已确认中断）。`action` 为 `interrupt_requested`、`pending: true` 表示已请求中断但未确认完成。`settled`、`absent` 或 `delete_unconfirmed`（此时 `cancelled: false`）分别表示任务已结束、不在队列中或删除未确认。`durable: false` 表示记录暂存在内存中，后续查询会重试保存。
 - **批量查询输出**时，给 `comfyui_outputs` 传入 `promptId` 和 `mode=metadata`。每页 `items` 最多 8 个文件，`total` 是可列出的已保存文件总数。把 `nextOffset` 作为下一次的 `offset`，直到它为 `null`。也可以用 `outputIds` 指定 1 到 4 个文件。旧调用方如需完整的 `outputs` 字段，请加 `includeRaw=true`，该字段包含所有节点的原始输出，不受分页或文件选择限制。
 - **在对话中看图**时，请使用 `comfyui_run` 的 `wait=true` 或 `comfyui_outputs` 的 `mode=attach`。助手栏无法直接显示指向工作区文件路径的 Markdown 图片。

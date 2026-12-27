@@ -341,10 +341,21 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   const state = store.get('s-edit')
   assert.equal(state.activeTabId, 'workflows/portrait.json')
   assert.equal(state.graphSignature, JSON.stringify(workflow), 'graphSignature ignores view state, prompt and selection')
-  assert.equal(state.connectionId, null)
-  store.setConnectionId('s-edit', 'panel-a')
-  assert.equal(store.get('s-edit').connectionId, 'panel-a')
-  store.setConnectionId('s-edit', null)
-  assert.equal(store.get('s-edit').connectionId, null)
+  await store.close()
+}
+
+// A socket id shared between distinct windows or sessions with no known
+// handover is ambiguous, regardless of which mirror synced most recently.
+{
+  const store = createSessionStore({ persist() {}, releaseCommands() {} })
+  const body = { workflow: { nodes: [] }, clientId: '12345678abcdef00', connectionId: 'one' }
+  store.sync('a', body)
+  store.sync('b', { ...body, connectionId: 'two' })
+  assert.equal(store.isPanelClient('b', body.clientId, 100, 200), false)
+  store.sync('b', body)
+  assert.equal(store.isPanelClient('b', body.clientId), false)
+  assert.equal(store.isPanelClient('b', body.clientId, 100, 99), false)
+  assert.equal(store.isPanelClient('b', body.clientId, 100, 200), true)
+  await store.close()
 }
 console.log('session store test passed')

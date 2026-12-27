@@ -287,7 +287,7 @@ try {
 
   // 1. Effort selector: projection `{ next, lastUsed }` wins `next`, `off` hidden for official provider.
   {
-    const { ctx, selectCalls } = fakeContext()
+    const { ctx, selectCalls, session } = fakeContext()
     mod.apply({ ...ctx })
     const props = makeProps()
     let tree = hookRunner.render(mod.__ops.AssistantDock, props)
@@ -416,6 +416,21 @@ try {
       }, 'Tab in search picks the highlighted model like ModelSelect')
       assert.equal(menu(), undefined, 'Tab selection closes the menu')
     }
+
+    // A delayed selection belongs to the old session, even if both use the same provider.
+    /** @type {(reply: any) => void} */
+    let finishSelection = () => assert.fail('model selection was not started')
+    session.selectModel = () => new Promise(resolve => { finishSelection = resolve })
+    const { pane } = await reopenModelPane()
+    elementNodes(pane).find(node => node.props?.role === 'menuitemradio' && nodeText(node) === 'DeepSeek Pro').props.onClick()
+    const switched = { ...props, sessionId: 'desk-s2' }
+    hookRunner.render(mod.__ops.AssistantDock, switched)
+    await hookRunner.flush()
+    finishSelection({ ok: true, value: { selected: { provider: 'deepseek-official', model: 'deepseek-pro' } } })
+    await hookRunner.flush()
+    const current = hookRunner.render(mod.__ops.AssistantDock, switched)
+    assert.equal(nodeText(findNode(current, node => node.props?.['data-kind'] === 'model')), 'DeepSeek FlashHigh')
+    hookRunner.unmount()
   }
 
   // 2. New session button: POSTs action=new, adopts returned session, never touches the canvas or tabs.

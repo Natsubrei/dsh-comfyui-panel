@@ -6,6 +6,9 @@
 import assert from 'node:assert/strict'
 import { createSessionStore } from '../../server/session-store.js'
 import { mod } from './harness.mjs'
+// These source-level guards run before a client bundle is rebuilt, so the
+// bridge's current source is checked directly rather than through `mod.__ops`.
+import { createSync as createSyncSource } from '../../client/bridge/sync.js'
 
 // The sync loop used to be a 127-line callback reachable only through a
 // browser: the request body, the name rule, the generation guard and the
@@ -756,5 +759,90 @@ import { mod } from './harness.mjs'
     clock += 30_000
     assert.equal((await sync.push(false)).posted, false, 'an adopted name leaves no pending retry')
     assert.equal(calls.length, 2)
+  }
+
+  // Source guard: stripping `extra.ds` must not mutate the live editor
+  // workflow, the posted payload must stay detached from later edits, and a
+  // minimal/unknown frontend without optional methods or throwing projections
+  // must still sync its raw workflow.
+  {
+    const state = {
+      workflow: { nodes: [{ id: 1, type: 'Test' }], links: [], extra: { ds: { scale: 2 }, marker: 'keep' } },
+      selection: [],
+      name: 'portrait',
+      tabs: [],
+      clientId: 'c1',
+      prompt: { output: { 1: { class_type: 'Test' } } },
+    }
+    const bodies = []
+    const sync = createSyncSource({
+      sessionId: 'session-1',
+      debounceMs: 0,
+      now: () => 1_700_000_000_000,
+      editor: () => ({
+        graph: () => ({ serialize: () => state.workflow }),
+        serialize: () => state.workflow,
+        selection: () => state.selection,
+        name: () => state.name,
+        tabs: () => state.tabs,
+        clientId: () => state.clientId,
+        project: () => { throw new Error('projection unavailable') },
+        toPrompt: () => Promise.reject(new Error('prompt unavailable')),
+        // activeTabId is intentionally absent, as on an older frontend.
+      }),
+      post: async payload => {
+        bodies.push(payload)
+        // A live edit while the POST is in flight must not alter the snapshot
+        // that was captured for this request.
+        state.workflow.nodes[0].type = 'Later'
+        return { accepted: true, revision: payload.revision, name: state.name }
+      },
+    })
+    const result = await sync.push(true)
+    assert.equal(result.posted, true)
+    assert.equal(bodies[0].workflow.extra.marker, 'keep')
+    assert.equal('ds' in bodies[0].workflow.extra, false, 'camera metadata is not posted')
+    assert.equal(bodies[0].prompt, null, 'a throwing toPrompt still syncs the workflow')
+    assert.equal(bodies[0].semantic, null, 'a throwing project still syncs the workflow')
+    assert.equal(bodies[0].workflow.nodes[0].type, 'Test', 'the posted workflow is a detached snapshot')
+    assert.deepEqual(state.workflow.extra.ds, { scale: 2 }, 'normalization never deletes the live camera stamp')
+  }
+
+  // Source guard for the view-only contract: a held canvas is not serialized,
+  // and a Host not_editor refusal is retried only after editing is confirmed.
+  {
+    let reads = 0
+    let allowed = true
+    let posts = 0
+    const sync = createSyncSource({
+      sessionId: 'session-1',
+      debounceMs: 0,
+      allow: () => allowed,
+      now: () => 10,
+      editor: () => ({
+        graph: () => ({ serialize: () => ({ nodes: [], links: [] }) }),
+        serialize: () => { reads += 1; return { nodes: [], links: [] } },
+        selection: () => [],
+        name: () => null,
+        tabs: () => [],
+        clientId: () => 'c1',
+        project: () => ({ nodes: [], linkCount: 0, selection: [] }),
+        toPrompt: () => Promise.resolve({ output: {} }),
+      }),
+      post: async payload => {
+        posts += 1
+        return { accepted: true, revision: payload.revision, name: null }
+      },
+    })
+    allowed = false
+    const held = await sync.push(false)
+    assert.equal(held.held, true)
+    assert.equal(reads, 0, 'a held canvas is not read or serialized')
+    assert.equal(posts, 0)
+    assert.equal((await sync.push(true)).held, true, 'forcing while held still posts nothing')
+    allowed = true
+    assert.equal((await sync.push(true)).posted, true)
+    assert.ok(reads > 0)
+    assert.equal(posts, 1)
   }
 }

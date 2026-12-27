@@ -168,7 +168,7 @@ Open **Settings → Current connection** to see the ComfyUI address and how it i
 2. Choose **Check directory** to confirm the Python command the panel found. This does not run Python.
 3. To start with DSH, enable **Start with DSH**, then choose **Save and start**. Later, use **Start** directly on the canvas.
 
-**Inputs, outputs and CPU options** accept absolute paths; leave them empty to use ComfyUI defaults. When the panel manages the server, **Restart and apply** interrupts runs for every user and reloads the canvas, so save your work first. Custom commands, environment variables, health checks and restart policies are covered in [supervise configuration](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md).
+**Inputs, outputs and CPU options** accept absolute paths. Leave them empty to use ComfyUI defaults. When the panel manages the server, **Restart to apply** interrupts runs for every user and reloads the canvas, so save your work first. Custom commands, environment variables, health checks and restart policies are covered in [supervise configuration](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md).
 
 ### Change the connection address
 
@@ -215,7 +215,7 @@ npm run typecheck
 npm test
 ```
 
-The real DSH configuration-saving test can be run separately with `node test/ui/connection.mjs`. Update `market/index.json` and `CHANGELOG.md` before publishing a new version.
+Run the real DSH configuration-saving test separately with `node test/ui/connection.mjs`. Before releasing, commit your changes with notes under `[Unreleased]` in `CHANGELOG.md`. Run `npm run release -- --version x.y.z` on a clean `main` branch to create the version commit, update the market index and tag the release.
 
 ## License
 

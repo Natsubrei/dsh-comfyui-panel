@@ -4,12 +4,13 @@
  */
 import assert from 'node:assert/strict'
 import { mod } from './harness.mjs'
+import { mapApiEvent, relayEditorEvents, cancelRequested } from '../../client/editor/events.js'
+import { readEventReceipt, createEventRelay, EVENT_RELAY_THROTTLE_MS } from '../../client/bridge/event-relay.js'
 
 // The panel reads execution events from the editor's own event bus, so the
 // mapping from that bus's payloads (which differ per kind) to the Host's event
 // shape lives here and nowhere else.
 {
-  const { mapApiEvent } = mod.__ops
   assert.deepEqual(
     mapApiEvent('status', { exec_info: { queue_remaining: 3 } }),
     { kind: 'status', queueRemaining: 3 },
@@ -58,7 +59,6 @@ import { mod } from './harness.mjs'
 // subscribe to each recorded kind, feed both sinks, and detach cleanly when the
 // iframe reloads.
 {
-  const { relayEditorEvents } = mod.__ops
   const handlers = new Map()
   const api = {
     addEventListener(kind, listener) {
@@ -121,7 +121,6 @@ import { mod } from './harness.mjs'
 // When postEvent answers asynchronously, the Host decides ownership: an event
 // that belongs to another session sharing the iframe must never reach the bar.
 {
-  const { relayEditorEvents } = mod.__ops
   const handlers = new Map()
   const api = {
     addEventListener(kind, listener) {
@@ -163,7 +162,6 @@ import { mod } from './harness.mjs'
 // Only a cancel reply that actually stopped the run (or is waiting for its
 // terminal event) may arm the fallback; a refusal must show the failure.
 {
-  const { cancelRequested } = mod.__ops
   assert.equal(cancelRequested({ ok: true, cancelled: true, promptId: 'p1', action: 'deleted' }), true)
   assert.equal(cancelRequested({ ok: true, cancelled: true, promptId: 'p1', action: 'interrupted' }), true)
   assert.equal(cancelRequested({ ok: true, cancelled: false, promptId: 'p1', action: 'interrupt_requested', pending: true }), true)
@@ -174,17 +172,123 @@ import { mod } from './harness.mjs'
   assert.equal(cancelRequested(null), false, 'a reply without a readable body fails closed')
 }
 
+// Host receipts are fail-closed: only a 2xx JSON object saying both ok and
+// owned may confirm a prompt. A 502 or unreadable body must never start the
+// bar, and a reply landing after a session switch must confirm nothing.
 {
-  const { offerRelayEvent } = mod.__ops
-  const box = { pending: null }
-  assert.equal(offerRelayEvent(box, { kind: 'progress', value: 1 }), null)
-  assert.equal(offerRelayEvent(box, { kind: 'progress', value: 2 }), null, 'a newer progress replaces the one still waiting')
-  assert.equal(box.pending.value, 2)
-  const displaced = offerRelayEvent(box, { kind: 'execution_success', promptId: 'p1' })
-  assert.equal(displaced.kind, 'progress')
-  const kept = offerRelayEvent(box, { kind: 'status', queueRemaining: 0 })
-  assert.equal(kept.kind, 'execution_success', 'status does not swallow the terminal event')
-  assert.equal(box.pending.kind, 'status')
+  assert.equal(await readEventReceipt(null), false)
+  assert.equal(await readEventReceipt({ ok: false, status: 502, json: async () => ({ ok: true, owned: true }) }), false, 'a 502 fails even when its body claims ownership')
+  assert.equal(await readEventReceipt({ ok: true, json: async () => { throw new Error('bad') } }), false, 'an unreadable body fails closed')
+  assert.equal(await readEventReceipt({ ok: true, json: async () => null }), false)
+  assert.equal(await readEventReceipt({ ok: true, json: async () => ({ ok: true }) }), false, 'ownership must be explicit')
+  assert.equal(await readEventReceipt({ ok: true, json: async () => ({ ok: true, owned: false }) }), false)
+  assert.equal(await readEventReceipt({ ok: true, json: async () => ({ ok: true, owned: true }) }), true)
+
+  let clock = 0
+  const timers = []
+  const setTimer = (fn, ms) => {
+    const timer = { fn, ms, cleared: false }
+    timers.push(timer)
+    return timer
+  }
+  const clearTimer = timer => { timer.cleared = true }
+  const runTimer = () => {
+    const timer = timers.shift()
+    assert.ok(timer, 'a throttle timer was scheduled')
+    assert.equal(timer.cleared, false, 'a cleared timer does not run')
+    clock += timer.ms
+    timer.fn()
+  }
+  const flush = async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve()
+  }
+  const options = { now: () => clock, setTimer, clearTimer }
+
+  const relay = createEventRelay(options)
+  let posts = 0
+  const failing = relay.post({
+    sessionId: 's1',
+    event: { kind: 'execution_start', promptId: 'p1' },
+    send: async () => {
+      posts += 1
+      return { ok: false, status: 502, json: async () => ({ ok: false }) }
+    },
+  })
+  assert.equal(timers.length, 1)
+  assert.equal(timers[0].ms, EVENT_RELAY_THROTTLE_MS, 'the first event waits one throttle window')
+  assert.equal(posts, 0)
+  runTimer()
+  await flush()
+  assert.equal(await failing, false, 'a 502 never applies the event')
+  assert.equal(relay.hasConfirmedPrompt('p1'), false, 'a 502 never confirms the prompt')
+  assert.equal(posts, 1)
+
+  const unreadable = relay.post({
+    sessionId: 's1',
+    event: { kind: 'execution_start', promptId: 'p1' },
+    send: async () => ({ ok: true, status: 200, json: async () => { throw new Error('bad') } }),
+  })
+  runTimer()
+  await flush()
+  assert.equal(await unreadable, false, 'an unreadable 200 body still fails closed')
+  assert.equal(relay.hasConfirmedPrompt('p1'), false)
+
+  const accepted = relay.post({
+    sessionId: 's1',
+    event: { kind: 'execution_start', promptId: 'p2' },
+    send: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, owned: true }) }),
+  })
+  runTimer()
+  await flush()
+  assert.equal(await accepted, true, 'only an explicit owned receipt applies the event')
+  assert.equal(relay.hasConfirmedPrompt('p2'), true)
+  assert.equal(relay.hasConfirmedPrompt('p1'), false)
+
+  const delivered = []
+  const receipts = []
+  const post = (kind, promptId) => relay.post({
+    sessionId: 's1', event: { kind, promptId },
+    send: () => new Promise(resolve => receipts.push(() => resolve(Response.json({ ok: true, owned: true })))),
+  }).then(ok => { if (ok) delivered.push(kind); return ok })
+  const replaced = post('progress', 'p2')
+  const burst = [post('progress', 'p2'), post('execution_success', 'p2'), post('status', null), post('execution_start', 'p3')]
+  assert.equal(await replaced, false, 'only the newest pending progress goes to the Host')
+  runTimer()
+  assert.equal(receipts.length, 4)
+  for (const respond of receipts.reverse()) respond()
+  await Promise.all(burst)
+  assert.deepEqual(delivered, ['progress', 'execution_success', 'status', 'execution_start'], 'reply order cannot reorder socket events')
+  assert.equal(relay.hasConfirmedPrompt('p3'), true)
+  assert.equal(relay.hasConfirmedPrompt('p2'), false)
+
+  // A reply that arrives after the session changed must not confirm its prompt
+  // even if it says owned, and a queued event must not even be sent.
+  const switching = createEventRelay(options)
+  /** @type {(value: any) => void} */
+  let release = () => { throw new Error('send was not called') }
+  const oldReply = switching.post({
+    sessionId: 's-old',
+    event: { kind: 'execution_start', promptId: 'p-old' },
+    send: () => new Promise(resolve => { release = resolve }),
+  })
+  runTimer()
+  switching.reset()
+  assert.equal(await oldReply, false, 'switching resolves an in-flight waiter false')
+  release({ ok: true, status: 200, json: async () => ({ ok: true, owned: true }) })
+  await flush()
+  assert.equal(switching.hasConfirmedPrompt('p-old'), false, 'a late owned reply after reset confirms nothing')
+
+  let queuedPosts = 0
+  const queued = switching.post({
+    sessionId: 's-new',
+    event: { kind: 'execution_start', promptId: 'p-new' },
+    send: async () => { queuedPosts += 1; return { ok: true, json: async () => ({ ok: true, owned: true }) } },
+  })
+  switching.reset()
+  await flush()
+  assert.equal(await queued, false, 'switching resolves a queued waiter false')
+  assert.equal(queuedPosts, 0, 'the cleared timer never posts the previous session event')
+  assert.equal(switching.hasConfirmedPrompt('p-new'), false)
 }
 
 // The Host has to queue as the iframe's socket, or ComfyUI sends the run's

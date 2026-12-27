@@ -2,7 +2,8 @@
  * Queuing runs: canvas values, temporary overrides and lost-response recovery.
  */
 import assert from 'node:assert/strict'
-import { addAgent, execOf, host, mock, parse, storage } from './fixtures.mjs'
+import { apply } from '../../index.js'
+import { UPSTREAM_PORT, addAgent, createHost, createStorage, delay, execOf, host, mock, parse, storage } from './fixtures.mjs'
 import { exec, s1 } from './graph-sync.mjs'
 
 export let run
@@ -263,5 +264,75 @@ export async function runRuns() {
     mock.queue.queue_running = []
     mock.promptId = 'p1'
     mock.dropPromptResponse = false
+  }
+
+  // --- exec.signal aborts while waiting to submit or checking overrides ---
+  {
+    const sessionId = 's-run-abort'
+    // A separate Host keeps this session out of the shared Host's persistent
+    // session set, which stays under the storage record cap.
+    const abortHost = createHost(createStorage())
+    apply(abortHost, { upstream: `http://127.0.0.1:${UPSTREAM_PORT}`, prefix: '/comfyui' })
+    try {
+      await delay(50)
+      const scope = addAgent(abortHost, sessionId)
+      const abortWorkflow = {
+        nodes: [{ id: 12, type: 'KSampler', widgets_values: [1, 'fixed', 20, 7] }],
+        links: [],
+      }
+      const abortPrompt = {
+        12: { class_type: 'KSampler', inputs: { seed: 1, steps: 20, cfg: 7 } },
+      }
+      assert.equal((await abortHost.fetches.get('/api/comfyui/state').fetch(new Request(
+        'http://127.0.0.1/api/comfyui/state',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            sessionId,
+            revision: 1,
+            workflow: abortWorkflow,
+            prompt: abortPrompt,
+            clientId: 'abort-client',
+          }),
+        },
+      ))).status, 200)
+
+      // Abort during the /object_info schema check must not POST /prompt.
+      abortHost.__comfyuiObjectInfoCache.testHoldMs = 80
+      const checkAbort = new AbortController()
+      const beforeCheck = mock.queuedBodies.length
+      const checking = scope.tools.get('comfyui_run').execute({
+        overrides: { 12: { steps: 25 } },
+      }, { ...execOf(sessionId), signal: checkAbort.signal })
+      await delay(20)
+      checkAbort.abort()
+      await assert.rejects(checking, /comfyui_run was cancelled/)
+      assert.equal(mock.queuedBodies.length, beforeCheck, 'a cancelled override check must not POST /prompt')
+
+      // Abort while waiting behind another run's session submit gate must not POST /prompt.
+      abortHost.__comfyuiObjectInfoCache.testHoldMs = 80
+      const beforeGate = mock.queuedBodies.length
+      mock.promptId = 'p-abort-gate-first'
+      const first = scope.tools.get('comfyui_run').execute({
+        overrides: { 12: { steps: 25 } },
+      }, execOf(sessionId)).then(parse)
+      await delay(20)
+      const gateAbort = new AbortController()
+      const waiting = scope.tools.get('comfyui_run').execute({}, {
+        ...execOf(sessionId),
+        signal: gateAbort.signal,
+      })
+      await delay(10)
+      gateAbort.abort()
+      const firstResult = await first
+      assert.equal(firstResult.prompt_id, 'p-abort-gate-first')
+      await assert.rejects(waiting, /comfyui_run was cancelled/)
+      assert.equal(mock.queuedBodies.length, beforeGate + 1, 'only the uncancelled run may POST /prompt')
+      assert.equal(mock.queuedBodies.at(-1).prompt['12'].inputs.steps, 25)
+    } finally {
+      abortHost.dispose()
+      mock.promptId = 'p1'
+    }
   }
 }

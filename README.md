@@ -138,7 +138,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 ### 运行与输出
 
 - 顶栏进度条只显示当前对话的任务。点 **取消** 后，Host 会先核对任务归属，不会中断其他会话的任务；需要时还可以同时停止正在执行的助手操作。
-- **输出** 页显示当前会话最近 10 次运行，每次最多显示 8 个文件，可下载原文件，或把 PNG、JPEG、WebP 图片 **复制到输入**。运行失败时会显示出错节点和原因。
+- **输出** 页显示当前会话最近 10 次运行，每页最多显示 8 个文件，可下载原文件，或把 PNG、JPEG、WebP 图片 **复制到输入**。运行失败时会显示出错节点和原因。
 - 放大结果图后可以点 **询问这张图**，把图片标识追加到草稿；图片分析需要支持看图的模型。
 - 只有面板启动了本机 ComfyUI、目录可确认且配置已生效时，才能在 **输入** 或 **输出** 页使用 **删除文件**。助手工具不能删除媒体，确认后文件将永久删除，无法撤销。
 
@@ -215,7 +215,7 @@ npm run typecheck
 npm test
 ```
 
-涉及真实 DSH 配置保存的测试可用 `node test/ui/connection.mjs` 单独运行。发布新版本前请更新 `market/index.json` 和 `CHANGELOG.md`。
+涉及真实 DSH 配置保存的测试可用 `node test/ui/connection.mjs` 单独运行。发版前将变更写入 `CHANGELOG.md` 的 `[Unreleased]` 并提交。在干净的 `main` 分支运行 `npm run release -- --version x.y.z`，脚本会生成版本提交、更新市场索引并创建标签。
 
 ## License
 

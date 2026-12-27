@@ -3,13 +3,13 @@
  * state machine, and the bar's progress and cancel lines.
  */
 import assert from 'node:assert/strict'
-import { mod, en, zh, text } from './harness.mjs'
+import { en, zh, text } from './harness.mjs'
+import { readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel } from '../../client/editor/events.js'
 
 // A preview event arrives as binary in two shapes, and the panel has to reduce
 // both to the same record without ever handing the Blob to the Host. The URL
 // itself stays in the component: nothing here mocks a browser.
 {
-  const { readPreview, progressSummary, applyRunEvent, runLabel, cancelLabel } = mod.__ops
   const blob = new Blob(['png'], { type: 'image/png' })
 
   assert.deepEqual(readPreview(blob), { blob, nodeId: null, promptId: null }, 'b_preview carries the Blob itself')
@@ -119,7 +119,10 @@ import { mod, en, zh, text } from './harness.mjs'
   assert.equal(applyRunEvent(previewed, { kind: 'execution_error', promptId: 'p1' }, 5_000).preview, null)
   assert.equal(applyRunEvent(stepped, { kind: 'execution_error', node: '3:7' }).node, '3:7')
   assert.equal(applyRunEvent(stepped, { kind: 'execution_error', node: null }).node, '12')
-  assert.equal(applyRunEvent(stepped, { kind: 'execution_error', promptId: 'p2' }).node, null)
+  const foreignError = applyRunEvent(stepped, { kind: 'execution_error', promptId: 'p2' })
+  assert.equal(foreignError.node, '12', 'an error from another prompt leaves the current run alone')
+  assert.equal(foreignError.promptId, 'p1')
+  assert.equal(foreignError.status, 'running')
   const interrupted = applyRunEvent(previewed, { kind: 'execution_interrupted', promptId: 'p1' }, 5_000)
   assert.equal(interrupted.preview, null)
   assert.equal(runLabel(interrupted, text, 5_000), en.runInterrupted)
@@ -149,4 +152,79 @@ import { mod, en, zh, text } from './harness.mjs'
   assert.equal(released.max, busy.max)
   assert.equal(runLabel(released, text, 13_000), runLabel(busy, text, 13_000), 'the progress line does not move')
   assert.equal(cancelLabel(released, text), en.runCancel, 'the button is usable again')
+}
+
+// Regression: receipts can arrive after later events. A finished prompt stays
+// finished even when a late progress/executing event claims to be running, and
+// no-id events never activate the bar from idle or reopen a settled run.
+{
+  const idle = applyRunEvent(null, { kind: 'execution_start', promptId: 'pA' }, 1_000)
+  assert.equal(idle.status, 'running')
+  const ended = applyRunEvent(idle, { kind: 'execution_success', promptId: 'pA' }, 2_000)
+  assert.equal(ended.status, 'success')
+  for (const event of [
+    { kind: 'progress', promptId: 'pA', node: '9', value: 1, max: 4 },
+    { kind: 'progress_state', promptId: 'pA', node: '9', value: 2, max: 4 },
+    { kind: 'executing', promptId: 'pA', node: '10' },
+    { kind: 'status', queueRemaining: 0 },
+    { kind: 'execution_start', promptId: 'pA' },
+  ]) {
+    const next = applyRunEvent(ended, event, 3_000)
+    assert.equal(next.status, 'success', `a late ${event.kind} does not revert success to running`)
+    assert.equal(next.node, ended.node)
+    assert.equal(next.value, ended.value)
+  }
+  for (const terminal of ['execution_error', 'execution_interrupted']) {
+    const done = applyRunEvent(idle, { kind: terminal, promptId: 'pA' }, 2_000)
+    const next = applyRunEvent(done, { kind: 'progress', promptId: 'pA', node: '9', value: 1, max: 4 }, 3_000)
+    assert.equal(next.status, done.status, `a late progress does not revert ${terminal}`)
+  }
+
+  for (const event of [
+    { kind: 'executing', promptId: null, node: '9' },
+    { kind: 'progress', promptId: null, node: '9', value: 1, max: 4 },
+    { kind: 'progress_state', promptId: null, node: '9', value: 1, max: 4 },
+    { kind: 'execution_start', promptId: null },
+    { kind: 'status', queueRemaining: 1 },
+  ]) {
+    assert.equal(applyRunEvent(null, event, 1_000), null, `no-id ${event.kind} cannot activate an idle bar`)
+    const reopened = applyRunEvent(ended, event, 3_000)
+    assert.equal(reopened.status, 'success', `no-id ${event.kind} cannot reopen a finished run`)
+  }
+
+  // The shared socket's `executing` carries only a node id, but while the
+  // confirmed run is already running it may still advance that run's node.
+  const advanced = applyRunEvent(idle, { kind: 'executing', promptId: null, node: '7' }, 2_000)
+  assert.equal(advanced.status, 'running')
+  assert.equal(advanced.node, '7')
+  assert.equal(advanced.promptId, 'pA', 'a no-id event never changes the prompt id')
+}
+
+// Regression: after prompt B starts, a late event from prompt A must not
+// overwrite B's node, progress, prompt id, or terminal state.
+{
+  const startedA = applyRunEvent(null, { kind: 'execution_start', promptId: 'pA' }, 1_000)
+  const startedB = applyRunEvent(startedA, { kind: 'execution_start', promptId: 'pB' }, 2_000)
+  assert.equal(startedB.promptId, 'pB')
+  assert.equal(startedB.status, 'running')
+
+  for (const event of [
+    { kind: 'progress', promptId: 'pA', node: '9', value: 1, max: 4 },
+    { kind: 'progress_state', promptId: 'pA', node: '9', value: 2, max: 4 },
+    { kind: 'executing', promptId: 'pA', node: '10' },
+    { kind: 'executed', promptId: 'pA', node: '10', files: ['a.png'] },
+    { kind: 'execution_success', promptId: 'pA' },
+    { kind: 'execution_error', promptId: 'pA' },
+    { kind: 'execution_interrupted', promptId: 'pA' },
+  ]) {
+    const next = applyRunEvent(startedB, event, 3_000)
+    assert.equal(next.promptId, 'pB', `a late ${event.kind} from prompt A leaves B in place`)
+    assert.equal(next.status, 'running', `a late ${event.kind} from prompt A does not settle B`)
+    assert.equal(next.node, startedB.node)
+    assert.equal(next.value, startedB.value)
+  }
+
+  const startedC = applyRunEvent(startedB, { kind: 'execution_start', promptId: 'pC' }, 4_000)
+  assert.equal(startedC.promptId, 'pC', 'a new execution_start may start the next run')
+  assert.equal(startedC.status, 'running')
 }

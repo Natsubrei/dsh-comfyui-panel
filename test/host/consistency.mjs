@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { apply } from '../../index.js'
 import {
-  UPSTREAM_PORT, addAgent, createHost, delay, execOf, host, mock, parse, storage,
+  UPSTREAM_PORT, addAgent, createHost, createStorage, delay, execOf, host, mock, parse, storage,
 } from './fixtures.mjs'
 
 export async function runConsistency() {
@@ -376,6 +376,69 @@ export async function runConsistency() {
     mock.promptId = 'p1'
     mock.dropPromptResponse = false
     if (host.__comfyuiObjectInfoCache) host.__comfyuiObjectInfoCache.testHoldMs = 0
+  }
+
+  // Two windows poll before the first snapshot. A late sync from the losing
+  // window cannot establish a mirror. New conversation keeps the editor socket.
+  {
+    const isolated = createHost(createStorage())
+    let counter = 0
+    isolated.services.set('sessionController', {
+      async create() {
+        const sessionId = 'desk-switch-' + ++counter
+        addAgent(isolated, sessionId)
+        return { sessionId }
+      },
+      async resolveAgent(id) { return { agent: isolated.agents.get(id) } },
+    })
+    apply(isolated, { upstream: 'http://127.0.0.1:' + UPSTREAM_PORT })
+    const controller = new AbortController()
+    const request = async (path, body = undefined) => {
+      const route = isolated.fetches.get('/api/comfyui/' + path.split('?')[0])
+      const response = await route.fetch(new Request('http://host/api/comfyui/' + path, body && {
+        method: 'POST', body: JSON.stringify(body), signal: controller.signal,
+      }))
+      assert.equal(response.status, 200)
+      return response.json()
+    }
+    const socket = '12345678abcdef00'
+    const sync = (sessionId, connectionId = 'B') => request('state', {
+      sessionId, connectionId, clientId: socket, workflow: { nodes: [], links: [] },
+    })
+    const event = (sessionId, promptId) => request('events', { sessionId, event: { kind: 'execution_start', promptId } })
+    const previous = mock.queue.queue_running
+    try {
+      const { sessionId: first } = await request('desk')
+      const poll = connectionId => request('commands/poll', { sessionId: first, connectionId, timeoutMs: 1000 })
+      const a = poll('A')
+      const b = poll('B')
+      assert.equal((await a).editing, false)
+      const refused = await sync(first, 'A')
+      assert.equal(refused.accepted, false)
+      assert.equal(refused.reason, 'not_editor')
+      assert.equal(refused.revision, 0, 'view-only panels still need a readable receipt')
+      assert.equal((await request('state?sessionId=' + first)).found, false)
+      assert.equal((await sync(first)).accepted, true)
+      assert.equal((await b).editing, true)
+      mock.queue.queue_running = [[1, 'original', {}, { client_id: socket }, []]]
+      assert.equal((await event(first, 'original')).owned, true)
+      const { sessionId: second } = await request('desk', { action: 'new' })
+      assert.notEqual(first, second)
+      assert.equal((await sync(second)).accepted, true)
+      await sync(first) // An old request completing after the switch.
+      assert.equal((await event(second, 'original')).owned, false)
+      mock.queue.queue_running = [[2, 'old-unclaimed', {}, { client_id: socket, create_time: 1 }, []]]
+      assert.equal((await event(second, 'old-unclaimed')).owned, false)
+      mock.queue.queue_running = [[3, 'new-manual', {}, { client_id: socket, create_time: Date.now() }, []]]
+      assert.equal((await event(first, 'new-manual')).owned, false)
+      assert.equal((await event(second, 'new-manual')).owned, true)
+      const snapshot = await request('state?sessionId=' + second)
+      assert.deepEqual(snapshot.runs.map(run => run.promptId), ['new-manual'])
+    } finally {
+      mock.queue.queue_running = previous
+      controller.abort()
+      isolated.dispose()
+    }
   }
 
   // An unknown session must not be able to allocate progress or queue state.

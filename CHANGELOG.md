@@ -11,6 +11,19 @@ the version bump.
 
 ## [Unreleased]
 
+### Changed
+
+- Canvas sync skips the full JSON round trip when checking an unchanged workflow. Outputs reuses the ten most recent runs until the session's records change.
+- The panel now separates page rendering, assistant menus, conversation rows and editor communication. The Host shares route registration and isolates session compatibility, diagnostics and workflow execution helpers.
+
+### Fixed
+
+- After **New session**, manual runs can appear in the new conversation even when the editor keeps the same socket. The Host checks the window and submission time before assigning a shared socket's unclaimed runs.
+- Stopping the assistant while a run waits to submit or checks temporary parameters prevents that run from entering the ComfyUI queue.
+- A failed ownership check can no longer activate the run bar. Delayed progress replies no longer reopen finished runs or replace a newer run.
+- A view-only window can no longer send the first canvas snapshot after another window has taken edit rights.
+- Delayed model or permission changes from the previous conversation no longer update the current assistant menu.
+
 ## [0.22.0] - 2026-12-27
 
 ### Added

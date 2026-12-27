@@ -1,10 +1,6 @@
 /** Open, switch, close, and load workflow tabs in the ComfyUI store. */
-import { workflowNameFromEditor, openTabEntries, tabLabel, readTabs, findTab, bindWorkflowLabel, UNSAVED_WORKFLOW } from './names.js'
+import { openTabEntries, tabLabel, readTabs, findTab, UNSAVED_WORKFLOW } from './names.js'
 import { captureEditorState } from './state.js'
-import { frameLoadedGraph } from './layout.js'
-
-/** Host state route used when adopting a session canvas. */
-const STATE_URL = '/api/comfyui/state'
 
 /** A live edit prevented a load before ComfyUI touched the canvas. */
 class DraftChangedError extends Error {}

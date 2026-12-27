@@ -46,7 +46,7 @@ Type `/` in the composer to see commands available in this session. Use Up/Down 
 
 **Switching sessions does not switch the canvas.** Clicking **New session** only creates a new conversation; every conversation reads and writes the currently open canvas. To change canvases, switch tabs or open another workflow. If the composer holds unsent text or attachments, the panel asks for confirmation and then clears them.
 
-The assistant dock loads recent history using DSH's window: up to 500 messages, at least 50 messages and at least 2 turns. Click **Load earlier** at the top to page backward; loaded entries stay visible. Thinking, context injections, and cross-session recall each render as collapsible rows. Expand a tool call to read full arguments and results, up to 64,000 characters each.
+The assistant dock loads recent history using DSH's window: up to 500 messages, at least 50 messages and at least 2 turns. Click **Load earlier** at the top to page backward; loaded entries stay visible. Thinking, context injections, and cross-session recall each render as collapsible rows. Expand a tool call to read full arguments and results, up to 65,536 characters each.
 
 ## Workflows and preflight
 
@@ -89,9 +89,13 @@ Uploaded or downloaded files can be up to 12 MB each, and the extracted JSON mus
 
 ## Runs and outputs
 
+**New session** keeps the canvas open. Previously recorded runs stay with their original conversation. If you click **Run** and see no progress, check the ComfyUI queue before submitting again. When conversations share a connection, a missing submission timestamp or a server clock behind the DSH host can prevent the panel from identifying the owner.
+
 ### Cancelling a run
 
 The top-bar progress bar shows only this conversation's jobs. After you click **Cancel**, the Host verifies ownership and never interrupts jobs from other sessions. Once ComfyUI confirms the interruption, you can click **Stop assistant** in the notice if the assistant is still executing tools.
+
+Stopping the assistant while it waits to submit or checks temporary settings prevents submission. Once the request has gone to ComfyUI, cancel the run separately.
 
 ### Finding results or troubleshooting failures
 

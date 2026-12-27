@@ -34,6 +34,7 @@ The editor runs in a same-origin iframe. The desk response supplies `x-comfyui-p
 - Conversations are decoupled from editor tabs. **New session** and switching conversations never open or close editor tabs. Switching sessions resets the sync loop, cancelling its debounce and pending readers, and pushes the currently visible canvas into the new session's Host mirror.
 - If the canvas or active tab still differs after three `graphToPrompt()` attempts, the panel discards that snapshot without posting it and retries on the next tick. A superseded generation or a reset epoch never posts.
 - A Host `stale` refusal (another window or a clock jump) is not an error: the panel stays ready and retries with a fresh stamp on the next tick.
+- The command channel decides which window may sync, including before the first snapshot. A `not_editor` receipt can have revision zero when the mirror is empty. Once the poll confirms edit rights, the panel resends its current graph.
 - Closing the active tab switches to a neighbor first. In `dirtyClose`, confirm saves, deny discards, and cancel keeps the tab open. Programmatic tab close awaits `closeWorkflow(workflow, { warnIfUnsaved: false })` so its own confirmation does not double-prompt, treats `false` as not closed, and syncs only after the tab has actually closed.
 
 ## Workflow names and switching
@@ -50,6 +51,8 @@ When connected, the editor supplies `app.api.clientId` for `comfyui_run`. Using 
 Because `app.api` shares one WebSocket with other tabs and users of the same ComfyUI server, the run bar never claims events from it directly. The client relays mapped execution events to `POST /api/comfyui/events`, which returns `owned: true` only after checking the prompt against ComfyUI's queue/history metadata (`dsh_session_id` and `client_id`) and this session's ownership records. Only prompts the Host confirms are added to the run bar; previews apply only to that running prompt. Top-bar **Cancel** calls `POST /api/comfyui/cancel` (`{ sessionId, promptId }`) instead of ComfyUI's `/interrupt`, and the Host interrupts only a prompt that belongs to that session.
 
 ## Verify after a frontend upgrade
+
+When testing **New session**, also run a workflow manually in the same iframe. The editor keeps its socket. For an unclaimed prompt whose socket appears in more than one session, the Host checks the active desk, the reporting window and ComfyUI's `create_time` in milliseconds against the desk switch time. Missing timestamps or a remote clock behind the Host can prevent attribution. Already owned prompts keep their original session. The run bar requires an explicit ownership receipt and processes replies in socket order.
 
 1. In a disposable session, read `__COMFYUI_FRONTEND_VERSION__` in the iframe console and check the APIs above. Run `node test/ui/panel.mjs` (see `--help` for setup). Avoid `--reuse-session` on a live project because it changes the canvas and session state.
 2. Pan and zoom. Confirm `revision` stays the same. Check that every node fits after loading and that empty graphs trigger no notification.

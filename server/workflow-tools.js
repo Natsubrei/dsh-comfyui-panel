@@ -1,7 +1,7 @@
 /**
  * Workflow agent tools: read, edit, load, save, tabs, and node info.
  */
-import { MAX_NODES, digestLine, layoutReport, projectFromWorkflow, projectGroups, queryProjection } from './projection.js'
+import { MAX_NODES, layoutReport, projectFromWorkflow, projectGroups, queryProjection } from './projection.js'
 import { FRONTEND_NODE_INFO } from './dependencies.js'
 import { validWorkflowName } from './session-store.js'
 import { MAX_WORKFLOW_BYTES, validateWorkflow } from './workflow-file.js'
@@ -20,15 +20,12 @@ function isObject(value) {
  */
 export function createWorkflowTools(deps) {
   const {
-    sessionStore, commands, store, fetchJson, fetchBytes,
-    clientId, ctx, json, delay,
+    sessionStore, commands, store, fetchJson,
     objectInfoCache,
-    workflowWritesRef,
     textOutput, clamp,
     checkDependencies,
   } = deps
-  /** @type {{ current: Promise<unknown> }} */
-  const workflowWritesHolder = workflowWritesRef
+  let workflowWrites = Promise.resolve()
   /** @type {Promise<string> | null} */
   let screenshotDirectory = null
 
@@ -272,7 +269,7 @@ export function createWorkflowTools(deps) {
           id,
           operations,
           atomic,
-          targetConnectionId: state.connectionId ?? commands.editingConnection(sessionId),
+          targetConnectionId: commands.editingConnection(sessionId),
           targetTabId: state.activeTabId ?? null,
           targetGraphSignature: state.graphSignature,
           at: Date.now(),
@@ -691,7 +688,7 @@ export function createWorkflowTools(deps) {
     if (Buffer.byteLength(body) > MAX_WORKFLOW_BYTES) throw new Error('Workflow file exceeds 12 MB')
     // ComfyUI checks for a collision before reading the body. Serialize panel
     // and tool writes so concurrent saves cannot both pass that check.
-    const result = workflowWritesHolder.current.then(async () => {
+    const result = workflowWrites.then(async () => {
       const write = replace => fetchJson(`/userdata/${encodeURIComponent(file)}?overwrite=${replace}`, 15000, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal,
       })
@@ -707,7 +704,7 @@ export function createWorkflowTools(deps) {
       }
       return { name, replaced }
     })
-    workflowWritesHolder.current = result.then(() => {}, () => {})
+    workflowWrites = result.then(() => {}, () => {})
     return result
   }
   

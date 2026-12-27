@@ -599,10 +599,12 @@ assert.equal(WORKFLOW_DOMAIN.tables.workflows.valueSchema.parse(historicalWorkfl
   ))
   assert.deepEqual(facility.tables.run_owners.get('p'), { sessionId: 's' })
   assert.deepEqual(await store.sessionRuns('s'), [{ promptId: 'p', order: firstOrder }])
+  assert.deepEqual(await store.recentSessionRuns('s'), [{ promptId: 'p', order: firstOrder }])
   assert.equal(await store.saveRunOrder('other', 'p', laterOrder), false)
   fail = false
   assert.equal(await store.saveRunOrder('s', 'p', laterOrder), true)
   assert.deepEqual(facility.tables.run_owners.get('p'), { sessionId: 's', order: firstOrder })
+  assert.deepEqual(await store.recentSessionRuns('s'), [{ promptId: 'p', order: firstOrder }])
   await store.close()
 }
 
@@ -686,5 +688,125 @@ assert.equal(WORKFLOW_DOMAIN.tables.workflows.valueSchema.parse(historicalWorkfl
   fail = false
   assert.equal(await store.saveRunOrder('s', 'failed', firstOrder), true)
   assert.deepEqual(runOwners.get('failed'), { sessionId: 's', order: laterOrder })
+  await store.close()
+}
+
+{
+  // Memory mode: recentSessionRuns returns only the newest ten for the session,
+  // sessionRuns keeps every ordered run, and returned entries are copies.
+  const late = lateContext()
+  const store = createWorkflowStore(late.ctx, warningsOf().logger, () => {})
+  for (let index = 1; index <= 12; index += 1) {
+    const promptId = `p${String(index).padStart(2, '0')}`
+    assert.equal(await store.saveRunOwner('s', promptId), true)
+    assert.equal(await store.saveRunOrder('s', promptId, { at: index * 10, number: index }), true)
+  }
+  assert.equal(await store.saveRunOwner('s', 'legacy'), true)
+  assert.equal(await store.saveRunOwner('other', 'foreign'), true)
+  assert.equal(await store.saveRunOrder('other', 'foreign', { at: 9999, number: 9999 }), true)
+
+  assert.equal((await store.sessionRuns('s')).length, 12, 'sessionRuns still lists every ordered run')
+  assert.equal(await store.runOwner('legacy'), 's')
+  const recent = await store.recentSessionRuns('s')
+  assert.deepEqual(recent.map(run => run.promptId), [
+    'p12', 'p11', 'p10', 'p09', 'p08', 'p07', 'p06', 'p05', 'p04', 'p03',
+  ])
+  assert.deepEqual(recent[0].order, { at: 120, number: 12 })
+  assert.deepEqual((await store.recentSessionRuns('other')).map(run => run.promptId), ['foreign'])
+  assert.deepEqual(await store.recentSessionRuns('unrelated'), [])
+
+  // A caller mutating the returned list or order cannot corrupt the cache.
+  recent[0].order.number = -1
+  recent.push({ promptId: 'forged', order: { at: 0, number: 0 } })
+  assert.deepEqual((await store.recentSessionRuns('s'))[0], { promptId: 'p12', order: { at: 120, number: 12 } })
+  assert.equal((await store.recentSessionRuns('s')).length, 10)
+
+  // A new owner order invalidates this session's cached list immediately.
+  assert.equal(await store.saveRunOwner('s', 'p13'), true)
+  assert.equal(await store.saveRunOrder('s', 'p13', { at: 130, number: 13 }), true)
+  assert.equal((await store.recentSessionRuns('s'))[0].promptId, 'p13')
+  assert.equal(await store.saveRunCancellation('s', 'p13'), true)
+  assert.equal((await store.recentSessionRuns('s'))[0].promptId, 'p13')
+
+  // Opening storage adds durable rows and clears the memory-mode cache.
+  const runOwners = new Map([['durable-only', { sessionId: 's', order: { at: 5000, number: 5000 } }]])
+  const facility = createFacility({ run_owners: runOwners })
+  assert.equal((await store.recentSessionRuns('s')).some(run => run.promptId === 'durable-only'), false)
+  late.mount(facility)
+  await until(() => store.backend === 'storage')
+  assert.equal((await store.recentSessionRuns('s'))[0].promptId, 'durable-only')
+  assert.equal((await store.sessionRuns('s')).length, 14, 'all pending and durable ordered runs remain attributed')
+  assert.equal(await store.runOwner('legacy'), 's')
+  await store.close()
+  assert.deepEqual(await store.recentSessionRuns('s'), [], 'closing clears the cached durable list')
+}
+
+{
+  // Persisted mode: rows loaded at open keep ID attribution, legacy rows
+  // without an order stay recoverable, and reads reuse the session index.
+  const runOwners = new Map([
+    ['legacy', { sessionId: 's' }],
+    ['legacy-foreign', { sessionId: 'other' }],
+    ['foreign-newer', { sessionId: 'other', order: { at: 9999, number: 9999 } }],
+  ])
+  for (let index = 1; index <= 12; index += 1) {
+    const promptId = `p${String(index).padStart(2, '0')}`
+    runOwners.set(promptId, { sessionId: 's', order: { at: index * 10, number: index } })
+  }
+  const facility = createFacility({ run_owners: runOwners })
+  const store = createWorkflowStore(mounted(facility), warningsOf().logger, () => {})
+  await until(() => store.backend === 'storage')
+  const scans = facility.runOwnerScans
+  const recent = await store.recentSessionRuns('s')
+  assert.deepEqual(recent.map(run => run.promptId), [
+    'p12', 'p11', 'p10', 'p09', 'p08', 'p07', 'p06', 'p05', 'p04', 'p03',
+  ])
+  assert.equal((await store.sessionRuns('s')).length, 12, 'sessionRuns still returns every ordered run')
+  assert.equal(await store.runOwner('legacy'), 's', 'a stored owner without order is still recovered')
+  assert.equal(await store.runOwner('legacy-foreign'), 'other')
+  assert.deepEqual((await store.recentSessionRuns('other')).map(run => run.promptId), ['foreign-newer'])
+  assert.deepEqual(await store.recentSessionRuns('unrelated'), [])
+  assert.equal(facility.runOwnerScans, scans, 'recent reads do not scan run_owners')
+
+  // Warm the cache, then persist a newer run and a cancellation.
+  assert.equal(await store.saveRunOwner('s', 'p13'), true)
+  assert.equal(await store.saveRunOrder('s', 'p13', { at: 130, number: 13 }), true)
+  const updated = await store.recentSessionRuns('s')
+  assert.deepEqual(updated.map(run => run.promptId), [
+    'p13', 'p12', 'p11', 'p10', 'p09', 'p08', 'p07', 'p06', 'p05', 'p04',
+  ])
+  assert.deepEqual(updated[0], { promptId: 'p13', order: { at: 130, number: 13 } })
+  assert.equal(await store.saveRunCancellation('s', 'p13'), true)
+  assert.deepEqual((await store.recentSessionRuns('s'))[0], { promptId: 'p13', order: { at: 130, number: 13 } })
+  await store.close()
+  assert.deepEqual(await store.recentSessionRuns('s'), [])
+
+  const again = createWorkflowStore(mounted(facility), warningsOf().logger, () => {})
+  await until(() => again.backend === 'storage')
+  assert.deepEqual((await again.recentSessionRuns('s')).map(run => run.promptId), [
+    'p13', 'p12', 'p11', 'p10', 'p09', 'p08', 'p07', 'p06', 'p05', 'p04',
+  ])
+  assert.equal(await again.runOwner('legacy'), 's')
+  assert.equal((await again.sessionRuns('s')).length, 13)
+  assert.deepEqual((await again.recentSessionRuns('other')).map(run => run.promptId), ['foreign-newer'])
+  await again.close()
+}
+
+{
+  // Equal suborder falls back to promptId descending, matching recentRuns.
+  // A later base still wins over a smaller queue number (submissionOrder).
+  const late = lateContext()
+  const store = createWorkflowStore(late.ctx, warningsOf().logger, () => {})
+  const tied = { at: 100, number: 7 }
+  for (const promptId of ['tie-a', 'tie-b', 'tie-c']) {
+    assert.equal(await store.saveRunOwner('s', promptId), true)
+    assert.equal(await store.saveRunOrder('s', promptId, tied), true)
+  }
+  assert.deepEqual((await store.recentSessionRuns('s')).map(run => run.promptId), ['tie-c', 'tie-b', 'tie-a'])
+  assert.equal(await store.saveRunOwner('b', 'old-base'), true)
+  assert.equal(await store.saveRunOrder('b', 'old-base', { at: 1, number: 100, base: 100 }), true)
+  assert.equal(await store.saveRunOwner('b', 'new-base'), true)
+  assert.equal(await store.saveRunOrder('b', 'new-base', { at: 2, number: 1, base: 200 }), true)
+  assert.deepEqual((await store.recentSessionRuns('b')).map(run => run.promptId), ['new-base', 'old-base'])
   await store.close()
 }

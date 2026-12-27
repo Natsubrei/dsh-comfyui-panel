@@ -110,7 +110,27 @@ export function emptyRun() {
  */
 export function applyRunEvent(run, event, now = Date.now()) {
   const base = run ?? emptyRun()
-  switch (event?.kind) {
+  const kind = event?.kind
+  const eventPromptId = typeof event?.promptId === 'string' && event.promptId.length > 0 ? event.promptId : null
+  const basePromptId = typeof base.promptId === 'string' && base.promptId.length > 0 ? base.promptId : null
+  const settled = base.status === 'success' || base.status === 'error' || base.status === 'interrupted'
+  const samePrompt = eventPromptId === null || basePromptId === null || eventPromptId === basePromptId
+  // Once the bar belongs to prompt B, a late event from an earlier prompt A
+  // must not overwrite B's progress, node, or terminal state. Only a new
+  // execution_start may hand the bar to another prompt.
+  if (basePromptId !== null && eventPromptId !== null && !samePrompt && kind !== 'execution_start') return run
+  // A finished prompt stays finished: a progress receipt whose Host reply lands
+  // after execution_success must not turn the bar back to running. Another
+  // prompt id may still start a new run.
+  if (settled && samePrompt) return run
+  // Events without a prompt id (the shared socket's `executing` carries only a
+  // node id) cannot prove ownership. They may advance an already confirmed
+  // running run, but must never activate the bar from idle or reopen a run.
+  if (eventPromptId === null) {
+    if (base.status !== 'running') return run
+    if (kind === 'execution_start') return run
+  }
+  switch (kind) {
     case 'execution_start':
       // A new prompt owns the bar: an older thumbnail and the previous
       // run's output names do not describe it.
@@ -247,37 +267,6 @@ export function cancelRequested(body) {
     || body.action === 'interrupt_requested'
     || body.action === 'settled'
     || body.pending === true
-}
-/**
- * Kinds a burst may collapse to the latest copy. Anything else is a
- * different fact: `execution_success` followed by `status` must not
- * disappear, or the Host's run record stays `running` after the graph
- * has finished.
- */
-export const REPLACEABLE_RELAY_KINDS = new Set(['progress', 'status', 'executing'])
-
-/**
- * Fold one event into the relay box.
- *
- * Same-kind progress, status, and executing replace whatever is waiting,
- * because the Host only needs the latest of those. A different kind is
- * returned so the caller posts it now; the new event waits for the next gap.
- * @param {{ pending: object | null }} box - the relay's one waiting slot.
- * @param {object} event - the event just mapped from the editor bus.
- * @returns {object | null} the event to post immediately, when one was displaced.
- */
-export function offerRelayEvent(box, event) {
-  const pending = box.pending
-  if (pending !== null && pending.kind === event.kind && REPLACEABLE_RELAY_KINDS.has(event.kind)) {
-    box.pending = event
-    return null
-  }
-  if (pending !== null) {
-    box.pending = event
-    return pending
-  }
-  box.pending = event
-  return null
 }
 export const PANEL_EVENTS = [
   'status',

@@ -5,10 +5,21 @@ Standards a reviewer checks on a diff. Mechanical checks belong in `npm test`
 
 ## Where code lives
 
-- `index.js` registers the plugin. Host modules live in `server/`.
-- `client/main.js` wires up the panel. Under `client/`, `editor/` handles
-  ComfyUI access, `bridge/` syncs with the Host, `assistant/` handles
-  conversations, and `styles/` contains the CSS. Run `npm run build:client`
+- `index.js` registers the plugin and the bridge routes. Host modules live in
+  `server/`. Keep them directly under that directory to match the package and
+  type-check globs. `desk-routes.js` handles session HTTP requests and DSH
+  compatibility. `execution.js` coordinates submission and cancellation, with
+  seed controls, overrides, submission recovery helpers and output formatting
+  in separate modules. `upstream.js` sends upstream HTTP requests and
+  `diagnostics.js` builds status reports from a shared snapshot.
+- `client/main.js` wires up the panel and DSH slots. Under `client/`, `panel/`
+  owns the canvas, header and run bar, `pages/` contains the resource browsers,
+  settings and outputs, `editor/` handles ComfyUI access, and `bridge/` syncs
+  with the Host. `assistant/` handles conversations: `dock.js` composes the
+  composer and transcript, `history.js` and `submission.js` manage history and
+  sending, and `menus.js`, `model.js`, `questions.js`, `tools.js`,
+  `markdown.js` and `commands.js` handle the corresponding panels and views.
+  `styles/` contains the CSS. Run `npm run build:client`
   to regenerate the root `client.js` bundle.
 - `test/run.mjs` schedules the suites. The client and Host suites group cases
   by feature in `test/client/` and `test/host/`. Run either suite directly with

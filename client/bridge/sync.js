@@ -154,13 +154,58 @@ export function createSync({
     return pendingAdopt
   }
 
-  /** Strip the camera stamp so zoom/pan is not an edit. */
-  function normalizeWorkflow(workflow) {
-    if (workflow?.extra !== null && typeof workflow?.extra === 'object' && !Array.isArray(workflow.extra)) {
-      delete workflow.extra.ds
-      if (Object.keys(workflow.extra).length === 0) delete workflow.extra
+  /**
+   * Whether a value is a plain object whose JSON form keeps its own keys.
+   * The prototype chain is checked instead of comparing against this realm's
+   * `Object.prototype`: an iframe's workflow objects come from another realm,
+   * and they must stay on the non-cloning fast path.
+   */
+  function isPlainObject(value) {
+    if (value === null || typeof value !== 'object') return false
+    const proto = Object.getPrototypeOf(value)
+    return proto === null || Object.getPrototypeOf(proto) === null
+  }
+
+  /** Deep-clone + strip the camera stamp; fallback for exotic `extra` objects. */
+  function normalizeClonedWorkflow(workflow) {
+    const clone = JSON.parse(JSON.stringify(workflow))
+    const extra = clone?.extra
+    if (extra !== null && typeof extra === 'object' && !Array.isArray(extra)) {
+      delete extra.ds
+      if (Object.keys(extra).length === 0) delete clone.extra
     }
-    return workflow
+    return clone
+  }
+
+  /**
+   * Strip the camera stamp so zoom/pan is not an edit, without mutating or
+   * deep-cloning the editor's workflow. The common path copies only the top
+   * level (and `extra`) when `extra.ds` or an empty `extra` has to go; the
+   * caller still serializes the full graph once for its signature.
+   */
+  function normalizeWorkflow(workflow) {
+    const extra = workflow?.extra
+    if (extra === null || typeof extra !== 'object' || Array.isArray(extra)) return workflow
+    // Exotic objects (`Date`, a `toJSON`, ...) keep the old JSON-round-trip rules.
+    if (!isPlainObject(extra) || typeof extra.toJSON === 'function') return normalizeClonedWorkflow(workflow)
+    const entries = Object.entries(extra)
+    const kept = entries.filter(([key, value]) =>
+      key !== 'ds' && typeof value !== 'undefined'
+      && typeof value !== 'function' && typeof value !== 'symbol')
+    if (kept.length === entries.length && kept.length > 0) return workflow
+    if (kept.length === 0) {
+      const { extra: _dropped, ...rest } = workflow
+      return rest
+    }
+    // Define data properties safely so an own `__proto__` key survives as a
+    // key instead of mutating the copy's prototype.
+    const nextExtra = Object.fromEntries(kept)
+    return { ...workflow, extra: nextExtra }
+  }
+
+  /** Read the workflow once and return its camera-stripped JSON signature. */
+  function workflowSignature(view) {
+    return JSON.stringify(normalizeWorkflow(view.serialize()))
   }
 
   /**
@@ -170,10 +215,10 @@ export function createSync({
    */
   async function captureConsistent(view, started) {
     const attempts = Math.max(1, snapshotRetries)
+    let beforeSignature = null
     for (let attempt = 0; attempt < attempts; attempt++) {
       const tabBefore = typeof view.activeTabId === 'function' ? view.activeTabId() : null
-      const workflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
-      const sigBefore = JSON.stringify(workflow)
+      if (beforeSignature === null) beforeSignature = workflowSignature(view)
       const selection = view.selection()
       const editorName = view.name()
       const tabs = view.tabs()
@@ -194,9 +239,17 @@ export function createSync({
       }
       if (started !== generation || allow?.() === false) return null
       const tabAfter = typeof view.activeTabId === 'function' ? view.activeTabId() : null
-      const afterWorkflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
-      if (tabBefore !== tabAfter || sigBefore !== JSON.stringify(afterWorkflow)) continue
-      const json = `${sigBefore}|${selection.join(',')}`
+      const afterSignature = workflowSignature(view)
+      if (tabBefore !== tabAfter || beforeSignature !== afterSignature) {
+        // Start the next attempt from the state just checked instead of
+        // serializing the same graph again.
+        beforeSignature = afterSignature
+        continue
+      }
+      // Parse the signature already computed for the check: the posted payload
+      // is a detached snapshot with no second deep clone of the graph.
+      const workflow = JSON.parse(beforeSignature)
+      const json = `${beforeSignature}|${selection.join(',')}`
       return { workflow, prompt, editorName, tabs, clientId, semantic, json, tabsJson, attempts: attempt + 1 }
     }
     return null
@@ -231,9 +284,9 @@ export function createSync({
     if (graph === null || graph === undefined || typeof graph.serialize !== 'function') return false
     const clientId = view.clientId()
     if (clientId !== lastClientId) return true
-    const workflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
+    const signature = workflowSignature(view)
     const selection = view.selection()
-    const json = `${JSON.stringify(workflow)}|${selection.join(',')}`
+    const json = `${signature}|${selection.join(',')}`
     const editorName = view.name()
     const tabsJson = JSON.stringify(view.tabs())
     const firstSync = lastEditorName === undefined
@@ -326,9 +379,9 @@ export function createSync({
     // Fast path for unchanged non-forced pushes uses a sync serialize only.
     // Consistency retries and toPrompt run after `latest` is claimed.
     if (view.clientId() !== lastClientId) force = true
-    const workflowPeek = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())))
+    const workflowPeekSignature = workflowSignature(view)
     const selectionPeek = view.selection()
-    const jsonPeek = `${JSON.stringify(workflowPeek)}|${selectionPeek.join(',')}`
+    const jsonPeek = `${workflowPeekSignature}|${selectionPeek.join(',')}`
     const editorNamePeek = view.name()
     const tabsPeek = view.tabs()
     const tabsJsonPeek = JSON.stringify(tabsPeek)

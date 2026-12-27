@@ -1,31 +1,1374 @@
 // @ts-nocheck
 (() => {
-  // client/output-poll.js
-  var idleStatuses = /* @__PURE__ */ new Set(["completed", "error", "interrupted", "cancelled", "lost"]);
-  function pollOutputs(read, page = document) {
-    let controller = new AbortController();
-    let timer;
-    async function poll(signal) {
-      const status = await read(signal);
-      if (signal.aborted) return;
-      const idle = status === null || idleStatuses.has(status);
-      timer = setTimeout(() => void poll(signal), idle ? 1e4 : 2e3);
+  // client/media-rules.js
+  var OUTPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|apng|avif|mp4|webm|mkv|mov|avi)$/iu;
+  var INPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp)$/iu;
+  function deletableMediaName(name, scope) {
+    return typeof name === "string" && name.length > 0 && name.length <= 255 && !name.startsWith(".") && !/[\\/\u0000-\u001f]/u.test(name) && (scope === "output" ? OUTPUT_DELETE_EXTENSIONS : INPUT_DELETE_EXTENSIONS).test(name);
+  }
+  function deleteConfirmMessage(t, name) {
+    return t("confirmDeleteFile").replace("{{name}}", () => name);
+  }
+  function inputPageAfterDelete(data, uploads, fileName) {
+    if (!data || !Array.isArray(data.items)) return data;
+    const listed = data.items.includes(fileName);
+    if (!listed && !uploads.includes(fileName)) return data;
+    const items = listed ? data.items.filter((item) => item !== fileName) : data.items;
+    const total = typeof data.total === "number" ? Math.max(0, data.total - 1) : data.total;
+    const exhausted = typeof total === "number" && total <= items.length;
+    const nextOffset = listed && data.nextOffset != null ? Math.max(0, data.nextOffset - 1) : data.nextOffset != null && exhausted ? null : data.nextOffset;
+    return { ...data, items, total, nextOffset };
+  }
+  function shouldReloadAfterClear(value, uploading, applied, busy) {
+    return value === "" && uploading === "" && applied && !busy;
+  }
+  function deleteOutputArgs(run, item) {
+    return { action: "delete-output", name: item.filename, promptId: run.promptId, outputId: item.id };
+  }
+  function outputRunAfterDelete(run, target, outputId) {
+    if (run.promptId !== target.promptId || (run.offset ?? 0) !== (target.offset ?? 0)) return run;
+    return { ...run, items: run.items.filter((entry) => entry.id !== outputId) };
+  }
+  function outputPageAfterEmpty(run) {
+    if (!(run.offset > 0) || (run.items?.length ?? 0) > 0) return void 0;
+    return run.previousOffset ? { promptId: run.promptId, offset: run.previousOffset } : null;
+  }
+
+  // client/pages/controls.js
+  function isComposingKey(event) {
+    return event.isComposing === true || event.keyCode === 229;
+  }
+  function graphCounts(t, { nodes, links }) {
+    return [
+      t(nodes === 1 ? "oneNode" : "nodeCount").replace("{{n}}", String(nodes)),
+      t(links === 1 ? "oneLink" : "linkCount").replace("{{n}}", String(links))
+    ].join(" \xB7 ");
+  }
+  function createPageControls({ React, icon }) {
+    const { createElement: h, useLayoutEffect, useRef, useState } = React;
+    function useLibraryTask(t) {
+      const pending = useRef(null);
+      const [busy, setBusy] = useState("");
+      const [error, setErrorState] = useState("");
+      const [errorCode, setErrorCode] = useState("");
+      const setError = (value) => {
+        setErrorState(value);
+        setErrorCode("");
+      };
+      useLayoutEffect(() => () => pending.current?.abort(), []);
+      const run = async (operation, label = "waitingLibrary") => {
+        pending.current?.abort();
+        const controller = new AbortController();
+        pending.current = controller;
+        setBusy(label);
+        setErrorState("");
+        setErrorCode("");
+        try {
+          await operation(controller.signal);
+        } catch (failure) {
+          if (controller.signal.aborted) return;
+          const code = typeof failure?.code === "string" ? failure.code : "";
+          setErrorCode(code);
+          const message = failure instanceof Error ? failure.message : String(failure);
+          const key = code === "civitai_access" || /CIVITAI_API_KEY/.test(message) ? "loginDownload" : /Workflow already exists/.test(message) ? "duplicateWorkflow" : /^(Invalid workflow filename|name (must|is required))/.test(message) ? "invalidName" : /12 MB|20 MB/.test(message) ? "fileLimit" : /workflow JSON|end of central directory/i.test(message) ? "invalidGraph" : /fetch failed|Failed to fetch|timed out|^(?:ComfyUI )?HTTP 50[234]$/i.test(message) ? "offlineLibrary" : null;
+          setErrorState(key ? t(key) : message);
+        } finally {
+          if (!controller.signal.aborted) setBusy("");
+        }
+      };
+      const feedback = error ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, error) : busy ? h("div", { className: "dsh-comfyui-sheet-hint", role: "status" }, t(busy)) : null;
+      return { run, busy: !!busy, feedback, error, errorCode, setError };
     }
-    function stop() {
-      controller.abort();
-      clearTimeout(timer);
+    function SearchField({ value, onChange, placeholder, t }) {
+      const field = useRef(null);
+      const clear = () => {
+        onChange("");
+        field.current?.focus();
+      };
+      return h(
+        "div",
+        { className: "dsh-comfyui-filter" },
+        icon("search", 16),
+        h("input", {
+          type: "search",
+          ref: field,
+          value,
+          placeholder,
+          "aria-label": placeholder,
+          onChange: (event) => onChange(event.target.value),
+          onKeyDown: (event) => {
+            if (event.key !== "Escape" || !value || isComposingKey(event.nativeEvent)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            clear();
+          }
+        }),
+        value && h("button", { type: "button", title: t("clearFilter"), "aria-label": t("clearFilter"), onClick: clear }, icon("clear", 15))
+      );
     }
-    function resume() {
-      stop();
-      if (page.hidden) return;
-      controller = new AbortController();
-      void poll(controller.signal);
+    function libraryButton(label, onClick, disabled = false, primary = false, loading = void 0) {
+      const busy = loading === void 0 ? !!disabled : !!loading;
+      return h("button", {
+        type: "button",
+        className: "dsh-comfyui-button",
+        disabled,
+        "data-primary": primary ? "true" : void 0,
+        "aria-busy": busy ? "true" : void 0,
+        onClick
+      }, label);
     }
-    page.addEventListener("visibilitychange", resume);
-    resume();
+    function libraryStateBanner(message, actions2 = []) {
+      return h(
+        "div",
+        { className: "dsh-comfyui-state-banner", role: "alert" },
+        h("span", { className: "dsh-comfyui-state-text" }, message),
+        actions2.length > 0 ? h("div", { className: "dsh-comfyui-state-actions" }, ...actions2) : null
+      );
+    }
+    function libraryStartButton(start, t) {
+      if (start === null || start === void 0) return null;
+      return h("button", {
+        type: "button",
+        className: "dsh-comfyui-button",
+        "data-action": "start",
+        disabled: start.disabled === true,
+        title: start.title,
+        onClick: start.onClick
+      }, icon("start", 15), t("serverStart"));
+    }
+    function FilePicker({ label, images, onFile, busy, primary = true, inputRef = null }) {
+      const localRef = useRef(null);
+      const ref = inputRef ?? localRef;
+      return h(
+        React.Fragment,
+        null,
+        h("input", {
+          type: "file",
+          hidden: true,
+          ref,
+          accept: images ? ".png,.jpg,.jpeg,.webp" : ".json,.zip",
+          onChange: (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) onFile(file);
+          }
+        }),
+        h("button", {
+          type: "button",
+          className: "dsh-comfyui-button",
+          "data-primary": primary ? "true" : void 0,
+          onClick: () => ref.current?.click(),
+          disabled: busy,
+          "aria-busy": busy ? "true" : void 0
+        }, icon("upload"), label)
+      );
+    }
+    function MediaPreview({ src, name, onClose, t, run, onReview }) {
+      const ref = useRef(null);
+      const [size, setSize] = useState("");
+      const [failed, setFailed] = useState(false);
+      const [actual, setActual] = useState(false);
+      useLayoutEffect(() => {
+        const dialog = ref.current;
+        const trigger = document.activeElement;
+        dialog.showModal();
+        dialog.querySelector("[data-media-close]")?.focus({ preventScroll: true });
+        return () => {
+          dialog.close();
+          if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+        };
+      }, []);
+      return h(
+        "dialog",
+        {
+          ref,
+          className: "dsh-comfyui-media-dialog",
+          "aria-label": `${t("mediaPreview")} \xB7 ${name}`,
+          onCancel: (event) => {
+            event.preventDefault();
+            onClose();
+          },
+          onKeyDown: (event) => {
+            if (event.key === "Escape") event.stopPropagation();
+          },
+          onClick: (event) => {
+            if (event.target === event.currentTarget) onClose();
+          }
+        },
+        h(
+          "header",
+          null,
+          h("strong", { title: name }, name),
+          size && h("span", null, size),
+          size && libraryButton(t(actual ? "mediaFit" : "mediaActual"), () => setActual(!actual)),
+          h("button", { type: "button", className: "dsh-comfyui-button", "data-media-close": "", "aria-label": t("mediaClose"), title: t("mediaClose"), onClick: onClose }, icon("clear"))
+        ),
+        failed ? h("p", { role: "alert" }, t("mediaFailed")) : h(
+          "div",
+          { className: "dsh-comfyui-media-stage", "data-actual": actual, tabIndex: actual ? 0 : -1 },
+          h("img", {
+            src,
+            alt: name,
+            onError: () => setFailed(true),
+            onLoad: (event) => setSize(`${event.currentTarget.naturalWidth} \xD7 ${event.currentTarget.naturalHeight}`)
+          })
+        ),
+        run ? h(
+          "footer",
+          null,
+          onReview && !failed ? libraryButton(t("runReview"), onReview) : null,
+          h("span", null, `${t("mediaSource")} \xB7 ${run.promptId}`),
+          run.startedAt != null && h("span", null, new Date(run.startedAt).toLocaleString()),
+          Object.entries(run.seeds ?? {}).map(([id, seed]) => seed?.field && !seed.overridden && h("code", { key: id }, `${id}.${seed.field} = ${seed.value}`)),
+          run.overrides?.map((item) => h("code", { key: `${item.nodeId}.${item.field}` }, `${item.nodeId}.${item.field} = ${JSON.stringify(item.to)}`))
+        ) : null
+      );
+    }
+    function mediaTile({ name, url, t, onPreview, kind = "image", output = false }) {
+      const image = kind === "image";
+      const label = `${t("mediaPreview")} \xB7 ${name}`;
+      const thumbnail = image ? h("img", {
+        src: `${url}&preview=webp`,
+        alt: "",
+        loading: "lazy",
+        decoding: "async",
+        // Dimensions describe the decoded preview. Read the original only when opened.
+        onLoad: (event) => {
+          const img = event.currentTarget;
+          const tile = img.closest(".dsh-comfyui-media-tile");
+          if (tile) tile.dataset.size = `${img.naturalWidth} \xD7 ${img.naturalHeight}`;
+        },
+        onError: (event) => {
+          event.currentTarget.hidden = true;
+        }
+      }) : null;
+      const fallback = h(
+        "span",
+        { className: "dsh-comfyui-media-fallback" },
+        icon(image ? "inputs" : kind === "video" ? "start" : "library", 24),
+        image ? t("mediaFailed") : `${t(kind === "video" ? "mediaVideo" : "mediaFile")} \xB7 ${name.split(".").pop().toUpperCase()}`
+      );
+      const preview = { type: "button", onClick: () => onPreview({ src: url, name }), "aria-label": label, title: label, "aria-haspopup": "dialog" };
+      return h(
+        "div",
+        { key: url, className: "dsh-comfyui-media-tile" },
+        output ? h(
+          "a",
+          {
+            className: "dsh-comfyui-media-link",
+            href: url,
+            download: name,
+            "aria-label": t("runDownload").replace("{{filename}}", () => name)
+          },
+          thumbnail,
+          fallback,
+          h(
+            "span",
+            { className: "dsh-comfyui-run-file" },
+            h("span", { title: name }, name),
+            h("span", null, t("download"))
+          )
+        ) : h("button", { ...preview, className: "dsh-comfyui-media-link" }, thumbnail, fallback, h("strong", { title: name }, name)),
+        output && image && onPreview ? h("button", { ...preview, className: "dsh-comfyui-media-zoom" }, icon("search")) : null
+      );
+    }
+    function MediaDeleteButton({ t, busy, name, scope, onDelete }) {
+      if (!deletableMediaName(name, scope)) return null;
+      return h("button", {
+        type: "button",
+        className: "dsh-comfyui-button dsh-comfyui-icon-button dsh-comfyui-media-delete",
+        title: t("deleteFile"),
+        "aria-label": `${t("deleteFile")}: ${name}`,
+        "data-delete-file": scope,
+        disabled: busy,
+        onClick: () => {
+          if (!busy && window.confirm(deleteConfirmMessage(t, name))) void onDelete(name);
+        }
+      }, icon("trash", 15));
+    }
+    function pageHeading(title, subtitle = "", actions2 = null) {
+      return h(
+        "header",
+        { className: "dsh-comfyui-page-head" },
+        h("div", null, h("h2", null, title), subtitle ? h("p", null, subtitle) : null),
+        actions2
+      );
+    }
+    return { useLibraryTask, SearchField, libraryButton, libraryStateBanner, libraryStartButton, FilePicker, MediaPreview, mediaTile, MediaDeleteButton, pageHeading };
+  }
+
+  // client/editor/events.js
+  function isBlob(value) {
+    if (value === null || typeof value !== "object") return false;
+    if (typeof value.size !== "number" || typeof value.type !== "string" || typeof value.slice !== "function") return false;
+    const tag = Object.prototype.toString.call(value);
+    return tag === "[object Blob]" || tag === "[object File]";
+  }
+  function readPreview(payload) {
+    const id = (value) => typeof value === "string" && value.length > 0 ? value : Number.isSafeInteger(value) ? String(value) : null;
+    if (isBlob(payload)) return { blob: payload, nodeId: null, promptId: null };
+    if (payload === null || typeof payload !== "object") return null;
+    if (!isBlob(payload.blob)) return null;
+    return {
+      blob: payload.blob,
+      nodeId: id(payload.nodeId) ?? id(payload.node_id),
+      promptId: id(payload.promptId) ?? id(payload.prompt_id)
+    };
+  }
+  function progressSummary(payload) {
+    const nodes = payload?.nodes;
+    if (nodes === null || typeof nodes !== "object") return null;
+    const candidates = [];
+    for (const [id, entry] of Object.entries(nodes)) {
+      if (entry === null || typeof entry !== "object") continue;
+      const value = Number(entry.value);
+      const max = Number(entry.max);
+      if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0) continue;
+      candidates.push({ node: String(id), value, max, running: entry.state === "running" });
+    }
+    if (candidates.length === 0) return null;
+    const running = candidates.filter((candidate) => candidate.running);
+    const pool = running.length > 0 ? running : candidates;
+    pool.sort((left, right) => Number(left.node) - Number(right.node) || left.node.localeCompare(right.node));
+    const chosen = pool[0];
+    return { node: chosen.node, value: chosen.value, max: chosen.max };
+  }
+  function outputFiles(data) {
+    const output = data?.output;
+    if (output === null || typeof output !== "object") return [];
+    const files = [];
+    for (const entry of Object.values(output)) {
+      if (!Array.isArray(entry)) continue;
+      for (const item of entry) {
+        if (typeof item?.filename === "string" && item.filename !== "") files.push(item.filename);
+      }
+    }
+    return files.slice(0, 8);
+  }
+  function emptyRun() {
+    return {
+      status: null,
+      promptId: null,
+      node: null,
+      value: null,
+      max: null,
+      startedAt: null,
+      files: [],
+      preview: null,
+      cancel: "none"
+    };
+  }
+  function applyRunEvent(run, event, now = Date.now()) {
+    const base = run ?? emptyRun();
+    const kind = event?.kind;
+    const eventPromptId2 = typeof event?.promptId === "string" && event.promptId.length > 0 ? event.promptId : null;
+    const basePromptId = typeof base.promptId === "string" && base.promptId.length > 0 ? base.promptId : null;
+    const settled = base.status === "success" || base.status === "error" || base.status === "interrupted";
+    const samePrompt = eventPromptId2 === null || basePromptId === null || eventPromptId2 === basePromptId;
+    if (basePromptId !== null && eventPromptId2 !== null && !samePrompt && kind !== "execution_start") return run;
+    if (settled && samePrompt) return run;
+    if (eventPromptId2 === null) {
+      if (base.status !== "running") return run;
+      if (kind === "execution_start") return run;
+    }
+    switch (kind) {
+      case "execution_start":
+        return { ...emptyRun(), status: "running", promptId: event.promptId ?? null, startedAt: now };
+      case "executing": {
+        if (event.node === null || event.node === void 0) return base;
+        const sameNode = base.node === event.node;
+        return {
+          ...base,
+          status: "running",
+          promptId: event.promptId ?? base.promptId,
+          node: event.node,
+          value: sameNode ? base.value : null,
+          max: sameNode ? base.max : null,
+          startedAt: typeof base.startedAt === "number" ? base.startedAt : now
+        };
+      }
+      case "progress":
+      case "progress_state":
+        return {
+          ...base,
+          status: "running",
+          promptId: event.promptId ?? base.promptId,
+          node: event.node ?? base.node,
+          value: typeof event.value === "number" ? event.value : base.value,
+          max: typeof event.max === "number" ? event.max : base.max,
+          startedAt: typeof base.startedAt === "number" ? base.startedAt : now
+        };
+      case "executed": {
+        const files = Array.isArray(event.files) ? event.files : [];
+        const merged = files.length === 0 ? base.files : [.../* @__PURE__ */ new Set([...base.files, ...files])];
+        return {
+          ...base,
+          promptId: event.promptId ?? base.promptId,
+          node: event.node ?? base.node,
+          files: merged.slice(-8)
+        };
+      }
+      case "execution_success":
+        return {
+          ...base,
+          status: "success",
+          promptId: event.promptId ?? base.promptId,
+          value: null,
+          max: null,
+          preview: null,
+          cancel: "none"
+        };
+      case "execution_error":
+        return {
+          ...base,
+          status: "error",
+          promptId: event.promptId ?? base.promptId,
+          node: event.node ?? (event.promptId && event.promptId !== base.promptId ? null : base.node),
+          error: event.error ?? null,
+          preview: null,
+          cancel: "none"
+        };
+      case "execution_interrupted":
+        return {
+          ...base,
+          status: "interrupted",
+          promptId: event.promptId ?? base.promptId,
+          preview: null,
+          cancel: "none"
+        };
+      case "preview": {
+        const preview = readPreview(event.preview);
+        if (preview === null) return base;
+        return { ...base, preview, promptId: preview.promptId ?? base.promptId };
+      }
+      case "cancel":
+        if (base.status !== "running") return base;
+        return { ...base, cancel: event.state === "busy" ? "busy" : event.state === "failed" ? "failed" : "none" };
+      default:
+        return base;
+    }
+  }
+  function runLabel(run, t, now = Date.now()) {
+    if (run === null || run === void 0) return "";
+    if (run.cancel === "failed") return t("runCancelFailed");
+    if (run.status === "queued") return t("queued");
+    if (run.status === "running") {
+      const parts = [];
+      if (run.node !== null && run.node !== void 0 && String(run.node) !== "") {
+        parts.push(t("runNode").replace("{{node}}", String(run.node)));
+      }
+      if (typeof run.value === "number" && typeof run.max === "number" && run.max > 0) {
+        parts.push(`${run.value}/${run.max}`);
+      }
+      if (typeof run.startedAt === "number" && Number.isFinite(run.startedAt)) {
+        const seconds = Math.max(0, Math.floor((now - run.startedAt) / 1e3));
+        parts.push(t("runSeconds").replace("{{seconds}}", String(seconds)));
+      }
+      return parts.join(" \xB7 ");
+    }
+    if (run.status === "error") return t("runFailed");
+    if (run.status === "interrupted") return t("runInterrupted");
+    return "";
+  }
+  function cancelLabel(run, t) {
+    return run?.cancel === "busy" ? t("runCancelling") : t("runCancel");
+  }
+  function cancelRequested(body) {
+    if (body === null || typeof body !== "object" || body.ok !== true) return false;
+    return body.cancelled === true || body.action === "interrupt_requested" || body.action === "settled" || body.pending === true;
+  }
+  var PANEL_EVENTS = [
+    "status",
+    "execution_start",
+    "execution_cached",
+    "executing",
+    "progress",
+    "executed",
+    "execution_success",
+    "execution_error",
+    "execution_interrupted"
+  ];
+  var LOCAL_EVENTS = ["progress_state"];
+  var PREVIEW_EVENTS = ["b_preview", "b_preview_with_metadata"];
+  function mapApiEvent(kind, detail) {
+    const data = detail !== null && typeof detail === "object" ? detail : {};
+    const promptId = typeof data.prompt_id === "string" ? data.prompt_id : null;
+    const node = typeof data.node === "string" ? data.node : null;
+    switch (kind) {
+      case "status":
+        return { kind, queueRemaining: data?.exec_info?.queue_remaining ?? null };
+      case "executing":
+        return { kind, promptId, node: typeof detail === "string" ? detail : node };
+      case "progress":
+        return { kind, promptId, node, value: data.value ?? null, max: data.max ?? null };
+      case "progress_state": {
+        const summary = progressSummary(data);
+        if (summary === null) return null;
+        return { kind, promptId, node: summary.node, value: summary.value, max: summary.max };
+      }
+      case "executed":
+        return { kind, promptId, node, files: outputFiles(data) };
+      case "execution_error":
+        return {
+          kind,
+          promptId,
+          node: typeof data.node_id === "string" || Number.isSafeInteger(data.node_id) ? String(data.node_id) : node,
+          error: typeof data.exception_message === "string" ? data.exception_message : typeof data.exception_type === "string" ? data.exception_type : "execution error"
+        };
+      case "execution_start":
+      case "execution_cached":
+      case "execution_success":
+      case "execution_interrupted":
+        return { kind, promptId };
+      default:
+        return null;
+    }
+  }
+  function relayEditorEvents(api, { applyEvent, postEvent }) {
+    const listeners = [];
+    const listen = (kind, listener) => {
+      try {
+        api.addEventListener(kind, listener);
+        listeners.push([kind, listener]);
+      } catch {
+      }
+    };
+    for (const kind of PANEL_EVENTS) {
+      listen(kind, (event) => {
+        const mapped = mapApiEvent(kind, event?.detail);
+        if (mapped === null) return;
+        const result = postEvent(mapped);
+        if (result !== null && typeof result === "object" && typeof result.then === "function") {
+          void result.then(
+            (owned) => {
+              if (owned !== false) applyEvent(mapped);
+            },
+            () => {
+            }
+          );
+        } else {
+          applyEvent(mapped);
+        }
+      });
+    }
+    for (const kind of LOCAL_EVENTS) {
+      listen(kind, (event) => {
+        const mapped = mapApiEvent(kind, event?.detail);
+        if (mapped !== null) applyEvent(mapped);
+      });
+    }
+    for (const kind of PREVIEW_EVENTS) {
+      listen(kind, (event) => {
+        const preview = readPreview(event?.detail);
+        if (preview !== null) applyEvent({ kind: "preview", preview });
+      });
+    }
     return () => {
-      page.removeEventListener("visibilitychange", resume);
-      stop();
+      for (const [kind, listener] of listeners) {
+        try {
+          api.removeEventListener(kind, listener);
+        } catch {
+        }
+      }
+    };
+  }
+
+  // client/panel/header.js
+  function createPanelHeader({ React, icon, PanelIcon, DOCK_ID }) {
+    const h = React.createElement;
+    function StageOverlay({ stage, t, onReload, onRecover, startDisabled }) {
+      if (stage.stage === "none") return null;
+      if (stage.stage === "loading" || stage.stage === "starting") {
+        return h(
+          "div",
+          { className: "dsh-comfyui-overlay" },
+          h(
+            "div",
+            { className: "dsh-comfyui-loading" },
+            h("span", { className: "dsh-comfyui-spinner" }),
+            h("span", null, stage.seconds > 0 ? `${stage.title} ${stage.seconds}s` : stage.title)
+          )
+        );
+      }
+      const stopped = stage.stage === "stopped";
+      const note = stopped && typeof stage.dir === "string" && stage.dir !== "" ? stage.dir : "";
+      return h(
+        "div",
+        { className: "dsh-comfyui-overlay dsh-comfyui-empty" },
+        h(
+          "div",
+          { className: "dsh-comfyui-empty-card" },
+          h("span", { className: "dsh-comfyui-empty-mark" }, h(PanelIcon, { size: 20 })),
+          h("h2", { className: "dsh-comfyui-empty-title" }, stage.title),
+          stopped && !stage.failed && stage.origin ? h("code", { className: "dsh-comfyui-empty-note" }, stage.origin) : null,
+          stage.hint === "" ? null : h("p", { className: "dsh-comfyui-empty-hint" }, stage.hint),
+          typeof stage.cpuHint === "string" && stage.cpuHint !== "" ? h(
+            "p",
+            { className: "dsh-comfyui-empty-hint" },
+            stage.cpuHint,
+            " ",
+            h("a", {
+              className: "dsh-comfyui-empty-link",
+              href: "https://docs.comfy.org/installation",
+              target: "_blank",
+              rel: "noreferrer"
+            }, t("installTorchLink"))
+          ) : null,
+          stopped && stage.needDir ? h(
+            "p",
+            { className: "dsh-comfyui-empty-hint" },
+            t("installHint"),
+            " ",
+            h("a", {
+              className: "dsh-comfyui-empty-link",
+              href: "https://docs.comfy.org/installation",
+              target: "_blank",
+              rel: "noreferrer"
+            }, t("installLink"))
+          ) : null,
+          note === "" ? null : h("code", { className: "dsh-comfyui-empty-note" }, note),
+          typeof stage.log === "string" && stage.log !== "" ? h("code", { className: "dsh-comfyui-empty-log" }, stage.log) : null,
+          h(
+            "div",
+            { className: "dsh-comfyui-empty-actions" },
+            h("button", {
+              className: "dsh-comfyui-button",
+              "data-variant": "primary",
+              type: "button",
+              onClick: stopped ? onRecover : onReload,
+              disabled: stopped && stage.canStart && startDisabled
+            }, t(stopped ? stage.canStart ? "serverStart" : "settings" : "reload"))
+          )
+        )
+      );
+    }
+    const pages = {
+      canvas: "canvas",
+      library: "local",
+      civitai: "discoverNav",
+      inputs: "inputs",
+      "latest-run": "outputs",
+      models: "models",
+      server: "settings"
+    };
+    function TopBar({ stats, syncLabel, syncAt, syncAlert, settingsDirty, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, approvalPending, onPage, onCancel, onToggleAssistant, t }) {
+      const assistantLabel = approvalPending ? `${t("assistant")} \xB7 ${t("approvalOpen")}` : t("assistant");
+      const counts = graphCounts(t, stats);
+      const name = typeof stats.name === "string" ? stats.name : "";
+      const statTitle = `${counts} \xB7 rev ${stats.revision}`;
+      const failed = run?.status === "error" && run.promptId && page !== "latest-run";
+      const failureLabel = run?.node == null ? runText : `${runText} \xB7 ${t("runNode").replace("{{node}}", () => String(run.node))}`;
+      const canCancel = run !== null && run !== void 0 && run.status === "running" && typeof run.promptId === "string" && run.promptId.length > 0;
+      return h(
+        "header",
+        { className: "dsh-comfyui-bar" },
+        h(
+          "details",
+          {
+            className: "dsh-comfyui-bar-title",
+            onBlur: (event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+            },
+            onKeyDown: (event) => {
+              if (event.key !== "Escape" || !event.currentTarget.open) return;
+              event.preventDefault();
+              event.stopPropagation();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector("summary").focus();
+            }
+          },
+          h(
+            "summary",
+            { title: [name, t("graphDetails"), statTitle, syncLabel].filter(Boolean).join(" \xB7 ") },
+            h("span", { className: "dsh-comfyui-bar-mark" }, h(PanelIcon, { size: 18 })),
+            h("span", { className: "dsh-comfyui-current" }, name || t("title")),
+            icon("down", 13),
+            syncAlert && h("span", { className: "dsh-comfyui-sync-alert", role: "status" }, syncAlert)
+          ),
+          h(
+            "div",
+            { className: "dsh-comfyui-graph-info" },
+            h("strong", null, name || t("graphDetails")),
+            syncAt > 0 && h("p", { style: { margin: 0 } }, counts, ` \xB7 rev ${stats.revision}`),
+            h("span", null, syncLabel || plan.label)
+          )
+        ),
+        h(
+          "nav",
+          { className: "dsh-comfyui-nav", "aria-label": t("title"), onKeyDown: (event) => {
+            const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+            const i = buttons.indexOf(event.target);
+            const target = {
+              ArrowLeft: (i + buttons.length - 1) % buttons.length,
+              ArrowRight: (i + 1) % buttons.length,
+              Home: 0,
+              End: buttons.length - 1
+            }[event.key];
+            if (target === void 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+            event.preventDefault();
+            buttons[target].focus();
+          } },
+          ...Object.entries(pages).map(([id, key]) => h(
+            "button",
+            {
+              key: id,
+              type: "button",
+              "data-tool": id,
+              ref: id === "canvas" ? canvasButton : void 0,
+              "aria-current": page === id ? "page" : void 0,
+              title: id === "civitai" ? t("findOnline") : id === "canvas" ? `${t(key)} \xB7 Esc` : t(key),
+              onClick: () => onPage(id)
+            },
+            icon(
+              /** @type {keyof typeof pages} */
+              id,
+              16
+            ),
+            h("span", null, t(key)),
+            id === "server" && settingsDirty && h("span", { className: "dsh-comfyui-dirty", title: t("serverDirty"), "aria-label": t("serverDirty") })
+          ))
+        ),
+        h(
+          "div",
+          { className: "dsh-comfyui-bar-controls" },
+          h(
+            "div",
+            { className: "dsh-comfyui-status", title: plan.chipTitle },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "dsh-comfyui-state-chip",
+                "data-tone": plan.tone,
+                title: `${plan.chipTitle} \xB7 ${t("settings")}`,
+                onClick: () => onPage("server")
+              },
+              h("span", { className: "dsh-comfyui-dot", "data-status": plan.tone, "aria-hidden": "true" }),
+              h("span", { className: "dsh-comfyui-state" }, plan.label)
+            ),
+            failed ? h("button", {
+              className: "dsh-comfyui-run",
+              type: "button",
+              "data-tone": "error",
+              title: `${failureLabel} \xB7 ${t("outputs")}`,
+              "aria-label": `${failureLabel} \xB7 ${t("outputs")}`,
+              onClick: () => onPage("latest-run", run.promptId)
+            }, failureLabel) : runText === "" ? null : h("span", {
+              className: "dsh-comfyui-run",
+              "data-tone": run?.status === "error" || run?.cancel === "failed" ? "error" : void 0,
+              title: filesTitle === "" ? runText : filesTitle
+            }, runText),
+            previewUrl ? h("button", {
+              type: "button",
+              className: "dsh-comfyui-preview-link",
+              "aria-label": t("outputs"),
+              title: previewTitle || t("outputs"),
+              onClick: () => onPage("latest-run")
+            }, h("img", { className: "dsh-comfyui-preview", src: previewUrl, alt: "", title: previewTitle })) : null
+          ),
+          canCancel ? h("button", {
+            className: "dsh-comfyui-button",
+            "data-action": "cancel",
+            type: "button",
+            disabled: run.cancel === "busy",
+            onClick: onCancel
+          }, cancelLabel(run, t)) : null
+        ),
+        h("button", {
+          type: "button",
+          className: "dsh-comfyui-button dsh-comfyui-assistant-toggle",
+          "data-active": assistantOpen ? "true" : "false",
+          "aria-controls": DOCK_ID,
+          "aria-expanded": assistantOpen,
+          "data-approval": approvalPending && !assistantOpen ? "pending" : void 0,
+          "aria-label": assistantLabel,
+          title: assistantLabel,
+          onClick: onToggleAssistant
+        }, icon("assistant", 18)),
+        // The browser check reads these attributes without parsing localized text.
+        h("span", {
+          className: "dsh-comfyui-stats dsh-comfyui-visually-hidden",
+          "aria-hidden": "true",
+          title: statTitle,
+          "data-workflow-name": name,
+          "data-nodes": String(stats.nodes),
+          "data-links": String(stats.links),
+          "data-revision": String(stats.revision),
+          "data-tabs": String(stats.tabs ?? 0),
+          "data-synced": String(syncAt)
+        })
+      );
+    }
+    return { TopBar, StageOverlay };
+  }
+
+  // client/bridge/event-relay.js
+  var EVENT_RELAY_THROTTLE_MS = 200;
+  var REPLACEABLE_RELAY_KINDS = /* @__PURE__ */ new Set(["progress", "status", "executing"]);
+  function canReplace(previous, next) {
+    return previous.kind === next.kind && previous.promptId === next.promptId && REPLACEABLE_RELAY_KINDS.has(next.kind);
+  }
+  function eventPromptId(event) {
+    return typeof event?.promptId === "string" && event.promptId.length > 0 ? event.promptId : null;
+  }
+  async function readEventReceipt(response) {
+    if (response === null || typeof response !== "object" || response.ok !== true) return false;
+    let body = null;
+    try {
+      body = await response.json();
+    } catch {
+      return false;
+    }
+    if (body === null || typeof body !== "object") return false;
+    return body.ok === true && body.owned === true;
+  }
+  function createEventRelay(options = {}) {
+    const now = options.now ?? Date.now;
+    const setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+    const clearTimer = options.clearTimer ?? ((timer2) => clearTimeout(timer2));
+    const throttleMs = options.throttleMs ?? EVENT_RELAY_THROTTLE_MS;
+    let timer = null;
+    let sentAt = 0;
+    let pending = null;
+    let confirmed = null;
+    const inflight = /* @__PURE__ */ new Set();
+    async function dispatch(job) {
+      inflight.add(job);
+      try {
+        job.owned = await readEventReceipt(await job.send(job.sessionId, job.event));
+      } catch {
+        job.owned = false;
+      }
+      if (!inflight.has(job)) return;
+      for (const ready of inflight) {
+        if (ready.owned === void 0) break;
+        inflight.delete(ready);
+        const id = eventPromptId(ready.event);
+        if (ready.owned && id !== null) confirmed = id;
+        ready.resolve(ready.owned);
+      }
+    }
+    function post({ sessionId, event, send }) {
+      if (!sessionId || typeof send !== "function") return Promise.resolve(false);
+      return new Promise((resolve) => {
+        if (pending) {
+          if (canReplace(pending.event, event)) pending.resolve(false);
+          else void dispatch(pending);
+        }
+        pending = { sessionId, event, send, resolve };
+        if (timer !== null) return;
+        timer = setTimer(() => {
+          timer = null;
+          const job = pending;
+          pending = null;
+          sentAt = now();
+          if (job) void dispatch(job);
+        }, Math.max(0, throttleMs - (now() - sentAt)));
+      });
+    }
+    function reset() {
+      if (timer !== null) clearTimer(timer);
+      timer = null;
+      pending?.resolve(false);
+      pending = null;
+      sentAt = 0;
+      confirmed = null;
+      for (const job of inflight) job.resolve(false);
+      inflight.clear();
+    }
+    return { post, reset, hasConfirmedPrompt: (id) => confirmed !== null && confirmed === id };
+  }
+
+  // client/connection.js
+  var serverId = "";
+  var panelUrl = "/comfyui/";
+  async function panelFetch(url, options = {}) {
+    const response = await fetch(url, serverId ? {
+      ...options,
+      headers: { ...options.headers, "x-comfyui-server": serverId }
+    } : options);
+    const id = response.headers?.get?.("x-comfyui-server");
+    if (response.headers?.get?.("x-comfyui-stale") || serverId && id && id !== serverId) {
+      window.location.reload();
+      throw new Error("ComfyUI server changed");
+    }
+    if (id && !serverId) {
+      serverId = id;
+      panelUrl = `${response.headers.get("x-comfyui-prefix")}/`;
+    }
+    return response;
+  }
+  function createAddressForm({ h, useState, libraryButton }) {
+    return function AddressForm({ connection, blocked, t }) {
+      const [address, setAddress] = useState(connection.address);
+      const [trusted, setTrusted] = useState(false);
+      const [pending, setPending] = useState("");
+      const [result, setResult] = useState(null);
+      const value = address.trim();
+      const remote = URL.canParse(value) && !["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname);
+      const disabled = !!pending || !value || remote && !trusted;
+      function change(next) {
+        setAddress(next);
+        setResult(null);
+        setTrusted(false);
+      }
+      async function submit(action) {
+        if (action === "connect" && !window.confirm(t("addressConfirm"))) return;
+        setPending(action);
+        setResult(null);
+        try {
+          const response = await panelFetch("/api/comfyui/service", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action, address: value, expectedId: connection.id, trusted }),
+            signal: AbortSignal.timeout(action === "connect" ? 3e4 : 8e3)
+          });
+          const data = await response.json();
+          if (data.ok && action === "connect" && data.id !== connection.id) return window.location.reload();
+          setResult(data);
+        } catch {
+          setResult({ error: action === "connect" ? "unknown" : "unreachable" });
+        } finally {
+          setPending("");
+        }
+      }
+      const errorKey = {
+        invalid_address: "addressInvalid",
+        invalid_response: "addressInvalidResponse",
+        unreachable: "addressOffline",
+        stale: "addressStale",
+        busy: "addressStale",
+        read_only: "addressLocked",
+        trust_required: "addressTrust",
+        unknown: "addressUnknown"
+      }[result?.error] ?? "addressFailed";
+      return h(
+        "div",
+        { className: "dsh-comfyui-server-card" },
+        h(
+          "label",
+          { className: "dsh-comfyui-field" },
+          h("strong", null, t("addressTitle")),
+          h("input", {
+            className: "dsh-comfyui-input",
+            type: "url",
+            name: "upstream",
+            value: address,
+            autoComplete: "off",
+            spellCheck: false,
+            disabled: !!pending,
+            onChange: (event) => change(event.target.value)
+          })
+        ),
+        remote && h(
+          "label",
+          { className: "dsh-comfyui-check" },
+          h("input", { type: "checkbox", checked: trusted, disabled: !!pending, onChange: (event) => setTrusted(event.target.checked) }),
+          t("addressTrust")
+        ),
+        !connection.editable && h("div", { className: "dsh-comfyui-sheet-hint" }, t("addressLocked")),
+        h(
+          "div",
+          { className: "dsh-comfyui-library-row" },
+          libraryButton(t("addressTest"), () => submit("probe"), disabled, false, pending === "probe"),
+          libraryButton(t("addressDefault"), () => change("http://127.0.0.1:8188"), !!pending, false, false),
+          libraryButton(t("addressSave"), () => submit("connect"), disabled || blocked || !connection.editable || value === connection.address, true, pending === "connect")
+        ),
+        result && (result.ok ? h(
+          "div",
+          { role: "status", className: "dsh-comfyui-sheet-hint" },
+          `ComfyUI ${result.backend} \xB7 ${t("addressFrontend")} ${result.frontend ?? "\u2014"} \xB7 ${result.device ?? "\u2014"} \xB7 ${result.latencyMs} ms`
+        ) : h("div", { role: "alert", className: "dsh-comfyui-sheet-message" }, t(errorKey)))
+      );
+    };
+  }
+
+  // client/assistant/questions.js
+  var QUESTION_RECOMMENDED = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/iu;
+  function questionRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+  function parseClientQuestions(raw) {
+    let parsed2 = raw;
+    if (typeof raw === "string") {
+      try {
+        parsed2 = JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+    const list = Array.isArray(parsed2) ? parsed2 : questionRecord(parsed2) && Array.isArray(parsed2.questions) ? parsed2.questions : null;
+    if (list === null || list.length === 0) return null;
+    const questions = [];
+    const ids = /* @__PURE__ */ new Set();
+    for (const item of list) {
+      if (!questionRecord(item) || typeof item.id !== "string" || item.id === "" || typeof item.question !== "string" || item.question === "") return null;
+      if (ids.has(item.id) || questionRecord(item.intent) && item.intent.kind === "approval") return null;
+      ids.add(item.id);
+      const options = [];
+      if (item.options !== void 0) {
+        if (!Array.isArray(item.options)) return null;
+        for (const option of item.options) {
+          if (!questionRecord(option) || typeof option.label !== "string" || option.label === "") return null;
+          const entry = { label: option.label };
+          if (typeof option.description === "string" && option.description !== "") entry.description = option.description;
+          options.push(entry);
+        }
+      }
+      const question = {
+        id: item.id,
+        question: item.question,
+        multi: item.multi_select === true || item.multiSelect === true,
+        options
+      };
+      if (typeof item.header === "string" && item.header !== "") question.header = item.header;
+      if (typeof item.detail === "string" && item.detail !== "") question.detail = item.detail;
+      questions.push(question);
+    }
+    return questions;
+  }
+  function questionRecommendedLabel(label) {
+    return QUESTION_RECOMMENDED.test(label) ? label.replace(QUESTION_RECOMMENDED, "") : label;
+  }
+  function questionSubmittedLabel(question, label) {
+    const stripped = questionRecommendedLabel(label);
+    return (question.options ?? []).some((option) => option.label === stripped) ? label : stripped;
+  }
+  function questionRecordedLabel(question, value) {
+    const options = question.options ?? [];
+    return options.find((option) => option.label === value)?.label ?? options.find((option) => questionRecommendedLabel(option.label) === value)?.label ?? value;
+  }
+  function questionDraftBatch(questions, drafts) {
+    if (!Array.isArray(questions) || !Array.isArray(drafts) || drafts.length !== questions.length) {
+      return { ok: false, code: "INCOMPLETE" };
+    }
+    const answers = [];
+    for (let index = 0; index < questions.length; index += 1) {
+      const question = questions[index];
+      const draft = questionRecord(drafts[index]) ? drafts[index] : {};
+      const custom = typeof draft.custom === "string" ? draft.custom.trim() : "";
+      if (draft.skipped === true) {
+        answers.push({ id: question.id, selected: [] });
+        continue;
+      }
+      const selected = Array.isArray(draft.selected) ? draft.selected.filter((item) => typeof item === "string") : [];
+      if (selected.length === 0 && custom === "") return { ok: false, code: "INCOMPLETE" };
+      const answer = {
+        id: question.id,
+        selected: !(question.multi === true || question.multiSelect === true) && custom !== "" ? [] : selected.map((label) => questionSubmittedLabel(question, label))
+      };
+      if (custom !== "") answer.custom = custom;
+      answers.push(answer);
+    }
+    return { ok: true, answers };
+  }
+  function initialQuestionDrafts(questions, answers) {
+    const byId = /* @__PURE__ */ new Map();
+    if (Array.isArray(answers)) {
+      for (const item of answers) {
+        if (questionRecord(item) && typeof item.id === "string") {
+          byId.set(
+            item.id,
+            /** @type {import('./server/desk.js').DeskAnswer} */
+            item
+          );
+        }
+      }
+    }
+    return questions.map((question) => {
+      const recorded = byId.get(question.id);
+      if (recorded !== void 0) {
+        const custom = typeof recorded.custom === "string" ? recorded.custom : "";
+        const selected = Array.isArray(recorded.selected) ? recorded.selected.filter((item) => typeof item === "string") : [];
+        return {
+          selected: selected.map((value) => questionRecordedLabel(question, value)),
+          custom,
+          skipped: selected.length === 0 && custom.trim() === ""
+        };
+      }
+      const options = question.options ?? [];
+      const pool = question.multi === true || question.multiSelect === true ? options : options.slice(0, 1);
+      return {
+        selected: pool.filter((option) => option.label !== questionRecommendedLabel(option.label)).map((option) => option.label),
+        custom: "",
+        skipped: false
+      };
+    });
+  }
+  function questionAnswersMatching(questions, parsed2) {
+    if (!questionRecord(parsed2) || !Array.isArray(parsed2.answers) || parsed2.answers.length !== questions.length) return null;
+    const ids = new Set(questions.map((question) => question.id));
+    const used = /* @__PURE__ */ new Set();
+    const answers = [];
+    for (const item of parsed2.answers) {
+      if (!questionRecord(item) || typeof item.id !== "string" || !ids.has(item.id) || used.has(item.id)) return null;
+      if (!Array.isArray(item.selected) || !item.selected.every((value) => typeof value === "string")) return null;
+      if (item.custom !== void 0 && typeof item.custom !== "string") return null;
+      used.add(item.id);
+      const answer = { id: item.id, selected: item.selected };
+      if (typeof item.custom === "string" && item.custom !== "") answer.custom = item.custom;
+      answers.push(answer);
+    }
+    return used.size === ids.size ? answers : null;
+  }
+  function questionFeed(ui) {
+    if (ui == null) return null;
+    try {
+      const source = ui.pendingInteractions;
+      if (typeof source?.getSnapshot === "function" && typeof source.subscribe === "function") return source;
+    } catch {
+    }
+    try {
+      const source = ui.sessionStatus;
+      if (typeof source?.getSnapshot === "function" && typeof source.subscribe === "function") return source;
+    } catch {
+    }
+    return null;
+  }
+  function questionEntry(entry) {
+    if (entry == null || typeof entry !== "object") return null;
+    try {
+      if (typeof entry.answer === "function") return entry;
+    } catch {
+      return null;
+    }
+    try {
+      return entry.pendingInteraction ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function questionInteraction(interaction, sessionId) {
+    if (!questionRecord(interaction) || sessionId === null || interaction.sessionId !== sessionId) return null;
+    if (interaction.kind !== "question" && interaction.kind !== "plan-review") return null;
+    if (typeof interaction.answer !== "function" || typeof interaction.subscribe !== "function") return null;
+    if (!Array.isArray(interaction.questions) || interaction.questions.length === 0) return null;
+    const snap = typeof interaction.snapshot === "function" ? interaction.snapshot() : null;
+    if (snap?.closed === true) return null;
+    return interaction;
+  }
+  function readQuestionInteraction(sessionId, ctx) {
+    let ui = null;
+    try {
+      ui = ctx === null || ctx === void 0 ? null : ctx.get("uiSession");
+    } catch {
+      ui = null;
+    }
+    const source = questionFeed(ui);
+    if (source === null) return null;
+    let map = null;
+    try {
+      map = source.getSnapshot();
+    } catch {
+      return null;
+    }
+    const entry = typeof map?.get === "function" ? map.get(sessionId) : null;
+    return questionInteraction(questionEntry(entry), sessionId);
+  }
+  function approvalInteraction(interaction, sessionId) {
+    if (!questionRecord(interaction) || sessionId === null || interaction.sessionId !== sessionId) return null;
+    if (interaction.kind !== "approval") return null;
+    if (typeof interaction.answer !== "function") return null;
+    if (interaction.answerable === false) return null;
+    if (typeof interaction.toolName !== "string" || interaction.toolName === "") return null;
+    return interaction;
+  }
+  function approvalRowFor(rows, approval) {
+    if (!Array.isArray(rows) || approval == null) return null;
+    if (typeof approval.callId !== "string" || approval.callId === "") return null;
+    return rows.find((row) => row?.role === "tool" && typeof row.callId === "string" && row.callId !== "" && row.callId === approval.callId) ?? null;
+  }
+  function shouldOfferStopAssistant(cancelled, assistantRunning) {
+    return cancelled === true && assistantRunning === true;
+  }
+  function confirmedInterrupt(before, after) {
+    return before?.status === "running" && before.cancel === "busy" && !!before.promptId && after?.status === "interrupted" && before.promptId === after.promptId;
+  }
+  function questionRowFor(rows, live) {
+    if (!Array.isArray(rows) || live == null || !Array.isArray(live.questions)) return null;
+    if (typeof live.callId === "string" && live.callId !== "") {
+      return rows.find((row) => row?.callId === live.callId && Array.isArray(row.questions)) ?? null;
+    }
+    const same = (left, right) => left?.id === right?.id && left?.question === right?.question;
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      const row = rows[index];
+      if (!Array.isArray(row?.questions) || row.questions.length !== live.questions.length) continue;
+      if (row.questionState === "settled" || row.questionState === "error") continue;
+      if (row.questions.every((item, itemIndex) => same(item, live.questions[itemIndex]))) return row;
+    }
+    return null;
+  }
+  function questionCardFor(sessionId, callId, ctx) {
+    const read = () => {
+      const card = readQuestionInteraction(sessionId, ctx);
+      if (card === null) return null;
+      if (typeof callId === "string" && typeof card.callId === "string" && card.callId !== "" && card.callId !== callId) return null;
+      return card;
+    };
+    const direct = read();
+    if (direct !== null || typeof callId !== "string" || ctx === null || ctx === void 0) return direct;
+    let panels = null;
+    try {
+      panels = ctx.get("userQuestionPanels");
+    } catch {
+      panels = null;
+    }
+    if (typeof panels?.reveal === "function") panels.reveal(sessionId, callId);
+    return read();
+  }
+
+  // client/panel/run-bar.js
+  var CANCEL_URL = "/api/comfyui/cancel";
+  var CANCEL_FALLBACK_MS = 1e4;
+  var EVENT_URL = "/api/comfyui/events";
+  function createRunBar(React) {
+    const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React;
+    return function useRunBar({ sessionId, sessionRef, iframeRef, frameKey, onRunCancelled, t }) {
+      const [run, setRun] = useState(null);
+      const runRef = useRef(null);
+      runRef.current = run;
+      const cancelTimerRef = useRef(null);
+      const [runClock, setRunClock] = useState(0);
+      const [previewUrl, setPreviewUrl] = useState("");
+      const [relay] = useState(() => createEventRelay());
+      const postEvent = useCallback((event) => {
+        if (sessionId === void 0 || sessionId === null) return Promise.resolve(false);
+        if (sessionRef.current !== sessionId) return Promise.resolve(false);
+        return relay.post({
+          sessionId,
+          event,
+          send: (activeSessionId, payload) => panelFetch(EVENT_URL, {
+            signal: AbortSignal.timeout(12e3),
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ sessionId: activeSessionId, event: payload })
+          })
+        });
+      }, [sessionId, relay]);
+      const applyEvent = useCallback((event) => {
+        if (event?.kind === "preview") {
+          const previewPromptId = typeof event.preview?.promptId === "string" && event.preview.promptId.length > 0 ? event.preview.promptId : null;
+          setRun((current) => {
+            if (current === null || current === void 0 || current.status !== "running") return current;
+            if (previewPromptId !== null && previewPromptId !== current.promptId) return current;
+            return applyRunEvent(current, event, Date.now());
+          });
+          return;
+        }
+        const promptId = typeof event?.promptId === "string" && event.promptId.length > 0 ? event.promptId : null;
+        if (promptId !== null && !relay.hasConfirmedPrompt(promptId)) return;
+        setRun((current) => applyRunEvent(current, event, Date.now()));
+      }, [relay]);
+      const clearCancelTimer = useCallback(() => {
+        if (cancelTimerRef.current === null) return;
+        clearTimeout(cancelTimerRef.current);
+        cancelTimerRef.current = null;
+      }, []);
+      useLayoutEffect(() => {
+        clearCancelTimer();
+        setRun(null);
+        return relay.reset;
+      }, [sessionId, frameKey, clearCancelTimer, relay]);
+      const cancelRun = useCallback(async () => {
+        const current = runRef.current;
+        if (current === null || current === void 0 || current.status !== "running") return;
+        if (current.cancel === "busy") return;
+        const promptId = typeof current.promptId === "string" ? current.promptId : "";
+        if (promptId === "") return;
+        clearCancelTimer();
+        setRun((value) => value !== null && value.promptId === promptId && value.status === "running" ? applyRunEvent(value, { kind: "cancel", state: "busy" }) : value);
+        try {
+          const response = await panelFetch(CANCEL_URL, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ sessionId, promptId })
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          let body = null;
+          try {
+            body = await response.json();
+          } catch {
+            body = null;
+          }
+          if (!cancelRequested(body)) throw new Error("cancel was not accepted");
+          if (sessionRef.current !== sessionId) return;
+          if (runRef.current?.promptId !== promptId || runRef.current.status !== "running") return;
+          cancelTimerRef.current = setTimeout(() => {
+            cancelTimerRef.current = null;
+            setRun((value) => value !== null && value.promptId === promptId && value.status === "running" && value.cancel === "busy" ? applyRunEvent(value, { kind: "cancel", state: "none" }) : value);
+          }, CANCEL_FALLBACK_MS);
+        } catch {
+          if (sessionRef.current !== sessionId) return;
+          clearCancelTimer();
+          setRun((value) => value !== null && value.promptId === promptId && value.status === "running" ? applyRunEvent(value, { kind: "cancel", state: "failed" }) : value);
+        }
+      }, [clearCancelTimer, sessionId]);
+      const cancelScope = run === null ? "" : `${run.promptId ?? ""}:${run.status ?? ""}`;
+      useEffect(() => clearCancelTimer, [cancelScope, clearCancelTimer]);
+      const previousRun = useRef(null);
+      useEffect(() => {
+        const before = previousRun.current;
+        previousRun.current = { sessionId, run };
+        if (before?.sessionId === sessionId && confirmedInterrupt(before.run, run)) onRunCancelled?.();
+      }, [run, sessionId, onRunCancelled]);
+      useEffect(() => {
+        if (sessionId === void 0 || sessionId === null) return void 0;
+        let attached = null;
+        const detach = () => {
+          if (attached === null) return;
+          attached.detach();
+          attached = null;
+        };
+        const editorApi = () => {
+          const win = iframeRef.current?.contentWindow;
+          for (const candidate of [win?.comfyAPI?.app?.app?.api, win?.comfyAPI?.api?.api]) {
+            if (typeof candidate?.addEventListener === "function") return candidate;
+          }
+          return null;
+        };
+        const attach = () => {
+          const api = editorApi();
+          if (api === null) return;
+          if (attached !== null && attached.api === api) return;
+          detach();
+          attached = { api, detach: relayEditorEvents(api, { applyEvent, postEvent }) };
+        };
+        attach();
+        const timer = setInterval(attach, 1e3);
+        return () => {
+          clearInterval(timer);
+          detach();
+        };
+      }, [applyEvent, postEvent, sessionId, frameKey]);
+      const runningStartedAt = run !== null && run.status === "running" && typeof run.startedAt === "number" ? run.startedAt : null;
+      useEffect(() => {
+        if (runningStartedAt === null) return void 0;
+        const timer = setInterval(() => setRunClock(Date.now()), 1e3);
+        return () => clearInterval(timer);
+      }, [runningStartedAt]);
+      const previewBlob = run?.preview?.blob ?? null;
+      useEffect(() => {
+        if (previewBlob === null) {
+          setPreviewUrl("");
+          return void 0;
+        }
+        if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return void 0;
+        let url = "";
+        try {
+          url = URL.createObjectURL(previewBlob);
+        } catch {
+          setPreviewUrl("");
+          return void 0;
+        }
+        setPreviewUrl(url);
+        return () => URL.revokeObjectURL(url);
+      }, [previewBlob]);
+      const runText = runLabel(run, t, runningStartedAt === null ? Date.now() : Math.max(Date.now(), runClock));
+      const filesTitle = run !== null && Array.isArray(run.files) && run.files.length > 0 ? run.files.join(" \xB7 ") : "";
+      const previewNode = run?.preview?.nodeId;
+      const previewTitle = previewNode === null || previewNode === void 0 ? filesTitle : [t("runNode").replace("{{node}}", String(previewNode)), filesTitle].filter((part) => part !== "").join(" \xB7 ");
+      return { run, runText, previewUrl, previewTitle, filesTitle, cancelRun };
     };
   }
 
@@ -1121,285 +2464,6 @@
     return receipt;
   }
 
-  // client/editor/events.js
-  function isBlob(value) {
-    if (value === null || typeof value !== "object") return false;
-    if (typeof value.size !== "number" || typeof value.type !== "string" || typeof value.slice !== "function") return false;
-    const tag = Object.prototype.toString.call(value);
-    return tag === "[object Blob]" || tag === "[object File]";
-  }
-  function readPreview(payload) {
-    const id = (value) => typeof value === "string" && value.length > 0 ? value : Number.isSafeInteger(value) ? String(value) : null;
-    if (isBlob(payload)) return { blob: payload, nodeId: null, promptId: null };
-    if (payload === null || typeof payload !== "object") return null;
-    if (!isBlob(payload.blob)) return null;
-    return {
-      blob: payload.blob,
-      nodeId: id(payload.nodeId) ?? id(payload.node_id),
-      promptId: id(payload.promptId) ?? id(payload.prompt_id)
-    };
-  }
-  function progressSummary(payload) {
-    const nodes = payload?.nodes;
-    if (nodes === null || typeof nodes !== "object") return null;
-    const candidates = [];
-    for (const [id, entry] of Object.entries(nodes)) {
-      if (entry === null || typeof entry !== "object") continue;
-      const value = Number(entry.value);
-      const max = Number(entry.max);
-      if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0) continue;
-      candidates.push({ node: String(id), value, max, running: entry.state === "running" });
-    }
-    if (candidates.length === 0) return null;
-    const running = candidates.filter((candidate) => candidate.running);
-    const pool = running.length > 0 ? running : candidates;
-    pool.sort((left, right) => Number(left.node) - Number(right.node) || left.node.localeCompare(right.node));
-    const chosen = pool[0];
-    return { node: chosen.node, value: chosen.value, max: chosen.max };
-  }
-  function outputFiles(data) {
-    const output = data?.output;
-    if (output === null || typeof output !== "object") return [];
-    const files = [];
-    for (const entry of Object.values(output)) {
-      if (!Array.isArray(entry)) continue;
-      for (const item of entry) {
-        if (typeof item?.filename === "string" && item.filename !== "") files.push(item.filename);
-      }
-    }
-    return files.slice(0, 8);
-  }
-  function emptyRun() {
-    return {
-      status: null,
-      promptId: null,
-      node: null,
-      value: null,
-      max: null,
-      startedAt: null,
-      files: [],
-      preview: null,
-      cancel: "none"
-    };
-  }
-  function applyRunEvent(run, event, now = Date.now()) {
-    const base = run ?? emptyRun();
-    switch (event?.kind) {
-      case "execution_start":
-        return { ...emptyRun(), status: "running", promptId: event.promptId ?? null, startedAt: now };
-      case "executing": {
-        if (event.node === null || event.node === void 0) return base;
-        const sameNode = base.node === event.node;
-        return {
-          ...base,
-          status: "running",
-          promptId: event.promptId ?? base.promptId,
-          node: event.node,
-          value: sameNode ? base.value : null,
-          max: sameNode ? base.max : null,
-          startedAt: typeof base.startedAt === "number" ? base.startedAt : now
-        };
-      }
-      case "progress":
-      case "progress_state":
-        return {
-          ...base,
-          status: "running",
-          promptId: event.promptId ?? base.promptId,
-          node: event.node ?? base.node,
-          value: typeof event.value === "number" ? event.value : base.value,
-          max: typeof event.max === "number" ? event.max : base.max,
-          startedAt: typeof base.startedAt === "number" ? base.startedAt : now
-        };
-      case "executed": {
-        const files = Array.isArray(event.files) ? event.files : [];
-        const merged = files.length === 0 ? base.files : [.../* @__PURE__ */ new Set([...base.files, ...files])];
-        return {
-          ...base,
-          promptId: event.promptId ?? base.promptId,
-          node: event.node ?? base.node,
-          files: merged.slice(-8)
-        };
-      }
-      case "execution_success":
-        return {
-          ...base,
-          status: "success",
-          promptId: event.promptId ?? base.promptId,
-          value: null,
-          max: null,
-          preview: null,
-          cancel: "none"
-        };
-      case "execution_error":
-        return {
-          ...base,
-          status: "error",
-          promptId: event.promptId ?? base.promptId,
-          node: event.node ?? (event.promptId && event.promptId !== base.promptId ? null : base.node),
-          error: event.error ?? null,
-          preview: null,
-          cancel: "none"
-        };
-      case "execution_interrupted":
-        return {
-          ...base,
-          status: "interrupted",
-          promptId: event.promptId ?? base.promptId,
-          preview: null,
-          cancel: "none"
-        };
-      case "preview": {
-        const preview = readPreview(event.preview);
-        if (preview === null) return base;
-        return { ...base, preview, promptId: preview.promptId ?? base.promptId };
-      }
-      case "cancel":
-        if (base.status !== "running") return base;
-        return { ...base, cancel: event.state === "busy" ? "busy" : event.state === "failed" ? "failed" : "none" };
-      default:
-        return base;
-    }
-  }
-  function runLabel(run, t, now = Date.now()) {
-    if (run === null || run === void 0) return "";
-    if (run.cancel === "failed") return t("runCancelFailed");
-    if (run.status === "queued") return t("queued");
-    if (run.status === "running") {
-      const parts = [];
-      if (run.node !== null && run.node !== void 0 && String(run.node) !== "") {
-        parts.push(t("runNode").replace("{{node}}", String(run.node)));
-      }
-      if (typeof run.value === "number" && typeof run.max === "number" && run.max > 0) {
-        parts.push(`${run.value}/${run.max}`);
-      }
-      if (typeof run.startedAt === "number" && Number.isFinite(run.startedAt)) {
-        const seconds = Math.max(0, Math.floor((now - run.startedAt) / 1e3));
-        parts.push(t("runSeconds").replace("{{seconds}}", String(seconds)));
-      }
-      return parts.join(" \xB7 ");
-    }
-    if (run.status === "error") return t("runFailed");
-    if (run.status === "interrupted") return t("runInterrupted");
-    return "";
-  }
-  function cancelLabel(run, t) {
-    return run?.cancel === "busy" ? t("runCancelling") : t("runCancel");
-  }
-  function cancelRequested(body) {
-    if (body === null || typeof body !== "object" || body.ok !== true) return false;
-    return body.cancelled === true || body.action === "interrupt_requested" || body.action === "settled" || body.pending === true;
-  }
-  var REPLACEABLE_RELAY_KINDS = /* @__PURE__ */ new Set(["progress", "status", "executing"]);
-  function offerRelayEvent(box, event) {
-    const pending = box.pending;
-    if (pending !== null && pending.kind === event.kind && REPLACEABLE_RELAY_KINDS.has(event.kind)) {
-      box.pending = event;
-      return null;
-    }
-    if (pending !== null) {
-      box.pending = event;
-      return pending;
-    }
-    box.pending = event;
-    return null;
-  }
-  var PANEL_EVENTS = [
-    "status",
-    "execution_start",
-    "execution_cached",
-    "executing",
-    "progress",
-    "executed",
-    "execution_success",
-    "execution_error",
-    "execution_interrupted"
-  ];
-  var LOCAL_EVENTS = ["progress_state"];
-  var PREVIEW_EVENTS = ["b_preview", "b_preview_with_metadata"];
-  function mapApiEvent(kind, detail) {
-    const data = detail !== null && typeof detail === "object" ? detail : {};
-    const promptId = typeof data.prompt_id === "string" ? data.prompt_id : null;
-    const node = typeof data.node === "string" ? data.node : null;
-    switch (kind) {
-      case "status":
-        return { kind, queueRemaining: data?.exec_info?.queue_remaining ?? null };
-      case "executing":
-        return { kind, promptId, node: typeof detail === "string" ? detail : node };
-      case "progress":
-        return { kind, promptId, node, value: data.value ?? null, max: data.max ?? null };
-      case "progress_state": {
-        const summary = progressSummary(data);
-        if (summary === null) return null;
-        return { kind, promptId, node: summary.node, value: summary.value, max: summary.max };
-      }
-      case "executed":
-        return { kind, promptId, node, files: outputFiles(data) };
-      case "execution_error":
-        return {
-          kind,
-          promptId,
-          node: typeof data.node_id === "string" || Number.isSafeInteger(data.node_id) ? String(data.node_id) : node,
-          error: typeof data.exception_message === "string" ? data.exception_message : typeof data.exception_type === "string" ? data.exception_type : "execution error"
-        };
-      case "execution_start":
-      case "execution_cached":
-      case "execution_success":
-      case "execution_interrupted":
-        return { kind, promptId };
-      default:
-        return null;
-    }
-  }
-  function relayEditorEvents(api, { applyEvent, postEvent }) {
-    const listeners = [];
-    const listen = (kind, listener) => {
-      try {
-        api.addEventListener(kind, listener);
-        listeners.push([kind, listener]);
-      } catch {
-      }
-    };
-    for (const kind of PANEL_EVENTS) {
-      listen(kind, (event) => {
-        const mapped = mapApiEvent(kind, event?.detail);
-        if (mapped === null) return;
-        const result = postEvent(mapped);
-        if (result !== null && typeof result === "object" && typeof result.then === "function") {
-          void result.then(
-            (owned) => {
-              if (owned !== false) applyEvent(mapped);
-            },
-            () => {
-            }
-          );
-        } else {
-          applyEvent(mapped);
-        }
-      });
-    }
-    for (const kind of LOCAL_EVENTS) {
-      listen(kind, (event) => {
-        const mapped = mapApiEvent(kind, event?.detail);
-        if (mapped !== null) applyEvent(mapped);
-      });
-    }
-    for (const kind of PREVIEW_EVENTS) {
-      listen(kind, (event) => {
-        const preview = readPreview(event?.detail);
-        if (preview !== null) applyEvent({ kind: "preview", preview });
-      });
-    }
-    return () => {
-      for (const [kind, listener] of listeners) {
-        try {
-          api.removeEventListener(kind, listener);
-        } catch {
-        }
-      }
-    };
-  }
-
   // client/editor/adapter.js
   function createEditorAdapter(app, win, hooks = {}) {
     const disposers = [];
@@ -1547,6 +2611,242 @@
     return adapter;
   }
 
+  // client/bridge/receipts.js
+  var COMMAND_RECEIPT_TTL_MS = 5 * 6e4;
+  function unacceptedReceipts(cache, now, ttlMs) {
+    const pending = [];
+    for (const [id, entry] of [...cache.entries()].sort((a, b) => a[1].at - b[1].at)) {
+      if (now - entry.at > ttlMs) {
+        cache.delete(id);
+        continue;
+      }
+      if (entry.accepted !== true) pending.push(entry.payload);
+    }
+    return pending;
+  }
+  async function flushCommandReceipts(cache, post, now = Date.now(), ttlMs = COMMAND_RECEIPT_TTL_MS) {
+    let accepted = 0;
+    for (const payload of unacceptedReceipts(cache, now, ttlMs)) {
+      let ok = false;
+      try {
+        ok = await post(payload) === true;
+      } catch {
+        ok = false;
+      }
+      if (!ok) continue;
+      const entry = cache.get(payload.id);
+      if (entry !== void 0) entry.accepted = true;
+      accepted += 1;
+    }
+    return accepted;
+  }
+
+  // client/bridge/commands.js
+  var COMMAND_POLL_URL = "/api/comfyui/commands/poll";
+  var COMMAND_RESULT_URL = "/api/comfyui/commands/result";
+  var COMMAND_RECEIPT_RETRIES = 2;
+  var COMMAND_RECEIPT_CACHE_MAX = 128;
+  function createCommandPoller(React) {
+    const { useCallback, useEffect, useRef } = React;
+    return function useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, setEditingWindow, setNotice, t }) {
+      const syncNow = useCallback(async (force = true) => {
+        try {
+          const result = await pushNow(force);
+          return result.posted === true && result.accepted !== false;
+        } catch {
+          return false;
+        }
+      }, [pushNow]);
+      const editorHooks = useCallback(() => ({
+        liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
+        sync: async () => (await pushNow(true)).hostRevision ?? null
+      }), [pushNow]);
+      const applyOperations = useCallback(async (app, operations, options = {}) => {
+        const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, editorHooks());
+        return adapter.applyEdits(operations, {
+          atomic: options.atomic === true,
+          onApplied: options.onApplied ?? ((summary, touched) => {
+            setNotice({ text: `${t("modelEdited")}: ${summary}`, at: Date.now() });
+            flashNodes(app, touched);
+          })
+        });
+      }, [editorHooks, t]);
+      const applyWorkflow = useCallback((app, workflow, name) => {
+        const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
+          sync: async () => syncNow(true)
+        });
+        return adapter.loadWorkflow(workflow, {
+          fit: () => adapter.frameLoadedGraph(),
+          name
+        });
+      }, [syncNow]);
+      const switchToTab = useCallback((app, target) => {
+        const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
+          sync: async () => syncNow(true)
+        });
+        return adapter.switchTab(target, { fit: () => adapter.frameLoadedGraph() });
+      }, [syncNow]);
+      const closeEditorTab = useCallback((app, target) => {
+        const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
+          sync: async () => syncNow(true)
+        });
+        return adapter.closeTab(target);
+      }, [syncNow]);
+      const runCommand = useCallback(async (app, command) => {
+        if (command.kind === "screenshot") {
+          return createEditorAdapter(app, iframeRef.current?.contentWindow).captureScreenshot();
+        }
+        if (command.kind === "workflow") return applyWorkflow(app, command.workflow, command.name);
+        if (command.kind === "switch-tab") return switchToTab(app, { name: command.name, path: command.path });
+        if (command.kind === "close-tab") return closeEditorTab(app, { name: command.name, path: command.path });
+        assertEditTarget(app, command, connectionId);
+        return applyOperations(app, command.operations ?? [], { atomic: command.atomic === true });
+      }, [applyOperations, applyWorkflow, switchToTab, closeEditorTab]);
+      const commandRef = useRef(null);
+      commandRef.current = runCommand;
+      const receiptCacheRef = useRef(/* @__PURE__ */ new Map());
+      const rememberReceipt = useCallback((payload) => {
+        const cache = receiptCacheRef.current;
+        const now = Date.now();
+        for (const [id, entry] of cache) {
+          if (now - entry.at > COMMAND_RECEIPT_TTL_MS) cache.delete(id);
+        }
+        const previous = cache.get(payload.id);
+        cache.set(payload.id, { at: previous?.at ?? now, payload, accepted: false });
+        if (cache.size <= COMMAND_RECEIPT_CACHE_MAX) return;
+        const ordered = [...cache.entries()].sort((a, b) => a[1].at - b[1].at);
+        const excess = ordered.length - COMMAND_RECEIPT_CACHE_MAX;
+        for (let i = 0; i < excess; i += 1) cache.delete(ordered[i][0]);
+      }, []);
+      const markReceiptAccepted = (id) => {
+        const entry = receiptCacheRef.current.get(id);
+        if (entry !== void 0) entry.accepted = true;
+      };
+      const postCommandResult = useCallback(async (payload, retries = COMMAND_RECEIPT_RETRIES) => {
+        const body = {
+          ...payload,
+          connectionId
+        };
+        rememberReceipt(body);
+        let lastError = null;
+        for (let attempt = 0; attempt <= retries; attempt += 1) {
+          try {
+            const response = await panelFetch(COMMAND_RESULT_URL, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body)
+            });
+            if (response.ok) {
+              markReceiptAccepted(body.id);
+              return true;
+            }
+            lastError = new Error(`command result HTTP ${response.status}`);
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        if (retries > 0) console.warn("dsh-comfyui: failed to post command result; it will be resent on the next poll", lastError);
+        return false;
+      }, [rememberReceipt]);
+      useEffect(() => {
+        if (sessionId === void 0 || sessionId === null) return void 0;
+        let disposed = false;
+        const abort = new AbortController();
+        const loop = async () => {
+          while (!disposed) {
+            try {
+              const response = await panelFetch(COMMAND_POLL_URL, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  sessionId,
+                  timeoutMs: 2e4,
+                  connectionId
+                }),
+                signal: abort.signal
+              });
+              if (!response.ok) throw new Error(`command poll HTTP ${response.status}`);
+              const data = await response.json();
+              if (!disposed && sessionRef.current === sessionId && typeof data?.editing === "boolean") {
+                setEditingWindow(data.editing);
+                loopRef.current?.sync?.setEditing?.(data.editing);
+              }
+              await flushCommandReceipts(receiptCacheRef.current, (payload2) => postCommandResult(payload2, 0));
+              const command = data?.command;
+              if (command === void 0 || command === null) continue;
+              const cached = typeof command.id === "string" ? receiptCacheRef.current.get(command.id) : void 0;
+              if (cached !== void 0) {
+                await postCommandResult(cached.payload);
+                continue;
+              }
+              if (disposed) {
+                await postCommandResult({
+                  sessionId,
+                  id: command.id,
+                  ok: false,
+                  error: "The ComfyUI editor is closed. Return to ComfyUI and retry."
+                });
+                break;
+              }
+              let payload;
+              try {
+                const app = readApp();
+                if (app === null) throw new Error("The ComfyUI panel is still loading");
+                const value = await commandRef.current(app, command);
+                payload = { sessionId, id: command.id, ok: true, value };
+              } catch (error) {
+                if (error instanceof WorkflowChangedError || error?.code === "WORKFLOW_CHANGED") {
+                  payload = {
+                    sessionId,
+                    id: command.id,
+                    ok: false,
+                    error: error instanceof Error ? error.message : "The active graph changed after it was read.",
+                    value: {
+                      ok: false,
+                      code: "WORKFLOW_CHANGED",
+                      message: error instanceof Error ? error.message : "The active graph changed after it was read.",
+                      retryable: false
+                    }
+                  };
+                } else if (error instanceof AtomicSnapshotUnavailableError || error?.code === "ATOMIC_SNAPSHOT_UNAVAILABLE") {
+                  payload = {
+                    sessionId,
+                    id: command.id,
+                    ok: false,
+                    error: error instanceof Error ? error.message : "Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.",
+                    value: {
+                      ok: false,
+                      code: "ATOMIC_SNAPSHOT_UNAVAILABLE",
+                      message: error instanceof Error ? error.message : "Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.",
+                      retryable: false
+                    }
+                  };
+                } else {
+                  payload = {
+                    sessionId,
+                    id: command.id,
+                    ok: false,
+                    error: error instanceof Error ? error.message : String(error),
+                    ...error instanceof EditBatchError ? { value: error.receipt } : {}
+                  };
+                }
+              }
+              await postCommandResult(payload);
+            } catch {
+              if (disposed) break;
+              await new Promise((resolve) => setTimeout(resolve, 3e3));
+            }
+          }
+        };
+        void loop();
+        return () => {
+          disposed = true;
+          abort.abort();
+        };
+      }, [postCommandResult, readApp, sessionId]);
+    };
+  }
+
   // client/bridge/sync.js
   function createSync({
     sessionId,
@@ -1615,19 +2915,43 @@
       }
       return pendingAdopt;
     }
-    function normalizeWorkflow(workflow) {
-      if (workflow?.extra !== null && typeof workflow?.extra === "object" && !Array.isArray(workflow.extra)) {
-        delete workflow.extra.ds;
-        if (Object.keys(workflow.extra).length === 0) delete workflow.extra;
+    function isPlainObject(value) {
+      if (value === null || typeof value !== "object") return false;
+      const proto = Object.getPrototypeOf(value);
+      return proto === null || Object.getPrototypeOf(proto) === null;
+    }
+    function normalizeClonedWorkflow(workflow) {
+      const clone = JSON.parse(JSON.stringify(workflow));
+      const extra = clone?.extra;
+      if (extra !== null && typeof extra === "object" && !Array.isArray(extra)) {
+        delete extra.ds;
+        if (Object.keys(extra).length === 0) delete clone.extra;
       }
-      return workflow;
+      return clone;
+    }
+    function normalizeWorkflow(workflow) {
+      const extra = workflow?.extra;
+      if (extra === null || typeof extra !== "object" || Array.isArray(extra)) return workflow;
+      if (!isPlainObject(extra) || typeof extra.toJSON === "function") return normalizeClonedWorkflow(workflow);
+      const entries = Object.entries(extra);
+      const kept = entries.filter(([key, value]) => key !== "ds" && typeof value !== "undefined" && typeof value !== "function" && typeof value !== "symbol");
+      if (kept.length === entries.length && kept.length > 0) return workflow;
+      if (kept.length === 0) {
+        const { extra: _dropped, ...rest } = workflow;
+        return rest;
+      }
+      const nextExtra = Object.fromEntries(kept);
+      return { ...workflow, extra: nextExtra };
+    }
+    function workflowSignature(view) {
+      return JSON.stringify(normalizeWorkflow(view.serialize()));
     }
     async function captureConsistent(view, started) {
       const attempts = Math.max(1, snapshotRetries);
+      let beforeSignature = null;
       for (let attempt = 0; attempt < attempts; attempt++) {
         const tabBefore = typeof view.activeTabId === "function" ? view.activeTabId() : null;
-        const workflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
-        const sigBefore = JSON.stringify(workflow);
+        if (beforeSignature === null) beforeSignature = workflowSignature(view);
         const selection = view.selection();
         const editorName = view.name();
         const tabs = view.tabs();
@@ -1646,9 +2970,13 @@
         }
         if (started !== generation || allow?.() === false) return null;
         const tabAfter = typeof view.activeTabId === "function" ? view.activeTabId() : null;
-        const afterWorkflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
-        if (tabBefore !== tabAfter || sigBefore !== JSON.stringify(afterWorkflow)) continue;
-        const json = `${sigBefore}|${selection.join(",")}`;
+        const afterSignature = workflowSignature(view);
+        if (tabBefore !== tabAfter || beforeSignature !== afterSignature) {
+          beforeSignature = afterSignature;
+          continue;
+        }
+        const workflow = JSON.parse(beforeSignature);
+        const json = `${beforeSignature}|${selection.join(",")}`;
         return { workflow, prompt, editorName, tabs, clientId, semantic, json, tabsJson, attempts: attempt + 1 };
       }
       return null;
@@ -1671,9 +2999,9 @@
       if (graph === null || graph === void 0 || typeof graph.serialize !== "function") return false;
       const clientId = view.clientId();
       if (clientId !== lastClientId) return true;
-      const workflow = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
+      const signature = workflowSignature(view);
       const selection = view.selection();
-      const json = `${JSON.stringify(workflow)}|${selection.join(",")}`;
+      const json = `${signature}|${selection.join(",")}`;
       const editorName = view.name();
       const tabsJson = JSON.stringify(view.tabs());
       const firstSync = lastEditorName === void 0;
@@ -1753,9 +3081,9 @@
         throw new Error(bridgeError?.() ?? "The editor is not ready");
       }
       if (view.clientId() !== lastClientId) force = true;
-      const workflowPeek = normalizeWorkflow(JSON.parse(JSON.stringify(view.serialize())));
+      const workflowPeekSignature = workflowSignature(view);
       const selectionPeek = view.selection();
-      const jsonPeek = `${JSON.stringify(workflowPeek)}|${selectionPeek.join(",")}`;
+      const jsonPeek = `${workflowPeekSignature}|${selectionPeek.join(",")}`;
       const editorNamePeek = view.name();
       const tabsPeek = view.tabs();
       const tabsJsonPeek = JSON.stringify(tabsPeek);
@@ -1943,163 +3271,1097 @@
     return { push, snapshot, reset, adopt, settled, setEditing, owesHost };
   }
 
-  // client/bridge/receipts.js
-  var COMMAND_RECEIPT_TTL_MS = 5 * 6e4;
-  function unacceptedReceipts(cache, now, ttlMs) {
-    const pending = [];
-    for (const [id, entry] of [...cache.entries()].sort((a, b) => a[1].at - b[1].at)) {
-      if (now - entry.at > ttlMs) {
-        cache.delete(id);
-        continue;
-      }
-      if (entry.accepted !== true) pending.push(entry.payload);
-    }
-    return pending;
-  }
-  async function flushCommandReceipts(cache, post, now = Date.now(), ttlMs = COMMAND_RECEIPT_TTL_MS) {
-    let accepted = 0;
-    for (const payload of unacceptedReceipts(cache, now, ttlMs)) {
-      let ok = false;
-      try {
-        ok = await post(payload) === true;
-      } catch {
-        ok = false;
-      }
-      if (!ok) continue;
-      const entry = cache.get(payload.id);
-      if (entry !== void 0) entry.accepted = true;
-      accepted += 1;
-    }
-    return accepted;
+  // client/diagnostics.js
+  function diagnosticText(service, status, stats, lastError) {
+    const info = service?.diagnostics;
+    const version = (value) => typeof value === "string" && /^v?\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:alpha|beta|rc)\.\d{1,6})?$/u.test(value) ? value : null;
+    const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
+    const management = !service ? null : service.remote ? "connection-only" : service.configured ? "profile" : service.attached ? "adopted" : service.health && !service.pid ? "external" : "panel";
+    return JSON.stringify({
+      plugin: version(info?.plugin),
+      dsh: version(info?.dsh),
+      platform: ["linux", "win32", "darwin", "freebsd", "android"].includes(info?.platform) ? info.platform : null,
+      comfyui: version(info?.backend),
+      frontend: version(service?.frontend?.installed),
+      online: typeof service?.health === "boolean" ? service.health : null,
+      management,
+      storage: ["storage", "memory"].includes(info?.storage) ? info.storage : null,
+      sync: ["loading", "syncing", "ready", "error"].includes(status) ? status : null,
+      nodes: count(stats?.nodes),
+      links: count(stats?.links),
+      revision: count(stats?.revision),
+      lastError: ["service-read", "service-action", "sync"].includes(lastError) ? lastError : null
+    }, null, 2);
   }
 
-  // client/assistant/tools.js
-  function toolDetail(value) {
-    const text = typeof value === "string" ? value.trim() : JSON.stringify(value) ?? "";
-    return text.length > 65536 ? text.slice(0, 65536) + "\u2026" : text;
+  // client/service-model.js
+  function probeMissed(service) {
+    return service?.state === "running" && service.health === false;
   }
-  function parsed(text) {
+  function shouldReloadEditor(previous, current, hasEditor) {
+    if (previous?.health !== false || current.health !== true) return false;
+    return !hasEditor || !probeMissed(previous) || previous.pid !== current.pid;
+  }
+  function timedOutProcess(service) {
+    return service?.state === "failed" && service.owned === true && service.pid != null;
+  }
+  function serviceForm(service, edits) {
+    const saved = service?.settings;
+    const defaults = {
+      cwd: saved?.cwd ?? service?.detected ?? "",
+      inputDir: saved?.inputDir ?? "",
+      outputDir: saved?.outputDir ?? "",
+      autoStart: saved?.autoStart === true,
+      cpuMode: saved?.cpuMode === true
+    };
+    const values = { ...defaults, ...edits };
+    const dirty = Object.keys(edits).some((key) => values[key] !== defaults[key]);
+    const editable = !!service && !service.remote && !service.configured;
+    return { values, dirty, editable, needsSave: editable && (dirty || !saved) };
+  }
+  function barPlan({ status, service, busy = false, dir = "", t }) {
+    const known = service !== null && service !== void 0;
+    const healthy = known && service.health === true;
+    const owned = known && service.owned === true;
+    const state = known ? service.state : null;
+    const pid = known && service.pid !== null && service.pid !== void 0 ? String(service.pid) : "";
+    const starting = state === "starting" || state === "restarting";
+    const failed = state === "failed";
+    const checking = probeMissed(service);
+    const needDir = String(dir).trim() === "";
+    let tone = "idle";
+    let label = t("barUnknown");
+    let chipTitle = "";
+    if (known && starting) {
+      tone = "warn";
+      label = t("barStarting");
+      chipTitle = t("serverStarting");
+    } else if (known && failed) {
+      tone = "error";
+      label = t("barFailed");
+      chipTitle = t(timedOutProcess(service) ? "serverTimeoutLive" : "serverStartFailed");
+    } else if (checking) {
+      tone = "warn";
+      chipTitle = t("serverChecking");
+    } else if (healthy) {
+      tone = status === "error" ? "error" : "ok";
+      label = owned ? t("barRunning") : t("barExternal");
+      chipTitle = owned ? t("serverRunning").replace("{{pid}}", pid === "" ? "?" : pid) : t("serverExternal");
+      if (status === "error") label = `${label} \xB7 ${t("error")}`;
+    } else if (known) {
+      label = t(service.remote ? "barDisconnected" : "barStopped");
+      chipTitle = service.remote ? t("remoteUnavailable") : needDir && !service.configured ? t("serverPick") : t("notRunning");
+    }
+    const canStart = known && !service.remote && !busy && !healthy && !starting && !checking && !timedOutProcess(service) && (!needDir || service.configured);
+    const canStop = known && !service.remote && owned && !busy && (state === "running" || starting || timedOutProcess(service));
+    const whyNotStart = () => {
+      if (!known) return t("barUnknown");
+      if (busy) return t("serverBusy");
+      if (starting) return t("serverStarting");
+      if (checking || timedOutProcess(service)) return chipTitle;
+      if (service.remote) return t("serverRemoteHint");
+      if (healthy) return owned ? t("serverAlreadyRunning") : t("serverNotOwned");
+      return t("serverPick");
+    };
+    const whyNotStop = () => {
+      if (!known) return t("barUnknown");
+      if (busy) return t("serverBusy");
+      if (healthy && !owned) return t("serverNotOwned");
+      if (state === "running") return t("serverNotOwned");
+      return t("serverStopped");
+    };
+    const actions2 = (
+      /** @type {const} */
+      [
+        {
+          action: "start",
+          label: t("serverStart"),
+          disabled: !canStart,
+          title: canStart ? t("serverStart") : whyNotStart()
+        },
+        {
+          action: "stop",
+          label: t("serverStop"),
+          disabled: !canStop,
+          title: canStop ? t("serverStop") : whyNotStop()
+        }
+      ]
+    );
+    return { tone, label, chipTitle, actions: actions2, healthy, owned };
+  }
+  var EDITOR_STALL_SECONDS = 45;
+  var CUDA_UNAVAILABLE = /not compiled with CUDA|Found no NVIDIA driver/i;
+  var FAILURE_EXCEPTION = /([A-Za-z_][\w.]*(?:Error|Exception|Interrupt)):\s+\S/;
+  var ROUTINE_LOG = /^\[(?:INFO|DEBUG|WARNING)\]|^(?:INFO|DEBUG|WARNING)\b/i;
+  function needsCpuMode(text) {
+    return CUDA_UNAVAILABLE.test(String(text ?? ""));
+  }
+  function presentFailure(error) {
+    const text = String(error ?? "").replace(/\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\))/g, "").replace(/\[\d+(?:;\d+)*m/g, "").trim();
+    if (text === "") return "";
+    const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+    if (lines.length === 0) return "";
+    let reason = "";
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const match = FAILURE_EXCEPTION.exec(lines[i]);
+      if (match === null) continue;
+      const at = lines[i].lastIndexOf(`${match[1]}:`);
+      reason = (at >= 0 ? lines[i].slice(at) : lines[i]).replace(/\s+/g, " ").trim();
+      break;
+    }
+    if (reason !== "") {
+      const summary = lines[0].replace(/\s+/g, " ").trim();
+      const head = summary.includes(":") ? summary.slice(0, summary.indexOf(":")).trim() : "";
+      if (/^ComfyUI (exited|did not answer)\b/.test(head)) return `${head}: ${reason}`;
+      return reason.length > 280 ? `${reason.slice(0, 279)}\u2026` : reason;
+    }
+    if (text.length <= 280 && lines.length <= 4) return lines.join("\n");
+    const kept = lines.filter((line) => line.length >= 4 && !ROUTINE_LOG.test(line));
+    const chosen = (kept.length > 0 ? kept : lines).slice(-2).join("\n");
+    return chosen.length > 280 ? `${chosen.slice(0, 279)}\u2026` : chosen;
+  }
+  function cpuModeFix(service, t, key) {
+    if (service?.settings?.cpuMode === true) return "";
+    if (!needsCpuMode(service?.lastError)) return "";
+    return t(key);
+  }
+  function overlayPlan({ status, service, bootSeconds = 0, dir = "", t }) {
+    const known = service !== null && service !== void 0;
+    const state = known ? service.state : null;
+    const starting = state === "starting" || state === "restarting";
+    const needDir = !service?.configured && String(dir ?? "").trim() === "";
+    const idle = { stage: "none", title: "", hint: "", seconds: 0, canStart: false, needDir, dir: "" };
+    if (known && service.health === false && !starting && !probeMissed(service)) {
+      if (service.remote) return { ...idle, stage: "stopped", origin: service.origin, title: t("remoteUnavailable"), hint: t("serverRemoteHint"), needDir: false };
+      const failed = state === "failed" || !!service.controllerError;
+      const error = failed ? String(service.controllerError || service.lastError || "").trim() : "";
+      const log = failed && typeof service.logPath === "string" ? service.logPath.trim() : "";
+      const suffix = `; see ${log}`;
+      const summary = log !== "" && error.endsWith(suffix) ? error.slice(0, -suffix.length) : error;
+      const shown = presentFailure(summary);
+      const hint = failed ? shown || (log === "" ? "" : t("serverStartFailedHint")) : t(needDir ? "notRunningPick" : "notRunningHint");
+      return {
+        stage: "stopped",
+        failed,
+        hint,
+        log,
+        origin: needDir ? service.origin : void 0,
+        cpuHint: failed ? cpuModeFix(service, t, "serverCpuModeFix") : "",
+        title: failed ? t("serverStartFailed") : t("notRunning"),
+        seconds: 0,
+        canStart: !needDir && !timedOutProcess(service) && !service.controllerError,
+        needDir,
+        dir: failed ? "" : String(dir ?? "").trim()
+      };
+    }
+    if (starting) {
+      return { stage: "starting", title: t("serverStarting"), hint: "", seconds: bootSeconds, canStart: false, needDir, dir: "" };
+    }
+    if (status !== "loading") return idle;
+    if (bootSeconds >= EDITOR_STALL_SECONDS) {
+      return {
+        stage: "stalled",
+        title: t("editorStalled"),
+        hint: t("editorStalledHint"),
+        seconds: bootSeconds,
+        canStart: false,
+        needDir,
+        dir: ""
+      };
+    }
+    return { stage: "loading", title: t("editorLoading"), hint: "", seconds: bootSeconds, canStart: false, needDir, dir: "" };
+  }
+  function servicePollMs(service) {
+    if (service === null || service === void 0) return 5e3;
+    if (service.state === "starting" || service.state === "restarting") return 1e3;
+    return service.health === true ? 1e4 : 5e3;
+  }
+
+  // client/pages/settings.js
+  var SERVICE_URL = "/api/comfyui/service";
+  function createServiceSettings({ React, icon, controls, copyText }) {
+    const { createElement: h, useCallback, useEffect, useRef, useState } = React;
+    const { pageHeading, libraryButton } = controls;
+    const AddressForm = createAddressForm({ h, useState, libraryButton });
+    return function useServiceSettings({ page, status, stats, lastSyncAt, syncLabel, bootSeconds, lastError, t }) {
+      const tRef = useRef(t);
+      tRef.current = t;
+      const servicePoll = useRef(null);
+      const [service, setService] = useState(null);
+      const [serviceEdits, setServiceEdits] = useState({});
+      const { values: form, dirty: settingsDirty, editable, needsSave } = serviceForm(service, serviceEdits);
+      const [serviceReadError, setServiceReadError] = useState(false);
+      const [copyResult, setCopyResult] = useState("");
+      useEffect(() => {
+        if (copyResult !== "copied") return;
+        const timer = setTimeout(() => setCopyResult(""), 2e3);
+        return () => clearTimeout(timer);
+      }, [copyResult]);
+      const [refreshing, setRefreshing] = useState(false);
+      const [checkedPath, setCheckedPath] = useState(null);
+      const [serviceBusy, setServiceBusy] = useState(false);
+      const [serviceNote, setServiceNote] = useState(
+        /** @type {{ tone: 'ok' | 'error' | 'refresh', text: string, launch?: boolean } | null} */
+        null
+      );
+      useEffect(() => {
+        if (!serviceNote || serviceNote.tone === "error") return void 0;
+        const timer = setTimeout(() => setServiceNote(null), 2500);
+        return () => clearTimeout(timer);
+      }, [serviceNote]);
+      const serverStarting = service !== null && (service.state === "starting" || service.state === "restarting");
+      const serverStopped = service !== null && service.health === false && !serverStarting && !probeMissed(service);
+      const dir = form.cwd.trim();
+      const stage = overlayPlan({ status, service, bootSeconds, dir, t });
+      const servicePeriod = servicePollMs(service);
+      const loadService = useCallback(async (manual = false) => {
+        if (manual) {
+          servicePoll.current?.abort();
+          servicePoll.current = null;
+          setRefreshing(true);
+        }
+        if (servicePoll.current) return;
+        const request = new AbortController();
+        servicePoll.current = request;
+        try {
+          const signal = AbortSignal.any([request.signal, AbortSignal.timeout(1e4)]);
+          const response = await panelFetch(SERVICE_URL, { signal, cache: "no-store" });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          signal.throwIfAborted();
+          if (data?.ok !== true) throw new Error("Missing service status");
+          setService(data);
+          setServiceReadError(false);
+          if (manual) setServiceNote({ tone: "refresh", text: tRef.current("serverRefreshed") });
+        } catch {
+          if (!request.signal.aborted) {
+            lastError.current = "service-read";
+            setServiceReadError(true);
+          }
+        } finally {
+          if (servicePoll.current === request) servicePoll.current = null;
+          if (manual) setRefreshing(false);
+        }
+      }, []);
+      const serviceAction = async (action) => {
+        if (serviceBusy) return;
+        if (action === "stop" && !window.confirm(t("serverConfirmStop"))) return;
+        if (action === "restart" && !window.confirm(t("serverConfirmRestart"))) return;
+        servicePoll.current?.abort();
+        setServiceBusy(true);
+        setServiceNote(null);
+        setCheckedPath(null);
+        const signal = AbortSignal.timeout(3e4);
+        try {
+          const body = { action };
+          if (action === "check" || action === "save" || action === "start" && needsSave) body.settings = form;
+          const response = await panelFetch(SERVICE_URL, {
+            method: "POST",
+            signal,
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body)
+          });
+          const data = await response.json().catch(() => ({}));
+          signal.throwIfAborted();
+          if (!response.ok || data?.ok !== true) throw new Error(data?.error ?? `HTTP ${response.status}`);
+          if (action === "check") {
+            setCheckedPath({ cwd: form.cwd, command: data.command });
+            return;
+          }
+          setService(data);
+          setServiceReadError(false);
+          if (body.settings) setServiceEdits({});
+          if (action === "save" && data.durable !== false && !data.restartRequired) setServiceNote({ tone: "ok", text: t("serverSaved") });
+        } catch (error) {
+          lastError.current = "service-action";
+          setServiceNote({
+            tone: "error",
+            launch: action === "start" || action === "restart",
+            text: signal.aborted ? t("serverTimedOut") : `${t(action === "check" ? "serverCheckFailed" : "serverFailed")}: ${error instanceof Error ? error.message : String(error)}`
+          });
+        } finally {
+          setServiceBusy(false);
+        }
+      };
+      useEffect(() => {
+        if (serviceBusy) return;
+        void loadService();
+        const timer = setInterval(() => {
+          if (document.visibilityState === "visible") void loadService();
+        }, servicePeriod);
+        return () => {
+          servicePoll.current?.abort();
+          servicePoll.current = null;
+          clearInterval(timer);
+        };
+      }, [loadService, servicePeriod, serviceBusy]);
+      const plan = barPlan({ status, service, busy: serviceBusy || serviceReadError, dir, t });
+      const failure = serviceNote?.tone === "error" ? serviceNote.text : stage.failed ? stage.hint : "";
+      if (stage.stage === "stopped") {
+        if (needsSave || serviceNote?.launch || serviceReadError) stage.canStart = false;
+        if (serviceReadError || serviceNote?.launch) stage.hint = serviceReadError ? t("serverReadError") : failure;
+        else if (needsSave && !stage.needDir) stage.hint = t("serverPick");
+      }
+      const startAction = plan.actions.find((action) => action.action === "start");
+      const libraryStart = stage.stage === "stopped" && stage.canStart && startAction !== void 0 ? { disabled: startAction.disabled, title: startAction.title, onClick: () => {
+        void serviceAction("start");
+      } } : null;
+      const serverReady = service?.health === true;
+      const mode = service?.remote ? "serverRemote" : service?.configured ? "serverProfile" : service?.attached ? "serverAttached" : plan.healthy && !plan.owned ? "barExternal" : null;
+      const cpuAdvice = cpuModeFix(service, t, "serverCpuModeFixHere");
+      const launchEdited = settingsDirty && Object.keys(serviceEdits).some((key) => key !== "autoStart");
+      const nextStart = plan.healthy && launchEdited ? plan.owned ? "serverNext" : "serverNextExternal" : service?.restartRequired && service.durable !== false ? "serverPending" : null;
+      const editService = (key, value) => {
+        setServiceNote(null);
+        setCheckedPath(null);
+        setServiceEdits((current) => {
+          const next = { ...current, [key]: value };
+          if (value === serviceForm(service, {}).values[key]) delete next[key];
+          return next;
+        });
+      };
+      const pathField = (key, label, placeholder) => h(
+        "label",
+        { className: "dsh-comfyui-field" },
+        h("span", null, t(label)),
+        h("input", {
+          className: "dsh-comfyui-input",
+          name: key,
+          value: form[key],
+          placeholder: t(placeholder),
+          required: key === "cwd",
+          "aria-invalid": key === "cwd" && settingsDirty && !dir ? true : void 0,
+          "aria-describedby": key === "cwd" && settingsDirty && !dir ? "dsh-comfyui-dir-error" : void 0,
+          spellCheck: false,
+          disabled: serviceBusy,
+          onChange: (event) => editService(key, event.target.value)
+        })
+      );
+      const checkField = (key, label) => h(
+        "label",
+        { className: "dsh-comfyui-check" },
+        h("input", {
+          type: "checkbox",
+          name: key,
+          checked: form[key],
+          disabled: serviceBusy,
+          onChange: (event) => editService(key, event.target.checked)
+        }),
+        t(label)
+      );
+      const hint = (text) => h("div", { className: "dsh-comfyui-sheet-hint" }, text);
+      const settingsPage = page === "server" && h(
+        "section",
+        {
+          className: "dsh-comfyui-page dsh-comfyui-settings-sheet",
+          "aria-label": t("settings")
+        },
+        pageHeading(t("serverTitle"), t("serverIntro"), settingsDirty && h("span", { role: "status", className: "dsh-comfyui-unsaved" }, t("serverDirty"))),
+        h(
+          "div",
+          { className: "dsh-comfyui-server-card" },
+          h(
+            "div",
+            { className: "dsh-comfyui-library-row" },
+            h("strong", null, t("serverControls")),
+            service && mode !== null && h("span", { className: "dsh-comfyui-server-mode" }, t(mode))
+          ),
+          h(
+            "div",
+            { className: "dsh-comfyui-library-row" },
+            h(
+              "div",
+              { style: { marginInlineEnd: "auto", minWidth: 0 } },
+              service && h("code", { className: "dsh-comfyui-server-origin" }, service.connection?.address ?? service.origin),
+              hint(serviceReadError ? t("serverReadError") : service ? plan.chipTitle : t("serverReading"))
+            ),
+            h(
+              "div",
+              { className: "dsh-comfyui-library-row dsh-comfyui-service-actions" },
+              libraryButton(t(refreshing ? "serverReading" : "serverRefresh"), () => {
+                void loadService(true);
+              }, serviceBusy || refreshing),
+              !service?.remote && plan.actions.map((action) => h("button", {
+                key: action.action,
+                className: "dsh-comfyui-button",
+                "data-action": action.action,
+                type: "button",
+                disabled: action.disabled,
+                title: action.title,
+                onClick: () => {
+                  void serviceAction(action.action);
+                }
+              }, icon(action.action, 15), action.action === "start" && needsSave && !plan.healthy && !serverStarting ? t("serverSaveStart") : action.label)),
+              !service?.remote && plan.owned && service.state === "running" && h("button", {
+                type: "button",
+                className: "dsh-comfyui-button",
+                "data-action": "restart",
+                disabled: serviceBusy || settingsDirty || serviceReadError,
+                title: settingsDirty ? t("serverDirty") : t("serverRestart"),
+                onClick: () => {
+                  void serviceAction("restart");
+                }
+              }, t(service.restartRequired ? "serverApply" : "serverRestart"))
+            )
+          ),
+          service?.remote ? hint(t("serverRemoteHint")) : plan.healthy && !plan.owned ? hint(t("serverExternalHint")) : null,
+          serverStopped && !stage.failed && (service.remote || stage.needDir) && !service.connection && hint(t("serverAddressHint")),
+          service?.configured && !service.remote && hint(t("serverProfileHint")),
+          failure && h(
+            "div",
+            { className: "dsh-comfyui-sheet-message", role: "alert" },
+            failure,
+            stage.log && h("div", null, h("code", null, stage.log))
+          ),
+          serviceNote?.tone === "refresh" && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, serviceNote.text),
+          service?.durable === false && h("div", { className: "dsh-comfyui-sheet-message", role: "status" }, t("serverMemory")),
+          h(
+            "div",
+            { className: "dsh-comfyui-library-row" },
+            libraryButton(t("copyDiagnostics"), async () => {
+              const report = diagnosticText(service, status, stats, lastError.current);
+              setCopyResult(await copyText(report) ? "copied" : report);
+            }, false),
+            copyResult === "copied" && h("span", { role: "status" }, t("copied"))
+          ),
+          copyResult && copyResult !== "copied" && h(
+            "div",
+            { role: "alert" },
+            hint(t("diagnosticsManual")),
+            h("textarea", {
+              readOnly: true,
+              rows: 6,
+              style: { width: "100%", boxSizing: "border-box" },
+              "aria-label": t("diagnostics"),
+              value: copyResult,
+              onFocus: (event) => event.target.select()
+            })
+          ),
+          (service?.pid || service?.logPath || lastSyncAt > 0) && h(
+            "details",
+            { className: "dsh-comfyui-diagnostic" },
+            h("summary", null, t("diagnostics")),
+            service?.pid ? h("div", null, "PID ", h("code", null, service.pid)) : null,
+            service?.logPath && !stage.log && h("div", null, t("serverLogPath"), " \xB7 ", h("code", null, service.logPath)),
+            lastSyncAt > 0 && h("div", null, t("canvas"), " \xB7 ", graphCounts(t, stats), ` \xB7 rev ${stats.revision} \xB7 `, syncLabel)
+          )
+        ),
+        service?.connection && h(AddressForm, {
+          key: service.connection.id,
+          connection: service.connection,
+          blocked: serviceBusy || settingsDirty || serviceReadError,
+          t
+        }),
+        editable && h(
+          "div",
+          { className: "dsh-comfyui-server-card" },
+          h("strong", null, t("directories")),
+          h(
+            "div",
+            { className: "dsh-comfyui-library-row dsh-comfyui-path-row" },
+            pathField("cwd", "serverDir", "serverDirHint"),
+            libraryButton(t("serverCheck"), () => {
+              void serviceAction("check");
+            }, serviceBusy || !dir, false, !!serviceBusy)
+          ),
+          hint(t("serverDirHelp")),
+          !dir && settingsDirty && h("div", { role: "alert", id: "dsh-comfyui-dir-error", className: "dsh-comfyui-sheet-message" }, t("serverRequired")),
+          checkedPath?.cwd === form.cwd && h(
+            "div",
+            { className: "dsh-comfyui-sheet-saved", role: "status" },
+            t("serverChecked"),
+            " \xB7 ",
+            h("code", null, checkedPath.command)
+          ),
+          cpuAdvice && hint(cpuAdvice),
+          h(
+            "details",
+            { key: cpuAdvice, open: cpuAdvice ? true : void 0 },
+            h("summary", null, t("serverAdvanced")),
+            h("strong", { style: { display: "block" } }, t("storagePaths")),
+            hint(t("serverPathHelp")),
+            pathField("inputDir", "serverInputDir", "serverInputDirHint"),
+            pathField("outputDir", "serverOutputDir", "serverOutputDirHint"),
+            h("strong", { style: { display: "block" } }, t("processor")),
+            checkField("cpuMode", "serverCpuMode"),
+            hint(t("serverCpuModeHint"))
+          ),
+          nextStart && h("div", { className: "dsh-comfyui-callout", role: "status", "data-saved": nextStart === "serverPending" }, t(nextStart)),
+          h(
+            "div",
+            { className: "dsh-comfyui-sheet-foot" },
+            checkField("autoStart", "serverAutoStart"),
+            serviceNote?.tone === "ok" && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, serviceNote.text),
+            h(
+              "div",
+              { className: "dsh-comfyui-library-row" },
+              settingsDirty && libraryButton(t("serverUndo"), () => {
+                setServiceEdits({});
+                setServiceNote(null);
+                setCheckedPath(null);
+              }, serviceBusy),
+              h("button", {
+                className: "dsh-comfyui-button",
+                "data-variant": "primary",
+                type: "button",
+                disabled: serviceBusy || !dir || !needsSave && service.durable !== false,
+                onClick: () => {
+                  void serviceAction("save");
+                }
+              }, t("serverSave"))
+            )
+          )
+        )
+      );
+      return { settingsPage, service, serviceAction, settingsDirty, serverStarting, serverStopped, stage, plan, libraryStart, serverReady, serviceNote };
+    };
+  }
+
+  // client/workflow-open.js
+  function workflowKey(name) {
+    if (typeof name !== "string") return null;
+    const key = name.trim();
+    return key.length > 0 ? key : null;
+  }
+  function importStem(label) {
+    if (typeof label !== "string") return null;
+    const stem = label.trim().replace(/\\/g, "/").replace(/\.json$/i, "");
+    if (stem.length === 0 || stem.startsWith("/") || stem.endsWith("/") || stem.split("/").includes("..")) return null;
+    const parts = stem.split("/");
+    if (parts.some((part) => part.length === 0 || /[:*?"<>|]/.test(part) || UNSAVED_WORKFLOW.test(part))) return null;
+    return stem;
+  }
+  function temporaryLoadTarget(app, label, workflow) {
+    const stem = importStem(label);
+    const manager = app?.extensionManager?.workflow;
+    if (stem === null || typeof manager?.createNewTemporary !== "function") return null;
     try {
-      return JSON.parse(text);
+      const created = manager.createNewTemporary(`${stem}.json`, structuredClone(workflow));
+      if (created != null && typeof created.path === "string" && created.path.startsWith("workflows/")) return created;
     } catch {
-      return null;
     }
+    return null;
   }
-  function prettyDetail(text) {
-    const value = parsed(text);
-    return value && typeof value === "object" ? JSON.stringify(value, null, 2) : text;
-  }
-  var actions = {
-    comfyui_graph_read: ["readingGraph", "readGraph"],
-    comfyui_edit: ["editingGraph", "editedGraph"],
-    comfyui_run: ["generatingImage", "runReturned"],
-    comfyui_progress: ["checkingRun", "checkedRun"],
-    comfyui_outputs: ["readingOutputs", "readOutputs"],
-    comfyui_screenshot: ["takingShot", "tookShot"],
-    comfyui_node_info: ["readingNodes", "readNodes"],
-    comfyui_cancel: ["cancellingRun", "cancelReturned"],
-    comfyui_workflow_save: ["savingGraph", "savedGraph"],
-    comfyui_workflow_load: ["openingGraph", "openedGraph"],
-    comfyui_workflow_list: ["listingGraphs", "listedGraphs"],
-    comfyui_workflow_check: ["checkingGraph", "checkedGraph"],
-    comfyui_workflow_switch: ["switchingGraph", "switchedGraph"],
-    comfyui_workflow_close: ["closingGraph", "closedGraph"],
-    comfyui_workflow_export: ["exportingGraph", "exportedGraph"],
-    comfyui_workflow_import: ["importingGraph", "importedGraph"]
-  };
-  var titles = {
-    bash: "toolTitleBash",
-    pwsh: "toolTitlePwsh",
-    read: "toolTitleRead",
-    read_image: "toolTitleReadImage",
-    write: "toolTitleWrite",
-    edit: "toolTitleEdit",
-    apply_patch: "toolTitleEdit",
-    grep: "toolTitleGrep",
-    glob: "toolTitleGlob",
-    web_search: "toolTitleWebSearch",
-    web_fetch: "toolTitleFetch",
-    run_code: "toolTitleCode"
-  };
-  var queryArrayTools = /* @__PURE__ */ new Set(["grep", "glob", "web_search"]);
-  var summaryKeys = {
-    bash: ["description", "command"],
-    pwsh: ["description", "command"],
-    read: ["path", "file_path", "url"],
-    read_image: ["path", "file_path", "url"],
-    write: ["path", "file_path"],
-    edit: ["path", "file_path"],
-    apply_patch: ["path", "file_path"],
-    grep: ["query", "pattern", "url"],
-    glob: ["pattern", "path"],
-    web_search: ["query", "url"],
-    web_fetch: ["url"],
-    run_code: ["description"]
-  };
-  var summaryFallbacks = ["description", "command", "path", "file_path", "query", "pattern", "url", "name"];
-  function toolTitle(row, info, t) {
-    const key = titles[row.name ?? ""];
-    return key === void 0 ? info.label : t(key);
-  }
-  function toolSummary(row) {
-    const raw = typeof row.args === "string" ? row.args.trim() : "";
-    const args = parsed(raw);
-    const values = args !== null && typeof args === "object" && !Array.isArray(args) ? args : null;
-    let text = "";
-    if (values !== null) {
-      if (queryArrayTools.has(row.name ?? "") && Array.isArray(values.queries)) {
-        const queries = values.queries.filter((query) => typeof query === "string" && query.trim() !== "").map((query) => query.split(/\r?\n/u, 1)[0]);
-        if (queries.length > 0) text = queries.join(", ");
+  async function openCheckedWorkflow(app, workflow, { name = null, label = null, copy = false, sync, failure, signal }) {
+    const manager = app?.extensionManager?.workflow;
+    if (!manager?.openWorkflows || typeof manager.isActive !== "function") throw new Error(failure);
+    const fileName = copy ? null : workflowKey(name);
+    if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles(app);
+    signal?.throwIfAborted();
+    captureEditorState(app);
+    const previousTab = openTabEntries(app).find((tab) => manager.isActive(tab) === true) ?? null;
+    const previousBlank = previousTab !== null && isUntouchedBlank(app, previousTab);
+    const before = readTabs(app);
+    const wanted = fileName === null ? null : `workflows/${fileName}.json`;
+    const open = wanted === null ? null : openTabEntries(app).find((tab) => tab.path === wanted) ?? null;
+    let reused = false;
+    let preserved = false;
+    let target = null;
+    if (open !== null && fileName !== null) {
+      reused = true;
+      target = open;
+      if (open.isModified === true) {
+        preserved = true;
+        if (manager.isActive(open) !== true) await activateTab(app, open, signal);
+      } else {
+        await applyWorkflowGraph(app, structuredClone(workflow), open, signal);
       }
-      if (text === "") {
-        for (const key of [...summaryKeys[row.name ?? ""] ?? [], ...summaryFallbacks]) {
-          if (typeof values[key] === "string" && values[key].trim() !== "") {
-            text = values[key];
-            break;
+    } else if (fileName !== null) {
+      const indexed = fileWorkflow(app, fileName);
+      if (indexed == null) throw new Error(failure);
+      target = indexed;
+      await applyWorkflowGraph(app, structuredClone(workflow), indexed, signal);
+    } else {
+      target = temporaryLoadTarget(app, label, workflow);
+      await applyWorkflowGraph(app, structuredClone(workflow), target, signal);
+    }
+    signal?.throwIfAborted();
+    const after = readTabs(app);
+    const active = after.find((tab) => tab.active);
+    if (active === void 0) throw new Error(failure);
+    if (before.some((old) => !after.some((tab) => tab.path === old.path))) throw new Error(failure);
+    if (fileName !== null) {
+      if (active.path !== wanted) throw new Error(failure);
+    } else if (before.some((tab) => tab.path === active.path)) {
+      throw new Error(failure);
+    } else if (target != null && active.path !== target.path) {
+      throw new Error(failure);
+    }
+    if (previousBlank) await closeReplacedDraft(app, previousTab, target, previousBlank);
+    signal?.throwIfAborted();
+    await frameLoadedGraph(app).catch(() => {
+    });
+    signal?.throwIfAborted();
+    if (!await sync()) throw new Error("The workflow opened, but the Host did not confirm the graph. Check the canvas before retrying.");
+    return { path: active.path, name: workflowNameFromEditor(app), reused, preserved };
+  }
+  async function openLibraryCopy(app, workflow, sync, failure, label = null) {
+    return openCheckedWorkflow(app, workflow, { label, copy: true, sync, failure });
+  }
+
+  // client/panel/panel.js
+  var WORKFLOW_FILE_NEGATIVE_TTL_MS = 4e3;
+  function createWorkflowFileChecker({ check, negativeTtlMs = WORKFLOW_FILE_NEGATIVE_TTL_MS, now = () => Date.now(), maxEntries = 200 }) {
+    const cache = /* @__PURE__ */ new Map();
+    const inflight = /* @__PURE__ */ new Map();
+    return {
+      clear() {
+        cache.clear();
+      },
+      /**
+       * @param {any} win - the editor iframe's window.
+       * @param {string} name - workflow name relative to `workflows/`, without `.json`.
+       * @returns {Promise<boolean>}
+       */
+      async exists(win, name) {
+        if (win === null || win === void 0 || typeof name !== "string" || name.length === 0) return false;
+        const entry = cache.get(name);
+        if (entry !== void 0 && (entry.exists || now() < entry.expiresAt)) return entry.exists;
+        const pending = inflight.get(name);
+        if (pending !== void 0) return pending;
+        const run = (async () => {
+          const exists = await check(win, name) === true;
+          cache.set(name, { exists, expiresAt: exists ? Infinity : now() + negativeTtlMs });
+          while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
+          return exists;
+        })().finally(() => {
+          inflight.delete(name);
+        });
+        inflight.set(name, run);
+        return run;
+      }
+    };
+  }
+  async function adoptWorkflowFileName({ checker, win, app, name, isCurrent = () => true, onAdopt }) {
+    if (win === null || win === void 0 || typeof name !== "string" || name.length === 0) return false;
+    if (!isCurrent()) return false;
+    const exists = await checker.exists(win, name);
+    if (!exists || !isCurrent()) return false;
+    if (!bindWorkflowLabel(app, name)) return false;
+    onAdopt?.(name);
+    return true;
+  }
+  function createComfyPanel({ React, icon, controls, copyText, TopBar, StageOverlay, OutputsPage, LibraryPage, STATE_URL }) {
+    const { createElement: h, useCallback, useEffect, useLayoutEffect, useRef, useState } = React;
+    const useServiceSettings = createServiceSettings({ React, icon, controls, copyText });
+    const useRunBar = createRunBar(React);
+    const useCommands = createCommandPoller(React);
+    function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession, onContext }) {
+      const iframeRef = useRef(null);
+      const appRef = useRef(null);
+      const lastForcedAtRef = useRef(0);
+      const forceNextRef = useRef(false);
+      const fittedRef = useRef(false);
+      const [workflowFileChecker] = useState(() => createWorkflowFileChecker({ check: workflowFileExists }));
+      const [status, setStatus] = useState("loading");
+      const [bootSeconds, setBootSeconds] = useState(0);
+      const [stats, setStats] = useState({ nodes: 0, links: 0, revision: 0, name: null, tabs: 0 });
+      const [message, setMessage] = useState("");
+      const [lastSyncAt, setLastSyncAt] = useState(0);
+      const [notice, setNotice] = useState(null);
+      const [editingWindow, setEditingWindow] = useState(true);
+      const [connectionId] = useState(
+        () => typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `panel-${Date.now()}-${Math.random().toString(16).slice(2)}`
+      );
+      const sessionRef = useRef(sessionId);
+      sessionRef.current = sessionId;
+      const [frameKey, setFrameKey] = useState(0);
+      const previousService = useRef(null);
+      const [page, setPage] = useState("canvas");
+      const [outputTarget, setOutputTarget] = useState(null);
+      useLayoutEffect(() => {
+        setNotice(null);
+      }, [sessionId, frameKey]);
+      const canvasButton = useRef(
+        /** @type {HTMLButtonElement | null} */
+        null
+      );
+      useEffect(() => {
+        if (page === "canvas" || compact && assistantOpen) return void 0;
+        const escape = (event) => {
+          if (event.key !== "Escape" || event.defaultPrevented || event.repeat || isComposingKey(event)) return;
+          const desk = canvasButton.current?.closest(".dsh-comfyui-desk");
+          if (!desk?.getClientRects().length || desk.closest('[inert], [aria-hidden="true"]')) return;
+          if (event.target !== document.body && event.target !== document && !desk.contains(event.target)) return;
+          if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const back = (
+            /** @type {HTMLButtonElement | null} */
+            desk.querySelector(".dsh-comfyui-library [data-back]")
+          );
+          if (back) return back.click();
+          setPage("canvas");
+          canvasButton.current?.focus();
+        };
+        document.addEventListener("keydown", escape);
+        return () => document.removeEventListener("keydown", escape);
+      }, [page, compact, assistantOpen]);
+      const discovery = useRef(null);
+      const lastError = useRef(null);
+      const syncTime = new Date(lastSyncAt);
+      const syncClock = `${String(syncTime.getHours()).padStart(2, "0")}:${String(syncTime.getMinutes()).padStart(2, "0")}`;
+      const syncBase = status === "syncing" ? t("syncPending") : lastSyncAt > 0 ? t("syncedAt").replace("{{time}}", syncClock) : "";
+      const syncLabel = editingWindow ? syncBase : [syncBase, t("viewOnly")].filter((part) => part !== "").join(" \xB7 ");
+      const { settingsPage, service, serviceAction, settingsDirty, serverStarting, serverStopped, stage, plan, libraryStart, serverReady, serviceNote } = useServiceSettings({
+        page,
+        status,
+        stats,
+        lastSyncAt,
+        syncLabel,
+        bootSeconds,
+        lastError,
+        t
+      });
+      const connectionIssue = serverStopped ? service.remote || stage.failed || serviceNote?.launch : status === "error" && !serverStarting;
+      const context = connectionIssue ? "connection" : !serverStarting && service?.health && editingWindow && lastSyncAt && status !== "loading" ? stats.nodes > 0 ? "workflow" : "blank" : null;
+      useLayoutEffect(() => {
+        onContext?.(context);
+      }, [context, onContext]);
+      const readApp = useCallback(() => {
+        const app = panelApp(iframeRef.current?.contentWindow);
+        if (app === null) return null;
+        appRef.current = app;
+        return app;
+      }, []);
+      const readEditor = useCallback(() => {
+        const app = readApp();
+        return app === null ? null : createEditorAdapter(app, iframeRef.current?.contentWindow);
+      }, [readApp]);
+      const loopRef = useRef(null);
+      const tRef = useRef(t);
+      tRef.current = t;
+      const postRef = useRef(null);
+      const post = useCallback(async (payload) => {
+        const id = typeof payload?.sessionId === "string" && payload.sessionId.length > 0 ? payload.sessionId : sessionId;
+        const response = await panelFetch(`${STATE_URL}?sessionId=${encodeURIComponent(id)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!response.ok) throw new Error(`${t("syncFailed")} HTTP ${response.status}`);
+        return response.json().catch(() => null);
+      }, [sessionId, t]);
+      postRef.current = post;
+      if (loopRef.current === null || loopRef.current.sessionId !== sessionId) {
+        loopRef.current?.sync.reset();
+        loopRef.current = {
+          sessionId,
+          sync: createSync({
+            sessionId,
+            allow: () => loopRef.current?.sync === loop,
+            editor: readEditor,
+            post: (payload) => postRef.current(payload),
+            now: () => Date.now(),
+            connectionId,
+            onPost: () => {
+              forceNextRef.current = false;
+              setStatus("syncing");
+              setMessage("");
+            },
+            bridgeError: () => tRef.current("bridgeUnavailable")
+          })
+        };
+      }
+      const loop = loopRef.current.sync;
+      const adoptWorkflowName = useCallback(async (app, name) => {
+        const win = iframeRef.current?.contentWindow;
+        const startedSession = sessionRef.current;
+        const startedLoop = loopRef.current?.sync;
+        return adoptWorkflowFileName({
+          checker: workflowFileChecker,
+          win,
+          app,
+          name,
+          // The lookup is async: by the time it resolves the session, loop, or
+          // iframe document may already belong to someone else.
+          isCurrent: () => sessionRef.current === startedSession && loopRef.current?.sync === startedLoop && startedLoop !== void 0 && iframeRef.current?.contentWindow === win && panelApp(win) === app,
+          // The editor now carries the name, so the next sync must not report
+          // it back as if it were a rename the user just made.
+          onAdopt: (adoptedName) => {
+            startedLoop.adopt(adoptedName);
           }
+        });
+      }, []);
+      const applySync = useCallback((app, result) => {
+        if (result.reason === "unstable") {
+          setStatus("syncing");
+          return;
         }
-      }
-      if (text === "") {
-        for (const value of Object.values(values)) {
-          if (typeof value === "string" && value.trim() !== "") {
-            text = value;
-            break;
+        if (result.posted !== true) return;
+        if (result.accepted === false) {
+          setStatus((current) => current === "syncing" ? "ready" : current);
+          return;
+        }
+        setStats({ nodes: result.nodes, links: result.links, revision: result.revision, name: result.name, tabs: result.tabs });
+        if (result.adoptName !== null) void adoptWorkflowName(app, result.adoptName);
+        setLastSyncAt(result.at);
+        setStatus("ready");
+        if (!fittedRef.current && visibleRect(app.canvas) !== null && nodeBounds(app.rootGraph ?? app.graph) !== null) {
+          fittedRef.current = true;
+          void frameLoadedGraph(app).catch(() => {
+          });
+        }
+      }, [adoptWorkflowName]);
+      const pushNow = useCallback(async (force) => {
+        const app = readApp();
+        if (app === null) {
+          setStatus("loading");
+          setMessage("");
+          return { posted: false };
+        }
+        try {
+          const result = await loop.push(force);
+          applySync(app, result);
+          return result;
+        } catch (error) {
+          lastError.current = "sync";
+          setStatus("error");
+          setMessage(error instanceof Error ? error.message : String(error));
+          throw error;
+        }
+      }, [applySync, loop, readApp, t]);
+      useLayoutEffect(() => {
+        setStats(loop.snapshot());
+        setLastSyncAt(0);
+      }, [loop]);
+      useEffect(() => {
+        let cancelled = false;
+        void (async () => {
+          try {
+            await loop.settled();
+            if (cancelled) return;
+            await pushNow(true);
+          } catch {
           }
+        })();
+        return () => {
+          cancelled = true;
+          loop.reset();
+        };
+      }, [sessionId, loop, pushNow]);
+      useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, setEditingWindow, setNotice, t });
+      const { run, runText, previewUrl, previewTitle, filesTitle, cancelRun } = useRunBar({
+        sessionId,
+        sessionRef,
+        iframeRef,
+        frameKey,
+        onRunCancelled,
+        t
+      });
+      useEffect(() => {
+        if (sessionId === void 0 || sessionId === null) return void 0;
+        let disposed = false;
+        let timer;
+        const tick = async () => {
+          if (disposed) return;
+          if (document.visibilityState !== "visible") return;
+          const app = readApp();
+          if (app === null) {
+            setStatus((current) => current === "ready" || current === "syncing" ? "loading" : current);
+            return;
+          }
+          try {
+            const due = Date.now() - lastForcedAtRef.current > 3e4;
+            if (due) lastForcedAtRef.current = Date.now();
+            const force = forceNextRef.current || due;
+            forceNextRef.current = false;
+            applySync(app, await loop.push(force));
+          } catch (error) {
+            lastError.current = "sync";
+            setStatus("error");
+            setMessage(error instanceof Error ? error.message : String(error));
+          }
+        };
+        timer = setInterval(() => {
+          void tick();
+        }, 1200);
+        void tick();
+        return () => {
+          disposed = true;
+          clearInterval(timer);
+        };
+      }, [applySync, loop, readApp, sessionId]);
+      const reload = useCallback(() => {
+        if (iframeRef.current === null) return;
+        loopRef.current?.sync.reset();
+        appRef.current = null;
+        fittedRef.current = false;
+        workflowFileChecker.clear();
+        setStatus("loading");
+        setMessage("");
+        setFrameKey((key) => key + 1);
+      }, [sessionId]);
+      useEffect(() => {
+        if (service === null) return;
+        const previous = previousService.current;
+        if (probeMissed(service) && previous?.health === false) return;
+        previousService.current = service;
+        if (shouldReloadEditor(previous, service, !!appRef.current)) reload();
+      }, [service, reload]);
+      useEffect(() => {
+        const counting = !serverStopped && (status === "loading" || serverStarting);
+        if (!counting) {
+          setBootSeconds(0);
+          return void 0;
         }
+        setBootSeconds(0);
+        const started = Date.now();
+        const timer = setInterval(() => {
+          setBootSeconds(Math.round((Date.now() - started) / 1e3));
+        }, 1e3);
+        return () => clearInterval(timer);
+      }, [serverStarting, serverStopped, status]);
+      useEffect(() => {
+        if (notice === null) return void 0;
+        const timer = setTimeout(() => setNotice(null), 4500);
+        return () => clearTimeout(timer);
+      }, [notice]);
+      if (sessionId === void 0 || sessionId === null) {
+        return h(
+          "div",
+          { className: "dsh-comfyui-panel" },
+          h("div", { className: "dsh-comfyui-notice" }, t("noSession"))
+        );
       }
-    } else if (raw !== "") {
-      text = raw.split(/\r?\n/u, 1)[0];
+      const navigate = (next, promptId = "") => {
+        if (compact && assistantOpen) onToggleAssistant();
+        if (next === "latest-run" && page !== next) setOutputTarget({ sessionId, promptId });
+        setPage(next);
+        if (next === "canvas") canvasButton.current?.focus();
+      };
+      return h(
+        React.Fragment,
+        null,
+        h(TopBar, {
+          stats,
+          settingsDirty,
+          syncAlert: !editingWindow ? t("viewOnly") : status === "syncing" ? t("syncPending") : "",
+          syncLabel,
+          syncAt: lastSyncAt,
+          runText,
+          previewUrl,
+          previewTitle,
+          filesTitle,
+          run,
+          plan,
+          page,
+          canvasButton,
+          onPage: navigate,
+          assistantOpen,
+          approvalPending,
+          onToggleAssistant,
+          t,
+          onCancel: () => {
+            void cancelRun();
+          }
+        }),
+        h(
+          "div",
+          { className: "dsh-comfyui-panel", inert: compact && assistantOpen ? "inert" : void 0 },
+          message === "" ? null : h("div", { className: "dsh-comfyui-notice", "data-tone": status === "error" ? "error" : "info" }, message),
+          // Keep the editor at its real size. React 18 forwards inert only as a string attribute.
+          h(
+            "div",
+            { className: "dsh-comfyui-stage", inert: page === "canvas" ? void 0 : "inert" },
+            h("iframe", {
+              key: frameKey,
+              ref: iframeRef,
+              className: "dsh-comfyui-frame",
+              title: t("title"),
+              src: panelUrl,
+              allow: "clipboard-read; clipboard-write; fullscreen",
+              onLoad: () => {
+                loopRef.current?.sync.reset();
+                forceNextRef.current = true;
+                appRef.current = null;
+                fittedRef.current = false;
+                setStatus("loading");
+              }
+            }),
+            // The iframe paints ComfyUI's own splash first; without this the
+            // panel looks stuck on a white rectangle while the frontend boots.
+            // A stopped server, a starting one, and a stuck frontend each get
+            // their own face: only the last untouched state is a bare spinner.
+            h(StageOverlay, {
+              stage,
+              t,
+              onReload: reload,
+              startDisabled: plan.actions[0].disabled,
+              onRecover: () => stage.canStart ? void serviceAction("start") : navigate("server")
+            }),
+            notice === null ? null : h("div", { className: "dsh-comfyui-toast" }, notice.text)
+          ),
+          settingsPage,
+          page === "latest-run" ? h(OutputsPage, {
+            key: sessionId,
+            sessionId,
+            t,
+            onDraft,
+            initialPromptId: outputTarget?.sessionId === sessionId ? outputTarget.promptId : "",
+            onCanvas: () => navigate("canvas"),
+            canDelete: service?.deletable === true
+          }) : null,
+          ["library", "civitai", "inputs", "models"].includes(page) ? h(LibraryPage, {
+            key: `${sessionId}:${frameKey}:${page}`,
+            page,
+            sessionId,
+            t,
+            start: libraryStart,
+            serverReady,
+            canvasName: stats.name,
+            discovery,
+            onDraft,
+            canDelete: service?.deletable === true,
+            readCanvas: () => {
+              const app = readApp();
+              const graph = app?.rootGraph ?? app?.graph;
+              if (!graph?.serialize) throw new Error(t("editorNeeded"));
+              return graph.serialize();
+            },
+            onSaved: () => {
+              void refreshWorkflowFiles(readApp()).catch(() => {
+              });
+            },
+            onOpen: async (workflow, name, options) => {
+              const app = readApp();
+              if (!app) throw new Error(t("editorNeeded"));
+              const opened = await openCheckedWorkflow(app, workflow, {
+                name,
+                label: typeof options?.label === "string" ? options.label : null,
+                copy: options?.copy === true,
+                signal: options?.signal,
+                sync: async () => (await pushNow(true)).hostRevision != null,
+                failure: t("tabFailed")
+              });
+              if (opened.preserved) setNotice({ text: t("draftKept") });
+              setPage((current) => current === page ? "canvas" : current);
+            },
+            addImage: async (name) => {
+              const app = readApp();
+              if (!app) throw new Error(t("editorNeeded"));
+              await refreshNodeDefs(app);
+              const bounds = nodeBounds(app.rootGraph ?? app.graph);
+              const pos = bounds ? [bounds.maxX + 80, bounds.minY] : [0, 0];
+              await applyEdits(app, [{ op: "add_node", type: "LoadImage", widgets: { image: name }, pos }], {
+                liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
+                sync: async () => (await pushNow(true)).hostRevision ?? null,
+                onApplied: (_, ids) => {
+                  const node = findNode(app.rootGraph ?? app.graph, ids.values().next().value);
+                  const values = node?.widgets?.find((widget) => widget.name === "image")?.options?.values;
+                  if (Array.isArray(values) && !values.includes(name)) values.push(name);
+                  flashNodes(app, ids);
+                }
+              });
+              await frameLoadedGraph(app).catch(() => {
+              });
+              setPage((current) => current === page ? "canvas" : current);
+            }
+          }) : null
+        )
+      );
     }
-    return text.replace(/\s+/gu, " ").trim().slice(0, 160);
-  }
-  function describeTool(row, t) {
-    const name = row.name ?? "";
-    const result = parsed(row.result ?? "");
-    const state = result?.state ?? result?.result?.state;
-    const running = row.status === "running";
-    const failed = row.status === "error" || result?.ok === false || result?.history?.status?.status_str === "error" || ["partial", "rollback_failed", "rolled_back", "unknown"].includes(state) || result?.status === "submission_unknown";
-    const action = actions[name];
-    let label = action ? t(action[running ? 0 : 1]) : name.replace(/^comfyui_/u, "").replaceAll("_", " ");
-    if (failed) {
-      if (state === "rolled_back") label = t("editRestored");
-      else if (state === "rollback_failed") label = t("editRestoreFailed");
-      else if (state === "unknown" || result?.status === "submission_unknown") label = t("unknownOutcome");
-      else if (state === "partial") label = t("editPartial");
-      else if (result?.syncError) label = t("editSyncFailed");
-      else if (action) label = name === "comfyui_edit" ? t("editFailed") : t("toolFailed");
-    } else if (!running && name === "comfyui_edit") {
-      const ops = result?.result?.operations;
-      if (Array.isArray(ops) && ops.length && ops.length === result.applied && ops.every((op) => op?.id != null)) {
-        label = t("editedNodes").replace("{{n}}", String(new Set(ops.map((op) => String(op.id))).size));
-      } else if (Number.isSafeInteger(result?.applied)) label = t("appliedChanges").replace("{{n}}", String(result.applied));
-    } else if (!running && name === "comfyui_run") {
-      if (result?.cancelled) label = t("runStopped");
-      else if (result?.timedOut) label = t("runWaitExpired");
-      else if (row.images?.length || result?.images?.length) label = t("imageComplete");
-      else if (result?.queued) label = t("imageQueued");
-    }
-    const changes = Array.isArray(result?.overrides) ? result.overrides.filter((change) => change?.nodeId != null && typeof change.field === "string" && Object.hasOwn(change, "from") && Object.hasOwn(change, "to")) : [];
-    return { label, changes, status: failed ? "error" : running ? "running" : "done" };
+    return ComfyPanel;
   }
 
   // client/icons.js
@@ -3158,316 +5420,6 @@
     retry: "\u91CD\u8BD5"
   };
 
-  // client/diagnostics.js
-  function diagnosticText(service, status, stats, lastError) {
-    const info = service?.diagnostics;
-    const version = (value) => typeof value === "string" && /^v?\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:alpha|beta|rc)\.\d{1,6})?$/u.test(value) ? value : null;
-    const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
-    const management = !service ? null : service.remote ? "connection-only" : service.configured ? "profile" : service.attached ? "adopted" : service.health && !service.pid ? "external" : "panel";
-    return JSON.stringify({
-      plugin: version(info?.plugin),
-      dsh: version(info?.dsh),
-      platform: ["linux", "win32", "darwin", "freebsd", "android"].includes(info?.platform) ? info.platform : null,
-      comfyui: version(info?.backend),
-      frontend: version(service?.frontend?.installed),
-      online: typeof service?.health === "boolean" ? service.health : null,
-      management,
-      storage: ["storage", "memory"].includes(info?.storage) ? info.storage : null,
-      sync: ["loading", "syncing", "ready", "error"].includes(status) ? status : null,
-      nodes: count(stats?.nodes),
-      links: count(stats?.links),
-      revision: count(stats?.revision),
-      lastError: ["service-read", "service-action", "sync"].includes(lastError) ? lastError : null
-    }, null, 2);
-  }
-
-  // client/connection.js
-  var serverId = "";
-  var panelUrl = "/comfyui/";
-  async function panelFetch(url, options = {}) {
-    const response = await fetch(url, serverId ? {
-      ...options,
-      headers: { ...options.headers, "x-comfyui-server": serverId }
-    } : options);
-    const id = response.headers?.get?.("x-comfyui-server");
-    if (response.headers?.get?.("x-comfyui-stale") || serverId && id && id !== serverId) {
-      window.location.reload();
-      throw new Error("ComfyUI server changed");
-    }
-    if (id && !serverId) {
-      serverId = id;
-      panelUrl = `${response.headers.get("x-comfyui-prefix")}/`;
-    }
-    return response;
-  }
-  function createAddressForm({ h, useState, libraryButton }) {
-    return function AddressForm({ connection, blocked, t }) {
-      const [address, setAddress] = useState(connection.address);
-      const [trusted, setTrusted] = useState(false);
-      const [pending, setPending] = useState("");
-      const [result, setResult] = useState(null);
-      const value = address.trim();
-      const remote = URL.canParse(value) && !["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname);
-      const disabled = !!pending || !value || remote && !trusted;
-      function change(next) {
-        setAddress(next);
-        setResult(null);
-        setTrusted(false);
-      }
-      async function submit(action) {
-        if (action === "connect" && !window.confirm(t("addressConfirm"))) return;
-        setPending(action);
-        setResult(null);
-        try {
-          const response = await panelFetch("/api/comfyui/service", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action, address: value, expectedId: connection.id, trusted }),
-            signal: AbortSignal.timeout(action === "connect" ? 3e4 : 8e3)
-          });
-          const data = await response.json();
-          if (data.ok && action === "connect" && data.id !== connection.id) return window.location.reload();
-          setResult(data);
-        } catch {
-          setResult({ error: action === "connect" ? "unknown" : "unreachable" });
-        } finally {
-          setPending("");
-        }
-      }
-      const errorKey = {
-        invalid_address: "addressInvalid",
-        invalid_response: "addressInvalidResponse",
-        unreachable: "addressOffline",
-        stale: "addressStale",
-        busy: "addressStale",
-        read_only: "addressLocked",
-        trust_required: "addressTrust",
-        unknown: "addressUnknown"
-      }[result?.error] ?? "addressFailed";
-      return h(
-        "div",
-        { className: "dsh-comfyui-server-card" },
-        h(
-          "label",
-          { className: "dsh-comfyui-field" },
-          h("strong", null, t("addressTitle")),
-          h("input", {
-            className: "dsh-comfyui-input",
-            type: "url",
-            name: "upstream",
-            value: address,
-            autoComplete: "off",
-            spellCheck: false,
-            disabled: !!pending,
-            onChange: (event) => change(event.target.value)
-          })
-        ),
-        remote && h(
-          "label",
-          { className: "dsh-comfyui-check" },
-          h("input", { type: "checkbox", checked: trusted, disabled: !!pending, onChange: (event) => setTrusted(event.target.checked) }),
-          t("addressTrust")
-        ),
-        !connection.editable && h("div", { className: "dsh-comfyui-sheet-hint" }, t("addressLocked")),
-        h(
-          "div",
-          { className: "dsh-comfyui-library-row" },
-          libraryButton(t("addressTest"), () => submit("probe"), disabled, false, pending === "probe"),
-          libraryButton(t("addressDefault"), () => change("http://127.0.0.1:8188"), !!pending, false, false),
-          libraryButton(t("addressSave"), () => submit("connect"), disabled || blocked || !connection.editable || value === connection.address, true, pending === "connect")
-        ),
-        result && (result.ok ? h(
-          "div",
-          { role: "status", className: "dsh-comfyui-sheet-hint" },
-          `ComfyUI ${result.backend} \xB7 ${t("addressFrontend")} ${result.frontend ?? "\u2014"} \xB7 ${result.device ?? "\u2014"} \xB7 ${result.latencyMs} ms`
-        ) : h("div", { role: "alert", className: "dsh-comfyui-sheet-message" }, t(errorKey)))
-      );
-    };
-  }
-
-  // client/service-model.js
-  function probeMissed(service) {
-    return service?.state === "running" && service.health === false;
-  }
-  function shouldReloadEditor(previous, current, hasEditor) {
-    if (previous?.health !== false || current.health !== true) return false;
-    return !hasEditor || !probeMissed(previous) || previous.pid !== current.pid;
-  }
-  function timedOutProcess(service) {
-    return service?.state === "failed" && service.owned === true && service.pid != null;
-  }
-  function serviceForm(service, edits) {
-    const saved = service?.settings;
-    const defaults = {
-      cwd: saved?.cwd ?? service?.detected ?? "",
-      inputDir: saved?.inputDir ?? "",
-      outputDir: saved?.outputDir ?? "",
-      autoStart: saved?.autoStart === true,
-      cpuMode: saved?.cpuMode === true
-    };
-    const values = { ...defaults, ...edits };
-    const dirty = Object.keys(edits).some((key) => values[key] !== defaults[key]);
-    const editable = !!service && !service.remote && !service.configured;
-    return { values, dirty, editable, needsSave: editable && (dirty || !saved) };
-  }
-  function barPlan({ status, service, busy = false, dir = "", t }) {
-    const known = service !== null && service !== void 0;
-    const healthy = known && service.health === true;
-    const owned = known && service.owned === true;
-    const state = known ? service.state : null;
-    const pid = known && service.pid !== null && service.pid !== void 0 ? String(service.pid) : "";
-    const starting = state === "starting" || state === "restarting";
-    const failed = state === "failed";
-    const checking = probeMissed(service);
-    const needDir = String(dir).trim() === "";
-    let tone = "idle";
-    let label = t("barUnknown");
-    let chipTitle = "";
-    if (known && starting) {
-      tone = "warn";
-      label = t("barStarting");
-      chipTitle = t("serverStarting");
-    } else if (known && failed) {
-      tone = "error";
-      label = t("barFailed");
-      chipTitle = t(timedOutProcess(service) ? "serverTimeoutLive" : "serverStartFailed");
-    } else if (checking) {
-      tone = "warn";
-      chipTitle = t("serverChecking");
-    } else if (healthy) {
-      tone = status === "error" ? "error" : "ok";
-      label = owned ? t("barRunning") : t("barExternal");
-      chipTitle = owned ? t("serverRunning").replace("{{pid}}", pid === "" ? "?" : pid) : t("serverExternal");
-      if (status === "error") label = `${label} \xB7 ${t("error")}`;
-    } else if (known) {
-      label = t(service.remote ? "barDisconnected" : "barStopped");
-      chipTitle = service.remote ? t("remoteUnavailable") : needDir && !service.configured ? t("serverPick") : t("notRunning");
-    }
-    const canStart = known && !service.remote && !busy && !healthy && !starting && !checking && !timedOutProcess(service) && (!needDir || service.configured);
-    const canStop = known && !service.remote && owned && !busy && (state === "running" || starting || timedOutProcess(service));
-    const whyNotStart = () => {
-      if (!known) return t("barUnknown");
-      if (busy) return t("serverBusy");
-      if (starting) return t("serverStarting");
-      if (checking || timedOutProcess(service)) return chipTitle;
-      if (service.remote) return t("serverRemoteHint");
-      if (healthy) return owned ? t("serverAlreadyRunning") : t("serverNotOwned");
-      return t("serverPick");
-    };
-    const whyNotStop = () => {
-      if (!known) return t("barUnknown");
-      if (busy) return t("serverBusy");
-      if (healthy && !owned) return t("serverNotOwned");
-      if (state === "running") return t("serverNotOwned");
-      return t("serverStopped");
-    };
-    const actions2 = (
-      /** @type {const} */
-      [
-        {
-          action: "start",
-          label: t("serverStart"),
-          disabled: !canStart,
-          title: canStart ? t("serverStart") : whyNotStart()
-        },
-        {
-          action: "stop",
-          label: t("serverStop"),
-          disabled: !canStop,
-          title: canStop ? t("serverStop") : whyNotStop()
-        }
-      ]
-    );
-    return { tone, label, chipTitle, actions: actions2, healthy, owned };
-  }
-  var EDITOR_STALL_SECONDS = 45;
-  var CUDA_UNAVAILABLE = /not compiled with CUDA|Found no NVIDIA driver/i;
-  var FAILURE_EXCEPTION = /([A-Za-z_][\w.]*(?:Error|Exception|Interrupt)):\s+\S/;
-  var ROUTINE_LOG = /^\[(?:INFO|DEBUG|WARNING)\]|^(?:INFO|DEBUG|WARNING)\b/i;
-  function needsCpuMode(text) {
-    return CUDA_UNAVAILABLE.test(String(text ?? ""));
-  }
-  function presentFailure(error) {
-    const text = String(error ?? "").replace(/\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\))/g, "").replace(/\[\d+(?:;\d+)*m/g, "").trim();
-    if (text === "") return "";
-    const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
-    if (lines.length === 0) return "";
-    let reason = "";
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const match = FAILURE_EXCEPTION.exec(lines[i]);
-      if (match === null) continue;
-      const at = lines[i].lastIndexOf(`${match[1]}:`);
-      reason = (at >= 0 ? lines[i].slice(at) : lines[i]).replace(/\s+/g, " ").trim();
-      break;
-    }
-    if (reason !== "") {
-      const summary = lines[0].replace(/\s+/g, " ").trim();
-      const head = summary.includes(":") ? summary.slice(0, summary.indexOf(":")).trim() : "";
-      if (/^ComfyUI (exited|did not answer)\b/.test(head)) return `${head}: ${reason}`;
-      return reason.length > 280 ? `${reason.slice(0, 279)}\u2026` : reason;
-    }
-    if (text.length <= 280 && lines.length <= 4) return lines.join("\n");
-    const kept = lines.filter((line) => line.length >= 4 && !ROUTINE_LOG.test(line));
-    const chosen = (kept.length > 0 ? kept : lines).slice(-2).join("\n");
-    return chosen.length > 280 ? `${chosen.slice(0, 279)}\u2026` : chosen;
-  }
-  function cpuModeFix(service, t, key) {
-    if (service?.settings?.cpuMode === true) return "";
-    if (!needsCpuMode(service?.lastError)) return "";
-    return t(key);
-  }
-  function overlayPlan({ status, service, bootSeconds = 0, dir = "", t }) {
-    const known = service !== null && service !== void 0;
-    const state = known ? service.state : null;
-    const starting = state === "starting" || state === "restarting";
-    const needDir = !service?.configured && String(dir ?? "").trim() === "";
-    const idle = { stage: "none", title: "", hint: "", seconds: 0, canStart: false, needDir, dir: "" };
-    if (known && service.health === false && !starting && !probeMissed(service)) {
-      if (service.remote) return { ...idle, stage: "stopped", origin: service.origin, title: t("remoteUnavailable"), hint: t("serverRemoteHint"), needDir: false };
-      const failed = state === "failed" || !!service.controllerError;
-      const error = failed ? String(service.controllerError || service.lastError || "").trim() : "";
-      const log = failed && typeof service.logPath === "string" ? service.logPath.trim() : "";
-      const suffix = `; see ${log}`;
-      const summary = log !== "" && error.endsWith(suffix) ? error.slice(0, -suffix.length) : error;
-      const shown = presentFailure(summary);
-      const hint = failed ? shown || (log === "" ? "" : t("serverStartFailedHint")) : t(needDir ? "notRunningPick" : "notRunningHint");
-      return {
-        stage: "stopped",
-        failed,
-        hint,
-        log,
-        origin: needDir ? service.origin : void 0,
-        cpuHint: failed ? cpuModeFix(service, t, "serverCpuModeFix") : "",
-        title: failed ? t("serverStartFailed") : t("notRunning"),
-        seconds: 0,
-        canStart: !needDir && !timedOutProcess(service) && !service.controllerError,
-        needDir,
-        dir: failed ? "" : String(dir ?? "").trim()
-      };
-    }
-    if (starting) {
-      return { stage: "starting", title: t("serverStarting"), hint: "", seconds: bootSeconds, canStart: false, needDir, dir: "" };
-    }
-    if (status !== "loading") return idle;
-    if (bootSeconds >= EDITOR_STALL_SECONDS) {
-      return {
-        stage: "stalled",
-        title: t("editorStalled"),
-        hint: t("editorStalledHint"),
-        seconds: bootSeconds,
-        canStart: false,
-        needDir,
-        dir: ""
-      };
-    }
-    return { stage: "loading", title: t("editorLoading"), hint: "", seconds: bootSeconds, canStart: false, needDir, dir: "" };
-  }
-  function servicePollMs(service) {
-    if (service === null || service === void 0) return 5e3;
-    if (service.state === "starting" || service.state === "restarting") return 1e3;
-    return service.health === true ? 1e4 : 5e3;
-  }
-
   // client/library.js
   async function libraryRequest(sessionId, args, signal, file) {
     const query = file ? `?${new URLSearchParams({ file: file.name, action: args.action })}` : "";
@@ -3500,122 +5452,6 @@
 ${JSON.stringify(details).slice(0, 3e3)}`;
   }
 
-  // client/media-rules.js
-  var OUTPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|apng|avif|mp4|webm|mkv|mov|avi)$/iu;
-  var INPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp)$/iu;
-  function deletableMediaName(name, scope) {
-    return typeof name === "string" && name.length > 0 && name.length <= 255 && !name.startsWith(".") && !/[\\/\u0000-\u001f]/u.test(name) && (scope === "output" ? OUTPUT_DELETE_EXTENSIONS : INPUT_DELETE_EXTENSIONS).test(name);
-  }
-  function deleteConfirmMessage(t, name) {
-    return t("confirmDeleteFile").replace("{{name}}", () => name);
-  }
-  function inputPageAfterDelete(data, uploads, fileName) {
-    if (!data || !Array.isArray(data.items)) return data;
-    const listed = data.items.includes(fileName);
-    if (!listed && !uploads.includes(fileName)) return data;
-    const items = listed ? data.items.filter((item) => item !== fileName) : data.items;
-    const total = typeof data.total === "number" ? Math.max(0, data.total - 1) : data.total;
-    const exhausted = typeof total === "number" && total <= items.length;
-    const nextOffset = listed && data.nextOffset != null ? Math.max(0, data.nextOffset - 1) : data.nextOffset != null && exhausted ? null : data.nextOffset;
-    return { ...data, items, total, nextOffset };
-  }
-  function shouldReloadAfterClear(value, uploading, applied, busy) {
-    return value === "" && uploading === "" && applied && !busy;
-  }
-  function deleteOutputArgs(run, item) {
-    return { action: "delete-output", name: item.filename, promptId: run.promptId, outputId: item.id };
-  }
-  function outputRunAfterDelete(run, target, outputId) {
-    if (run.promptId !== target.promptId || (run.offset ?? 0) !== (target.offset ?? 0)) return run;
-    return { ...run, items: run.items.filter((entry) => entry.id !== outputId) };
-  }
-  function outputPageAfterEmpty(run) {
-    if (!(run.offset > 0) || (run.items?.length ?? 0) > 0) return void 0;
-    return run.previousOffset ? { promptId: run.promptId, offset: run.previousOffset } : null;
-  }
-
-  // client/workflow-open.js
-  function workflowKey(name) {
-    if (typeof name !== "string") return null;
-    const key = name.trim();
-    return key.length > 0 ? key : null;
-  }
-  function importStem(label) {
-    if (typeof label !== "string") return null;
-    const stem = label.trim().replace(/\\/g, "/").replace(/\.json$/i, "");
-    if (stem.length === 0 || stem.startsWith("/") || stem.endsWith("/") || stem.split("/").includes("..")) return null;
-    const parts = stem.split("/");
-    if (parts.some((part) => part.length === 0 || /[:*?"<>|]/.test(part) || UNSAVED_WORKFLOW.test(part))) return null;
-    return stem;
-  }
-  function temporaryLoadTarget(app, label, workflow) {
-    const stem = importStem(label);
-    const manager = app?.extensionManager?.workflow;
-    if (stem === null || typeof manager?.createNewTemporary !== "function") return null;
-    try {
-      const created = manager.createNewTemporary(`${stem}.json`, structuredClone(workflow));
-      if (created != null && typeof created.path === "string" && created.path.startsWith("workflows/")) return created;
-    } catch {
-    }
-    return null;
-  }
-  async function openCheckedWorkflow(app, workflow, { name = null, label = null, copy = false, sync, failure, signal }) {
-    const manager = app?.extensionManager?.workflow;
-    if (!manager?.openWorkflows || typeof manager.isActive !== "function") throw new Error(failure);
-    const fileName = copy ? null : workflowKey(name);
-    if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles(app);
-    signal?.throwIfAborted();
-    captureEditorState(app);
-    const previousTab = openTabEntries(app).find((tab) => manager.isActive(tab) === true) ?? null;
-    const previousBlank = previousTab !== null && isUntouchedBlank(app, previousTab);
-    const before = readTabs(app);
-    const wanted = fileName === null ? null : `workflows/${fileName}.json`;
-    const open = wanted === null ? null : openTabEntries(app).find((tab) => tab.path === wanted) ?? null;
-    let reused = false;
-    let preserved = false;
-    let target = null;
-    if (open !== null && fileName !== null) {
-      reused = true;
-      target = open;
-      if (open.isModified === true) {
-        preserved = true;
-        if (manager.isActive(open) !== true) await activateTab(app, open, signal);
-      } else {
-        await applyWorkflowGraph(app, structuredClone(workflow), open, signal);
-      }
-    } else if (fileName !== null) {
-      const indexed = fileWorkflow(app, fileName);
-      if (indexed == null) throw new Error(failure);
-      target = indexed;
-      await applyWorkflowGraph(app, structuredClone(workflow), indexed, signal);
-    } else {
-      target = temporaryLoadTarget(app, label, workflow);
-      await applyWorkflowGraph(app, structuredClone(workflow), target, signal);
-    }
-    signal?.throwIfAborted();
-    const after = readTabs(app);
-    const active = after.find((tab) => tab.active);
-    if (active === void 0) throw new Error(failure);
-    if (before.some((old) => !after.some((tab) => tab.path === old.path))) throw new Error(failure);
-    if (fileName !== null) {
-      if (active.path !== wanted) throw new Error(failure);
-    } else if (before.some((tab) => tab.path === active.path)) {
-      throw new Error(failure);
-    } else if (target != null && active.path !== target.path) {
-      throw new Error(failure);
-    }
-    if (previousBlank) await closeReplacedDraft(app, previousTab, target, previousBlank);
-    signal?.throwIfAborted();
-    await frameLoadedGraph(app).catch(() => {
-    });
-    signal?.throwIfAborted();
-    if (!await sync()) throw new Error("The workflow opened, but the Host did not confirm the graph. Check the canvas before retrying.");
-    return { path: active.path, name: workflowNameFromEditor(app), reused, preserved };
-  }
-  async function openLibraryCopy(app, workflow, sync, failure, label = null) {
-    return openCheckedWorkflow(app, workflow, { label, copy: true, sync, failure });
-  }
-
   // client/assistant/model.js
   function resolveProjectedModel(value) {
     const candidate = value?.next ?? value?.lastUsed ?? value;
@@ -3635,85 +5471,6 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       rows.push({ id: String(effort.id), label: name });
     }
     return rows;
-  }
-
-  // client/assistant/submission.js
-  var DEFAULT_BUSY_ENTER = "queue";
-  function normalizeBusyEnter(value) {
-    return value === "steer" ? "steer" : DEFAULT_BUSY_ENTER;
-  }
-  function resolveSubmitMode(preferred, running, gesture, steeringAvailable) {
-    if (!running || !steeringAvailable) return "queue";
-    if (gesture === "enter") return preferred;
-    return preferred === "queue" ? "steer" : "queue";
-  }
-  function readStore(entry, sessionId) {
-    if (typeof entry?.inject !== "function") return null;
-    for (const argument of [sessionId ?? void 0, void 0]) {
-      try {
-        const store = entry.inject(argument)?.hooks?.busyEnter;
-        if (store && typeof store.getSnapshot === "function" && typeof store.subscribe === "function") {
-          return store;
-        }
-      } catch {
-      }
-    }
-    return null;
-  }
-  function watchBusyEnter(ctx, sessionId, onChange) {
-    let slots = null;
-    try {
-      slots = ctx?.get?.("slots");
-    } catch {
-      slots = null;
-    }
-    if (slots === null || slots === void 0) {
-      onChange(DEFAULT_BUSY_ENTER);
-      return () => {
-      };
-    }
-    let store = null;
-    let unsubscribeStore = null;
-    const bind = () => {
-      let next = null;
-      if (typeof slots.entries === "function") {
-        try {
-          const entries = slots.entries("conversation.composer.bar") ?? [];
-          const preferred = entries.find((entry) => entry?.locale === "ui-conversation");
-          next = preferred && readStore(preferred, sessionId) || entries.map((entry) => readStore(entry, sessionId)).find(Boolean) || null;
-        } catch {
-          next = null;
-        }
-      }
-      if (next === store) {
-        onChange(normalizeBusyEnter(store?.getSnapshot()));
-        return;
-      }
-      unsubscribeStore?.();
-      unsubscribeStore = null;
-      store = next;
-      if (store !== null) {
-        try {
-          unsubscribeStore = store.subscribe(() => onChange(normalizeBusyEnter(store.getSnapshot())));
-        } catch {
-          unsubscribeStore = null;
-        }
-      }
-      onChange(normalizeBusyEnter(store?.getSnapshot()));
-    };
-    bind();
-    let unsubscribeSlots = null;
-    if (typeof slots.subscribe === "function") {
-      try {
-        unsubscribeSlots = slots.subscribe("conversation.composer.bar", bind);
-      } catch {
-        unsubscribeSlots = null;
-      }
-    }
-    return () => {
-      unsubscribeStore?.();
-      unsubscribeSlots?.();
-    };
   }
 
   // client/assistant/markdown.js
@@ -4196,238 +5953,133 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
     return { commandSections, slashMenu, commandGlyph, commandOutcome };
   }
 
-  // client/assistant/questions.js
-  var QUESTION_RECOMMENDED = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/iu;
-  function questionRecord(value) {
-    return value !== null && typeof value === "object" && !Array.isArray(value);
+  // client/assistant/tools.js
+  function toolDetail(value) {
+    const text = typeof value === "string" ? value.trim() : JSON.stringify(value) ?? "";
+    return text.length > 65536 ? text.slice(0, 65536) + "\u2026" : text;
   }
-  function parseClientQuestions(raw) {
-    let parsed2 = raw;
-    if (typeof raw === "string") {
-      try {
-        parsed2 = JSON.parse(raw);
-      } catch {
-        return null;
-      }
+  function parsed(text) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
     }
-    const list = Array.isArray(parsed2) ? parsed2 : questionRecord(parsed2) && Array.isArray(parsed2.questions) ? parsed2.questions : null;
-    if (list === null || list.length === 0) return null;
-    const questions = [];
-    const ids = /* @__PURE__ */ new Set();
-    for (const item of list) {
-      if (!questionRecord(item) || typeof item.id !== "string" || item.id === "" || typeof item.question !== "string" || item.question === "") return null;
-      if (ids.has(item.id) || questionRecord(item.intent) && item.intent.kind === "approval") return null;
-      ids.add(item.id);
-      const options = [];
-      if (item.options !== void 0) {
-        if (!Array.isArray(item.options)) return null;
-        for (const option of item.options) {
-          if (!questionRecord(option) || typeof option.label !== "string" || option.label === "") return null;
-          const entry = { label: option.label };
-          if (typeof option.description === "string" && option.description !== "") entry.description = option.description;
-          options.push(entry);
+  }
+  function prettyDetail(text) {
+    const value = parsed(text);
+    return value && typeof value === "object" ? JSON.stringify(value, null, 2) : text;
+  }
+  var actions = {
+    comfyui_graph_read: ["readingGraph", "readGraph"],
+    comfyui_edit: ["editingGraph", "editedGraph"],
+    comfyui_run: ["generatingImage", "runReturned"],
+    comfyui_progress: ["checkingRun", "checkedRun"],
+    comfyui_outputs: ["readingOutputs", "readOutputs"],
+    comfyui_screenshot: ["takingShot", "tookShot"],
+    comfyui_node_info: ["readingNodes", "readNodes"],
+    comfyui_cancel: ["cancellingRun", "cancelReturned"],
+    comfyui_workflow_save: ["savingGraph", "savedGraph"],
+    comfyui_workflow_load: ["openingGraph", "openedGraph"],
+    comfyui_workflow_list: ["listingGraphs", "listedGraphs"],
+    comfyui_workflow_check: ["checkingGraph", "checkedGraph"],
+    comfyui_workflow_switch: ["switchingGraph", "switchedGraph"],
+    comfyui_workflow_close: ["closingGraph", "closedGraph"],
+    comfyui_workflow_export: ["exportingGraph", "exportedGraph"],
+    comfyui_workflow_import: ["importingGraph", "importedGraph"]
+  };
+  var titles = {
+    bash: "toolTitleBash",
+    pwsh: "toolTitlePwsh",
+    read: "toolTitleRead",
+    read_image: "toolTitleReadImage",
+    write: "toolTitleWrite",
+    edit: "toolTitleEdit",
+    apply_patch: "toolTitleEdit",
+    grep: "toolTitleGrep",
+    glob: "toolTitleGlob",
+    web_search: "toolTitleWebSearch",
+    web_fetch: "toolTitleFetch",
+    run_code: "toolTitleCode"
+  };
+  var queryArrayTools = /* @__PURE__ */ new Set(["grep", "glob", "web_search"]);
+  var summaryKeys = {
+    bash: ["description", "command"],
+    pwsh: ["description", "command"],
+    read: ["path", "file_path", "url"],
+    read_image: ["path", "file_path", "url"],
+    write: ["path", "file_path"],
+    edit: ["path", "file_path"],
+    apply_patch: ["path", "file_path"],
+    grep: ["query", "pattern", "url"],
+    glob: ["pattern", "path"],
+    web_search: ["query", "url"],
+    web_fetch: ["url"],
+    run_code: ["description"]
+  };
+  var summaryFallbacks = ["description", "command", "path", "file_path", "query", "pattern", "url", "name"];
+  function toolTitle(row, info, t) {
+    const key = titles[row.name ?? ""];
+    return key === void 0 ? info.label : t(key);
+  }
+  function toolSummary(row) {
+    const raw = typeof row.args === "string" ? row.args.trim() : "";
+    const args = parsed(raw);
+    const values = args !== null && typeof args === "object" && !Array.isArray(args) ? args : null;
+    let text = "";
+    if (values !== null) {
+      if (queryArrayTools.has(row.name ?? "") && Array.isArray(values.queries)) {
+        const queries = values.queries.filter((query) => typeof query === "string" && query.trim() !== "").map((query) => query.split(/\r?\n/u, 1)[0]);
+        if (queries.length > 0) text = queries.join(", ");
+      }
+      if (text === "") {
+        for (const key of [...summaryKeys[row.name ?? ""] ?? [], ...summaryFallbacks]) {
+          if (typeof values[key] === "string" && values[key].trim() !== "") {
+            text = values[key];
+            break;
+          }
         }
       }
-      const question = {
-        id: item.id,
-        question: item.question,
-        multi: item.multi_select === true || item.multiSelect === true,
-        options
-      };
-      if (typeof item.header === "string" && item.header !== "") question.header = item.header;
-      if (typeof item.detail === "string" && item.detail !== "") question.detail = item.detail;
-      questions.push(question);
-    }
-    return questions;
-  }
-  function questionRecommendedLabel(label) {
-    return QUESTION_RECOMMENDED.test(label) ? label.replace(QUESTION_RECOMMENDED, "") : label;
-  }
-  function questionSubmittedLabel(question, label) {
-    const stripped = questionRecommendedLabel(label);
-    return (question.options ?? []).some((option) => option.label === stripped) ? label : stripped;
-  }
-  function questionRecordedLabel(question, value) {
-    const options = question.options ?? [];
-    return options.find((option) => option.label === value)?.label ?? options.find((option) => questionRecommendedLabel(option.label) === value)?.label ?? value;
-  }
-  function questionDraftBatch(questions, drafts) {
-    if (!Array.isArray(questions) || !Array.isArray(drafts) || drafts.length !== questions.length) {
-      return { ok: false, code: "INCOMPLETE" };
-    }
-    const answers = [];
-    for (let index = 0; index < questions.length; index += 1) {
-      const question = questions[index];
-      const draft = questionRecord(drafts[index]) ? drafts[index] : {};
-      const custom = typeof draft.custom === "string" ? draft.custom.trim() : "";
-      if (draft.skipped === true) {
-        answers.push({ id: question.id, selected: [] });
-        continue;
-      }
-      const selected = Array.isArray(draft.selected) ? draft.selected.filter((item) => typeof item === "string") : [];
-      if (selected.length === 0 && custom === "") return { ok: false, code: "INCOMPLETE" };
-      const answer = {
-        id: question.id,
-        selected: !(question.multi === true || question.multiSelect === true) && custom !== "" ? [] : selected.map((label) => questionSubmittedLabel(question, label))
-      };
-      if (custom !== "") answer.custom = custom;
-      answers.push(answer);
-    }
-    return { ok: true, answers };
-  }
-  function initialQuestionDrafts(questions, answers) {
-    const byId = /* @__PURE__ */ new Map();
-    if (Array.isArray(answers)) {
-      for (const item of answers) {
-        if (questionRecord(item) && typeof item.id === "string") {
-          byId.set(
-            item.id,
-            /** @type {import('./server/desk.js').DeskAnswer} */
-            item
-          );
+      if (text === "") {
+        for (const value of Object.values(values)) {
+          if (typeof value === "string" && value.trim() !== "") {
+            text = value;
+            break;
+          }
         }
       }
+    } else if (raw !== "") {
+      text = raw.split(/\r?\n/u, 1)[0];
     }
-    return questions.map((question) => {
-      const recorded = byId.get(question.id);
-      if (recorded !== void 0) {
-        const custom = typeof recorded.custom === "string" ? recorded.custom : "";
-        const selected = Array.isArray(recorded.selected) ? recorded.selected.filter((item) => typeof item === "string") : [];
-        return {
-          selected: selected.map((value) => questionRecordedLabel(question, value)),
-          custom,
-          skipped: selected.length === 0 && custom.trim() === ""
-        };
-      }
-      const options = question.options ?? [];
-      const pool = question.multi === true || question.multiSelect === true ? options : options.slice(0, 1);
-      return {
-        selected: pool.filter((option) => option.label !== questionRecommendedLabel(option.label)).map((option) => option.label),
-        custom: "",
-        skipped: false
-      };
-    });
+    return text.replace(/\s+/gu, " ").trim().slice(0, 160);
   }
-  function questionAnswersMatching(questions, parsed2) {
-    if (!questionRecord(parsed2) || !Array.isArray(parsed2.answers) || parsed2.answers.length !== questions.length) return null;
-    const ids = new Set(questions.map((question) => question.id));
-    const used = /* @__PURE__ */ new Set();
-    const answers = [];
-    for (const item of parsed2.answers) {
-      if (!questionRecord(item) || typeof item.id !== "string" || !ids.has(item.id) || used.has(item.id)) return null;
-      if (!Array.isArray(item.selected) || !item.selected.every((value) => typeof value === "string")) return null;
-      if (item.custom !== void 0 && typeof item.custom !== "string") return null;
-      used.add(item.id);
-      const answer = { id: item.id, selected: item.selected };
-      if (typeof item.custom === "string" && item.custom !== "") answer.custom = item.custom;
-      answers.push(answer);
+  function describeTool(row, t) {
+    const name = row.name ?? "";
+    const result = parsed(row.result ?? "");
+    const state = result?.state ?? result?.result?.state;
+    const running = row.status === "running";
+    const failed = row.status === "error" || result?.ok === false || result?.history?.status?.status_str === "error" || ["partial", "rollback_failed", "rolled_back", "unknown"].includes(state) || result?.status === "submission_unknown";
+    const action = actions[name];
+    let label = action ? t(action[running ? 0 : 1]) : name.replace(/^comfyui_/u, "").replaceAll("_", " ");
+    if (failed) {
+      if (state === "rolled_back") label = t("editRestored");
+      else if (state === "rollback_failed") label = t("editRestoreFailed");
+      else if (state === "unknown" || result?.status === "submission_unknown") label = t("unknownOutcome");
+      else if (state === "partial") label = t("editPartial");
+      else if (result?.syncError) label = t("editSyncFailed");
+      else if (action) label = name === "comfyui_edit" ? t("editFailed") : t("toolFailed");
+    } else if (!running && name === "comfyui_edit") {
+      const ops = result?.result?.operations;
+      if (Array.isArray(ops) && ops.length && ops.length === result.applied && ops.every((op) => op?.id != null)) {
+        label = t("editedNodes").replace("{{n}}", String(new Set(ops.map((op) => String(op.id))).size));
+      } else if (Number.isSafeInteger(result?.applied)) label = t("appliedChanges").replace("{{n}}", String(result.applied));
+    } else if (!running && name === "comfyui_run") {
+      if (result?.cancelled) label = t("runStopped");
+      else if (result?.timedOut) label = t("runWaitExpired");
+      else if (row.images?.length || result?.images?.length) label = t("imageComplete");
+      else if (result?.queued) label = t("imageQueued");
     }
-    return used.size === ids.size ? answers : null;
-  }
-  function questionFeed(ui) {
-    if (ui == null) return null;
-    try {
-      const source = ui.pendingInteractions;
-      if (typeof source?.getSnapshot === "function" && typeof source.subscribe === "function") return source;
-    } catch {
-    }
-    try {
-      const source = ui.sessionStatus;
-      if (typeof source?.getSnapshot === "function" && typeof source.subscribe === "function") return source;
-    } catch {
-    }
-    return null;
-  }
-  function questionEntry(entry) {
-    if (entry == null || typeof entry !== "object") return null;
-    try {
-      if (typeof entry.answer === "function") return entry;
-    } catch {
-      return null;
-    }
-    try {
-      return entry.pendingInteraction ?? null;
-    } catch {
-      return null;
-    }
-  }
-  function questionInteraction(interaction, sessionId) {
-    if (!questionRecord(interaction) || sessionId === null || interaction.sessionId !== sessionId) return null;
-    if (interaction.kind !== "question" && interaction.kind !== "plan-review") return null;
-    if (typeof interaction.answer !== "function" || typeof interaction.subscribe !== "function") return null;
-    if (!Array.isArray(interaction.questions) || interaction.questions.length === 0) return null;
-    const snap = typeof interaction.snapshot === "function" ? interaction.snapshot() : null;
-    if (snap?.closed === true) return null;
-    return interaction;
-  }
-  function readQuestionInteraction(sessionId, ctx) {
-    let ui = null;
-    try {
-      ui = ctx === null || ctx === void 0 ? null : ctx.get("uiSession");
-    } catch {
-      ui = null;
-    }
-    const source = questionFeed(ui);
-    if (source === null) return null;
-    let map = null;
-    try {
-      map = source.getSnapshot();
-    } catch {
-      return null;
-    }
-    const entry = typeof map?.get === "function" ? map.get(sessionId) : null;
-    return questionInteraction(questionEntry(entry), sessionId);
-  }
-  function approvalInteraction(interaction, sessionId) {
-    if (!questionRecord(interaction) || sessionId === null || interaction.sessionId !== sessionId) return null;
-    if (interaction.kind !== "approval") return null;
-    if (typeof interaction.answer !== "function") return null;
-    if (interaction.answerable === false) return null;
-    if (typeof interaction.toolName !== "string" || interaction.toolName === "") return null;
-    return interaction;
-  }
-  function approvalRowFor(rows, approval) {
-    if (!Array.isArray(rows) || approval == null) return null;
-    if (typeof approval.callId !== "string" || approval.callId === "") return null;
-    return rows.find((row) => row?.role === "tool" && typeof row.callId === "string" && row.callId !== "" && row.callId === approval.callId) ?? null;
-  }
-  function shouldOfferStopAssistant(cancelled, assistantRunning) {
-    return cancelled === true && assistantRunning === true;
-  }
-  function confirmedInterrupt(before, after) {
-    return before?.status === "running" && before.cancel === "busy" && !!before.promptId && after?.status === "interrupted" && before.promptId === after.promptId;
-  }
-  function questionRowFor(rows, live) {
-    if (!Array.isArray(rows) || live == null || !Array.isArray(live.questions)) return null;
-    if (typeof live.callId === "string" && live.callId !== "") {
-      return rows.find((row) => row?.callId === live.callId && Array.isArray(row.questions)) ?? null;
-    }
-    const same = (left, right) => left?.id === right?.id && left?.question === right?.question;
-    for (let index = rows.length - 1; index >= 0; index -= 1) {
-      const row = rows[index];
-      if (!Array.isArray(row?.questions) || row.questions.length !== live.questions.length) continue;
-      if (row.questionState === "settled" || row.questionState === "error") continue;
-      if (row.questions.every((item, itemIndex) => same(item, live.questions[itemIndex]))) return row;
-    }
-    return null;
-  }
-  function questionCardFor(sessionId, callId, ctx) {
-    const read = () => {
-      const card = readQuestionInteraction(sessionId, ctx);
-      if (card === null) return null;
-      if (typeof callId === "string" && typeof card.callId === "string" && card.callId !== "" && card.callId !== callId) return null;
-      return card;
-    };
-    const direct = read();
-    if (direct !== null || typeof callId !== "string" || ctx === null || ctx === void 0) return direct;
-    let panels = null;
-    try {
-      panels = ctx.get("userQuestionPanels");
-    } catch {
-      panels = null;
-    }
-    if (typeof panels?.reveal === "function") panels.reveal(sessionId, callId);
-    return read();
+    const changes = Array.isArray(result?.overrides) ? result.overrides.filter((change) => change?.nodeId != null && typeof change.field === "string" && Object.hasOwn(change, "from") && Object.hasOwn(change, "to")) : [];
+    return { label, changes, status: failed ? "error" : running ? "running" : "done" };
   }
 
   // client/assistant/history.js
@@ -5064,6 +6716,3401 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
     void observeState();
     void watchIdentity();
     return { refresh: poll, loadOlder };
+  }
+
+  // client/pages/workflows.js
+  function createWorkflowBrowser({ React, icon, controls }) {
+    const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = React;
+    const { useLibraryTask, SearchField, libraryButton, libraryStateBanner, libraryStartButton, pageHeading } = controls;
+    function WorkflowPreview({ t, sessionId, selection, onBack, onOpen, onSaved, onDraft }) {
+      const { run, busy, feedback, error, setError } = useLibraryTask(t);
+      const invalid = error === t("duplicateWorkflow") || error === t("invalidName");
+      const [index, setIndex] = useState(0);
+      const [report, setReport] = useState(null);
+      const [saved, setSaved] = useState("");
+      const [name, setName] = useState("");
+      const entry = selection.files[index];
+      const check = () => run(async (signal) => {
+        const result = await libraryRequest(sessionId, { action: "preview", workflow: entry.workflow, name: entry.name }, signal);
+        setReport(result);
+      }, "checkingLibrary");
+      useEffect(() => {
+        const base = entry.workflow && !selection.canvas ? entry.name.split("/").pop().replace(/\.json$/i, "") : entry.name;
+        setName(!entry.workflow || selection.canvas && selection.named ? `${base} (2)` : base);
+        setSaved("");
+        setReport(null);
+        void check();
+      }, [entry]);
+      const save = () => run(async (signal) => {
+        const result = await libraryRequest(sessionId, { action: "save", name, workflow: report.workflow }, signal);
+        setSaved(result.name);
+        onSaved(result.name);
+      }, "savingWorkflow");
+      const open = (copy = false) => run(async (signal) => {
+        const file = saved || (entry.workflow ? null : entry.name);
+        if (file) {
+          const current = await libraryRequest(sessionId, { action: "preview", name: file }, signal);
+          if (JSON.stringify(current.workflow) !== JSON.stringify(report.workflow)) {
+            setReport(current);
+            setError(t("workflowChanged"));
+            return;
+          }
+        }
+        const label = copy ? `${file.split("/").pop()} (${t("copyLabel")})` : name.trim();
+        await onOpen(report.workflow, file, { label, copy, signal });
+      }, "openingLibrary");
+      const deps = report?.dependencies;
+      const types = deps && [...new Set(deps.missingNodes.map((item) => item.type))];
+      const nodeTypes = [...new Set((report?.workflow?.nodes ?? []).map((node) => node?.type).filter((type) => typeof type === "string"))];
+      const source = selection.source;
+      const hasFile = !!saved || !entry.workflow;
+      const canSave = !busy && !invalid && !!name.trim() && name.trim() !== saved;
+      return h(
+        React.Fragment,
+        null,
+        h(
+          "div",
+          { className: "dsh-comfyui-library-row" },
+          h("button", { type: "button", autoFocus: true, "data-back": true, className: "dsh-comfyui-button", onClick: onBack, disabled: busy && !!report }, icon("back"), t("backList")),
+          selection.files.length > 1 ? h(
+            "select",
+            {
+              "aria-label": t("chooseEntry"),
+              value: index,
+              onChange: (e) => {
+                setReport(null);
+                setIndex(Number(e.target.value));
+              },
+              disabled: busy
+            },
+            selection.files.map((item, i) => h("option", { key: i, value: i }, item.name))
+          ) : null
+        ),
+        pageHeading(entry.name, t("checkTitle"), source && h("a", { className: "dsh-comfyui-flow-source", href: source.url, target: "_blank", rel: "noopener noreferrer" }, t("sourcePage"), icon("external", 14))),
+        source?.description && h(
+          "details",
+          { className: "dsh-comfyui-author-notes" },
+          h("summary", null, t("authorNotes")),
+          h("p", { dir: "auto" }, source.description)
+        ),
+        feedback,
+        !report ? busy ? null : libraryButton(t("retry"), check) : h(
+          React.Fragment,
+          null,
+          h(
+            "div",
+            { className: "dsh-comfyui-server-card dsh-comfyui-flow-review-card" },
+            source && h("div", { className: "dsh-comfyui-sheet-hint" }, [source.name, source.author, source.base, source.format].filter(Boolean).join(" \xB7 ")),
+            h(
+              "div",
+              { className: "dsh-comfyui-library-result", "data-status": deps.status },
+              h("strong", null, t(deps.status === "clear" ? "checkClear" : deps.status === "missing" ? "checkMissing" : "checkUnknown")),
+              h("p", null, graphCounts(t, report)),
+              deps.status === "clear" ? null : libraryButton(t("askLibrary"), () => onDraft(dependencyDraft(t, entry, deps))),
+              types.length ? h("p", null, t("missingTypes"), " \xB7 ", types.join(", ")) : null,
+              ...[...deps.missingModels, ...deps.missingInputs ?? []].map((item) => h(
+                "div",
+                { key: `${item.nodeId}-${item.input}` },
+                t(item.input === "image" ? "missingImages" : "missingFiles"),
+                ` \xB7 #${item.nodeId} ${item.value}`,
+                item.candidates.length ? h("details", { open: deps.missingModels.length + (deps.missingInputs?.length ?? 0) === 1 }, h("summary", null, t("installedOptions")), item.candidates.join(", ")) : null
+              )),
+              deps.unverified.length ? h(
+                "details",
+                null,
+                h("summary", null, `${t("unchecked")} (${deps.unverified.length})`),
+                deps.unverified.map((item, i) => h("p", { key: i }, [item.type, item.input, item.reason].filter(Boolean).join(" \xB7 ")))
+              ) : null
+            ),
+            nodeTypes.length > 0 && h(
+              "details",
+              { className: "dsh-comfyui-card-fold" },
+              h("summary", null, `${t("flowNodeTypes")} (${nodeTypes.length})`),
+              h("div", { className: "dsh-comfyui-flow-types" }, nodeTypes.map((type) => h("span", { key: type }, type)))
+            ),
+            h("p", { className: "dsh-comfyui-sheet-hint" }, t(selection.canvas || !entry.workflow ? "canvasHint" : "reviewHint"))
+          ),
+          h(
+            "div",
+            { className: "dsh-comfyui-server-card dsh-comfyui-flow-actions-card" },
+            saved ? h("strong", { className: "dsh-comfyui-sheet-saved", role: "status" }, t("savedWorkflow"), ` \xB7 workflows/${saved}.json`) : null,
+            h(
+              entry.workflow ? React.Fragment : "details",
+              null,
+              !entry.workflow && h("summary", null, t("saveWorkflow")),
+              h(
+                "form",
+                { className: "dsh-comfyui-library-row", onSubmit: (event) => {
+                  event.preventDefault();
+                  if (canSave) void save();
+                } },
+                h("label", { className: "dsh-comfyui-sheet-hint", htmlFor: "dsh-comfyui-filename" }, t("fileName")),
+                h("input", {
+                  id: "dsh-comfyui-filename",
+                  placeholder: t("fileName"),
+                  value: name,
+                  disabled: busy,
+                  "aria-invalid": invalid,
+                  "aria-describedby": "dsh-comfyui-flow-save-hint",
+                  onChange: (event) => {
+                    setName(event.target.value);
+                    if (invalid) setError("");
+                  }
+                }),
+                h("button", { type: "submit", className: "dsh-comfyui-button", "data-primary": !hasFile, disabled: !canSave }, icon("save"), t("saveWorkflow"))
+              ),
+              h("span", { id: "dsh-comfyui-flow-save-hint", className: "dsh-comfyui-sheet-hint" }, t("flowSaveHint"))
+            ),
+            !selection.canvas && h(
+              "div",
+              { className: "dsh-comfyui-library-row" },
+              hasFile && h("span", { className: "dsh-comfyui-sheet-hint" }, t("flowCopyHint")),
+              hasFile && libraryButton(t("openCopy"), () => open(true), busy),
+              libraryButton(t(hasFile ? "openWorkflow" : "flowDraft"), () => open(), busy, hasFile)
+            )
+          )
+        )
+      );
+    }
+    function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading }) {
+      const { run, busy, feedback, error, errorCode, setError } = useLibraryTask(t);
+      const [blockedItem, setBlockedItem] = useState(null);
+      const fileInputRef = useRef(null);
+      const [importing, setImporting] = useState(false);
+      const invalid = error === t("duplicateWorkflow") || error === t("invalidName");
+      const previous = online ? discovery.current : null;
+      const [query, setQuery] = useState(previous?.query ?? "");
+      const [sort, setSort] = useState(previous?.sort ?? (online ? "Most Downloaded" : "name"));
+      const [period, setPeriod] = useState(previous?.period ?? "Week");
+      const [filter, setFilter] = useState(previous?.filter ?? "");
+      const [result, setResult] = useState(previous?.result ?? null);
+      const [selection, setSelection] = useState(null);
+      const [notes, setNotes] = useState(null);
+      const [saveTarget, setSaveTarget] = useState(null);
+      const [savedName, setSavedName] = useState("");
+      const list = useRef(null);
+      const scroll = useRef(previous?.scroll ?? 0);
+      useLayoutEffect(() => () => {
+        if (online) discovery.current = { query, sort, period, filter, result, scroll: selection ? scroll.current : list.current?.scrollTop };
+      }, [online, query, sort, period, filter, result, selection]);
+      const trigger = useRef(null);
+      const saveButton = useRef(null);
+      const restoreSaveFocus = useRef(false);
+      useLayoutEffect(() => {
+        if (busy || saveTarget || !restoreSaveFocus.current) return;
+        restoreSaveFocus.current = false;
+        const target = trigger.current?.isConnected ? trigger.current : saveButton.current;
+        target?.focus({ preventScroll: true });
+      }, [busy, saveTarget]);
+      const request = (args, signal, file = void 0) => libraryRequest(sessionId, args, signal, file);
+      const startSave = () => {
+        trigger.current = document.activeElement;
+        setError("");
+        setSavedName("");
+        setSaveTarget({ name: canvasName ? `${canvasName} (2)` : "" });
+      };
+      const endSave = () => {
+        setError("");
+        setSaveTarget(null);
+        restoreSaveFocus.current = true;
+      };
+      const afterSave = (name) => {
+        onSaved();
+        if (online) return;
+        setQuery("");
+        setFilter("");
+        setSavedName(name);
+        void search();
+      };
+      const saveFile = (event) => {
+        event.preventDefault();
+        if (busy || invalid || !saveTarget.name.trim()) return;
+        void run(async (signal) => {
+          const { name } = saveTarget;
+          const workflow = readCanvas();
+          const file = await request({ action: "save", name, workflow }, signal);
+          endSave();
+          afterSave(file.name);
+        }, "savingWorkflow");
+      };
+      const search = (next = false, { order = sort, input = query, range = period } = {}) => run(async (signal) => {
+        setBlockedItem(null);
+        if (online && !next) setResult(null);
+        const term2 = next ? result.query : input.trim();
+        const data = await request(online ? { action: "search", query: term2, sort: order, period: range, cursor: next ? result.nextCursor : "" } : { action: "local" }, signal);
+        const combined = next ? [...result.items, ...data.items] : data.items;
+        const items2 = online ? [...new Map(combined.map((item) => [item.versionId, item])).values()] : combined;
+        setResult({ ...data, query: term2, items: items2 });
+        if (!next && list.current) list.current.scrollTop = 0;
+      });
+      useLayoutEffect(() => {
+        if (!result) void search();
+      }, []);
+      const choose = (loadFiles, canvas = false, source = null) => {
+        trigger.current = document.activeElement;
+        setSavedName("");
+        setBlockedItem(null);
+        return run(async (signal) => {
+          try {
+            const files = await loadFiles(signal);
+            signal.throwIfAborted();
+            scroll.current = list.current?.scrollTop ?? 0;
+            setSelection({ files, canvas, named: !!canvasName, source });
+          } catch (failure) {
+            if (!signal.aborted && source && failure?.code === "civitai_access") {
+              setBlockedItem(source);
+            }
+            throw failure;
+          }
+        });
+      };
+      useLayoutEffect(() => {
+        if (selection || !list.current) return;
+        list.current.scrollTop = scroll.current;
+        trigger.current?.focus?.({ preventScroll: true });
+      }, [selection]);
+      const items = result?.items ?? [];
+      const term = query.trim().toLowerCase();
+      const folderOf = (item) => item.name.slice(0, item.name.lastIndexOf("/") + 1);
+      const titleOf = (item) => item.name.slice(folderOf(item).length);
+      const supported = (item) => !!item.format && item.sizeKB * 1024 <= 12e6;
+      const { compare } = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
+      const folders = online ? [] : [...new Set(items.map((item) => `workflows/${folderOf(item)}`))].sort(compare);
+      const rows = online ? items.filter((item) => !filter || (filter === "preview" ? supported(item) : item.format === filter)) : items.filter((item) => (!filter || `workflows/${folderOf(item)}` === filter) && item.name.toLowerCase().includes(term)).sort((a, b) => sort === "folder" ? compare(a.name, b.name) : compare(titleOf(a), titleOf(b)) * (sort === "desc" ? -1 : 1) || compare(a.name, b.name));
+      useLayoutEffect(() => {
+        if (selection || busy || !savedName) return;
+        list.current?.querySelector("[data-recent]")?.scrollIntoView({ block: "nearest" });
+      }, [selection, busy, savedName, result]);
+      const top = () => {
+        if (list.current) list.current.scrollTop = 0;
+      };
+      const updateQuery = (value) => {
+        setQuery(value.slice(0, 120));
+        if (!online) top();
+        else if (!value && (result?.query || !result)) void search(false, { input: "" });
+      };
+      const reset = () => {
+        setFilter("");
+        if (!online || !items.length) updateQuery("");
+        top();
+      };
+      const onlineError = online && error && (/Civitai HTTP 40[13]/.test(error) || !result && error === t("loginDownload") ? t("flowAccess") : /Civitai HTTP 429/.test(error) ? t("flowSlow") : error === t("offlineLibrary") || /Civitai HTTP 5|Invalid Civitai (response|results)/.test(error) ? t("flowOffline") : "");
+      const loadError = !result && error ? onlineError || error : "";
+      const loadBanner = loadError || (!online && result?.warning ? t("localWarning") : "");
+      const wasReady = useRef(serverReady);
+      useEffect(() => {
+        const was = wasReady.current;
+        wasReady.current = serverReady;
+        if (!online && serverReady && !was && loadBanner && !busy) void search();
+      }, [serverReady]);
+      const pick = (file) => {
+        if (file.size > 12e6) return setError(t("fileLimit"));
+        setImporting(true);
+        void choose(async (signal) => (await request({ action: "file" }, signal, file)).files).then(() => setImporting(false));
+      };
+      return h(
+        React.Fragment,
+        null,
+        h("input", {
+          type: "file",
+          hidden: true,
+          ref: fileInputRef,
+          accept: ".json,.zip",
+          onChange: (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) pick(file);
+          }
+        }),
+        h(
+          "div",
+          { className: "dsh-comfyui-contents", style: { display: selection ? "none" : "contents" } },
+          heading,
+          saveTarget ? h(
+            "form",
+            { key: "save", className: "dsh-comfyui-library-row dsh-comfyui-callout", onSubmit: saveFile },
+            h("label", { htmlFor: "dsh-comfyui-save-name" }, t("saveCanvas")),
+            h("input", {
+              id: "dsh-comfyui-save-name",
+              autoFocus: true,
+              value: saveTarget.name,
+              placeholder: t("fileName"),
+              disabled: busy,
+              "aria-invalid": invalid,
+              "aria-describedby": invalid ? "dsh-comfyui-save-error" : void 0,
+              onFocus: (e) => e.target.select(),
+              onChange: (e) => {
+                setError("");
+                setSaveTarget({ ...saveTarget, name: e.target.value });
+              }
+            }),
+            h("button", { type: "button", className: "dsh-comfyui-button", "data-back": true, onClick: endSave, disabled: busy }, t("confirmCancel")),
+            h("button", { type: "submit", className: "dsh-comfyui-button", "data-primary": true, disabled: busy || invalid || !saveTarget.name.trim() }, icon("save"), t("saveWorkflow")),
+            !invalid && h("span", { className: "dsh-comfyui-sheet-hint dsh-comfyui-flow-note" }, t("flowSaveHint")),
+            invalid && h("div", { className: "dsh-comfyui-sheet-message", id: "dsh-comfyui-save-error", role: "alert" }, error)
+          ) : h(
+            "form",
+            { key: "search", className: "dsh-comfyui-flow-tools", onSubmit: (e) => {
+              e.preventDefault();
+              if (online) void search();
+            } },
+            h(
+              "div",
+              { className: "dsh-comfyui-library-row" },
+              h(SearchField, { value: query, onChange: updateQuery, placeholder: t(online ? "findOnline" : "findLocal"), t }),
+              online ? h("button", { className: "dsh-comfyui-button", type: "submit", "data-primary": true }, icon("search"), t("search")) : h("button", {
+                className: "dsh-comfyui-button",
+                type: "button",
+                "data-check-canvas": true,
+                disabled: busy,
+                "aria-busy": busy ? "true" : void 0,
+                onClick: () => choose(() => [{ name: canvasName || t("title"), workflow: readCanvas() }], true)
+              }, icon("canvas"), t("checkCanvas")),
+              !online && h("button", {
+                type: "button",
+                className: "dsh-comfyui-button",
+                disabled: importing,
+                "aria-busy": importing ? "true" : void 0,
+                onClick: () => fileInputRef.current?.click()
+              }, icon("upload"), t("selectFile")),
+              !online && h("button", {
+                type: "button",
+                className: "dsh-comfyui-button",
+                "data-primary": "true",
+                "data-save-canvas": true,
+                ref: saveButton,
+                disabled: busy,
+                "aria-busy": busy ? "true" : void 0,
+                onClick: startSave
+              }, icon("save"), t("saveCanvas"))
+            ),
+            h(
+              "div",
+              { className: "dsh-comfyui-library-row dsh-comfyui-flow-sort" },
+              h("span", { role: "status", className: "dsh-comfyui-sheet-hint" }, result && !result.warning && [
+                online && result.query ? t("flowResults").replace("{{query}}", () => result.query) : "",
+                `${t(online ? "flowLoaded" : "local")} ${rows.length === items.length ? items.length : `${rows.length} / ${items.length}`}`
+              ].filter(Boolean).join(" \xB7 ")),
+              online && h("select", { "aria-label": t("flowPeriod"), "data-period": "", value: period, onChange: (e) => {
+                setPeriod(e.target.value);
+                void search(false, { range: e.target.value });
+              } }, [["Day", "flowDay"], ["Week", "flowWeek"], ["Month", "flowMonth"], ["Year", "flowYear"], ["AllTime", "flowAllTime"]].map(([value, key]) => h("option", { key: value, value }, t(key)))),
+              h("select", { "aria-label": t("sortBy"), value: sort, onChange: (e) => {
+                setSort(e.target.value);
+                if (online) void search(false, { order: e.target.value });
+                else top();
+              } }, (online ? [["Most Downloaded", "byDownloads"], ["Highest Rated", "byRating"], ["Newest", "byDate"]] : [["name", "flowNameAsc"], ["desc", "flowNameDesc"], ["folder", "flowPath"]]).map(([value, label]) => h("option", { key: value, value }, t(label)))),
+              (online || folders.length > 1 || filter) && h(
+                "select",
+                {
+                  "aria-label": t(online ? "flowFilter" : "flowFolders"),
+                  value: filter,
+                  onChange: (e) => {
+                    setFilter(e.target.value);
+                    top();
+                  }
+                },
+                h("option", { value: "" }, t(online ? "flowAll" : "flowFolders")),
+                online && h("option", { value: "preview" }, t("flowReady")),
+                (online ? ["JSON", "ZIP"] : folders).map((value) => h("option", { key: value, value }, value))
+              ),
+              !online && h(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-comfyui-button",
+                  "aria-label": t("flowRefresh"),
+                  title: t("flowRefresh"),
+                  disabled: busy,
+                  "aria-busy": busy ? "true" : void 0,
+                  onClick: () => {
+                    setFilter("");
+                    setSavedName("");
+                    void search();
+                  }
+                },
+                h(
+                  "svg",
+                  { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+                  h("path", { d: "M20 5v6h-6M20 11a8 8 0 1 0-1.3 5.5" })
+                )
+              )
+            )
+          ),
+          saveTarget && invalid ? null : online && blockedItem && errorCode === "civitai_access" && !busy ? h(
+            "div",
+            { className: "dsh-comfyui-civitai-access", role: "alert" },
+            h("p", { className: "dsh-comfyui-civitai-access-title" }, t("civitaiLoginTitle"), " \xB7 ", h("bdi", null, blockedItem.name)),
+            h(
+              "div",
+              { className: "dsh-comfyui-civitai-access-actions" },
+              h("a", { className: "dsh-comfyui-button", "data-primary": "true", href: blockedItem.url, target: "_blank", rel: "noopener noreferrer" }, t("openSourcePage"), icon("external", 14)),
+              h("button", {
+                type: "button",
+                className: "dsh-comfyui-button",
+                disabled: importing,
+                "aria-busy": importing ? "true" : void 0,
+                onClick: () => fileInputRef.current?.click()
+              }, icon("upload"), t("importLocalFile"))
+            ),
+            h(
+              "details",
+              null,
+              h("summary", null, t("civitaiKeySummary")),
+              h("p", null, t("civitaiKeyHelp"))
+            )
+          ) : loadBanner && !busy ? libraryStateBanner(loadBanner, [
+            libraryButton(t("retry"), () => search()),
+            !online ? libraryStartButton(start, t) : null
+          ].filter(Boolean)) : feedback,
+          savedName && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, `${t("savedWorkflow")} \xB7 workflows/${savedName}.json`),
+          h(
+            "div",
+            { ref: list, className: "dsh-comfyui-library-list dsh-comfyui-flow-list", "aria-busy": busy, "data-kind": online ? "search" : "local", inert: saveTarget ? "inert" : void 0 },
+            result && !result.warning && !rows.length && !busy ? h(
+              "div",
+              { className: "dsh-comfyui-flow-empty" },
+              icon(items.length || online ? "search" : "library", 28),
+              h("span", null, t(online ? items.length ? "flowNoneLoaded" : "flowNoResults" : items.length ? "noMatches" : "emptyLocal")),
+              (filter || term || online && result.query) && libraryButton(t("flowReset"), reset)
+            ) : null,
+            ...rows.map((item, index) => {
+              if (!online) return h(
+                "article",
+                { key: item.name, className: "dsh-comfyui-library-item", "data-recent": savedName === item.name ? "" : void 0 },
+                h("span", { className: "dsh-comfyui-art", "aria-hidden": true }, icon("canvas", 20)),
+                h(
+                  "div",
+                  null,
+                  h("strong", { title: item.name }, titleOf(item)),
+                  h("span", { className: "dsh-comfyui-sheet-hint", title: `workflows/${item.name}.json` }, `workflows/${folderOf(item)}`)
+                ),
+                h("button", {
+                  type: "button",
+                  className: "dsh-comfyui-button",
+                  "aria-label": `${t("checkFlow")} ${item.name}`,
+                  disabled: busy,
+                  "aria-busy": busy ? "true" : void 0,
+                  onClick: () => choose(() => [item])
+                }, t("checkFlow"), icon("right", 14))
+              );
+              const info = [item.author, item.base];
+              return h(
+                "article",
+                { key: item.versionId ?? index, className: "dsh-comfyui-library-item" },
+                h(
+                  "span",
+                  { className: "dsh-comfyui-art", "aria-hidden": true },
+                  icon("canvas", 36),
+                  item.thumbnail ? h("img", { src: item.thumbnail, alt: "", loading: "lazy", referrerPolicy: "no-referrer", crossOrigin: "anonymous", onError: (e) => {
+                    e.target.hidden = true;
+                  } }) : null
+                ),
+                h(
+                  "div",
+                  null,
+                  h("strong", { title: item.name }, item.name),
+                  h("span", { className: "dsh-comfyui-sheet-hint dsh-comfyui-flow-meta", title: info.filter(Boolean).join(" \xB7 ") }, info.filter(Boolean).join(" \xB7 ")),
+                  item.description && h("button", {
+                    type: "button",
+                    className: "dsh-comfyui-flow-notes",
+                    title: t("authorNotes"),
+                    "aria-haspopup": "dialog",
+                    onClick: () => setNotes(item)
+                  }, h("span", { dir: "auto" }, item.description), icon("right", 14)),
+                  h("span", { className: "dsh-comfyui-sheet-hint" }, `${item.downloads.toLocaleString()} ${t("downloads")}`),
+                  h(
+                    "div",
+                    { className: "dsh-comfyui-library-row" },
+                    supported(item) ? h("button", {
+                      type: "button",
+                      className: "dsh-comfyui-button",
+                      "aria-label": `${t("checkFlow")} ${item.name}`,
+                      disabled: busy,
+                      "aria-busy": busy ? "true" : void 0,
+                      onClick: () => choose(async (signal) => (await request({ action: "download", versionId: item.versionId }, signal)).files.map((file) => ({ ...file, versionId: item.versionId })), false, item)
+                    }, t("checkFlow")) : h("span", { className: "dsh-comfyui-sheet-hint" }, t(item.format ? "tooLarge" : "sourceOnly")),
+                    h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, t("sourcePage"), icon("external", 14))
+                  )
+                )
+              );
+            }),
+            result?.nextCursor ? libraryButton(t("moreResults"), () => search(true), busy || query.trim() !== result.query, false, !!busy) : null
+          )
+        ),
+        selection ? h(WorkflowPreview, {
+          t,
+          sessionId,
+          selection,
+          onBack: () => setSelection(null),
+          onOpen,
+          onDraft,
+          onSaved: afterSave
+        }) : null,
+        notes !== null && selection === null ? h(AuthorNotesDialog, {
+          item: notes,
+          onClose: () => setNotes(null),
+          t
+        }) : null
+      );
+    }
+    function AuthorNotesDialog({ item, onClose, t }) {
+      const ref = useRef(null);
+      useLayoutEffect(() => {
+        const dialog = ref.current;
+        const trigger = document.activeElement;
+        dialog.showModal();
+        dialog.querySelector("[data-notes-close]")?.focus({ preventScroll: true });
+        return () => {
+          dialog.close();
+          if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+        };
+      }, []);
+      return h(
+        "dialog",
+        {
+          ref,
+          className: "dsh-comfyui-notes-dialog",
+          "aria-label": `${t("authorNotes")} \xB7 ${item.name}`,
+          onCancel: (event) => {
+            event.preventDefault();
+            onClose();
+          },
+          onKeyDown: (event) => {
+            if (event.key === "Escape") event.stopPropagation();
+          },
+          onClick: (event) => {
+            if (event.target === event.currentTarget) onClose();
+          }
+        },
+        h(
+          "header",
+          null,
+          h(
+            "div",
+            { className: "dsh-comfyui-notes-heading" },
+            h("span", null, t("authorNotes")),
+            h("strong", { title: item.name }, item.name)
+          ),
+          h("button", {
+            type: "button",
+            className: "dsh-comfyui-button dsh-comfyui-notes-close",
+            "data-notes-close": "",
+            "aria-label": t("close"),
+            title: t("close"),
+            onClick: onClose
+          }, icon("clear", 16))
+        ),
+        h("div", { className: "dsh-comfyui-notes-body", dir: "auto", tabIndex: 0 }, item.description)
+      );
+    }
+    return { WorkflowBrowser };
+  }
+
+  // client/pages/library.js
+  function createLibraryPage({ React, icon, controls, copyText }) {
+    const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = React;
+    const { useLibraryTask, SearchField, libraryButton, libraryStateBanner, libraryStartButton, pageHeading, FilePicker, MediaPreview, mediaTile, MediaDeleteButton } = controls;
+    const { WorkflowBrowser } = createWorkflowBrowser({ React, icon, controls });
+    function ResourceBrowser({ t, sessionId, images, start, serverReady, addImage, onDraft, canDelete = false }) {
+      const { run, busy, feedback, error, setError } = useLibraryTask(t);
+      const [query, setQuery] = useState("");
+      const [folder, setFolder] = useState(void 0);
+      const [categories, setCategories] = useState(null);
+      const [data, setData] = useState(null);
+      const [notice, setNotice] = useState("");
+      const [copied, setCopied] = useState("");
+      const [uploads, setUploads] = useState([]);
+      const [preview, setPreview] = useState(null);
+      const [uploading, setUploading] = useState("");
+      const uploaded = uploads[0];
+      const results = useRef(null);
+      const pendingClear = useRef(false);
+      useLayoutEffect(() => {
+        if (results.current) results.current.scrollTop = 0;
+      }, [uploads, data?.query]);
+      const search = (target = folder, next = false, term = next ? data.query : query, keepNotice = false) => {
+        if (!next) pendingClear.current = false;
+        return run(async (signal) => {
+          if (!next) {
+            if (!keepNotice) setNotice("");
+            setFolder(target);
+            setData(null);
+          }
+          const page = await libraryRequest(sessionId, { action: images ? "inputs" : "models", folder: target, query: term, offset: next ? data.nextOffset : 0 }, signal);
+          if (!images) {
+            setCategories(page.categories);
+            setFolder(page.folder);
+          }
+          setData({ ...page, query: term, items: next ? [.../* @__PURE__ */ new Set([...data.items, ...page.items])] : page.items });
+        });
+      };
+      useEffect(() => {
+        void search();
+      }, []);
+      const clear = () => {
+        setQuery("");
+        void search(folder, false, "", !!uploaded);
+      };
+      useEffect(() => {
+        if (!copied) return void 0;
+        const timer = setTimeout(() => setCopied(""), 1600);
+        return () => clearTimeout(timer);
+      }, [copied]);
+      useEffect(() => {
+        if (busy || uploading || !pendingClear.current) return;
+        pendingClear.current = false;
+        if (!error && query === "" && data?.query) clear();
+      }, [busy, uploading, error, query, data?.query, folder, uploaded]);
+      const pinned = data ? uploads.filter((name) => name.toLowerCase().includes(data.query.trim().toLowerCase())) : [];
+      const rows = pinned.length ? [.../* @__PURE__ */ new Set([...pinned, ...data.items])] : data?.items;
+      const initialError = !data && error && !busy ? error : "";
+      const wasReady = useRef(serverReady);
+      useEffect(() => {
+        const was = wasReady.current;
+        wasReady.current = serverReady;
+        if (serverReady && !was && initialError && !busy) void search();
+      }, [serverReady]);
+      const upload = (file) => {
+        setNotice("");
+        if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return setError(t("imageFormat"));
+        if (file.size > 20 * 1024 * 1024) return setError(t("fileLimit"));
+        setUploading(file.name);
+        void run(async (signal) => {
+          const requested = file.name.split(/[\\/]/).pop();
+          const known = /* @__PURE__ */ new Set([...data?.items ?? [], ...uploads]);
+          const { input } = await libraryRequest(sessionId, { action: "upload" }, signal, file);
+          setUploads((previous) => [input, ...previous.filter((name) => name !== input)]);
+          const label = input !== requested ? t("uploadCopy") : known.has(requested) ? t("uploadKept") : t("uploaded");
+          setNotice(`${label} \xB7 ${input !== requested ? `${requested} \u2192 ` : ""}${input}`);
+          if (!data) setData({ query, items: [], nextOffset: null });
+        }, "mediaUploading").finally(() => setUploading(""));
+      };
+      return h(
+        React.Fragment,
+        null,
+        h(
+          "form",
+          { className: "dsh-comfyui-library-row dsh-comfyui-media-tools", onSubmit: (event) => {
+            event.preventDefault();
+            if (!busy) void search();
+          } },
+          categories ? h(
+            "select",
+            { value: folder, "aria-label": t("pickFolder"), title: t("pickFolder"), disabled: busy, onChange: (event) => {
+              if (!busy) void search(event.target.value);
+            } },
+            categories.map((name) => h("option", { key: name, value: name }, name))
+          ) : null,
+          h(SearchField, { value: query, placeholder: t("filterFiles"), t, onChange: (value) => {
+            setQuery(value.slice(0, 120));
+            if (value !== "") pendingClear.current = false;
+            else if (shouldReloadAfterClear(value, uploading, !!data?.query, busy)) clear();
+            else if (busy || uploading) pendingClear.current = true;
+          } }),
+          h("button", { className: "dsh-comfyui-button", type: "submit", disabled: busy, "aria-busy": busy ? "true" : void 0, "data-primary": !images ? "true" : void 0 }, icon("search"), t("search")),
+          !images ? h("button", {
+            className: "dsh-comfyui-button dsh-comfyui-icon-button",
+            type: "button",
+            disabled: busy,
+            title: t("modelRefresh"),
+            "aria-label": t("modelRefresh"),
+            onClick: () => {
+              void search(folder);
+            }
+          }, icon("refresh")) : null,
+          images ? h(FilePicker, { images, busy, label: t("uploadInput"), onFile: upload }) : null
+        ),
+        uploading ? h(
+          "div",
+          { className: "dsh-comfyui-media-upload", role: "status" },
+          h("progress", { "aria-label": t("mediaUploading") }),
+          h("span", null, `${t("mediaUploading")} ${uploading}`)
+        ) : initialError ? libraryStateBanner(initialError, [
+          libraryButton(t("retry"), () => search()),
+          libraryStartButton(start, t)
+        ].filter(Boolean)) : feedback,
+        notice ? h(
+          "div",
+          { role: "status", className: "dsh-comfyui-library-row" },
+          h("span", { className: "dsh-comfyui-sheet-saved" }, notice),
+          data && uploaded && !pinned.includes(uploaded) ? h(
+            React.Fragment,
+            null,
+            h("span", { className: "dsh-comfyui-sheet-hint" }, t("hiddenInput")),
+            libraryButton(t("showInput"), clear, busy)
+          ) : null
+        ) : null,
+        data && !rows.length && !busy ? h(
+          "div",
+          { className: "dsh-comfyui-page-empty", role: "status" },
+          h(
+            "p",
+            { className: "dsh-comfyui-empty-title" },
+            data.query.trim() ? t("noMatchesTitle") : images ? t("emptyInputsTitle") : t("emptyModelsTitle")
+          ),
+          h(
+            "p",
+            { className: "dsh-comfyui-sheet-hint" },
+            data.query.trim() ? t("noMatches") : images ? t("emptyInputs") : folder ? t("emptyModelsPath").replace("{{folder}}", folder) : t("emptyModels")
+          )
+        ) : null,
+        !images && rows?.length ? h(
+          "p",
+          { className: "dsh-comfyui-sheet-hint dsh-comfyui-model-count" },
+          `${t("mediaInstalled")} ${data.total ?? rows.length}`
+        ) : null,
+        h(
+          "div",
+          { ref: results, className: `dsh-comfyui-library-list ${images ? "dsh-comfyui-gallery" : "dsh-comfyui-models"}`, "data-kind": images ? "inputs" : "models" },
+          rows?.map((name) => {
+            if (images) return h(
+              "article",
+              { className: "dsh-comfyui-media-card", key: name, "data-recent": notice && name === uploaded ? "" : void 0 },
+              mediaTile({ name, url: `${panelUrl}view?${new URLSearchParams({ type: "input", filename: name })}`, t, onPreview: setPreview }),
+              h(
+                "div",
+                { className: "dsh-comfyui-media-card-actions" },
+                libraryButton(t("addImage"), () => run(() => addImage(name)), busy),
+                canDelete && deletableMediaName(name, "input") ? h(MediaDeleteButton, {
+                  t,
+                  busy,
+                  name,
+                  scope: "input",
+                  onDelete: (fileName) => {
+                    const shownUploads = uploads;
+                    void run(async (signal) => {
+                      await libraryRequest(sessionId, { action: "delete-input", name: fileName }, signal);
+                      setUploads((previous) => previous.filter((item) => item !== fileName));
+                      setData((current) => inputPageAfterDelete(current, shownUploads, fileName));
+                      setNotice("");
+                    });
+                  }
+                }) : null
+              )
+            );
+            const parts = name.split(/[\\/]/);
+            const filename = parts.pop();
+            const path = [data.folder, ...parts].join("/");
+            const isCopied = copied === name;
+            return h(
+              "article",
+              { className: "dsh-comfyui-model-row", key: name },
+              icon("models", 17),
+              h("div", { title: `${data.folder}/${name}` }, h("strong", null, filename), h("span", null, path)),
+              h("button", {
+                className: "dsh-comfyui-button dsh-comfyui-icon-button dsh-comfyui-model-copy",
+                type: "button",
+                title: isCopied ? t("copiedName") : `${t("copyName")} \xB7 ${name}`,
+                "aria-label": `${t("copyName")} \xB7 ${filename}`,
+                onClick: async () => {
+                  setNotice("");
+                  setError("");
+                  if (await copyText(name)) setCopied(name);
+                  else setError(t("copyFailed"));
+                }
+              }, icon(isCopied ? "check" : "copy"))
+            );
+          }),
+          data?.nextOffset != null ? libraryButton(t("moreResults"), () => search(folder, true), busy) : null
+        ),
+        preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t })
+      );
+    }
+    function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery, canDelete }) {
+      const [title, hint] = {
+        inputs: ["inputTitle", "inputHint"],
+        models: ["modelTitle", "modelHint"],
+        civitai: ["findFlows", "discoverIntro"],
+        library: ["myFlows", "localFolder"]
+      }[page];
+      const heading = pageHeading(t(title), hint && t(hint));
+      return h(
+        "section",
+        { className: "dsh-comfyui-page dsh-comfyui-library", "aria-label": t(title) },
+        ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addImage, onDraft, canDelete })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading })
+      );
+    }
+    return { LibraryPage };
+  }
+
+  // client/output-poll.js
+  var idleStatuses = /* @__PURE__ */ new Set(["completed", "error", "interrupted", "cancelled", "lost"]);
+  function pollOutputs(read, page = document) {
+    let controller = new AbortController();
+    let timer;
+    async function poll(signal) {
+      const status = await read(signal);
+      if (signal.aborted) return;
+      const idle = status === null || idleStatuses.has(status);
+      timer = setTimeout(() => void poll(signal), idle ? 1e4 : 2e3);
+    }
+    function stop() {
+      controller.abort();
+      clearTimeout(timer);
+    }
+    function resume() {
+      stop();
+      if (page.hidden) return;
+      controller = new AbortController();
+      void poll(controller.signal);
+    }
+    page.addEventListener("visibilitychange", resume);
+    resume();
+    return () => {
+      page.removeEventListener("visibilitychange", resume);
+      stop();
+    };
+  }
+
+  // client/pages/outputs.js
+  function createOutputsPage({ React, icon, controls, stateUrl }) {
+    const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = React;
+    const { useLibraryTask, SearchField, libraryButton, libraryStateBanner, pageHeading, MediaPreview, mediaTile, MediaDeleteButton } = controls;
+    function RunSummary(props) {
+      const { run, t, onSelect = () => {
+      }, onMore = () => {
+      } } = props;
+      const query = props.query ?? "";
+      if (run === null) return h(
+        "div",
+        { className: "dsh-comfyui-run-empty" },
+        h("span", { className: "dsh-comfyui-empty-icon", "aria-hidden": true }, icon("latest-run", 26)),
+        h("p", { className: "dsh-comfyui-empty-title", role: "status" }, t("runEmptyTitle")),
+        h("p", { className: "dsh-comfyui-sheet-hint" }, t("runEmptyHint"))
+      );
+      const status = {
+        queued: "queued",
+        running: "runActive",
+        success: "runCompleted",
+        completed: "runCompleted",
+        error: "runFailed",
+        interrupted: "runInterrupted",
+        cancelled: "runCancelled",
+        lost: "runLost",
+        unknown: "runChecking"
+      };
+      const observation = { unreachable: "runUnreachable", missing: "runMissing" };
+      const node = run.node == null ? "" : t("runNode").replace("{{node}}", () => String(run.node));
+      const progress = run.status === "running" ? runLabel(run, t) : run.status === "error" ? node : "";
+      const notice = Object.hasOwn(observation, run.observation) ? t(observation[run.observation]) : "";
+      const listed = Array.isArray(props.runs) ? props.runs : [];
+      const latest = listed[0]?.promptId;
+      const selected = (props.promptId ?? run.promptId) || latest || run.promptId;
+      const choices = listed.some((item) => item.promptId === selected) ? listed : [...listed, { promptId: selected, submittedAt: run.startedAt }];
+      const allItems = Array.isArray(run.items) ? run.items : [];
+      const hasFiles = allItems.length > 0;
+      const formatTime = (time) => time == null ? "" : new Date(time).toLocaleString(void 0, { hour12: false });
+      const historyChoices = choices.map((item) => {
+        const time = formatTime(item.submittedAt);
+        return {
+          item,
+          time,
+          label: [item.promptId === latest ? t("runNewest") : "", time || item.promptId.slice(0, 8)].filter(Boolean).join(" \xB7 ")
+        };
+      });
+      const labelCounts = /* @__PURE__ */ new Map();
+      for (const { label: label2 } of historyChoices) labelCounts.set(label2, (labelCounts.get(label2) ?? 0) + 1);
+      const history = h(
+        "div",
+        { className: "dsh-comfyui-library-row dsh-comfyui-run-list" },
+        hasFiles ? h(SearchField, {
+          value: query,
+          placeholder: t("filterPage"),
+          t,
+          onChange: (value) => props.onQuery?.(value)
+        }) : null,
+        choices.length > 1 ? h("select", {
+          className: "dsh-comfyui-input",
+          "aria-label": t("runHistory"),
+          value: selected,
+          onChange: (event) => onSelect(event.target.value === latest ? "" : event.target.value)
+        }, historyChoices.map(({ item, time, label: label2 }) => {
+          const shortId = item.promptId.slice(0, 8);
+          return h(
+            "option",
+            { key: item.promptId, value: item.promptId, title: item.promptId },
+            labelCounts.get(label2) > 1 && time ? `${label2} \xB7 ${shortId}` : label2
+          );
+        })) : null,
+        props.promptId && latest ? libraryButton(t("runLatest"), () => onSelect("")) : null
+      );
+      if (selected !== run.promptId) return h(
+        "div",
+        { className: "dsh-comfyui-sheet-body" },
+        history,
+        props.readFailed ? null : h("span", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runLoading"))
+      );
+      const needle = query.trim().toLowerCase();
+      const items = needle === "" ? allItems : allItems.filter((item) => String(item.filename ?? "").toLowerCase().includes(needle));
+      const complete = run.status === "completed" || run.status === "success";
+      const label = run.status === "unknown" && notice ? notice : complete && !hasFiles && (run.offset ?? 0) === 0 ? t("runNoImages") : t(Object.hasOwn(status, run.status) ? status[run.status] : "runUnknown");
+      const submitted = choices.find((item) => item.promptId === selected)?.submittedAt ?? run.startedAt;
+      const details = h(
+        "details",
+        { className: "dsh-comfyui-media-details", key: run.promptId },
+        h("summary", null, t("mediaDetails")),
+        submitted == null ? null : h("span", null, formatTime(submitted)),
+        h("code", { className: "dsh-comfyui-run-id", title: "prompt_id" }, run.promptId)
+      );
+      const info = h(
+        "div",
+        { className: hasFiles ? "dsh-comfyui-run-info" : "dsh-comfyui-page-empty" },
+        hasFiles ? null : h("span", { className: "dsh-comfyui-empty-icon", "aria-hidden": true }, icon("latest-run", 26)),
+        h("strong", { className: hasFiles ? "dsh-comfyui-run-result" : "dsh-comfyui-empty-title", role: "status", "data-status": run.status }, label),
+        notice && notice !== label ? h("span", { className: "dsh-comfyui-sheet-hint" }, notice) : null,
+        progress ? h("span", { className: "dsh-comfyui-sheet-hint" }, progress) : null,
+        details
+      );
+      return h(
+        React.Fragment,
+        null,
+        hasFiles || choices.length > 1 || props.promptId && latest ? history : null,
+        info,
+        run.status === "error" && props.onDraft && run.promptId ? libraryStateBanner(run.error || label, [libraryButton(t("runDiagnose"), () => {
+          const target = { promptId: run.promptId };
+          props.onDraft([t("runDiagnoseDraft"), node, `comfyui_progress ${JSON.stringify(target)}`].filter(Boolean).join("\n"));
+        })]) : run.error ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, run.error) : null,
+        Array.isArray(run.overrides) && run.overrides.length > 0 ? h("span", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runOverrides").replace("{{fields}}", () => run.overrides.map((item) => `${item.nodeId}.${item.field}`).join(", "))) : null,
+        hasFiles ? h(
+          "div",
+          { className: "dsh-comfyui-run-main" },
+          items.length > 0 ? h(
+            "ul",
+            { className: "dsh-comfyui-run-images dsh-comfyui-gallery" },
+            items.map((item) => {
+              const url = `${panelUrl}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: "output" })}`;
+              const supportedImage = item.kind === "image" && /\.(png|jpe?g|webp)$/i.test(item.filename);
+              const reusable = props.onReuse && supportedImage;
+              const deletable = props.canDelete && !item.subfolder && deletableMediaName(item.filename, "output");
+              return h(
+                "li",
+                { key: item.id, className: "dsh-comfyui-media-card" },
+                mediaTile({
+                  name: item.filename,
+                  url,
+                  kind: item.kind,
+                  t,
+                  output: true,
+                  onPreview: props.onPreview && ((preview) => {
+                    const target = { promptId: run.promptId, outputIds: [item.id], mode: "attach" };
+                    const reviewDraft = supportedImage && item.id && run.promptId ? `${t("runReviewDraft")}
+comfyui_outputs ${JSON.stringify(target)}` : void 0;
+                    props.onPreview({ ...preview, reviewDraft });
+                  })
+                }),
+                reusable || deletable ? h(
+                  "div",
+                  { className: "dsh-comfyui-media-card-actions" },
+                  reusable ? h("button", {
+                    className: "dsh-comfyui-button dsh-comfyui-reuse",
+                    type: "button",
+                    disabled: props.busy,
+                    "aria-busy": props.busy ? "true" : void 0,
+                    onClick: () => props.onReuse(item.id)
+                  }, t("copyInput")) : null,
+                  deletable ? h(MediaDeleteButton, {
+                    t,
+                    busy: props.busy,
+                    name: item.filename,
+                    scope: "output",
+                    onDelete: () => props.onDelete?.(item)
+                  }) : null
+                ) : null
+              );
+            })
+          ) : h(
+            "div",
+            { className: "dsh-comfyui-page-empty" },
+            h("p", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("noPageMatches")),
+            libraryButton(t("clearFilter"), () => props.onQuery?.(""))
+          )
+        ) : null,
+        run.previousOffset == null && run.nextOffset == null ? null : h(
+          "div",
+          { className: "dsh-comfyui-run-pages" },
+          run.previousOffset != null ? libraryButton(t("runPrevious"), () => onMore(run.previousOffset)) : h("span"),
+          run.nextOffset != null ? libraryButton(t("runMore"), () => onMore(run.nextOffset)) : null
+        )
+      );
+    }
+    function OutputsPage({ sessionId, t, onCanvas, onDraft, initialPromptId, canDelete = false }) {
+      const { run, busy, feedback, setError } = useLibraryTask(t);
+      const sheet = useRef(null);
+      const [preview, setPreview] = useState(null);
+      const [copy, setCopy] = useState(null);
+      const [promptId, setPromptId] = useState(initialPromptId);
+      const [query, setQuery] = useState("");
+      const [page, setPage] = useState(null);
+      const [body, setBody] = useState(void 0);
+      const [readFailed, setReadFailed] = useState(false);
+      const [refresh, setRefresh] = useState(0);
+      const revalidate = useRef(true);
+      useLayoutEffect(() => {
+        if (sheet.current) sheet.current.scrollTop = 0;
+      }, [body?.run?.promptId, body?.run?.offset]);
+      useEffect(() => {
+        return pollOutputs(async (lifetime) => {
+          try {
+            const params = new URLSearchParams({ sessionId });
+            if (revalidate.current) {
+              params.set("refresh", "1");
+              revalidate.current = false;
+            }
+            if (promptId !== "") params.set("promptId", promptId);
+            if (page) {
+              params.set("offset", String(page.offset));
+              params.set("pageFor", page.promptId);
+            }
+            const signal = AbortSignal.any([lifetime, AbortSignal.timeout(5e3)]);
+            const response = await panelFetch(`${stateUrl}?${params}`, { cache: "no-store", signal });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const next = await response.json();
+            if (next?.ok !== true || !Array.isArray(next.runs) || next.run !== null && !Array.isArray(next.run?.items)) {
+              throw new Error("Missing run state");
+            }
+            if (!lifetime.aborted) {
+              if (page && next.run?.promptId !== page.promptId) setPage(null);
+              setBody(next);
+              setReadFailed(false);
+            }
+            return next.run === null ? null : next.run.status ?? "unknown";
+          } catch {
+            if (!lifetime.aborted) setReadFailed(true);
+            return "unknown";
+          }
+        });
+      }, [page, promptId, sessionId, refresh]);
+      useEffect(() => {
+        if (!page || body?.run?.promptId !== page.promptId || (body.run.offset ?? 0) !== page.offset) return;
+        const turn = outputPageAfterEmpty(body.run);
+        if (turn !== void 0) setPage(turn);
+      }, [body, page]);
+      const activeCopy = copy?.promptId === body?.run?.promptId ? copy : null;
+      const content = h(
+        React.Fragment,
+        null,
+        feedback,
+        activeCopy?.input ? h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, `${t("copiedInput")} \xB7 ${activeCopy.input}`) : null,
+        readFailed ? h("div", { className: "dsh-comfyui-sheet-message", role: "status" }, t("runReadFailed")) : null,
+        body === void 0 ? readFailed ? null : h("div", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runLoading")) : h(RunSummary, {
+          run: body.run,
+          runs: body.runs,
+          t,
+          busy,
+          promptId,
+          readFailed,
+          query,
+          onQuery: setQuery,
+          canDelete,
+          onDraft,
+          onDelete: (item) => {
+            const target = body.run;
+            return run(async (signal) => {
+              await libraryRequest(sessionId, deleteOutputArgs(target, item), signal);
+              setBody((current) => {
+                if (!current?.run) return current;
+                const nextRun = outputRunAfterDelete(current.run, target, item.id);
+                return nextRun === current.run ? current : { ...current, run: nextRun };
+              });
+              revalidate.current = true;
+              setRefresh((value) => value + 1);
+            });
+          },
+          onPreview: (item) => setPreview({ ...item, run: body.run }),
+          onSelect: (id) => {
+            revalidate.current = true;
+            setPromptId(id);
+            setPage(null);
+            setCopy(null);
+            setError("");
+          },
+          onMore: (offset) => setPage(offset ? { promptId: body.run.promptId, offset } : null),
+          onReuse: (outputId) => run(async (signal) => {
+            setCopy({ promptId: body.run.promptId });
+            const result = await libraryRequest(sessionId, { action: "reuse", promptId: body.run.promptId, outputId }, signal);
+            setCopy({ promptId: body.run.promptId, input: result.input });
+          })
+        })
+      );
+      return h(
+        "section",
+        { className: "dsh-comfyui-page dsh-comfyui-run-sheet", ref: sheet, "aria-label": t("outputs") },
+        pageHeading(t("outputTitle"), t("outputIntro"), body?.run ? libraryButton(t("runCanvas"), onCanvas, false) : null),
+        content,
+        preview && h(MediaPreview, {
+          ...preview,
+          onClose: () => setPreview(null),
+          t,
+          onReview: preview.reviewDraft && (() => {
+            setPreview(null);
+            onDraft(preview.reviewDraft);
+          })
+        })
+      );
+    }
+    return { OutputsPage, RunSummary };
+  }
+
+  // client/assistant/menus.js
+  function createDockMenus({ React, icon, deskRemote, commandOutcome, commandGlyph, remoteCall }) {
+    const { createElement: h, useCallback, useEffect, useRef, useState } = React;
+    return function useDockMenus({ sessionId, epoch, t, inputRef, setDraft, setSlashDismissed, setSlashIndex, setNote, slashOpen }) {
+      const [menu, setMenu] = useState(null);
+      const [modelPane, setModelPane] = useState("root");
+      const [modelQuery, setModelQuery] = useState("");
+      const [modelHighlight, setModelHighlight] = useState(0);
+      const modelMenuRef = useRef(
+        /** @type {HTMLDivElement | null} */
+        null
+      );
+      const searchInputRef = useRef(
+        /** @type {HTMLInputElement | null} */
+        null
+      );
+      const modelCellRef = useRef(
+        /** @type {HTMLButtonElement | null} */
+        null
+      );
+      const effortCellRef = useRef(
+        /** @type {HTMLButtonElement | null} */
+        null
+      );
+      const [confirmPreset, setConfirmPreset] = useState(null);
+      const [options, setOptions] = useState(null);
+      const [menuBusy, setMenuBusy] = useState(false);
+      const [menuError, setMenuError] = useState("");
+      const held = useRef({ model: null, preset: null });
+      const generation = epoch.current;
+      function closeMenu() {
+        setMenu(null);
+        setConfirmPreset(null);
+      }
+      function resetMenu() {
+        held.current = { model: null, preset: null };
+        setOptions(null);
+        setMenuBusy(false);
+        setMenuError("");
+        setModelPane("root");
+        setModelQuery("");
+        setModelHighlight(0);
+        closeMenu();
+      }
+      const loadOptions = useCallback(async () => {
+        const requestedEpoch = epoch.current;
+        const session = deskRemote("session");
+        const models = deskRemote("models");
+        const presets = deskRemote("permissionPresets");
+        const commands = deskRemote("commands");
+        const catalog = await remoteCall(() => models === null ? session?.modelCatalog() : models.catalog());
+        const presetCatalog = presets === null ? null : await remoteCall(() => presets.catalog());
+        const listed = sessionId === null || commands === null ? null : await remoteCall(() => commands.list(sessionId));
+        const projected = session === null || sessionId === null ? null : await remoteCall(() => session.projections({ sessionId }));
+        if (requestedEpoch !== epoch.current) return;
+        const values = projected?.ok === true && projected.value?.kind === "sequenced" ? projected.value.values : null;
+        const projectedModel = resolveProjectedModel(values?.modelSelection);
+        let model = projectedModel !== null ? projectedModel : catalog?.ok === true ? catalog.value?.default ?? null : null;
+        const heldModel = held.current.model;
+        if (heldModel !== null) {
+          const same = model?.provider === heldModel.provider && model?.model === heldModel.model && (model?.reasoningEffort ?? void 0) === (heldModel.reasoningEffort ?? void 0);
+          if (same) held.current.model = null;
+          else model = heldModel;
+        }
+        let preset = typeof values?.permissions?.currentValue === "string" ? values.permissions.currentValue : null;
+        if (held.current.preset !== null) {
+          if (preset === held.current.preset) held.current.preset = null;
+          else preset = held.current.preset;
+        }
+        setOptions({
+          models: catalog?.ok === true && Array.isArray(catalog.value?.groups) ? catalog.value.groups : [],
+          model,
+          modelFailed: catalog === null || catalog.ok !== true,
+          presets: presetCatalog?.ok === true && Array.isArray(presetCatalog.value?.options) ? presetCatalog.value.options : [],
+          preset,
+          presetFailed: presetCatalog === null || presetCatalog.ok !== true,
+          commands: listed?.ok === true && Array.isArray(listed.value) ? listed.value : []
+        });
+      }, [sessionId]);
+      const claimCommand = (name) => {
+        setDraft("/" + name + " ");
+        setSlashDismissed(true);
+        setMenuError("");
+        setTimeout(() => inputRef.current?.focus(), 0);
+      };
+      const pickCommand = (row) => {
+        setSlashDismissed(true);
+        setSlashIndex(0);
+        setMenuError("");
+        if (row.action === "claim") {
+          claimCommand(row.name);
+          return;
+        }
+        runCommand("/" + row.name);
+      };
+      const finishOption = (result, where = "menu") => {
+        if (result === null || result.ok !== true) {
+          const message = result?.error?.message;
+          const text = typeof message === "string" && message.length > 0 ? message : t("optionFailed");
+          if (where === "note") setNote({ tone: "error", text });
+          else setMenuError(text);
+          return;
+        }
+        const outcome = commandOutcome(result);
+        if (outcome !== null) setNote(outcome);
+        if (where !== "stay") setMenu(null);
+        void loadOptions();
+      };
+      const chooseModel = (provider, model, reasoningEffort = void 0, keepMenuOpen = false) => {
+        setMenuBusy(true);
+        setMenuError("");
+        const session = deskRemote("session");
+        if (session === null || sessionId === null) {
+          setMenuBusy(false);
+          finishOption(null);
+          return;
+        }
+        void remoteCall(() => session.selectModel({
+          sessionId,
+          provider,
+          model,
+          ...typeof reasoningEffort === "string" && reasoningEffort !== "" ? { reasoningEffort } : {}
+        })).then((result) => {
+          if (generation !== epoch.current) return;
+          const selected = result?.ok === true ? result.value?.selected ?? { provider, model } : null;
+          if (selected !== null && typeof selected.provider === "string") {
+            held.current.model = selected;
+            setOptions((current) => current === null ? current : { ...current, model: selected, modelFailed: false });
+          }
+          finishOption(result, keepMenuOpen ? "stay" : "menu");
+          if (result?.ok === true && !keepMenuOpen) inputRef.current?.focus({ preventScroll: true });
+        }).finally(() => {
+          if (generation === epoch.current) setMenuBusy(false);
+        });
+      };
+      const selectedModelEntry = () => {
+        if (options?.model == null) return null;
+        for (const group of options.models) {
+          if (group?.id !== options.model.provider || !Array.isArray(group.models)) continue;
+          const entry = group.models.find((item) => item?.id === options.model.model);
+          if (entry) return entry;
+        }
+        return null;
+      };
+      const effortChoices = () => {
+        if (options?.model == null) return [];
+        return modelEffortChoices(selectedModelEntry(), String(options.model.provider), t);
+      };
+      const selectedModelName = () => {
+        if (options?.model == null) return t("model");
+        const entry = selectedModelEntry();
+        return typeof entry?.name === "string" && entry.name !== "" ? entry.name : String(options.model.model);
+      };
+      const currentEffortText = () => {
+        const entry = selectedModelEntry();
+        if (entry === null) return void 0;
+        if (entry.reasoning === void 0) return options?.model?.reasoningEffort;
+        const effective = currentEffortId();
+        if (effective === void 0) return t("effortDefault");
+        const match = (entry.reasoning.efforts ?? []).find((level) => level?.id === effective);
+        return typeof match?.name === "string" && match.name !== "" ? match.name : String(effective);
+      };
+      const currentEffortId = () => {
+        const entry = selectedModelEntry();
+        return options?.model?.reasoningEffort ?? entry?.reasoning?.defaultEffort;
+      };
+      const chooseEffort = (effortId) => {
+        if (options?.model == null) return;
+        if (currentEffortId() === effortId) {
+          setMenu(null);
+          inputRef.current?.focus({ preventScroll: true });
+          return;
+        }
+        chooseModel(options.model.provider, options.model.model, effortId, false);
+      };
+      const chooseModelEntry = (provider, model) => {
+        if (options?.model != null && options.model.provider === provider && options.model.model === model) {
+          setMenu(null);
+          inputRef.current?.focus({ preventScroll: true });
+          return;
+        }
+        chooseModel(provider, model, void 0, false);
+      };
+      const openModelMenu = () => {
+        setOptions(null);
+        void loadOptions();
+        setModelPane("root");
+        setModelQuery("");
+        setModelHighlight(0);
+        setMenu("model");
+      };
+      const closeModelMenu = (focusInput) => {
+        setMenu(null);
+        setModelPane("root");
+        setModelQuery("");
+        setModelHighlight(0);
+        if (focusInput) inputRef.current?.focus({ preventScroll: true });
+      };
+      const drillModelPane = (next) => {
+        setModelPane(next);
+        setModelQuery("");
+        setModelHighlight(0);
+        requestAnimationFrame(() => {
+          const container = modelMenuRef.current;
+          if (container === null) return;
+          if (next === "model" && searchInputRef.current !== null) searchInputRef.current.focus();
+          else {
+            const checked = container.querySelector('button[role="menuitemradio"][aria-checked="true"]') ?? container.querySelector('button[role="menuitemradio"], button[role="menuitem"]');
+            checked?.focus();
+          }
+        });
+      };
+      const backModelPane = () => {
+        if (modelPane === "root") {
+          closeModelMenu(true);
+          return;
+        }
+        const previous = modelPane;
+        setModelPane("root");
+        setModelQuery("");
+        setModelHighlight(0);
+        requestAnimationFrame(() => (previous === "model" ? modelCellRef.current : effortCellRef.current)?.focus());
+      };
+      const choosePreset = (value) => {
+        setMenuBusy(true);
+        setMenuError("");
+        const commands = deskRemote("commands");
+        if (commands === null || sessionId === null || !/^[A-Za-z0-9_-]+$/u.test(value)) {
+          setMenuBusy(false);
+          finishOption(null);
+          return;
+        }
+        void remoteCall(() => commands.execute(sessionId, "/permission " + value, [])).then((result) => {
+          if (generation !== epoch.current) return;
+          const failed = result === null || result.ok !== true || result.value === void 0;
+          if (!failed) {
+            held.current.preset = value;
+            setOptions((current) => current === null ? current : { ...current, preset: value });
+          }
+          finishOption(failed ? { ok: false, error: { message: result?.error?.message || t("optionFailed") } } : result);
+        }).finally(() => {
+          if (generation === epoch.current) setMenuBusy(false);
+        });
+      };
+      const runCommand = (command) => {
+        setMenuBusy(true);
+        setMenuError("");
+        const commands = deskRemote("commands");
+        if (commands === null || sessionId === null) {
+          setMenuBusy(false);
+          finishOption(null);
+          return;
+        }
+        void remoteCall(() => commands.execute(sessionId, command, [])).then((result) => {
+          if (generation === epoch.current) finishOption(result, "note");
+        }).finally(() => {
+          if (generation === epoch.current) setMenuBusy(false);
+        });
+      };
+      const PERMISSION_MODES = [
+        ["read-only", "preset.readOnly", "preset.readOnlyDetail"],
+        ["workspace-write", "preset.workspaceWrite", "preset.workspaceWriteDetail"],
+        ["danger-full-access", "preset.fullAccess", "preset.fullAccessDetail"]
+      ];
+      const permissionCopy = (option) => {
+        const known = PERMISSION_MODES.find(([value]) => value === option?.value);
+        if (known !== void 0) return { label: t(known[1]), detail: t(known[2]) };
+        const name = typeof option?.name === "string" && option.name.length > 0 ? option.name : String(option?.value ?? "");
+        const detail = typeof option?.description === "string" ? option.description : "";
+        return { label: name, detail };
+      };
+      const orderedPresets = (presets) => {
+        const known = [];
+        const rest = [];
+        for (const option of presets) {
+          const index = PERMISSION_MODES.findIndex(([value]) => value === option?.value);
+          if (index >= 0) known[index] = option;
+          else rest.push(option);
+        }
+        return [...known.filter((option) => option !== void 0), ...rest];
+      };
+      const presetLabel = () => {
+        if (options === null || typeof options.preset !== "string") return "";
+        const found = options.presets.find((item) => item?.value === options.preset);
+        if (found === void 0) return permissionCopy({ value: options.preset, name: options.preset }).label;
+        return permissionCopy(found).label;
+      };
+      const menuRow = (key, label, active, onClick) => h("button", {
+        key,
+        type: "button",
+        className: "dsh-comfyui-dock-menu-item",
+        "data-active": active,
+        disabled: menuBusy,
+        onClick
+      }, label);
+      const menuCommand = (row, selected) => h(
+        "button",
+        {
+          key: "c-" + row.name,
+          type: "button",
+          role: "option",
+          "aria-selected": selected === true,
+          className: "dsh-comfyui-dock-menu-item",
+          "data-more": row.more === true,
+          "data-selected": selected === true,
+          disabled: menuBusy,
+          // The keyboard belongs to the composer: a click must not take it, or the
+          // next character would not land in the line being typed.
+          onMouseDown: (event) => event.preventDefault(),
+          onClick: () => pickCommand(row)
+        },
+        row.glyph === null ? null : h("span", { className: "dsh-comfyui-dock-menu-icon" }, commandGlyph(row.glyph)),
+        h(
+          "span",
+          { className: "dsh-comfyui-dock-menu-choice" },
+          h("span", { className: "dsh-comfyui-dock-menu-label" }, row.label),
+          row.detail.length > 0 ? h("span", { className: "dsh-comfyui-dock-menu-detail" }, row.detail) : null
+        )
+      );
+      const modelCell = (key, ref, label, value, onClick) => h(
+        "button",
+        {
+          key,
+          ref,
+          type: "button",
+          role: "menuitem",
+          className: "dsh-comfyui-dock-menu-cell",
+          disabled: menuBusy,
+          onClick
+        },
+        h("span", { className: "dsh-comfyui-dock-menu-cell-label" }, label),
+        h("span", { className: "dsh-comfyui-dock-menu-cell-value" }, value),
+        h("span", { className: "dsh-comfyui-dock-menu-cell-chevron", "aria-hidden": true }, icon("right", 12))
+      );
+      const modelOption = (key, label, selected, onClick, extra = {}) => h(
+        "button",
+        {
+          key,
+          type: "button",
+          role: "menuitemradio",
+          "aria-checked": selected ? "true" : "false",
+          className: "dsh-comfyui-dock-menu-option",
+          "data-highlighted": extra.highlighted === true ? "true" : void 0,
+          title: typeof extra.title === "string" ? extra.title : void 0,
+          disabled: menuBusy,
+          onFocus: typeof extra.onFocus === "function" ? extra.onFocus : void 0,
+          onClick
+        },
+        h("span", { className: "dsh-comfyui-dock-menu-option-name" }, label),
+        h("span", { className: "dsh-comfyui-dock-menu-option-check", "aria-hidden": "true" }, selected ? icon("check", 14) : null)
+      );
+      const modelMenuProps = () => {
+        if (menu !== "model") return {};
+        return {
+          ref: modelMenuRef,
+          role: "menu",
+          "aria-label": t("modelMenuAria"),
+          onKeyDown: (event) => {
+            if (event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
+            const target = event.target;
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              backModelPane();
+              return;
+            }
+            if (event.key === "Tab" && event.shiftKey) {
+              event.preventDefault();
+              backModelPane();
+              return;
+            }
+            const inSearch = target === searchInputRef.current;
+            const container = modelMenuRef.current;
+            const radios = container === null ? [] : [...container.querySelectorAll('button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled])')];
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              if (radios.length === 0) return;
+              event.preventDefault();
+              if (inSearch) {
+                const choices = modelFilteredChoices();
+                if (choices.length === 0) return;
+                const next2 = (modelHighlight + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
+                setModelHighlight(next2);
+                return;
+              }
+              const current = radios.indexOf(target);
+              const next = current < 0 ? event.key === "ArrowDown" ? 0 : radios.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + radios.length) % radios.length;
+              radios[next]?.focus();
+              return;
+            }
+            if (inSearch && event.key === "Enter" && !event.nativeEvent?.isComposing) {
+              event.preventDefault();
+              const choices = modelFilteredChoices();
+              if (choices.length === 0) return;
+              const choice = choices[Math.min(modelHighlight, choices.length - 1)];
+              if (choice) chooseModelEntry(choice.provider, String(choice.model?.id ?? ""));
+              return;
+            }
+            if (inSearch && event.key === "Tab" && event.shiftKey !== true) {
+              const choices = modelFilteredChoices();
+              if (choices.length === 0) return;
+              event.preventDefault();
+              const choice = choices[Math.min(modelHighlight, choices.length - 1)];
+              if (choice) chooseModelEntry(choice.provider, String(choice.model?.id ?? ""));
+              return;
+            }
+            if (event.key === "Tab" && target?.getAttribute?.("role") === "menuitemradio") {
+              event.preventDefault();
+              target.click();
+            }
+          }
+        };
+      };
+      const modelFilteredRows = () => {
+        if (options === null) return [];
+        const needle = modelQuery.trim().toLowerCase();
+        return options.models.map((group) => ({
+          group: String(group?.id ?? ""),
+          label: typeof group?.name === "string" ? group.name : String(group?.id ?? ""),
+          models: (Array.isArray(group?.models) ? group.models : []).filter((item) => needle === "" || String(item?.name ?? item?.id ?? "").toLowerCase().includes(needle))
+        })).filter((group) => group.models.length > 0);
+      };
+      const modelFilteredChoices = () => modelFilteredRows().flatMap((group) => group.models.map((model) => ({ provider: group.group, model })));
+      const menuRows = () => {
+        if (menu === "model") {
+          if (options === null) return [h("p", { key: "load", className: "dsh-comfyui-dock-menu-empty" }, t("loading"))];
+          if (options.modelFailed) return [h("p", { key: "fail", className: "dsh-comfyui-dock-menu-empty" }, t("optionsFailed"))];
+          const modelLabel = options.model == null ? t("modelTriggerFallback") : selectedModelName();
+          const effortText = currentEffortText();
+          const efforts = effortChoices();
+          if (modelPane === "root") {
+            const rows2 = [modelCell("cell-model", modelCellRef, t("model"), modelLabel, () => drillModelPane("model"))];
+            if (efforts.length > 0 || selectedModelEntry()?.reasoning !== void 0) {
+              rows2.push(modelCell("cell-effort", effortCellRef, t("effort"), effortText ?? t("effortDefault"), () => drillModelPane("effort")));
+            }
+            return rows2;
+          }
+          if (modelPane === "effort") {
+            const activeEffort = currentEffortId();
+            if (efforts.length === 0) return [h("p", { key: "effort-none", className: "dsh-comfyui-dock-menu-empty" }, t("effortEmpty"))];
+            return efforts.map((item) => modelOption(
+              "e-" + (item.id ?? "default"),
+              item.label,
+              activeEffort === item.id,
+              () => chooseEffort(item.id)
+            ));
+          }
+          const totalModels = options.models.reduce((sum, group) => sum + (Array.isArray(group?.models) ? group.models.length : 0), 0);
+          const groups = modelFilteredRows();
+          let modelIndex = 0;
+          const rows = [];
+          if (totalModels > 4) {
+            rows.push(h(
+              "div",
+              { key: "model-search", className: "dsh-comfyui-dock-menu-search" },
+              h("input", {
+                ref: searchInputRef,
+                type: "text",
+                role: "searchbox",
+                className: "dsh-comfyui-dock-menu-search-input",
+                placeholder: t("modelSearch"),
+                "aria-label": t("modelSearch"),
+                value: modelQuery,
+                onChange: (event) => {
+                  setModelQuery(event.target.value);
+                  setModelHighlight(0);
+                }
+              }),
+              modelQuery !== "" ? h("button", {
+                type: "button",
+                className: "dsh-comfyui-dock-menu-search-clear",
+                "aria-label": t("searchClear"),
+                title: t("searchClear"),
+                onClick: () => {
+                  setModelQuery("");
+                  searchInputRef.current?.focus();
+                }
+              }, icon("clear", 12)) : null
+            ));
+          }
+          for (const group of groups) {
+            rows.push(h("p", { key: "g-" + group.group, className: "dsh-comfyui-dock-menu-head" }, group.label));
+            for (const item of group.models) {
+              const modelId = String(item?.id ?? "");
+              const active = options.model?.provider === group.group && options.model?.model === item?.id;
+              const label = typeof item?.name === "string" && item.name !== "" ? item.name : modelId;
+              const flatIndex = modelIndex++;
+              rows.push(modelOption("m-" + group.group + "-" + modelId, label, active, () => chooseModelEntry(group.group, modelId), {
+                title: label,
+                highlighted: flatIndex === modelHighlight,
+                onFocus: () => {
+                  if (modelHighlight !== flatIndex) setModelHighlight(flatIndex);
+                }
+              }));
+            }
+          }
+          if (groups.length === 0) {
+            rows.push(h("p", { key: "none", className: "dsh-comfyui-dock-menu-empty" }, totalModels === 0 ? t("modelEmpty") : t("modelSearchEmpty")));
+          }
+          return rows;
+        }
+        if (menu === "preset") {
+          if (options === null) return [h("p", { key: "load", className: "dsh-comfyui-dock-menu-empty" }, t("loading"))];
+          if (options.presetFailed) return [h("p", { key: "fail", className: "dsh-comfyui-dock-menu-empty" }, t("optionsFailed"))];
+          if (confirmPreset !== null) {
+            return [
+              h("p", { key: "title", className: "dsh-comfyui-dock-menu-head" }, t("confirmFullTitle")),
+              h("p", { key: "body", className: "dsh-comfyui-dock-menu-detail" }, t("confirmFullBody")),
+              menuRow("cancel", t("confirmCancel"), false, () => setConfirmPreset(null)),
+              menuRow("enable", t("confirmFullEnable"), false, () => {
+                const value = confirmPreset;
+                setConfirmPreset(null);
+                choosePreset(value);
+              })
+            ];
+          }
+          const rows = orderedPresets(options.presets).map((option) => {
+            const value = String(option?.value ?? "");
+            const copy = permissionCopy(option);
+            const label = h(
+              "span",
+              { className: "dsh-comfyui-dock-menu-choice" },
+              h("span", null, copy.label),
+              copy.detail.length > 0 ? h("span", { className: "dsh-comfyui-dock-menu-detail" }, copy.detail) : null
+            );
+            return menuRow("p-" + value, label, options.preset === option?.value, () => {
+              if (value === "danger-full-access" && options.preset !== value) {
+                setConfirmPreset(value);
+                return;
+              }
+              choosePreset(value);
+            });
+          });
+          if (rows.length === 0) rows.push(h("p", { key: "none", className: "dsh-comfyui-dock-menu-empty" }, t("optionsEmpty")));
+          return rows;
+        }
+        return [];
+      };
+      useEffect(() => {
+        if (menu === null) return void 0;
+        const close = (event) => {
+          const target = event.target;
+          if (target instanceof Element && target.closest(".dsh-comfyui-dock-menu") !== null) return;
+          setConfirmPreset(null);
+          setMenu(null);
+        };
+        document.addEventListener("pointerdown", close);
+        return () => document.removeEventListener("pointerdown", close);
+      }, [menu]);
+      useEffect(() => {
+        void loadOptions();
+      }, [loadOptions, sessionId]);
+      useEffect(() => {
+        if (!slashOpen) return void 0;
+        setMenu(null);
+        setMenuError("");
+        void loadOptions();
+        return void 0;
+      }, [slashOpen, loadOptions]);
+      const triggerModelLabel = options?.model == null ? t("modelTriggerFallback") : selectedModelName();
+      const triggerEffortLabel = currentEffortText();
+      const triggerTitle = triggerEffortLabel === void 0 ? triggerModelLabel : `${triggerModelLabel} \xB7 ${triggerEffortLabel}`;
+      const triggerAria = t(triggerEffortLabel === void 0 ? "modelTriggerAria" : "modelTriggerAriaEffort").replace("{{model}}", triggerModelLabel).replace("{model}", triggerModelLabel).replace("{{effort}}", triggerEffortLabel ?? "").replace("{effort}", triggerEffortLabel ?? "");
+      const controls = h(
+        "div",
+        {
+          className: "dsh-comfyui-dock-controls",
+          // The chips read as placeholders until the remotes behind them answer.
+          "data-ready": presetLabel().length > 0 && typeof options?.model?.model === "string"
+        },
+        h("button", {
+          type: "button",
+          className: "dsh-comfyui-dock-chip",
+          onClick: () => {
+            setConfirmPreset(null);
+            setOptions(null);
+            void loadOptions();
+            setMenu("preset");
+          }
+        }, presetLabel() || t("permissions")),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "dsh-comfyui-dock-chip",
+            "data-kind": "model",
+            "aria-label": triggerAria,
+            "aria-expanded": menu === "model" ? "true" : "false",
+            title: triggerTitle,
+            onClick: () => {
+              if (menu === "model") closeModelMenu(false);
+              else openModelMenu();
+            }
+          },
+          h("span", { className: "dsh-comfyui-dock-chip-model" }, triggerModelLabel),
+          triggerEffortLabel === void 0 ? null : h("span", { className: "dsh-comfyui-dock-chip-effort" }, triggerEffortLabel)
+        )
+      );
+      const picker = menu !== null ? h(
+        "div",
+        { className: "dsh-comfyui-dock-menu", ...modelMenuProps() },
+        menuError.length > 0 ? h("p", { className: "dsh-comfyui-dock-menu-error" }, menuError) : null,
+        ...menuRows()
+      ) : null;
+      return { resetMenu, closeMenu, menuOpen: menu !== null, controls, picker, commands: options?.commands, menuCommand, pickCommand };
+    };
+  }
+
+  // client/assistant/submission.js
+  var DEFAULT_BUSY_ENTER = "queue";
+  function normalizeBusyEnter(value) {
+    return value === "steer" ? "steer" : DEFAULT_BUSY_ENTER;
+  }
+  function resolveSubmitMode(preferred, running, gesture, steeringAvailable) {
+    if (!running || !steeringAvailable) return "queue";
+    if (gesture === "enter") return preferred;
+    return preferred === "queue" ? "steer" : "queue";
+  }
+  function readStore(entry, sessionId) {
+    if (typeof entry?.inject !== "function") return null;
+    for (const argument of [sessionId ?? void 0, void 0]) {
+      try {
+        const store = entry.inject(argument)?.hooks?.busyEnter;
+        if (store && typeof store.getSnapshot === "function" && typeof store.subscribe === "function") {
+          return store;
+        }
+      } catch {
+      }
+    }
+    return null;
+  }
+  function watchBusyEnter(ctx, sessionId, onChange) {
+    let slots = null;
+    try {
+      slots = ctx?.get?.("slots");
+    } catch {
+      slots = null;
+    }
+    if (slots === null || slots === void 0) {
+      onChange(DEFAULT_BUSY_ENTER);
+      return () => {
+      };
+    }
+    let store = null;
+    let unsubscribeStore = null;
+    const bind = () => {
+      let next = null;
+      if (typeof slots.entries === "function") {
+        try {
+          const entries = slots.entries("conversation.composer.bar") ?? [];
+          const preferred = entries.find((entry) => entry?.locale === "ui-conversation");
+          next = preferred && readStore(preferred, sessionId) || entries.map((entry) => readStore(entry, sessionId)).find(Boolean) || null;
+        } catch {
+          next = null;
+        }
+      }
+      if (next === store) {
+        onChange(normalizeBusyEnter(store?.getSnapshot()));
+        return;
+      }
+      unsubscribeStore?.();
+      unsubscribeStore = null;
+      store = next;
+      if (store !== null) {
+        try {
+          unsubscribeStore = store.subscribe(() => onChange(normalizeBusyEnter(store.getSnapshot())));
+        } catch {
+          unsubscribeStore = null;
+        }
+      }
+      onChange(normalizeBusyEnter(store?.getSnapshot()));
+    };
+    bind();
+    let unsubscribeSlots = null;
+    if (typeof slots.subscribe === "function") {
+      try {
+        unsubscribeSlots = slots.subscribe("conversation.composer.bar", bind);
+      } catch {
+        unsubscribeSlots = null;
+      }
+    }
+    return () => {
+      unsubscribeStore?.();
+      unsubscribeSlots?.();
+    };
+  }
+
+  // client/assistant/dock.js
+  var DESK_CHAT_URL = "/api/comfyui/desk/chat";
+  var DESK_TRANSCRIPT_URL = "/api/comfyui/desk/transcript";
+  function createAssistantDock({ React, icon, contextOf, deskRemote, remoteNamespace, transcript, libraryButton, commandGlyph, commandOutcome, slashMenu, DESK_URL, DOCK_ID }) {
+    const { createElement: h, useCallback, useEffect, useLayoutEffect, useRef, useState } = React;
+    const remoteCall = async (fn) => {
+      try {
+        return await fn();
+      } catch {
+        return null;
+      }
+    };
+    const useDockMenus = createDockMenus({ React, icon, deskRemote, commandOutcome, commandGlyph, remoteCall });
+    const { TranscriptRow, QuestionCard, ApprovalCard } = transcript;
+    function AssistantDock({ t, sessionId, context, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
+      const deskCtx = contextOf();
+      const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false));
+      const [pending, setPending] = useState([]);
+      const [draft, setDraft] = useState(carry?.text ?? "");
+      const [attachment, setAttachment] = useState(null);
+      const [attaching, setAttaching] = useState(false);
+      const [stopping, setStopping] = useState(false);
+      const [canStop, setCanStop] = useState(false);
+      const contentRef = useRef(null);
+      const following = useRef(true);
+      const olderAnchor = useRef(
+        /** @type {null | { top: number, height: number, count: number, first: string | null }} */
+        null
+      );
+      const [otherSession, setOtherSession] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState(carry === null ? null : { message: carry.message, text: "" });
+      const [busyEnter, setBusyEnter] = useState(
+        /** @type {'queue' | 'steer'} */
+        DEFAULT_BUSY_ENTER
+      );
+      const [native, setNative] = useState(
+        /** @type {null | { sessionId: string, input: any, session: any }} */
+        null
+      );
+      const [nativePending, setNativePending] = useState(
+        /** @type {{ id: string, text: string, status: string }[]} */
+        []
+      );
+      const [inputBusy, setInputBusy] = useState(false);
+      const [inputPhase, setInputPhase] = useState("plain");
+      const [olderBusy, setOlderBusy] = useState(false);
+      const [stick, setStick] = useState(true);
+      const [note, setNote] = useState(
+        /** @type {{ tone: 'ok' | 'error', text: string } | null} */
+        null
+      );
+      useEffect(() => {
+        if (note === null) return void 0;
+        const timer = setTimeout(() => setNote(null), 6e3);
+        return () => clearTimeout(timer);
+      }, [note]);
+      const [questionLive, setQuestionLive] = useState(null);
+      const [approvalLive, setApprovalLive] = useState(null);
+      useEffect(() => {
+        onApprovalChange?.(approvalLive != null);
+      }, [approvalLive, onApprovalChange]);
+      const [questionTick, setQuestionTick] = useState(0);
+      useEffect(() => {
+        if (sessionId === null) return void 0;
+        let ui = null;
+        try {
+          ui = deskCtx === null ? null : deskCtx.get("uiSession");
+        } catch {
+          ui = null;
+        }
+        const source = questionFeed(ui);
+        if (source === null) return void 0;
+        const read = () => {
+          let map = null;
+          try {
+            map = source.getSnapshot();
+          } catch {
+            map = null;
+          }
+          const entry = questionEntry(typeof map?.get === "function" ? map.get(sessionId) : null);
+          setQuestionLive(questionInteraction(entry, sessionId));
+          setApprovalLive(approvalInteraction(entry, sessionId));
+        };
+        read();
+        return source.subscribe(read);
+      }, [sessionId, open]);
+      useEffect(() => {
+        if (typeof questionLive?.subscribe !== "function") return void 0;
+        return questionLive.subscribe(() => setQuestionTick((value) => value + 1));
+      }, [questionLive]);
+      const logRef = useRef(null);
+      const inputRef = useRef(
+        /** @type {HTMLTextAreaElement | null} */
+        null
+      );
+      useLayoutEffect(() => {
+        if (floating) inputRef.current?.focus({ preventScroll: true });
+      }, [floating]);
+      useLayoutEffect(() => {
+        draftRef.current = (text) => {
+          setDraft((current) => current ? `${current}
+${text}` : text);
+          requestAnimationFrame(() => {
+            const field = inputRef.current;
+            if (!field) return;
+            field.focus({ preventScroll: true });
+            field.setSelectionRange(field.value.length, field.value.length);
+            field.scrollTop = field.scrollHeight;
+          });
+        };
+        return () => {
+          draftRef.current = null;
+        };
+      }, [draftRef]);
+      useLayoutEffect(() => {
+        const field = inputRef.current;
+        if (field === null) return;
+        field.style.overflowY = "hidden";
+        field.style.height = "auto";
+        field.style.height = `${field.scrollHeight}px`;
+        field.style.overflowY = "";
+      }, [draft, open, width]);
+      const [slashIndex, setSlashIndex] = useState(0);
+      const [slashDismissed, setSlashDismissed] = useState(false);
+      const follow = useRef(null);
+      const busyRef = useRef(false);
+      busyRef.current = busy;
+      const sentText = useRef("");
+      const sentMode = useRef(
+        /** @type {'queue' | 'steer'} */
+        "queue"
+      );
+      const lastNotice = useRef(0);
+      const epoch = useRef(0);
+      const leading = draft.trimStart();
+      const slashQuery = leading.startsWith("/") && !/^\/\S*\s/u.test(leading) ? leading.slice(1) : null;
+      const slashOpen = slashQuery !== null && !slashDismissed && !attachment;
+      const { resetMenu, closeMenu, menuOpen, controls, picker, commands, menuCommand, pickCommand } = useDockMenus({
+        sessionId,
+        epoch,
+        t,
+        inputRef,
+        setDraft,
+        setSlashDismissed,
+        setSlashIndex,
+        setNote,
+        slashOpen
+      });
+      const [boundSession, setBoundSession] = useState(sessionId);
+      useLayoutEffect(() => {
+        followRef.current = (id) => {
+          if (id === sessionId) {
+            setOtherSession(null);
+            return false;
+          }
+          if (busy) return false;
+          if (draft.trim() || attachment || attaching) {
+            setOtherSession(id);
+            return false;
+          }
+          onSession(id);
+          return true;
+        };
+        return () => {
+          followRef.current = null;
+        };
+      }, [busy, draft, attachment, attaching, followRef, onSession, sessionId]);
+      if (boundSession !== sessionId) {
+        const previous = boundSession;
+        setOtherSession(null);
+        setBoundSession(sessionId);
+        epoch.current += 1;
+        resetMenu();
+        setAttaching(false);
+        setStopping(false);
+        setOlderBusy(false);
+        setNote(null);
+        setQuestionLive(null);
+        setApprovalLive(null);
+        following.current = true;
+        if (previous !== null) {
+          setAttachment(null);
+          setView(dockView(createDockHistory().read(), null, false));
+          setPending(() => []);
+          setBusy(false);
+          setInputBusy(false);
+          setInputPhase("plain");
+          setNative(null);
+          setNativePending([]);
+          setStick(true);
+          setSlashDismissed(false);
+          setSlashIndex(0);
+          if (carry !== null && carry !== void 0) {
+            setDraft(typeof carry.text === "string" ? carry.text : "");
+            setError({ message: typeof carry.message === "string" ? carry.message : "", text: "" });
+          } else {
+            setDraft("");
+            setError(null);
+          }
+        }
+      }
+      useEffect(() => {
+        if (sessionId === null) return void 0;
+        const generation = epoch.current;
+        const controller = new AbortController();
+        const current = () => epoch.current === generation;
+        let identityProbe = true;
+        follow.current = watchDesk(sessionId, {
+          lookup: () => deskRemote("session"),
+          load: async (signal, beforeSeq, window2) => {
+            const params = new URLSearchParams();
+            if (beforeSeq !== void 0) params.set("beforeSeq", String(beforeSeq));
+            if (window2 !== void 0 && typeof window2.maxMessages === "number") params.set("maxMessages", String(window2.maxMessages));
+            const query = params.toString();
+            const url = query === "" ? DESK_TRANSCRIPT_URL : `${DESK_TRANSCRIPT_URL}?${query}`;
+            return (await panelFetch(url, { signal })).json();
+          },
+          publish: (next) => {
+            if (current()) setView(next);
+          },
+          adopt: (id) => {
+            if (!current() || busyRef.current) return false;
+            return followRef.current?.(id) ?? false;
+          },
+          // `?current=1` reads the bound id. `current: true` marks a Host that
+          // does not resume an agent for that read. An older answer stops the
+          // poll; focus and a chat 409 still notice a switch.
+          identify: async (signal) => {
+            if (identityProbe === false) return null;
+            const body = await (await panelFetch(DESK_URL + "?current=1", { signal })).json();
+            if (body?.current !== true) {
+              identityProbe = false;
+              return null;
+            }
+            return body?.ok === true && typeof body.sessionId === "string" ? body.sessionId : null;
+          }
+        }, controller.signal);
+        return () => controller.abort();
+      }, [sessionId, onSession]);
+      const loadOlderPage = useCallback(async () => {
+        if (olderBusy) return;
+        const generation = epoch.current;
+        const log = logRef.current;
+        const wasFollowing = following.current;
+        olderAnchor.current = log === null ? null : {
+          top: log.scrollTop,
+          height: log.scrollHeight,
+          count: view.rows.length,
+          first: view.rows.length > 0 ? view.rows[0].id : null
+        };
+        following.current = false;
+        setStick(false);
+        setOlderBusy(true);
+        let loaded = false;
+        try {
+          loaded = await follow.current?.loadOlder?.() === true;
+        } finally {
+          if (epoch.current === generation) setOlderBusy(false);
+        }
+        if (!loaded && epoch.current === generation) {
+          olderAnchor.current = null;
+          following.current = wasFollowing;
+          setStick(wasFollowing);
+        }
+      }, [olderBusy, view.rows.length]);
+      useEffect(() => {
+        if (sessionId === null) {
+          setNative(null);
+          setNativePending([]);
+          setInputBusy(false);
+          return void 0;
+        }
+        const sessions = remoteNamespace(deskCtx, "sessions");
+        const conversation = remoteNamespace(deskCtx, "conversation");
+        if (sessions === null || typeof sessions.retain !== "function" || typeof conversation?.input?.for !== "function") {
+          setNative(null);
+          setNativePending([]);
+          setInputBusy(false);
+          return void 0;
+        }
+        let reference;
+        try {
+          reference = sessions.retain(sessionId, { source: "comfyuiDesk" });
+        } catch {
+          setNative(null);
+          setNativePending([]);
+          setInputBusy(false);
+          return void 0;
+        }
+        let cancelled = false;
+        let teardown = () => {
+        };
+        const attach2 = (binding) => {
+          if (cancelled) return;
+          try {
+            const input = conversation.input.for(binding.ctx);
+            if (typeof input?.submit !== "function" || typeof input?.state?.subscribe !== "function" || typeof input?.notices?.subscribe !== "function") {
+              throw new Error("native input unavailable");
+            }
+            const session = binding.session;
+            const publishPending = () => {
+              let snapshot = null;
+              try {
+                snapshot = session.getSnapshot?.() ?? null;
+              } catch {
+                snapshot = null;
+              }
+              const list = Array.isArray(snapshot?.pendingSubmissions) ? snapshot.pendingSubmissions : [];
+              setNativePending(list.map((item) => ({
+                id: String(item.requestId),
+                text: typeof item.text === "string" ? item.text : "",
+                status: item.placement === "steering" ? "steering" : item.placement === "queued" ? "queued" : "sending"
+              })));
+            };
+            const stopState = input.state.subscribe(() => {
+              const phase2 = input.state.getSnapshot()?.phase;
+              setInputBusy(phase2 === "adjudicating" || phase2 === "submitting" || phase2 === "sending");
+              setInputPhase(phase2 === "plain" ? "plain" : String(phase2 ?? "plain"));
+            });
+            lastNotice.current = 0;
+            const stopNotices = input.notices.subscribe(() => {
+              const notice = input.notices.getSnapshot();
+              if (!notice || typeof notice.text !== "string" || notice.seq === lastNotice.current) return;
+              lastNotice.current = notice.seq;
+              if (notice.level === "error") {
+                const text = sentText.current;
+                if (text !== "") setDraft((current) => current.trim() === "" || current.trim() === text ? text : current);
+                setError({ message: notice.text, text, mode: sentMode.current });
+              } else {
+                setNote({ tone: "ok", text: notice.text });
+              }
+            });
+            const stopSession = typeof session?.subscribe === "function" ? session.subscribe(publishPending) : () => {
+            };
+            publishPending();
+            teardown = () => {
+              try {
+                stopState?.();
+              } catch {
+              }
+              try {
+                stopNotices?.();
+              } catch {
+              }
+              try {
+                stopSession?.();
+              } catch {
+              }
+            };
+            setNative({ sessionId, input, session });
+            const phase = input.state.getSnapshot?.()?.phase;
+            setInputBusy(phase === "adjudicating" || phase === "submitting" || phase === "sending");
+            setInputPhase(phase === "plain" ? "plain" : String(phase ?? "plain"));
+          } catch {
+            setNative(null);
+            setNativePending([]);
+            setInputBusy(false);
+            setInputPhase("plain");
+          }
+        };
+        const fail = () => {
+          if (cancelled) return;
+          setNative(null);
+          setNativePending([]);
+          setInputBusy(false);
+        };
+        const ready = reference?.ready;
+        if (ready && typeof ready.then === "function") ready.then(attach2, fail);
+        else if (reference?.binding) attach2(reference.binding);
+        else fail();
+        return () => {
+          cancelled = true;
+          teardown();
+          try {
+            reference?.release?.();
+          } catch {
+          }
+          setNative(null);
+          setNativePending([]);
+          setInputBusy(false);
+          setInputPhase("plain");
+        };
+      }, [sessionId]);
+      const activeNative = native !== null && native.sessionId === sessionId ? native : null;
+      const steerable = view.running === true;
+      const pendingVisible = (item) => !view.observed.has(item.id) && !view.queue.some((row) => row.rpcId === item.id);
+      useEffect(() => {
+        setPending((current) => current.some((item) => !pendingVisible(item)) ? current.filter(pendingVisible) : current);
+      }, [view]);
+      const thinking = !view.reconnecting && view.running && questionLive == null && approvalLive == null;
+      const workingTool = view.rows.at(-1)?.status === "running";
+      useEffect(() => {
+        const nativeStop = activeNative !== null && typeof activeNative.session?.cancel === "function";
+        if (view.running) setCanStop(typeof deskRemote("session")?.cancel === "function" || nativeStop);
+        else setCanStop(false);
+      }, [view.running, sessionId, open, view.reconnecting, activeNative]);
+      useLayoutEffect(() => {
+        const log = logRef.current;
+        if (!log || !open || !stick) return void 0;
+        const followBottom = () => {
+          if (following.current) log.scrollTop = log.scrollHeight;
+        };
+        followBottom();
+        if (typeof ResizeObserver === "undefined") return void 0;
+        const observer = new ResizeObserver(followBottom);
+        observer.observe(log);
+        observer.observe(contentRef.current);
+        return () => observer.disconnect();
+      }, [open, stick, sessionId]);
+      useLayoutEffect(() => {
+        const log = logRef.current;
+        const anchor = olderAnchor.current;
+        if (anchor !== null) {
+          const first = view.rows.length > 0 ? view.rows[0].id : null;
+          if (first === anchor.first && view.rows.length <= anchor.count) {
+            return;
+          }
+          olderAnchor.current = null;
+          if (first !== anchor.first && view.rows.length > anchor.count && log !== null) {
+            log.scrollTop = anchor.top + (log.scrollHeight - anchor.height);
+          }
+          return;
+        }
+        if (log && following.current) log.scrollTop = log.scrollHeight;
+      }, [view, pending, questionLive, approvalLive]);
+      useLayoutEffect(() => {
+        if (open && approvalLive) logRef.current?.querySelector(".dsh-comfyui-approval")?.scrollIntoView({ block: "nearest" });
+      }, [open, approvalLive]);
+      const onScroll = (event) => {
+        const log = event.currentTarget;
+        following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+        setStick(following.current);
+      };
+      const jumpToLatest = () => {
+        const log = logRef.current;
+        following.current = true;
+        if (log !== null) log.scrollTop = log.scrollHeight;
+        setStick(true);
+      };
+      const admit = useCallback(async (message, options = (
+        /** @type {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer', source?: 'enter' | 'click' }} */
+        {}
+      )) => {
+        const { retry = false, requestId, mode: requestedMode, source = "enter" } = options;
+        const generation = epoch.current;
+        const current = () => epoch.current === generation;
+        if (busy || inputBusy || message.length === 0) return;
+        if (sessionId === null) {
+          setError({ message: t("assistantClosed"), text: message });
+          return;
+        }
+        if (message.trim().startsWith("/")) {
+          const commands2 = deskRemote("commands");
+          if (commands2 === null) {
+            setError({ message: t("commandFailed"), text: message });
+            return;
+          }
+          setBusy(true);
+          setError(null);
+          if (!retry) setDraft("");
+          const result = await remoteCall(() => commands2.execute(sessionId, message.trim(), []));
+          if (!current()) return;
+          setBusy(false);
+          const outcome = commandOutcome(result);
+          if (outcome !== null) setNote(outcome);
+          else {
+            setError({ message: result?.error?.message ?? t("commandFailed"), text: message });
+            setDraft((value) => value || message);
+          }
+          void follow.current?.refresh();
+          return;
+        }
+        const mode = requestedMode === "steer" && steerable ? "steer" : "queue";
+        let shellDraft = null;
+        if (activeNative !== null) {
+          try {
+            const shell = activeNative.input.state.getSnapshot?.();
+            if (shell?.phase === "plain" && (shell.attachmentIds?.length ?? 0) === 0 && (shell.draft === "" || shell.draft === message)) shellDraft = shell.draft;
+          } catch {
+            shellDraft = null;
+          }
+        }
+        if (activeNative !== null && shellDraft !== null) {
+          sentText.current = message;
+          sentMode.current = mode;
+          let submitted = false;
+          try {
+            if (shellDraft !== message) activeNative.input.setDraft(message);
+            const ready = activeNative.input.state.getSnapshot?.();
+            if (ready?.phase === "plain" && ready?.draft === message && (ready?.attachmentIds?.length ?? 0) === 0) {
+              activeNative.input.submit(mode, source);
+              submitted = true;
+            }
+          } catch {
+          }
+          if (submitted) {
+            if (!retry) {
+              setDraft("");
+              setAttachment(null);
+            } else setDraft((value) => value.trim() === message ? "" : value);
+            setError(null);
+            following.current = true;
+            setStick(true);
+            void follow.current?.refresh();
+            return;
+          }
+          if (shellDraft !== message) {
+            try {
+              activeNative.input.setDraft(shellDraft);
+            } catch {
+            }
+          }
+        }
+        const id = requestId ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        const failed = (detail) => {
+          setPending((current2) => current2.filter((item) => item.id !== id));
+          setDraft((current2) => current2 === "" ? message : current2);
+          setError({ message: detail || t("assistantFailed"), text: message, requestId: id, mode });
+        };
+        setBusy(true);
+        setError(null);
+        following.current = true;
+        setStick(true);
+        setPending((current2) => [...current2, { id, text: message, accepted: false }]);
+        if (!retry) {
+          setDraft("");
+          setAttachment(null);
+        } else setDraft((value) => value.trim() === message ? "" : value);
+        try {
+          const response = await panelFetch(DESK_CHAT_URL, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ message, sessionId, requestId: id, mode })
+          });
+          if (!current()) return;
+          const body = await response.json().catch(() => null);
+          if (!current()) return;
+          if (response.status === 409 && typeof body?.sessionId === "string" && body.sessionId !== sessionId) {
+            setPending((current2) => current2.filter((item) => item.id !== id));
+            setDraft((current2) => current2 === "" ? message : current2);
+            setError({ message: t("assistantSessionChanged"), text: "", mode });
+            if (inputRef.current?.value?.trim()) {
+              setError(null);
+              setOtherSession(body.sessionId);
+            } else onSession(body.sessionId, { text: message, message: t("assistantSessionChanged") });
+          } else if (body?.ok !== true) {
+            failed(typeof body?.error === "string" ? body.error : "");
+          } else {
+            setPending((current2) => current2.map((item) => item.id === id ? { ...item, accepted: true } : item));
+            void follow.current?.refresh();
+          }
+        } catch {
+          if (current()) failed("");
+        } finally {
+          if (current()) setBusy(false);
+        }
+      }, [activeNative, busy, inputBusy, onSession, sessionId, steerable, t]);
+      const queueUpdate = useCallback(async (itemId, action) => {
+        if (activeNative !== null && typeof activeNative.session?.updateQueue === "function") {
+          return remoteCall(() => activeNative.session.updateQueue(itemId, action));
+        }
+        const remote = deskRemote("session");
+        if (remote === null || typeof remote.updateQueue !== "function") return null;
+        return remoteCall(() => remote.updateQueue({ sessionId, itemId, action }));
+      }, [activeNative, sessionId]);
+      const queueFailure = (reply) => {
+        const code = reply?.error?.code;
+        if (code === "session/queue-item-not-found") {
+          void follow.current?.refresh();
+          return;
+        }
+        if (code === "session/steer-unavailable") {
+          setNote({ tone: "error", text: t("assistantSteerUnavailable") });
+          void follow.current?.refresh();
+          return;
+        }
+        setError({ message: reply?.error?.message || t("dockQueueFailed"), text: "" });
+      };
+      const runQueueAction = useCallback(async (row, action, onDone) => {
+        if (!row?.messageId) return;
+        const generation = epoch.current;
+        const reply = await queueUpdate(row.messageId, action);
+        if (generation !== epoch.current) return;
+        if (reply?.ok !== true) {
+          queueFailure(reply);
+          return;
+        }
+        if (onDone) onDone(row);
+        else void follow.current?.refresh();
+      }, [queueUpdate, t]);
+      const editQueueRow = useCallback((row) => runQueueAction(row, { kind: "remove" }, (edited) => {
+        const text = typeof edited.text === "string" ? edited.text : "";
+        setDraft((current) => current.trim() === "" ? text : `${current.trimEnd()}
+${text}`);
+        setError(null);
+        requestAnimationFrame(() => inputRef.current?.focus());
+      }), [runQueueAction]);
+      const steerQueueRow = useCallback(async (row) => {
+        await runQueueAction(row, { kind: "steer" });
+      }, [runQueueAction]);
+      const removeQueueRow = useCallback(async (row) => {
+        await runQueueAction(row, { kind: "remove" });
+      }, [runQueueAction]);
+      useEffect(() => watchBusyEnter(deskCtx, sessionId, setBusyEnter), [sessionId]);
+      const plainMessageDraft = draft.trim() !== "" && inputPhase === "plain" && !draft.trimStart().startsWith("/");
+      const primarySubmitMode = resolveSubmitMode(busyEnter, steerable, "enter", steerable);
+      const canSteerQueue = !busy && !inputBusy && !attaching && !attachment && draft.trim() === "" && steerable && view.queue.length > 0;
+      const steerAllQueued = useCallback(async () => {
+        if (!steerable || draft.trim() !== "") return;
+        if (activeNative !== null && typeof activeNative.input?.steerQueue === "function") {
+          try {
+            activeNative.input.steerQueue();
+            return;
+          } catch {
+          }
+        }
+        const queued = view.queue.filter((row) => row.status === "queued" && row.messageId);
+        if (queued.length === 0) return;
+        const generation = epoch.current;
+        for (const row of queued) {
+          const reply = await queueUpdate(row.messageId, { kind: "steer" });
+          if (generation !== epoch.current) return;
+          if (reply?.ok !== true) {
+            const code = reply?.error?.code;
+            if (code === "session/steer-unavailable" || code === "session/queue-item-not-found") return;
+            setNote({ tone: "error", text: t("queueSteerFailed") });
+            return;
+          }
+        }
+        void follow.current?.refresh();
+      }, [activeNative, draft, queueUpdate, steerable, t, view.queue]);
+      const send = (event, gesture = "enter") => {
+        event.preventDefault();
+        if (attaching || busy || inputBusy) return;
+        if (attachment && draft.trimStart().startsWith("/")) {
+          setError({ message: t("dockCommandFile"), text: "" });
+          return;
+        }
+        const line = [draft.trim(), attachment?.body].filter(Boolean).join("\n\n");
+        if (line.length > 4e3) {
+          setError({ message: t("dockLimit"), text: "" });
+          return;
+        }
+        if (gesture === "accelerated" && canSteerQueue) {
+          void steerAllQueued();
+          return;
+        }
+        const mode = resolveSubmitMode(busyEnter, steerable, gesture === "click" ? "enter" : gesture, steerable);
+        const source = gesture === "click" ? "click" : "enter";
+        void admit(line, error?.text === line ? { requestId: error.requestId, mode, source } : { mode, source });
+      };
+      const attach = async (file) => {
+        if (!file || attaching || busy) return;
+        const generation = epoch.current;
+        setAttaching(true);
+        try {
+          if (!/\.(?:txt|md|json)$/iu.test(file.name)) throw new Error(t("dockAttachmentError"));
+          if (file.size > 16e3) throw new Error(t("dockLimit"));
+          const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+          if (!text.trim() || text.includes("\0")) throw new Error(t("dockAttachmentError"));
+          const fence = "`".repeat(Math.max(3, ...Array.from(text.matchAll(/`+/gu), (match) => match[0].length + 1)));
+          const body = `[${file.name.replace(/[\r\n]/gu, " ")}]
+${fence}
+${text}
+${fence}`;
+          if (body.length > 4e3) throw new Error(t("dockLimit"));
+          if (generation !== epoch.current) return;
+          setAttachment({ name: file.name, body });
+          setError(null);
+          inputRef.current?.focus();
+        } catch (reason) {
+          if (generation === epoch.current) setError({ message: reason instanceof Error && reason.message === t("dockLimit") ? reason.message : t("dockAttachmentError"), text: "" });
+        } finally {
+          if (generation === epoch.current) setAttaching(false);
+        }
+      };
+      const stopResponse = async () => {
+        if (!sessionId || stopping) return;
+        const generation = epoch.current;
+        setStopping(true);
+        const nativeStop = activeNative !== null && typeof activeNative.session?.cancel === "function";
+        const reply = nativeStop ? await remoteCall(() => activeNative.session.cancel()) : await remoteCall(() => deskRemote("session")?.cancel({ sessionId }));
+        if (generation !== epoch.current) return;
+        setStopping(false);
+        if (reply?.ok !== true) setNote({ tone: "error", text: nativeStop ? t("dockStopFailed") : reply?.error?.message || t("dockStopFailed") });
+        void follow.current?.refresh();
+      };
+      if (assistantRef) assistantRef.current = { running: view.running === true, stop: stopResponse };
+      useEffect(() => {
+        if (interruptHint && !view.running) onDismissInterruptHint?.();
+      }, [interruptHint, view.running, onDismissInterruptHint]);
+      const startNew = () => {
+        if (busy || inputBusy) return;
+        if ((draft.trim() || attachment || attaching) && !window.confirm(t("assistantNewConfirm"))) return;
+        const generation = epoch.current;
+        setBusy(true);
+        setError(null);
+        const fail = (message) => {
+          if (epoch.current !== generation) return;
+          setError({ message: message || t("assistantFailed"), text: "" });
+        };
+        void (async () => {
+          try {
+            const response = await panelFetch(DESK_URL, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ action: "new" })
+            });
+            const body = await response.json().catch(() => null);
+            if (epoch.current !== generation) return;
+            if (body?.ok === true && typeof body.sessionId === "string") onSession(body.sessionId);
+            else {
+              fail(typeof body?.error === "string" && body.error.length > 0 ? body.error : t("assistantFailed"));
+            }
+          } catch {
+            fail(t("assistantFailed"));
+          } finally {
+            if (epoch.current === generation) setBusy(false);
+          }
+        })();
+      };
+      const shown = [...view.rows];
+      if (view.liveReasoning !== "") shown.push({ id: "live-reasoning", role: "reasoning", text: view.liveReasoning, status: "running" });
+      if (view.live !== "") shown.push({ id: "live", role: "assistant", text: view.live, status: "streaming" });
+      shown.push(...view.queue);
+      for (const item of pending.filter(pendingVisible)) {
+        shown.push({ id: "pending-" + item.id, role: "user", text: item.text, status: item.accepted ? "queued" : "sending" });
+      }
+      for (const item of nativePending.filter(pendingVisible)) {
+        shown.push({ id: "native-" + item.id, role: "user", text: item.text, status: item.status });
+      }
+      const displayedError = error?.requestId !== void 0 && !pendingVisible({ id: error.requestId }) ? null : error;
+      const waiting = questionLive != null;
+      const badge = view.reconnecting ? "assistantReconnecting" : approvalLive != null ? "approvalOpen" : waiting ? "questionOpen" : thinking ? "assistantWorking" : view.queue.length > 0 ? "assistantQueued" : null;
+      const showStarter = !shown.length && !badge && sessionId && !busy && !inputBusy && !displayedError && !draft && !attachment && !attaching && inputPhase === "plain";
+      const suggestions = context === "workflow" ? [["canvas", "suggestExplain", "draftExplain"], ["search", "suggestCheck", "draftCheckCanvas"], ["server", "suggestTune", "draftTune"]] : context === "connection" ? [["server", "suggestConnect", "draftConnect"]] : context === "blank" ? [["library", "suggestBrowse", "draftBrowse"]] : [];
+      const title = !view.truncated && view.rows.find((row) => row.role === "user" && row.text)?.text.split("\n")[0].slice(0, 100) || t("assistant");
+      const askedRow = questionRowFor(shown, questionLive);
+      const approvalRow = approvalRowFor(shown, approvalLive);
+      const resolveLocaleText = typeof deskCtx?.locale?.resolveText === "function" ? (value) => deskCtx.locale.resolveText(value) : void 0;
+      const slashSections = slashOpen ? slashMenu(commands, slashQuery, t) : [];
+      const slashRows = slashSections.flatMap((section) => section.rows);
+      const active = slashRows.length === 0 ? 0 : Math.min(slashIndex, slashRows.length - 1);
+      return h(
+        "aside",
+        {
+          id: DOCK_ID,
+          className: "dsh-comfyui-dock",
+          hidden: !open,
+          style: { width },
+          "aria-label": t("assistant"),
+          onKeyDown: (event) => {
+            if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
+            if (!slashOpen && !menuOpen) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (slashOpen) setSlashDismissed(true);
+            closeMenu();
+            inputRef.current?.focus({ preventScroll: true });
+          }
+        },
+        h(
+          "header",
+          { className: "dsh-comfyui-dock-head" },
+          h(
+            "div",
+            { className: "dsh-comfyui-dock-title" },
+            h("strong", { title, "aria-label": `${t("assistant")} \xB7 ${title}` }, title),
+            badge === null ? null : h("span", { className: "dsh-comfyui-dock-badge", role: "status" }, t(badge))
+          ),
+          h("button", {
+            type: "button",
+            className: "dsh-comfyui-button dsh-comfyui-dock-new",
+            disabled: busy || inputBusy || sessionId === null,
+            onClick: startNew
+          }, t("assistantNew")),
+          floating && h("button", {
+            type: "button",
+            className: "dsh-comfyui-button dsh-comfyui-dock-close",
+            "aria-label": t("close"),
+            title: t("close"),
+            onClick: onClose
+          }, icon("clear", 16))
+        ),
+        open ? h(
+          "div",
+          { className: "dsh-comfyui-dock-log", ref: logRef, onScroll, tabIndex: 0, "aria-label": t("assistant") },
+          h(
+            "div",
+            { ref: contentRef, className: "dsh-comfyui-dock-content" },
+            showStarter ? h(
+              "div",
+              { className: "dsh-comfyui-dock-empty" },
+              h("p", null, t(suggestions.length ? "dockSuggestHint" : "dockEmpty")),
+              suggestions.map(([symbol, label, question]) => h("button", {
+                type: "button",
+                key: question,
+                className: "dsh-comfyui-suggestion",
+                title: t(question),
+                onClick: () => draftRef.current?.(t(question))
+              }, icon(
+                /** @type {'canvas' | 'search' | 'server' | 'library'} */
+                symbol,
+                16
+              ), t(label), icon("right", 14)))
+            ) : null,
+            view.truncated && shown.length > 0 ? h(
+              "div",
+              { className: "dsh-comfyui-dock-older" },
+              h("button", {
+                type: "button",
+                className: "dsh-comfyui-dock-older-button",
+                disabled: olderBusy,
+                onClick: () => {
+                  void loadOlderPage();
+                }
+              }, olderBusy ? t("dockLoadingOlder") : t("dockLoadOlder"))
+            ) : null,
+            shown.map((row) => h(TranscriptRow, {
+              key: `${sessionId}:${row.id}`,
+              row,
+              t,
+              sessionId,
+              asked: askedRow?.id === row.id ? questionLive : null,
+              approval: approvalRow?.id === row.id ? approvalLive : null,
+              resolveText: approvalRow?.id === row.id ? resolveLocaleText : void 0,
+              questionTick: askedRow?.id === row.id ? questionTick : 0,
+              queueRunning: steerable,
+              onEditQueue: editQueueRow,
+              onSteerQueue: steerQueueRow,
+              onRemoveQueue: removeQueueRow
+            })),
+            questionLive && askedRow == null ? h(QuestionCard, {
+              key: questionLive.key ?? questionLive.callId ?? "live-question",
+              questions: questionLive.questions,
+              state: questionLive.snapshot?.().state === "continued" ? "continued" : "open",
+              callId: questionLive.callId ?? null,
+              sessionId,
+              asked: questionLive,
+              t
+            }) : null,
+            approvalLive && approvalRow == null ? h(ApprovalCard, {
+              key: approvalLive.key ?? approvalLive.callId ?? "live-approval",
+              approval: approvalLive,
+              args: approvalLive.args ?? approvalLive.arguments ?? null,
+              t,
+              resolveText: resolveLocaleText
+            }) : null,
+            thinking && !workingTool && view.live === "" && view.liveReasoning === "" ? h(
+              "div",
+              { className: "dsh-comfyui-dock-row", "data-role": "assistant", "data-thinking": "true" },
+              h(
+                "div",
+                { className: "dsh-comfyui-thinking" },
+                h("span", { className: "dsh-comfyui-thinking-dot" }),
+                h("span", { className: "dsh-comfyui-thinking-dot" }),
+                h("span", { className: "dsh-comfyui-thinking-dot" }),
+                h("span", { className: "dsh-comfyui-thinking-label" }, t("assistantThinking"))
+              )
+            ) : null
+          )
+        ) : null,
+        open ? h("button", {
+          type: "button",
+          className: "dsh-comfyui-dock-jump",
+          hidden: stick || shown.length === 0,
+          onClick: jumpToLatest
+        }, t("assistantJump")) : null,
+        open && interruptHint ? h(
+          "div",
+          { className: "dsh-comfyui-dock-note dsh-comfyui-dock-interrupt", role: "status" },
+          h("span", null, t("runInterruptedAssistantRunning")),
+          h(
+            "div",
+            { className: "dsh-comfyui-dock-interrupt-actions" },
+            canStop ? libraryButton(t("stopAssistantToo"), () => {
+              onDismissInterruptHint?.();
+              void stopResponse();
+            }, stopping) : null,
+            h("button", { type: "button", className: "dsh-comfyui-dock-action", "aria-label": t("dockDismiss"), onClick: () => onDismissInterruptHint?.() }, icon("clear", 14))
+          )
+        ) : null,
+        open && otherSession && h(
+          "div",
+          { className: "dsh-comfyui-dock-note", role: "status" },
+          t("assistantOtherSession"),
+          " ",
+          libraryButton(t("assistantSwitch"), () => {
+            if (window.confirm(t("assistantSwitchConfirm"))) onSession(otherSession);
+          }, busy)
+        ),
+        open && note !== null ? h("div", { className: "dsh-comfyui-dock-note", "data-tone": note.tone }, note.text) : null,
+        open && displayedError !== null ? h(
+          "div",
+          { className: "dsh-comfyui-dock-error", role: "alert" },
+          h("span", { className: "dsh-comfyui-dock-error-text" }, displayedError.message),
+          h("button", { type: "button", className: "dsh-comfyui-dock-action", "aria-label": t("dockDismiss"), onClick: () => setError(null) }, icon("clear", 14)),
+          displayedError.text.length > 0 && !busy && !inputBusy ? h("button", {
+            type: "button",
+            className: "dsh-comfyui-dock-retry",
+            onClick: () => {
+              void admit(displayedError.text, { retry: true, requestId: displayedError.requestId, mode: displayedError.mode });
+            }
+          }, t("retry")) : null
+        ) : null,
+        open ? controls : null,
+        open && attachment ? h(
+          "div",
+          { className: "dsh-comfyui-dock-file" },
+          h("span", null, attachment.name),
+          h("button", { type: "button", "aria-label": t("dockRemove"), className: "dsh-comfyui-dock-action", onClick: () => setAttachment(null) }, icon("clear", 14))
+        ) : null,
+        open ? h(
+          "form",
+          { className: "dsh-comfyui-dock-form", onSubmit: (event) => send(event, "enter") },
+          h("textarea", {
+            ref: inputRef,
+            title: t("dockSendHint"),
+            className: "dsh-comfyui-dock-input",
+            rows: 1,
+            value: draft,
+            placeholder: canSteerQueue ? t("steerQueuePlaceholder") : t("assistantPlaceholder"),
+            "aria-label": canSteerQueue ? t("steerQueuePlaceholder") : t("assistantPlaceholder"),
+            onPaste: (event) => {
+              const pasted = event.clipboardData?.files?.[0] ?? [...event.clipboardData?.items ?? []].find((item) => item.kind === "file")?.getAsFile();
+              if (!pasted) return;
+              event.preventDefault();
+              void attach(pasted);
+            },
+            onChange: (event) => {
+              setDraft(event.target.value);
+              setSlashIndex(0);
+              setSlashDismissed(false);
+            },
+            onKeyDown: (event) => {
+              if (isComposingKey(event.nativeEvent)) return;
+              if (slashOpen) {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  if (slashRows.length > 0) {
+                    const step = event.key === "ArrowDown" ? 1 : -1;
+                    setSlashIndex((active + step + slashRows.length) % slashRows.length);
+                  }
+                  return;
+                }
+                if (event.key === "Enter" && !event.shiftKey && slashRows.length > 0) {
+                  event.preventDefault();
+                  pickCommand(slashRows[active]);
+                  return;
+                }
+              }
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                if (event.ctrlKey || event.metaKey) send(event, "accelerated");
+                else event.currentTarget.form?.requestSubmit();
+              }
+            }
+          }),
+          canStop && view.running && !draft.trim() && !attachment ? h("button", {
+            type: "button",
+            className: "dsh-comfyui-send",
+            "data-stop": true,
+            disabled: stopping,
+            onClick: stopResponse,
+            title: t("dockStop"),
+            "aria-label": t("dockStop")
+          }, icon("stop", 16)) : h("button", {
+            className: "dsh-comfyui-send",
+            type: "button",
+            disabled: busy || inputBusy || attaching || !draft.trim() && !attachment,
+            onClick: (event) => send(event, "click"),
+            "aria-label": busy || inputBusy ? t("dockSending") : steerable && plainMessageDraft ? t(primarySubmitMode === "steer" ? "dockSendSteer" : "dockSendQueue") : t("dockSendDefault"),
+            title: busy || inputBusy ? t("dockSending") : steerable && plainMessageDraft ? t(primarySubmitMode === "steer" ? "dockSendSteer" : "dockSendQueue") : t("dockSendDefault")
+          }, icon("send", 17)),
+          slashOpen ? h(
+            "div",
+            {
+              className: "dsh-comfyui-dock-menu",
+              role: "listbox",
+              "aria-label": t("sectionCommands")
+            },
+            // Commands come from the session registry, so a plugin that adds
+            // /rewind appears here without this file knowing it. An empty
+            // query is the native menu's two sections; a typed one is the
+            // ranked matches.
+            slashSections.length === 0 ? h("p", { key: "none", className: "dsh-comfyui-dock-menu-empty" }, t("optionsEmpty")) : slashSections.map((section, sectionIndex) => h(
+              "div",
+              { key: "s" + String(sectionIndex) },
+              section.title === null ? null : h("p", { className: "dsh-comfyui-dock-menu-head" }, section.title),
+              section.rows.map((row) => menuCommand(row, slashRows[active] === row))
+            ))
+          ) : picker
+        ) : null
+      );
+    }
+    return { AssistantDock };
+  }
+
+  // client/assistant/transcript.js
+  var DOCK_IMAGE_CACHE_MAX = 160;
+  function dockImageKey(attachment) {
+    if (attachment !== null && typeof attachment === "object" && typeof attachment.attachmentId === "string" && attachment.attachmentId !== "") {
+      return attachment.attachmentId;
+    }
+    return JSON.stringify(attachment ?? null);
+  }
+  function dockImagesKey(images) {
+    return JSON.stringify(Array.isArray(images) ? images.map(dockImageKey) : []);
+  }
+  function dockFirstLine(text) {
+    const newline = text.indexOf("\n");
+    return newline === -1 ? text : text.slice(0, newline);
+  }
+  function dockLatestCompletedParagraphFirstLine(text) {
+    let summary = "";
+    let paragraphStart = 0;
+    const separator = /\r?\n(?:[\t ]*\r?\n)+/g;
+    while (true) {
+      const nextParagraph = separator.exec(text);
+      const paragraphEnd = nextParagraph === null ? text.length : nextParagraph.index + nextParagraph[0].indexOf("\n");
+      const newline = text.indexOf("\n", paragraphStart);
+      if (newline !== -1 && newline <= paragraphEnd) {
+        const candidate = text.slice(paragraphStart, newline).trim();
+        if (candidate !== "") summary = candidate;
+      }
+      if (nextParagraph === null) return summary;
+      paragraphStart = nextParagraph.index + nextParagraph[0].length;
+    }
+  }
+  function dockReasoningSummary(text, running) {
+    const source = typeof text === "string" ? text : "";
+    const summary = running ? dockLatestCompletedParagraphFirstLine(source) : dockFirstLine(source);
+    return summary.replaceAll("**", "");
+  }
+  var dockImageCache = /* @__PURE__ */ new Map();
+  async function loadDockImages({ images, sessionId, fetchAttachment, cache = dockImageCache, maxEntries = DOCK_IMAGE_CACHE_MAX, force = false }) {
+    if (!Array.isArray(images)) return [];
+    return Promise.all(images.map(async (attachment, index) => {
+      const key = sessionId === null || sessionId === void 0 ? null : `${sessionId}\0${dockImageKey(attachment)}`;
+      if (!force && key !== null) {
+        const cached = cache.get(key);
+        if (typeof cached === "string" && cached !== "") {
+          cache.delete(key);
+          cache.set(key, cached);
+          return cached;
+        }
+      }
+      try {
+        const result = await fetchAttachment(attachment, index);
+        const value = result?.ok === true ? result.value : result;
+        const data = value?.data;
+        const media = value?.attachment?.mediaType ?? attachment?.mediaType;
+        if (typeof data !== "string" || data === "" || !/^image\/(?:png|jpeg|webp|gif)$/u.test(String(media ?? ""))) return "";
+        const src = `data:${media};base64,${data}`;
+        if (key !== null && maxEntries > 0) {
+          cache.delete(key);
+          cache.set(key, src);
+          while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
+        }
+        return src;
+      } catch {
+        return "";
+      }
+    }));
+  }
+  function createTranscript({ React, icon, deskRemote, context, MediaPreview, renderMarkdown, CopyRow }) {
+    const { createElement: h, useEffect, useRef, useState } = React;
+    function formatClock(at) {
+      const date = new Date(at);
+      return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+    }
+    function formatDuration(ms) {
+      if (ms < 1e3) return Math.round(ms) + "ms";
+      if (ms < 6e4) return (ms / 1e3).toFixed(ms < 1e4 ? 1 : 0) + "s";
+      return Math.round(ms / 6e4) + "m";
+    }
+    function DockImages({ images, sessionId, t }) {
+      const [srcs, setSrcs] = useState(null);
+      const [preview, setPreview] = useState(null);
+      const [attempt, setAttempt] = useState(0);
+      const imagesKey = dockImagesKey(images);
+      useEffect(() => {
+        let cancelled = false;
+        const session = deskRemote("session");
+        if (sessionId === null || session === null || typeof session.attachment !== "function") {
+          setSrcs([]);
+          return void 0;
+        }
+        void loadDockImages({
+          images,
+          sessionId,
+          // Successful URLs are cached by session + attachment; failures are
+          // not cached, so `attempt` retries only the failed entries.
+          fetchAttachment: (attachment) => session.attachment({ sessionId, attachment })
+        }).then((loaded) => {
+          if (!cancelled) setSrcs(loaded);
+        });
+        return () => {
+          cancelled = true;
+        };
+      }, [imagesKey, sessionId, attempt]);
+      if (srcs === null) return h("div", { className: "dsh-comfyui-dock-meta", role: "status" }, t("loading"));
+      const shown = srcs.flatMap((src, index) => {
+        if (!src) return [];
+        const name = images[index]?.name || `image-${index + 1}.${src.slice(11, src.indexOf(";"))}`;
+        return [h(
+          "figure",
+          { key: index },
+          h(
+            "button",
+            { type: "button", title: t("dockPreview"), "aria-label": `${t("dockPreview")} \xB7 ${name}`, onClick: () => setPreview({ src, name }) },
+            h("img", { className: "dsh-comfyui-dock-image", src, alt: name, loading: "lazy" })
+          ),
+          h("a", { href: src, download: name }, t("download"))
+        )];
+      });
+      return h(
+        "div",
+        { className: "dsh-comfyui-dock-images" },
+        shown,
+        shown.length < images.length ? h("button", { type: "button", className: "dsh-comfyui-dock-retry", onClick: () => {
+          setSrcs(null);
+          setAttempt((n) => n + 1);
+        } }, t("dockImageError"), " \xB7 ", t("retry")) : null,
+        preview ? h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }) : null
+      );
+    }
+    function questionCardDrafts(questions, recorded) {
+      const drafts = initialQuestionDrafts(questions, recorded);
+      if (!Array.isArray(recorded)) return drafts;
+      const answered = /* @__PURE__ */ new Set();
+      for (const item of recorded) {
+        if (item !== null && typeof item === "object" && !Array.isArray(item) && typeof item.id === "string") answered.add(item.id);
+      }
+      return questions.map((question, index) => answered.has(question.id) ? drafts[index] : { selected: [], custom: "", skipped: false });
+    }
+    function questionRecordedKey(recorded) {
+      return Array.isArray(recorded) ? JSON.stringify(recorded) : null;
+    }
+    function QuestionCard({ questions, answers = null, state = "open", callId = null, sessionId = null, asked = null, t }) {
+      const recorded = answers ?? (Array.isArray(asked?.review) ? asked.review : null);
+      const snap = typeof asked?.snapshot === "function" ? asked.snapshot() : null;
+      const phase = state === "settled" || state === "error" ? state : snap?.state === "continued" || state === "continued" ? "continued" : "open";
+      const [drafts, setDrafts] = useState(questionCardDrafts(questions, recorded));
+      const [busy, setBusy] = useState(false);
+      const [sent, setSent] = useState(false);
+      const [fault, setFault] = useState("");
+      const sentRef = useRef(false);
+      const lock = useRef(false);
+      const recordedKey = questionRecordedKey(recorded);
+      useEffect(() => {
+        setDrafts(questionCardDrafts(questions, recorded));
+        sentRef.current = false;
+        setSent(false);
+      }, [recordedKey]);
+      const locked = phase === "settled" || phase === "error" || sent || asked?.review != null;
+      const frozen = locked || busy;
+      const statusKey = sent ? "questionSent" : phase === "settled" ? "questionAnswered" : phase === "error" ? "questionFailed" : phase === "continued" ? "questionContinued" : "questionOpen";
+      const change = (index, next) => {
+        asked?.engage?.();
+        setDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? next : item));
+      };
+      const submit = (event) => {
+        event.preventDefault();
+        if (lock.current || sentRef.current || locked) return;
+        const batch = questionDraftBatch(questions, drafts);
+        if (!batch.ok) {
+          setFault(t("questionIncomplete"));
+          return;
+        }
+        const card = (asked && typeof asked.answer === "function" ? asked : null) ?? questionCardFor(sessionId, callId, context());
+        if (card === null) {
+          setFault(t("questionUnavailable"));
+          return;
+        }
+        lock.current = true;
+        setBusy(true);
+        setFault("");
+        card.engage?.();
+        void Promise.resolve(card.answer({ answers: batch.answers })).then(() => {
+          sentRef.current = true;
+          setSent(true);
+        }, (error) => {
+          const code = error?.code ?? error?.cause?.code;
+          const message = typeof error?.message === "string" ? error.message : "";
+          if (code === "REPLY_QUEUED" || message.includes("already queued")) {
+            sentRef.current = true;
+            setSent(true);
+          } else setFault(t("questionUnavailable"));
+        }).finally(() => {
+          lock.current = false;
+          setBusy(false);
+        });
+      };
+      return h(
+        "form",
+        {
+          className: "dsh-comfyui-question",
+          "data-call-id": callId ?? asked?.callId ?? "",
+          "data-state": sent ? "sent" : phase,
+          onSubmit: submit
+        },
+        h(
+          "div",
+          { className: "dsh-comfyui-question-kicker" },
+          h("strong", null, t("questionTitle")),
+          h("span", { "data-question-status": "" }, t(statusKey))
+        ),
+        questions.map((question, index) => {
+          const draft = drafts[index] ?? { selected: [], custom: "", skipped: false };
+          const multi = question.multi === true || question.multiSelect === true;
+          const options = Array.isArray(question.options) ? question.options : [];
+          return h(
+            "div",
+            {
+              key: question.id,
+              className: "dsh-comfyui-question-item",
+              "data-question-id": question.id,
+              "data-skipped": draft.skipped ? "true" : "false"
+            },
+            typeof question.header === "string" && question.header !== "" && question.header !== question.question ? h("p", { className: "dsh-comfyui-question-header" }, question.header) : null,
+            h("p", { className: "dsh-comfyui-question-text" }, question.question),
+            multi ? h("p", { className: "dsh-comfyui-question-hint" }, t("questionMulti")) : null,
+            typeof question.detail === "string" && question.detail !== "" ? h("div", { className: "dsh-comfyui-question-detail" }, renderMarkdown(question.detail, t)) : null,
+            options.length === 0 ? null : h(
+              "div",
+              { className: "dsh-comfyui-question-options", role: multi ? "group" : "radiogroup" },
+              options.map((option) => {
+                const checked = draft.selected.includes(option.label);
+                const recommended = option.label !== questionRecommendedLabel(option.label);
+                return h(
+                  "button",
+                  {
+                    key: option.label,
+                    type: "button",
+                    className: "dsh-comfyui-question-option",
+                    "data-label": option.label,
+                    role: multi ? "checkbox" : "radio",
+                    "aria-checked": checked,
+                    disabled: frozen,
+                    onClick: () => {
+                      if (frozen) return;
+                      const selected = multi ? checked ? draft.selected.filter((label) => label !== option.label) : [...draft.selected, option.label] : [option.label];
+                      change(index, { selected, custom: multi ? draft.custom : "", skipped: false });
+                    }
+                  },
+                  h(
+                    "span",
+                    { className: "dsh-comfyui-question-option-label" },
+                    questionRecommendedLabel(option.label),
+                    recommended ? h("span", { className: "dsh-comfyui-question-badge" }, t("questionRecommended")) : null
+                  ),
+                  typeof option.description === "string" && option.description !== "" ? h("span", { className: "dsh-comfyui-question-option-detail" }, option.description) : null
+                );
+              })
+            ),
+            draft.skipped ? h("p", { className: "dsh-comfyui-question-note", "data-skipped-label": "" }, t("questionSkipped")) : null,
+            !frozen || draft.custom !== "" ? h("textarea", {
+              className: "dsh-comfyui-question-custom",
+              rows: 2,
+              value: draft.custom,
+              disabled: frozen,
+              placeholder: t("questionCustom"),
+              "aria-label": t("questionCustom"),
+              onChange: (event) => change(index, { selected: multi ? draft.selected : [], custom: event.target.value, skipped: false })
+            }) : null,
+            frozen ? null : h(
+              "div",
+              { className: "dsh-comfyui-question-actions" },
+              h("button", {
+                type: "button",
+                className: "dsh-comfyui-question-skip",
+                "data-action": "skip",
+                onClick: () => change(index, { selected: [], custom: "", skipped: true })
+              }, t("questionSkip"))
+            )
+          );
+        }),
+        locked ? null : h(
+          "div",
+          { className: "dsh-comfyui-question-actions" },
+          h("button", { type: "submit", className: "dsh-comfyui-question-submit", "data-action": "submit", disabled: busy, "aria-busy": busy ? "true" : void 0 }, t("questionSubmit"))
+        ),
+        fault === "" ? null : h("p", { className: "dsh-comfyui-question-fault", role: "alert" }, fault)
+      );
+    }
+    function ApprovalCard({ approval, args = null, t, resolveText }) {
+      const [state, setState] = useState("open");
+      const [busy, setBusy] = useState(false);
+      const [fault, setFault] = useState("");
+      const lockRef = useRef(false);
+      useEffect(() => {
+        lockRef.current = false;
+        setState("open");
+        setBusy(false);
+        setFault("");
+      }, [approval]);
+      if (approval == null) return null;
+      const resolveTitle = () => {
+        const display = approval.displayReason;
+        if (typeof display === "string" && display.trim() !== "") return display.trim();
+        if (display != null && typeof display === "object") {
+          if (typeof resolveText === "function") {
+            try {
+              const resolved = resolveText(display);
+              if (typeof resolved === "string" && resolved.trim() !== "") return resolved.trim();
+            } catch {
+            }
+          }
+          const fallback = display.zh ?? display.en;
+          if (typeof fallback === "string" && fallback.trim() !== "") return fallback.trim();
+        }
+        if (typeof approval.reason === "string" && approval.reason.trim() !== "") return approval.reason.trim();
+        return t("approvalEscalation", { tool: approval.toolName }).replace("{{tool}}", () => approval.toolName);
+      };
+      const rawArgs = typeof args === "string" ? args.trim() : args != null ? toolDetail(args) : "";
+      const formattedArgs = rawArgs && !/^\{\s*\}$/u.test(rawArgs) ? prettyDetail(rawArgs) : "";
+      const answerable = approval.answerable !== false;
+      const respond = async (decision) => {
+        if (lockRef.current || state === "sent" || approval.answerable === false) return;
+        lockRef.current = true;
+        setBusy(true);
+        setFault("");
+        try {
+          await approval.answer(decision);
+          setState("sent");
+        } catch {
+          lockRef.current = false;
+          setState("error");
+          setFault(t("approvalUnavailable"));
+        } finally {
+          setBusy(false);
+        }
+      };
+      return h(
+        "div",
+        {
+          className: "dsh-comfyui-approval",
+          role: "group",
+          "aria-live": "assertive",
+          "data-state": state,
+          "data-call-id": typeof approval.callId === "string" && approval.callId !== "" ? approval.callId : void 0
+        },
+        h(
+          "div",
+          { className: "dsh-comfyui-approval-head" },
+          h("strong", null, state === "sent" ? t("approvalSent") : t("approvalTitle")),
+          h("code", { className: "dsh-comfyui-approval-tool", title: approval.toolName }, approval.toolName)
+        ),
+        h("p", { className: "dsh-comfyui-approval-title" }, resolveTitle()),
+        formattedArgs !== "" ? h(
+          "details",
+          { className: "dsh-comfyui-approval-args", open: true },
+          h("summary", null, t("toolArgs")),
+          h("pre", null, formattedArgs)
+        ) : null,
+        answerable && state !== "sent" && h("p", { className: "dsh-comfyui-approval-hint" }, t(formattedArgs ? "approvalHint" : "approvalNoArgs")),
+        answerable && state !== "sent" ? h(
+          "div",
+          { className: "dsh-comfyui-approval-actions" },
+          h("button", {
+            type: "button",
+            className: "dsh-comfyui-button",
+            "data-action": "reject",
+            disabled: busy,
+            "aria-busy": busy ? "true" : void 0,
+            onClick: () => {
+              void respond("rejected");
+            }
+          }, t("approvalReject")),
+          h("button", {
+            type: "button",
+            className: "dsh-comfyui-button",
+            "data-primary": "true",
+            "data-action": "allow",
+            disabled: busy,
+            "aria-busy": busy ? "true" : void 0,
+            onClick: () => {
+              void respond("allowed-once");
+            }
+          }, t("approvalAllow"))
+        ) : null,
+        fault !== "" ? h("p", { className: "dsh-comfyui-approval-fault", role: "alert" }, fault) : null
+      );
+    }
+    function DockRow({ row, t, sessionId = null, asked = null, approval = null, resolveText = void 0, queueRunning = false, onEditQueue = null, onSteerQueue = null, onRemoveQueue = null }) {
+      const [expanded, setExpanded] = useState(false);
+      const [preview, setPreview] = useState(null);
+      const images = row.images?.length ? h(DockImages, { images: row.images, sessionId, t }) : null;
+      if (row.role === "turn") {
+        const label = dockTurnLabels.get(row.status);
+        return h(
+          "div",
+          { className: "dsh-comfyui-dock-note", "data-role": "turn", "data-status": row.status, "data-tone": row.status === "aborted" ? "ok" : "error" },
+          label === void 0 ? null : h("strong", null, t(label)),
+          row.text === "" ? null : h("div", null, row.text)
+        );
+      }
+      if (row.role === "tool" && Array.isArray(row.questions) && row.questions.length > 0) {
+        return h(QuestionCard, {
+          questions: row.questions,
+          answers: row.answers ?? null,
+          state: row.questionState ?? "open",
+          callId: row.callId ?? null,
+          sessionId,
+          asked: asked && (typeof asked.callId !== "string" || asked.callId === "" || asked.callId === row.callId) ? asked : null,
+          t
+        });
+      }
+      if (row.role === "reasoning") {
+        const running = row.status === "running";
+        const summary = dockReasoningSummary(row.text, running);
+        return h(
+          "div",
+          { className: "dsh-comfyui-dock-row", "data-role": "reasoning", "data-status": row.status },
+          h(
+            "div",
+            { className: "dsh-comfyui-dock-tool", "data-status": running ? "running" : "done" },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "dsh-comfyui-dock-tool-row",
+                title: `${t("dockThink")} \xB7 ${t("dockDetails")}`,
+                "aria-expanded": expanded,
+                onClick: () => setExpanded((value) => !value)
+              },
+              h("span", { className: "dsh-comfyui-dock-tool-leading", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
+              h("span", { className: "dsh-comfyui-dock-tool-title" }, t("dockThink")),
+              summary !== "" ? h("span", { className: "dsh-comfyui-dock-tool-sep", "aria-hidden": true }) : null,
+              summary !== "" ? h("span", { className: "dsh-comfyui-dock-tool-summary" }, summary) : null
+            ),
+            expanded ? h("div", { className: "dsh-comfyui-dock-think-body" }, renderMarkdown(row.text, t, false)) : null
+          )
+        );
+      }
+      if (row.role === "context") {
+        const recall = row.recall === true;
+        const label = typeof row.label === "string" ? row.label : "";
+        const titleText = t(recall ? "dockContextRecall" : "dockContextInjection");
+        return h(
+          "div",
+          { className: "dsh-comfyui-dock-row", "data-role": "context", "data-recall": recall ? "true" : void 0 },
+          h(
+            "div",
+            { className: "dsh-comfyui-dock-tool", "data-status": "done" },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "dsh-comfyui-dock-tool-row",
+                title: `${titleText}${label === "" ? "" : " \xB7 " + label} \xB7 ${t("dockDetails")}`,
+                "aria-expanded": expanded,
+                onClick: () => setExpanded((value) => !value)
+              },
+              h("span", { className: "dsh-comfyui-dock-tool-leading", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
+              h("span", { className: "dsh-comfyui-dock-tool-title" }, titleText),
+              label !== "" ? h("span", { className: "dsh-comfyui-dock-tool-sep", "aria-hidden": true }) : null,
+              label !== "" ? h("span", { className: "dsh-comfyui-dock-tool-summary" }, label) : null
+            ),
+            expanded ? h("div", { className: "dsh-comfyui-dock-context-body" }, row.text) : null
+          )
+        );
+      }
+      if (row.role === "tool") {
+        const info = describeTool(row, t);
+        const title = toolTitle(row, info, t);
+        const summary = toolSummary(row);
+        const status = t(info.status === "error" ? "toolFailed" : info.status === "done" ? "toolDone" : "toolRunning");
+        const timing = typeof row.durationMs === "number" ? formatDuration(row.durationMs) : "";
+        const meta = info.status === "running" ? status : timing;
+        const detail = summary !== "" || info.status === "error";
+        const body = expanded ? h(
+          "div",
+          { className: "dsh-comfyui-dock-io" },
+          h(
+            "div",
+            { className: "dsh-comfyui-dock-io-section" },
+            h("span", { className: "dsh-comfyui-dock-io-label" }, t("dockTool")),
+            h("code", { className: "dsh-comfyui-dock-io-text" }, `${row.name ?? row.text} \xB7 ${status}`)
+          ),
+          typeof row.args === "string" ? h(
+            "div",
+            { className: "dsh-comfyui-dock-io-section" },
+            h("span", { className: "dsh-comfyui-dock-io-label" }, t("toolArgs")),
+            h("pre", { className: "dsh-comfyui-dock-io-text" }, prettyDetail(row.args))
+          ) : null,
+          typeof row.result === "string" ? h(
+            "div",
+            { className: "dsh-comfyui-dock-io-section" },
+            h("span", { className: "dsh-comfyui-dock-io-label" }, t(info.status === "error" ? "dockError" : "toolResult")),
+            h("pre", { className: "dsh-comfyui-dock-io-text", "data-error": info.status === "error" ? "true" : void 0 }, prettyDetail(row.result))
+          ) : null
+        ) : null;
+        return h(
+          "div",
+          { className: "dsh-comfyui-dock-row", "data-role": "tool", "data-status": info.status },
+          h(
+            "div",
+            { className: "dsh-comfyui-dock-tool", "data-status": info.status },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "dsh-comfyui-dock-tool-row",
+                title: `${title} \xB7 ${status} \xB7 ${t("dockDetails")}`,
+                "aria-expanded": expanded,
+                onClick: () => setExpanded((value) => !value)
+              },
+              h("span", { className: "dsh-comfyui-dock-tool-leading", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
+              h("span", { className: "dsh-comfyui-dock-tool-title" }, title),
+              detail ? h("span", { className: "dsh-comfyui-dock-tool-sep", "aria-hidden": true }) : null,
+              detail ? h("span", { className: "dsh-comfyui-dock-tool-summary" }, summary !== "" ? summary : status) : null,
+              meta !== "" ? h("span", { className: "dsh-comfyui-dock-tool-meta", "aria-label": status }, meta) : null
+            ),
+            images,
+            info.changes.length ? h(
+              "div",
+              { className: "dsh-comfyui-dock-diff" },
+              t("dockOverrides"),
+              info.changes.slice(0, expanded ? void 0 : 3).map((change, index) => h(
+                "div",
+                { key: index },
+                h("code", null, `#${change.nodeId} ${change.field}`),
+                " ",
+                h("del", null, JSON.stringify(change.from)),
+                " \u2192 ",
+                h("ins", null, JSON.stringify(change.to))
+              ))
+            ) : null,
+            body
+          ),
+          approval && typeof row.callId === "string" && row.callId === approval.callId ? h(ApprovalCard, { key: approval.key, approval, args: row.args ?? approval.args ?? approval.arguments ?? null, t, resolveText }) : null
+        );
+      }
+      const stamp = typeof row.at === "number" ? formatClock(row.at) : "";
+      const tokens = typeof row.tokens === "number" ? t("tokens").replace("{{count}}", String(row.tokens)) : "";
+      return h(
+        "div",
+        { className: "dsh-comfyui-dock-row", "data-role": row.role, "data-status": row.status },
+        h("div", { className: "dsh-comfyui-dock-msg", onClick: (event) => {
+          const image = event.target;
+          if (image.matches?.("img.dsh-comfyui-md-image")) setPreview({ src: image.src, name: image.alt });
+        } }, row.text ? renderMarkdown(row.text, t, row.role === "user") : null, images),
+        preview ? h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }) : null,
+        h(
+          "div",
+          { className: "dsh-comfyui-dock-meta" },
+          stamp.length > 0 ? h("span", null, stamp) : null,
+          tokens.length > 0 ? h("span", null, tokens) : null,
+          row.status === "queued" ? h("span", null, t("assistantQueued")) : null,
+          row.status === "steering" ? h("span", null, t("assistantSteering")) : null,
+          row.status === "sending" ? h("span", null, t("assistantSending")) : null,
+          (row.status === "queued" || row.status === "steering") && row.messageId && (onEditQueue || onRemoveQueue) ? h(
+            "span",
+            { className: "dsh-comfyui-dock-queue-actions" },
+            onEditQueue ? h("button", { type: "button", className: "dsh-comfyui-dock-queue-action", onClick: () => onEditQueue(row) }, t("dockQueueEdit")) : null,
+            row.status === "queued" && onSteerQueue ? h("button", {
+              type: "button",
+              className: "dsh-comfyui-dock-queue-action",
+              disabled: !queueRunning,
+              title: queueRunning ? void 0 : t("assistantSteerUnavailable"),
+              onClick: () => onSteerQueue(row)
+            }, t("dockQueueSteer")) : null,
+            onRemoveQueue ? h("button", { type: "button", className: "dsh-comfyui-dock-queue-action", onClick: () => onRemoveQueue(row) }, t("dockQueueRemove")) : null
+          ) : null,
+          row.role === "assistant" && row.status !== "streaming" ? h(CopyRow, { text: row.text, t }) : null
+        )
+      );
+    }
+    const TranscriptRow = typeof React.memo === "function" ? React.memo(DockRow) : DockRow;
+    return { TranscriptRow, DockRow, QuestionCard, ApprovalCard, DockImages };
   }
 
   // client/styles/layout.js
@@ -6738,113 +11785,6 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 `;
 
   // client/main.js
-  var WORKFLOW_FILE_NEGATIVE_TTL_MS = 4e3;
-  var DOCK_IMAGE_CACHE_MAX = 160;
-  function createWorkflowFileChecker({ check, negativeTtlMs = WORKFLOW_FILE_NEGATIVE_TTL_MS, now = () => Date.now(), maxEntries = 200 }) {
-    const cache = /* @__PURE__ */ new Map();
-    const inflight = /* @__PURE__ */ new Map();
-    return {
-      clear() {
-        cache.clear();
-      },
-      /**
-       * @param {any} win - the editor iframe's window.
-       * @param {string} name - workflow name relative to `workflows/`, without `.json`.
-       * @returns {Promise<boolean>}
-       */
-      async exists(win, name) {
-        if (win === null || win === void 0 || typeof name !== "string" || name.length === 0) return false;
-        const entry = cache.get(name);
-        if (entry !== void 0 && (entry.exists || now() < entry.expiresAt)) return entry.exists;
-        const pending = inflight.get(name);
-        if (pending !== void 0) return pending;
-        const run = (async () => {
-          const exists = await check(win, name) === true;
-          cache.set(name, { exists, expiresAt: exists ? Infinity : now() + negativeTtlMs });
-          while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
-          return exists;
-        })().finally(() => {
-          inflight.delete(name);
-        });
-        inflight.set(name, run);
-        return run;
-      }
-    };
-  }
-  async function adoptWorkflowFileName({ checker, win, app, name, isCurrent = () => true, onAdopt }) {
-    if (win === null || win === void 0 || typeof name !== "string" || name.length === 0) return false;
-    if (!isCurrent()) return false;
-    const exists = await checker.exists(win, name);
-    if (!exists || !isCurrent()) return false;
-    if (!bindWorkflowLabel(app, name)) return false;
-    onAdopt?.(name);
-    return true;
-  }
-  function dockImageKey(attachment) {
-    if (attachment !== null && typeof attachment === "object" && typeof attachment.attachmentId === "string" && attachment.attachmentId !== "") {
-      return attachment.attachmentId;
-    }
-    return JSON.stringify(attachment ?? null);
-  }
-  function dockImagesKey(images) {
-    return JSON.stringify(Array.isArray(images) ? images.map(dockImageKey) : []);
-  }
-  function dockFirstLine(text) {
-    const newline = text.indexOf("\n");
-    return newline === -1 ? text : text.slice(0, newline);
-  }
-  function dockLatestCompletedParagraphFirstLine(text) {
-    let summary = "";
-    let paragraphStart = 0;
-    const separator = /\r?\n(?:[\t ]*\r?\n)+/g;
-    while (true) {
-      const nextParagraph = separator.exec(text);
-      const paragraphEnd = nextParagraph === null ? text.length : nextParagraph.index + nextParagraph[0].indexOf("\n");
-      const newline = text.indexOf("\n", paragraphStart);
-      if (newline !== -1 && newline <= paragraphEnd) {
-        const candidate = text.slice(paragraphStart, newline).trim();
-        if (candidate !== "") summary = candidate;
-      }
-      if (nextParagraph === null) return summary;
-      paragraphStart = nextParagraph.index + nextParagraph[0].length;
-    }
-  }
-  function dockReasoningSummary(text, running) {
-    const source = typeof text === "string" ? text : "";
-    const summary = running ? dockLatestCompletedParagraphFirstLine(source) : dockFirstLine(source);
-    return summary.replaceAll("**", "");
-  }
-  var dockImageCache = /* @__PURE__ */ new Map();
-  async function loadDockImages({ images, sessionId, fetchAttachment, cache = dockImageCache, maxEntries = DOCK_IMAGE_CACHE_MAX, force = false }) {
-    if (!Array.isArray(images)) return [];
-    return Promise.all(images.map(async (attachment, index) => {
-      const key = sessionId === null || sessionId === void 0 ? null : `${sessionId}\0${dockImageKey(attachment)}`;
-      if (!force && key !== null) {
-        const cached = cache.get(key);
-        if (typeof cached === "string" && cached !== "") {
-          cache.delete(key);
-          cache.set(key, cached);
-          return cached;
-        }
-      }
-      try {
-        const result = await fetchAttachment(attachment, index);
-        const value = result?.ok === true ? result.value : result;
-        const data = value?.data;
-        const media = value?.attachment?.mediaType ?? attachment?.mediaType;
-        if (typeof data !== "string" || data === "" || !/^image\/(?:png|jpeg|webp|gif)$/u.test(String(media ?? ""))) return "";
-        const src = `data:${media};base64,${data}`;
-        if (key !== null && maxEntries > 0) {
-          cache.delete(key);
-          cache.set(key, src);
-          while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
-        }
-        return src;
-      } catch {
-        return "";
-      }
-    }));
-  }
   window.__ModuleLoader__.load({
     id: "dsh-comfyui-panel",
     /**
@@ -6861,20 +11801,8 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
       const { parseInline, parseMarkdown, renderInline, renderMarkdown, copyText, CopyRow } = createMarkdown({ h, useState });
       const NS = "dshComfyUI";
       const PANEL_KEY = "comfyui";
-      const AddressForm = createAddressForm({ h, useState, libraryButton });
       const DESK_URL = "/api/comfyui/desk";
-      const DESK_CHAT_URL = "/api/comfyui/desk/chat";
-      const DESK_TRANSCRIPT_URL = "/api/comfyui/desk/transcript";
-      const CANCEL_URL = "/api/comfyui/cancel";
-      const CANCEL_FALLBACK_MS = 1e4;
       const STATE_URL = "/api/comfyui/state";
-      const EVENT_URL = "/api/comfyui/events";
-      const COMMAND_POLL_URL = "/api/comfyui/commands/poll";
-      const COMMAND_RESULT_URL = "/api/comfyui/commands/result";
-      const COMMAND_RECEIPT_RETRIES = 2;
-      const COMMAND_RECEIPT_TTL_MS2 = 5 * 6e4;
-      const COMMAND_RECEIPT_CACHE_MAX = 128;
-      const SERVICE_URL = "/api/comfyui/service";
       const DOCK_ID = "dsh-comfyui-assistant";
       const DOCK_HANDLE_WIDTH = 12;
       const DOCK_DEFAULT_WIDTH = 336;
@@ -6883,6 +11811,27 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
       const CANVAS_MIN_WIDTH = 320;
       const DESK_SPLIT_MIN_WIDTH = 900;
       const DOCK_KEY_STEP = 16;
+      const controls = createPageControls({ React, icon });
+      const { libraryButton, MediaPreview } = controls;
+      const { LibraryPage } = createLibraryPage({ React, icon, controls, copyText });
+      const { OutputsPage, RunSummary } = createOutputsPage({ React, icon, controls, stateUrl: STATE_URL });
+      const contextOf = () => deskCtx;
+      const transcript = createTranscript({ React, icon, deskRemote, context: contextOf, MediaPreview, renderMarkdown, CopyRow });
+      const { DockRow, QuestionCard, ApprovalCard, DockImages } = transcript;
+      const { AssistantDock } = createAssistantDock({
+        React,
+        icon,
+        contextOf,
+        deskRemote,
+        remoteNamespace,
+        transcript,
+        libraryButton,
+        commandGlyph,
+        commandOutcome,
+        slashMenu,
+        DESK_URL,
+        DOCK_ID
+      });
       const CSS = [
         layoutStyles(DOCK_DEFAULT_WIDTH),
         resourcesStyles,
@@ -6892,2680 +11841,8 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         mediaStyles,
         assistantStyles
       ].join("\n");
-      function StageOverlay({ stage, t, onReload, onRecover, startDisabled }) {
-        if (stage.stage === "none") return null;
-        if (stage.stage === "loading" || stage.stage === "starting") {
-          return h(
-            "div",
-            { className: "dsh-comfyui-overlay" },
-            h(
-              "div",
-              { className: "dsh-comfyui-loading" },
-              h("span", { className: "dsh-comfyui-spinner" }),
-              h("span", null, stage.seconds > 0 ? `${stage.title} ${stage.seconds}s` : stage.title)
-            )
-          );
-        }
-        const stopped = stage.stage === "stopped";
-        const note = stopped && typeof stage.dir === "string" && stage.dir !== "" ? stage.dir : "";
-        return h(
-          "div",
-          { className: "dsh-comfyui-overlay dsh-comfyui-empty" },
-          h(
-            "div",
-            { className: "dsh-comfyui-empty-card" },
-            h("span", { className: "dsh-comfyui-empty-mark" }, h(PanelIcon, { size: 20 })),
-            h("h2", { className: "dsh-comfyui-empty-title" }, stage.title),
-            stopped && !stage.failed && stage.origin ? h("code", { className: "dsh-comfyui-empty-note" }, stage.origin) : null,
-            stage.hint === "" ? null : h("p", { className: "dsh-comfyui-empty-hint" }, stage.hint),
-            typeof stage.cpuHint === "string" && stage.cpuHint !== "" ? h(
-              "p",
-              { className: "dsh-comfyui-empty-hint" },
-              stage.cpuHint,
-              " ",
-              h("a", {
-                className: "dsh-comfyui-empty-link",
-                href: "https://docs.comfy.org/installation",
-                target: "_blank",
-                rel: "noreferrer"
-              }, t("installTorchLink"))
-            ) : null,
-            stopped && stage.needDir ? h(
-              "p",
-              { className: "dsh-comfyui-empty-hint" },
-              t("installHint"),
-              " ",
-              h("a", {
-                className: "dsh-comfyui-empty-link",
-                href: "https://docs.comfy.org/installation",
-                target: "_blank",
-                rel: "noreferrer"
-              }, t("installLink"))
-            ) : null,
-            note === "" ? null : h("code", { className: "dsh-comfyui-empty-note" }, note),
-            typeof stage.log === "string" && stage.log !== "" ? h("code", { className: "dsh-comfyui-empty-log" }, stage.log) : null,
-            h(
-              "div",
-              { className: "dsh-comfyui-empty-actions" },
-              h("button", {
-                className: "dsh-comfyui-button",
-                "data-variant": "primary",
-                type: "button",
-                onClick: stopped ? onRecover : onReload,
-                disabled: stopped && stage.canStart && startDisabled
-              }, t(stopped ? stage.canStart ? "serverStart" : "settings" : "reload"))
-            )
-          )
-        );
-      }
-      const pages = {
-        canvas: "canvas",
-        library: "local",
-        civitai: "discoverNav",
-        inputs: "inputs",
-        "latest-run": "outputs",
-        models: "models",
-        server: "settings"
-      };
-      function graphCounts(t, { nodes, links }) {
-        return [
-          t(nodes === 1 ? "oneNode" : "nodeCount").replace("{{n}}", String(nodes)),
-          t(links === 1 ? "oneLink" : "linkCount").replace("{{n}}", String(links))
-        ].join(" \xB7 ");
-      }
-      function TopBar({ stats, syncLabel, syncAt, syncAlert, settingsDirty, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, approvalPending, onPage, onCancel, onToggleAssistant, t }) {
-        const assistantLabel = approvalPending ? `${t("assistant")} \xB7 ${t("approvalOpen")}` : t("assistant");
-        const counts = graphCounts(t, stats);
-        const name = typeof stats.name === "string" ? stats.name : "";
-        const statTitle = `${counts} \xB7 rev ${stats.revision}`;
-        const failed = run?.status === "error" && run.promptId && page !== "latest-run";
-        const failureLabel = run?.node == null ? runText : `${runText} \xB7 ${t("runNode").replace("{{node}}", () => String(run.node))}`;
-        const canCancel = run !== null && run !== void 0 && run.status === "running" && typeof run.promptId === "string" && run.promptId.length > 0;
-        return h(
-          "header",
-          { className: "dsh-comfyui-bar" },
-          h(
-            "details",
-            {
-              className: "dsh-comfyui-bar-title",
-              onBlur: (event) => {
-                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-              },
-              onKeyDown: (event) => {
-                if (event.key !== "Escape" || !event.currentTarget.open) return;
-                event.preventDefault();
-                event.stopPropagation();
-                event.currentTarget.open = false;
-                event.currentTarget.querySelector("summary").focus();
-              }
-            },
-            h(
-              "summary",
-              { title: [name, t("graphDetails"), statTitle, syncLabel].filter(Boolean).join(" \xB7 ") },
-              h("span", { className: "dsh-comfyui-bar-mark" }, h(PanelIcon, { size: 18 })),
-              h("span", { className: "dsh-comfyui-current" }, name || t("title")),
-              icon("down", 13),
-              syncAlert && h("span", { className: "dsh-comfyui-sync-alert", role: "status" }, syncAlert)
-            ),
-            h(
-              "div",
-              { className: "dsh-comfyui-graph-info" },
-              h("strong", null, name || t("graphDetails")),
-              syncAt > 0 && h("p", { style: { margin: 0 } }, counts, ` \xB7 rev ${stats.revision}`),
-              h("span", null, syncLabel || plan.label)
-            )
-          ),
-          h(
-            "nav",
-            { className: "dsh-comfyui-nav", "aria-label": t("title"), onKeyDown: (event) => {
-              const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
-              const i = buttons.indexOf(event.target);
-              const target = {
-                ArrowLeft: (i + buttons.length - 1) % buttons.length,
-                ArrowRight: (i + 1) % buttons.length,
-                Home: 0,
-                End: buttons.length - 1
-              }[event.key];
-              if (target === void 0 || event.altKey || event.ctrlKey || event.metaKey) return;
-              event.preventDefault();
-              buttons[target].focus();
-            } },
-            ...Object.entries(pages).map(([id, key]) => h(
-              "button",
-              {
-                key: id,
-                type: "button",
-                "data-tool": id,
-                ref: id === "canvas" ? canvasButton : void 0,
-                "aria-current": page === id ? "page" : void 0,
-                title: id === "civitai" ? t("findOnline") : id === "canvas" ? `${t(key)} \xB7 Esc` : t(key),
-                onClick: () => onPage(id)
-              },
-              icon(
-                /** @type {keyof typeof pages} */
-                id,
-                16
-              ),
-              h("span", null, t(key)),
-              id === "server" && settingsDirty && h("span", { className: "dsh-comfyui-dirty", title: t("serverDirty"), "aria-label": t("serverDirty") })
-            ))
-          ),
-          h(
-            "div",
-            { className: "dsh-comfyui-bar-controls" },
-            h(
-              "div",
-              { className: "dsh-comfyui-status", title: plan.chipTitle },
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "dsh-comfyui-state-chip",
-                  "data-tone": plan.tone,
-                  title: `${plan.chipTitle} \xB7 ${t("settings")}`,
-                  onClick: () => onPage("server")
-                },
-                h("span", { className: "dsh-comfyui-dot", "data-status": plan.tone, "aria-hidden": "true" }),
-                h("span", { className: "dsh-comfyui-state" }, plan.label)
-              ),
-              failed ? h("button", {
-                className: "dsh-comfyui-run",
-                type: "button",
-                "data-tone": "error",
-                title: `${failureLabel} \xB7 ${t("outputs")}`,
-                "aria-label": `${failureLabel} \xB7 ${t("outputs")}`,
-                onClick: () => onPage("latest-run", run.promptId)
-              }, failureLabel) : runText === "" ? null : h("span", {
-                className: "dsh-comfyui-run",
-                "data-tone": run?.status === "error" || run?.cancel === "failed" ? "error" : void 0,
-                title: filesTitle === "" ? runText : filesTitle
-              }, runText),
-              previewUrl ? h("button", {
-                type: "button",
-                className: "dsh-comfyui-preview-link",
-                "aria-label": t("outputs"),
-                title: previewTitle || t("outputs"),
-                onClick: () => onPage("latest-run")
-              }, h("img", { className: "dsh-comfyui-preview", src: previewUrl, alt: "", title: previewTitle })) : null
-            ),
-            canCancel ? h("button", {
-              className: "dsh-comfyui-button",
-              "data-action": "cancel",
-              type: "button",
-              disabled: run.cancel === "busy",
-              onClick: onCancel
-            }, cancelLabel(run, t)) : null
-          ),
-          h("button", {
-            type: "button",
-            className: "dsh-comfyui-button dsh-comfyui-assistant-toggle",
-            "data-active": assistantOpen ? "true" : "false",
-            "aria-controls": DOCK_ID,
-            "aria-expanded": assistantOpen,
-            "data-approval": approvalPending && !assistantOpen ? "pending" : void 0,
-            "aria-label": assistantLabel,
-            title: assistantLabel,
-            onClick: onToggleAssistant
-          }, icon("assistant", 18)),
-          // The browser check reads these attributes without parsing localized text.
-          h("span", {
-            className: "dsh-comfyui-stats dsh-comfyui-visually-hidden",
-            "aria-hidden": "true",
-            title: statTitle,
-            "data-workflow-name": name,
-            "data-nodes": String(stats.nodes),
-            "data-links": String(stats.links),
-            "data-revision": String(stats.revision),
-            "data-tabs": String(stats.tabs ?? 0),
-            "data-synced": String(syncAt)
-          })
-        );
-      }
-      function useLibraryTask(t) {
-        const pending = useRef(null);
-        const [busy, setBusy] = useState("");
-        const [error, setErrorState] = useState("");
-        const [errorCode, setErrorCode] = useState("");
-        const setError = (value) => {
-          setErrorState(value);
-          setErrorCode("");
-        };
-        useLayoutEffect(() => () => pending.current?.abort(), []);
-        const run = async (operation, label = "waitingLibrary") => {
-          pending.current?.abort();
-          const controller = new AbortController();
-          pending.current = controller;
-          setBusy(label);
-          setErrorState("");
-          setErrorCode("");
-          try {
-            await operation(controller.signal);
-          } catch (failure) {
-            if (controller.signal.aborted) return;
-            const code = typeof failure?.code === "string" ? failure.code : "";
-            setErrorCode(code);
-            const message = failure instanceof Error ? failure.message : String(failure);
-            const key = code === "civitai_access" || /CIVITAI_API_KEY/.test(message) ? "loginDownload" : /Workflow already exists/.test(message) ? "duplicateWorkflow" : /^(Invalid workflow filename|name (must|is required))/.test(message) ? "invalidName" : /12 MB|20 MB/.test(message) ? "fileLimit" : /workflow JSON|end of central directory/i.test(message) ? "invalidGraph" : /fetch failed|Failed to fetch|timed out|^(?:ComfyUI )?HTTP 50[234]$/i.test(message) ? "offlineLibrary" : null;
-            setErrorState(key ? t(key) : message);
-          } finally {
-            if (!controller.signal.aborted) setBusy("");
-          }
-        };
-        const feedback = error ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, error) : busy ? h("div", { className: "dsh-comfyui-sheet-hint", role: "status" }, t(busy)) : null;
-        return { run, busy: !!busy, feedback, error, errorCode, setError };
-      }
-      function SearchField({ value, onChange, placeholder, t }) {
-        const field = useRef(null);
-        const clear = () => {
-          onChange("");
-          field.current?.focus();
-        };
-        return h(
-          "div",
-          { className: "dsh-comfyui-filter" },
-          icon("search", 16),
-          h("input", {
-            type: "search",
-            ref: field,
-            value,
-            placeholder,
-            "aria-label": placeholder,
-            onChange: (event) => onChange(event.target.value),
-            onKeyDown: (event) => {
-              if (event.key !== "Escape" || !value || isComposingKey(event.nativeEvent)) return;
-              event.preventDefault();
-              event.stopPropagation();
-              clear();
-            }
-          }),
-          value && h("button", { type: "button", title: t("clearFilter"), "aria-label": t("clearFilter"), onClick: clear }, icon("clear", 15))
-        );
-      }
-      function libraryButton(label, onClick, disabled = false, primary = false, loading = void 0) {
-        const busy = loading === void 0 ? !!disabled : !!loading;
-        return h("button", {
-          type: "button",
-          className: "dsh-comfyui-button",
-          disabled,
-          "data-primary": primary ? "true" : void 0,
-          "aria-busy": busy ? "true" : void 0,
-          onClick
-        }, label);
-      }
-      function libraryStateBanner(message, actions2 = []) {
-        return h(
-          "div",
-          { className: "dsh-comfyui-state-banner", role: "alert" },
-          h("span", { className: "dsh-comfyui-state-text" }, message),
-          actions2.length > 0 ? h("div", { className: "dsh-comfyui-state-actions" }, ...actions2) : null
-        );
-      }
-      function libraryStartButton(start, t) {
-        if (start === null || start === void 0) return null;
-        return h("button", {
-          type: "button",
-          className: "dsh-comfyui-button",
-          "data-action": "start",
-          disabled: start.disabled === true,
-          title: start.title,
-          onClick: start.onClick
-        }, icon("start", 15), t("serverStart"));
-      }
-      function FilePicker({ label, images, onFile, busy, primary = true, inputRef = null }) {
-        const localRef = useRef(null);
-        const ref = inputRef ?? localRef;
-        return h(
-          React.Fragment,
-          null,
-          h("input", {
-            type: "file",
-            hidden: true,
-            ref,
-            accept: images ? ".png,.jpg,.jpeg,.webp" : ".json,.zip",
-            onChange: (event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) onFile(file);
-            }
-          }),
-          h("button", {
-            type: "button",
-            className: "dsh-comfyui-button",
-            "data-primary": primary ? "true" : void 0,
-            onClick: () => ref.current?.click(),
-            disabled: busy,
-            "aria-busy": busy ? "true" : void 0
-          }, icon("upload"), label)
-        );
-      }
-      function WorkflowPreview({ t, sessionId, selection, onBack, onOpen, onSaved, onDraft }) {
-        const { run, busy, feedback, error, setError } = useLibraryTask(t);
-        const invalid = error === t("duplicateWorkflow") || error === t("invalidName");
-        const [index, setIndex] = useState(0);
-        const [report, setReport] = useState(null);
-        const [saved, setSaved] = useState("");
-        const [name, setName] = useState("");
-        const entry = selection.files[index];
-        const check = () => run(async (signal) => {
-          const result = await libraryRequest(sessionId, { action: "preview", workflow: entry.workflow, name: entry.name }, signal);
-          setReport(result);
-        }, "checkingLibrary");
-        useEffect(() => {
-          const base = entry.workflow && !selection.canvas ? entry.name.split("/").pop().replace(/\.json$/i, "") : entry.name;
-          setName(!entry.workflow || selection.canvas && selection.named ? `${base} (2)` : base);
-          setSaved("");
-          setReport(null);
-          void check();
-        }, [entry]);
-        const save = () => run(async (signal) => {
-          const result = await libraryRequest(sessionId, { action: "save", name, workflow: report.workflow }, signal);
-          setSaved(result.name);
-          onSaved(result.name);
-        }, "savingWorkflow");
-        const open = (copy = false) => run(async (signal) => {
-          const file = saved || (entry.workflow ? null : entry.name);
-          if (file) {
-            const current = await libraryRequest(sessionId, { action: "preview", name: file }, signal);
-            if (JSON.stringify(current.workflow) !== JSON.stringify(report.workflow)) {
-              setReport(current);
-              setError(t("workflowChanged"));
-              return;
-            }
-          }
-          const label = copy ? `${file.split("/").pop()} (${t("copyLabel")})` : name.trim();
-          await onOpen(report.workflow, file, { label, copy, signal });
-        }, "openingLibrary");
-        const deps = report?.dependencies;
-        const types = deps && [...new Set(deps.missingNodes.map((item) => item.type))];
-        const nodeTypes = [...new Set((report?.workflow?.nodes ?? []).map((node) => node?.type).filter((type) => typeof type === "string"))];
-        const source = selection.source;
-        const hasFile = !!saved || !entry.workflow;
-        const canSave = !busy && !invalid && !!name.trim() && name.trim() !== saved;
-        return h(
-          React.Fragment,
-          null,
-          h(
-            "div",
-            { className: "dsh-comfyui-library-row" },
-            h("button", { type: "button", autoFocus: true, "data-back": true, className: "dsh-comfyui-button", onClick: onBack, disabled: busy && !!report }, icon("back"), t("backList")),
-            selection.files.length > 1 ? h(
-              "select",
-              {
-                "aria-label": t("chooseEntry"),
-                value: index,
-                onChange: (e) => {
-                  setReport(null);
-                  setIndex(Number(e.target.value));
-                },
-                disabled: busy
-              },
-              selection.files.map((item, i) => h("option", { key: i, value: i }, item.name))
-            ) : null
-          ),
-          pageHeading(entry.name, t("checkTitle"), source && h("a", { className: "dsh-comfyui-flow-source", href: source.url, target: "_blank", rel: "noopener noreferrer" }, t("sourcePage"), icon("external", 14))),
-          source?.description && h(
-            "details",
-            { className: "dsh-comfyui-author-notes" },
-            h("summary", null, t("authorNotes")),
-            h("p", { dir: "auto" }, source.description)
-          ),
-          feedback,
-          !report ? busy ? null : libraryButton(t("retry"), check) : h(
-            React.Fragment,
-            null,
-            h(
-              "div",
-              { className: "dsh-comfyui-server-card dsh-comfyui-flow-review-card" },
-              source && h("div", { className: "dsh-comfyui-sheet-hint" }, [source.name, source.author, source.base, source.format].filter(Boolean).join(" \xB7 ")),
-              h(
-                "div",
-                { className: "dsh-comfyui-library-result", "data-status": deps.status },
-                h("strong", null, t(deps.status === "clear" ? "checkClear" : deps.status === "missing" ? "checkMissing" : "checkUnknown")),
-                h("p", null, graphCounts(t, report)),
-                deps.status === "clear" ? null : libraryButton(t("askLibrary"), () => onDraft(dependencyDraft(t, entry, deps))),
-                types.length ? h("p", null, t("missingTypes"), " \xB7 ", types.join(", ")) : null,
-                ...[...deps.missingModels, ...deps.missingInputs ?? []].map((item) => h(
-                  "div",
-                  { key: `${item.nodeId}-${item.input}` },
-                  t(item.input === "image" ? "missingImages" : "missingFiles"),
-                  ` \xB7 #${item.nodeId} ${item.value}`,
-                  item.candidates.length ? h("details", { open: deps.missingModels.length + (deps.missingInputs?.length ?? 0) === 1 }, h("summary", null, t("installedOptions")), item.candidates.join(", ")) : null
-                )),
-                deps.unverified.length ? h(
-                  "details",
-                  null,
-                  h("summary", null, `${t("unchecked")} (${deps.unverified.length})`),
-                  deps.unverified.map((item, i) => h("p", { key: i }, [item.type, item.input, item.reason].filter(Boolean).join(" \xB7 ")))
-                ) : null
-              ),
-              nodeTypes.length > 0 && h(
-                "details",
-                { className: "dsh-comfyui-card-fold" },
-                h("summary", null, `${t("flowNodeTypes")} (${nodeTypes.length})`),
-                h("div", { className: "dsh-comfyui-flow-types" }, nodeTypes.map((type) => h("span", { key: type }, type)))
-              ),
-              h("p", { className: "dsh-comfyui-sheet-hint" }, t(selection.canvas || !entry.workflow ? "canvasHint" : "reviewHint"))
-            ),
-            h(
-              "div",
-              { className: "dsh-comfyui-server-card dsh-comfyui-flow-actions-card" },
-              saved ? h("strong", { className: "dsh-comfyui-sheet-saved", role: "status" }, t("savedWorkflow"), ` \xB7 workflows/${saved}.json`) : null,
-              h(
-                entry.workflow ? React.Fragment : "details",
-                null,
-                !entry.workflow && h("summary", null, t("saveWorkflow")),
-                h(
-                  "form",
-                  { className: "dsh-comfyui-library-row", onSubmit: (event) => {
-                    event.preventDefault();
-                    if (canSave) void save();
-                  } },
-                  h("label", { className: "dsh-comfyui-sheet-hint", htmlFor: "dsh-comfyui-filename" }, t("fileName")),
-                  h("input", {
-                    id: "dsh-comfyui-filename",
-                    placeholder: t("fileName"),
-                    value: name,
-                    disabled: busy,
-                    "aria-invalid": invalid,
-                    "aria-describedby": "dsh-comfyui-flow-save-hint",
-                    onChange: (event) => {
-                      setName(event.target.value);
-                      if (invalid) setError("");
-                    }
-                  }),
-                  h("button", { type: "submit", className: "dsh-comfyui-button", "data-primary": !hasFile, disabled: !canSave }, icon("save"), t("saveWorkflow"))
-                ),
-                h("span", { id: "dsh-comfyui-flow-save-hint", className: "dsh-comfyui-sheet-hint" }, t("flowSaveHint"))
-              ),
-              !selection.canvas && h(
-                "div",
-                { className: "dsh-comfyui-library-row" },
-                hasFile && h("span", { className: "dsh-comfyui-sheet-hint" }, t("flowCopyHint")),
-                hasFile && libraryButton(t("openCopy"), () => open(true), busy),
-                libraryButton(t(hasFile ? "openWorkflow" : "flowDraft"), () => open(), busy, hasFile)
-              )
-            )
-          )
-        );
-      }
-      function WorkflowBrowser({ t, sessionId, online, start, serverReady, onOpen, onSaved, readCanvas, canvasName, onDraft, discovery, heading }) {
-        const { run, busy, feedback, error, errorCode, setError } = useLibraryTask(t);
-        const [blockedItem, setBlockedItem] = useState(null);
-        const fileInputRef = useRef(null);
-        const [importing, setImporting] = useState(false);
-        const invalid = error === t("duplicateWorkflow") || error === t("invalidName");
-        const previous = online ? discovery.current : null;
-        const [query, setQuery] = useState(previous?.query ?? "");
-        const [sort, setSort] = useState(previous?.sort ?? (online ? "Most Downloaded" : "name"));
-        const [period, setPeriod] = useState(previous?.period ?? "Week");
-        const [filter, setFilter] = useState(previous?.filter ?? "");
-        const [result, setResult] = useState(previous?.result ?? null);
-        const [selection, setSelection] = useState(null);
-        const [notes, setNotes] = useState(null);
-        const [saveTarget, setSaveTarget] = useState(null);
-        const [savedName, setSavedName] = useState("");
-        const list = useRef(null);
-        const scroll = useRef(previous?.scroll ?? 0);
-        useLayoutEffect(() => () => {
-          if (online) discovery.current = { query, sort, period, filter, result, scroll: selection ? scroll.current : list.current?.scrollTop };
-        }, [online, query, sort, period, filter, result, selection]);
-        const trigger = useRef(null);
-        const saveButton = useRef(null);
-        const restoreSaveFocus = useRef(false);
-        useLayoutEffect(() => {
-          if (busy || saveTarget || !restoreSaveFocus.current) return;
-          restoreSaveFocus.current = false;
-          const target = trigger.current?.isConnected ? trigger.current : saveButton.current;
-          target?.focus({ preventScroll: true });
-        }, [busy, saveTarget]);
-        const request = (args, signal, file = void 0) => libraryRequest(sessionId, args, signal, file);
-        const startSave = () => {
-          trigger.current = document.activeElement;
-          setError("");
-          setSavedName("");
-          setSaveTarget({ name: canvasName ? `${canvasName} (2)` : "" });
-        };
-        const endSave = () => {
-          setError("");
-          setSaveTarget(null);
-          restoreSaveFocus.current = true;
-        };
-        const afterSave = (name) => {
-          onSaved();
-          if (online) return;
-          setQuery("");
-          setFilter("");
-          setSavedName(name);
-          void search();
-        };
-        const saveFile = (event) => {
-          event.preventDefault();
-          if (busy || invalid || !saveTarget.name.trim()) return;
-          void run(async (signal) => {
-            const { name } = saveTarget;
-            const workflow = readCanvas();
-            const file = await request({ action: "save", name, workflow }, signal);
-            endSave();
-            afterSave(file.name);
-          }, "savingWorkflow");
-        };
-        const search = (next = false, { order = sort, input = query, range = period } = {}) => run(async (signal) => {
-          setBlockedItem(null);
-          if (online && !next) setResult(null);
-          const term2 = next ? result.query : input.trim();
-          const data = await request(online ? { action: "search", query: term2, sort: order, period: range, cursor: next ? result.nextCursor : "" } : { action: "local" }, signal);
-          const combined = next ? [...result.items, ...data.items] : data.items;
-          const items2 = online ? [...new Map(combined.map((item) => [item.versionId, item])).values()] : combined;
-          setResult({ ...data, query: term2, items: items2 });
-          if (!next && list.current) list.current.scrollTop = 0;
-        });
-        useLayoutEffect(() => {
-          if (!result) void search();
-        }, []);
-        const choose = (loadFiles, canvas = false, source = null) => {
-          trigger.current = document.activeElement;
-          setSavedName("");
-          setBlockedItem(null);
-          return run(async (signal) => {
-            try {
-              const files = await loadFiles(signal);
-              signal.throwIfAborted();
-              scroll.current = list.current?.scrollTop ?? 0;
-              setSelection({ files, canvas, named: !!canvasName, source });
-            } catch (failure) {
-              if (!signal.aborted && source && failure?.code === "civitai_access") {
-                setBlockedItem(source);
-              }
-              throw failure;
-            }
-          });
-        };
-        useLayoutEffect(() => {
-          if (selection || !list.current) return;
-          list.current.scrollTop = scroll.current;
-          trigger.current?.focus?.({ preventScroll: true });
-        }, [selection]);
-        const items = result?.items ?? [];
-        const term = query.trim().toLowerCase();
-        const folderOf = (item) => item.name.slice(0, item.name.lastIndexOf("/") + 1);
-        const titleOf = (item) => item.name.slice(folderOf(item).length);
-        const supported = (item) => !!item.format && item.sizeKB * 1024 <= 12e6;
-        const { compare } = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
-        const folders = online ? [] : [...new Set(items.map((item) => `workflows/${folderOf(item)}`))].sort(compare);
-        const rows = online ? items.filter((item) => !filter || (filter === "preview" ? supported(item) : item.format === filter)) : items.filter((item) => (!filter || `workflows/${folderOf(item)}` === filter) && item.name.toLowerCase().includes(term)).sort((a, b) => sort === "folder" ? compare(a.name, b.name) : compare(titleOf(a), titleOf(b)) * (sort === "desc" ? -1 : 1) || compare(a.name, b.name));
-        useLayoutEffect(() => {
-          if (selection || busy || !savedName) return;
-          list.current?.querySelector("[data-recent]")?.scrollIntoView({ block: "nearest" });
-        }, [selection, busy, savedName, result]);
-        const top = () => {
-          if (list.current) list.current.scrollTop = 0;
-        };
-        const updateQuery = (value) => {
-          setQuery(value.slice(0, 120));
-          if (!online) top();
-          else if (!value && (result?.query || !result)) void search(false, { input: "" });
-        };
-        const reset = () => {
-          setFilter("");
-          if (!online || !items.length) updateQuery("");
-          top();
-        };
-        const onlineError = online && error && (/Civitai HTTP 40[13]/.test(error) || !result && error === t("loginDownload") ? t("flowAccess") : /Civitai HTTP 429/.test(error) ? t("flowSlow") : error === t("offlineLibrary") || /Civitai HTTP 5|Invalid Civitai (response|results)/.test(error) ? t("flowOffline") : "");
-        const loadError = !result && error ? onlineError || error : "";
-        const loadBanner = loadError || (!online && result?.warning ? t("localWarning") : "");
-        const wasReady = useRef(serverReady);
-        useEffect(() => {
-          const was = wasReady.current;
-          wasReady.current = serverReady;
-          if (!online && serverReady && !was && loadBanner && !busy) void search();
-        }, [serverReady]);
-        const pick = (file) => {
-          if (file.size > 12e6) return setError(t("fileLimit"));
-          setImporting(true);
-          void choose(async (signal) => (await request({ action: "file" }, signal, file)).files).then(() => setImporting(false));
-        };
-        return h(
-          React.Fragment,
-          null,
-          h("input", {
-            type: "file",
-            hidden: true,
-            ref: fileInputRef,
-            accept: ".json,.zip",
-            onChange: (event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) pick(file);
-            }
-          }),
-          h(
-            "div",
-            { className: "dsh-comfyui-contents", style: { display: selection ? "none" : "contents" } },
-            heading,
-            saveTarget ? h(
-              "form",
-              { key: "save", className: "dsh-comfyui-library-row dsh-comfyui-callout", onSubmit: saveFile },
-              h("label", { htmlFor: "dsh-comfyui-save-name" }, t("saveCanvas")),
-              h("input", {
-                id: "dsh-comfyui-save-name",
-                autoFocus: true,
-                value: saveTarget.name,
-                placeholder: t("fileName"),
-                disabled: busy,
-                "aria-invalid": invalid,
-                "aria-describedby": invalid ? "dsh-comfyui-save-error" : void 0,
-                onFocus: (e) => e.target.select(),
-                onChange: (e) => {
-                  setError("");
-                  setSaveTarget({ ...saveTarget, name: e.target.value });
-                }
-              }),
-              h("button", { type: "button", className: "dsh-comfyui-button", "data-back": true, onClick: endSave, disabled: busy }, t("confirmCancel")),
-              h("button", { type: "submit", className: "dsh-comfyui-button", "data-primary": true, disabled: busy || invalid || !saveTarget.name.trim() }, icon("save"), t("saveWorkflow")),
-              !invalid && h("span", { className: "dsh-comfyui-sheet-hint dsh-comfyui-flow-note" }, t("flowSaveHint")),
-              invalid && h("div", { className: "dsh-comfyui-sheet-message", id: "dsh-comfyui-save-error", role: "alert" }, error)
-            ) : h(
-              "form",
-              { key: "search", className: "dsh-comfyui-flow-tools", onSubmit: (e) => {
-                e.preventDefault();
-                if (online) void search();
-              } },
-              h(
-                "div",
-                { className: "dsh-comfyui-library-row" },
-                h(SearchField, { value: query, onChange: updateQuery, placeholder: t(online ? "findOnline" : "findLocal"), t }),
-                online ? h("button", { className: "dsh-comfyui-button", type: "submit", "data-primary": true }, icon("search"), t("search")) : h("button", {
-                  className: "dsh-comfyui-button",
-                  type: "button",
-                  "data-check-canvas": true,
-                  disabled: busy,
-                  "aria-busy": busy ? "true" : void 0,
-                  onClick: () => choose(() => [{ name: canvasName || t("title"), workflow: readCanvas() }], true)
-                }, icon("canvas"), t("checkCanvas")),
-                !online && h("button", {
-                  type: "button",
-                  className: "dsh-comfyui-button",
-                  disabled: importing,
-                  "aria-busy": importing ? "true" : void 0,
-                  onClick: () => fileInputRef.current?.click()
-                }, icon("upload"), t("selectFile")),
-                !online && h("button", {
-                  type: "button",
-                  className: "dsh-comfyui-button",
-                  "data-primary": "true",
-                  "data-save-canvas": true,
-                  ref: saveButton,
-                  disabled: busy,
-                  "aria-busy": busy ? "true" : void 0,
-                  onClick: startSave
-                }, icon("save"), t("saveCanvas"))
-              ),
-              h(
-                "div",
-                { className: "dsh-comfyui-library-row dsh-comfyui-flow-sort" },
-                h("span", { role: "status", className: "dsh-comfyui-sheet-hint" }, result && !result.warning && [
-                  online && result.query ? t("flowResults").replace("{{query}}", () => result.query) : "",
-                  `${t(online ? "flowLoaded" : "local")} ${rows.length === items.length ? items.length : `${rows.length} / ${items.length}`}`
-                ].filter(Boolean).join(" \xB7 ")),
-                online && h("select", { "aria-label": t("flowPeriod"), "data-period": "", value: period, onChange: (e) => {
-                  setPeriod(e.target.value);
-                  void search(false, { range: e.target.value });
-                } }, [["Day", "flowDay"], ["Week", "flowWeek"], ["Month", "flowMonth"], ["Year", "flowYear"], ["AllTime", "flowAllTime"]].map(([value, key]) => h("option", { key: value, value }, t(key)))),
-                h("select", { "aria-label": t("sortBy"), value: sort, onChange: (e) => {
-                  setSort(e.target.value);
-                  if (online) void search(false, { order: e.target.value });
-                  else top();
-                } }, (online ? [["Most Downloaded", "byDownloads"], ["Highest Rated", "byRating"], ["Newest", "byDate"]] : [["name", "flowNameAsc"], ["desc", "flowNameDesc"], ["folder", "flowPath"]]).map(([value, label]) => h("option", { key: value, value }, t(label)))),
-                (online || folders.length > 1 || filter) && h(
-                  "select",
-                  {
-                    "aria-label": t(online ? "flowFilter" : "flowFolders"),
-                    value: filter,
-                    onChange: (e) => {
-                      setFilter(e.target.value);
-                      top();
-                    }
-                  },
-                  h("option", { value: "" }, t(online ? "flowAll" : "flowFolders")),
-                  online && h("option", { value: "preview" }, t("flowReady")),
-                  (online ? ["JSON", "ZIP"] : folders).map((value) => h("option", { key: value, value }, value))
-                ),
-                !online && h(
-                  "button",
-                  {
-                    type: "button",
-                    className: "dsh-comfyui-button",
-                    "aria-label": t("flowRefresh"),
-                    title: t("flowRefresh"),
-                    disabled: busy,
-                    "aria-busy": busy ? "true" : void 0,
-                    onClick: () => {
-                      setFilter("");
-                      setSavedName("");
-                      void search();
-                    }
-                  },
-                  h(
-                    "svg",
-                    { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-                    h("path", { d: "M20 5v6h-6M20 11a8 8 0 1 0-1.3 5.5" })
-                  )
-                )
-              )
-            ),
-            saveTarget && invalid ? null : online && blockedItem && errorCode === "civitai_access" && !busy ? h(
-              "div",
-              { className: "dsh-comfyui-civitai-access", role: "alert" },
-              h("p", { className: "dsh-comfyui-civitai-access-title" }, t("civitaiLoginTitle"), " \xB7 ", h("bdi", null, blockedItem.name)),
-              h(
-                "div",
-                { className: "dsh-comfyui-civitai-access-actions" },
-                h("a", { className: "dsh-comfyui-button", "data-primary": "true", href: blockedItem.url, target: "_blank", rel: "noopener noreferrer" }, t("openSourcePage"), icon("external", 14)),
-                h("button", {
-                  type: "button",
-                  className: "dsh-comfyui-button",
-                  disabled: importing,
-                  "aria-busy": importing ? "true" : void 0,
-                  onClick: () => fileInputRef.current?.click()
-                }, icon("upload"), t("importLocalFile"))
-              ),
-              h(
-                "details",
-                null,
-                h("summary", null, t("civitaiKeySummary")),
-                h("p", null, t("civitaiKeyHelp"))
-              )
-            ) : loadBanner && !busy ? libraryStateBanner(loadBanner, [
-              libraryButton(t("retry"), () => search()),
-              !online ? libraryStartButton(start, t) : null
-            ].filter(Boolean)) : feedback,
-            savedName && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, `${t("savedWorkflow")} \xB7 workflows/${savedName}.json`),
-            h(
-              "div",
-              { ref: list, className: "dsh-comfyui-library-list dsh-comfyui-flow-list", "aria-busy": busy, "data-kind": online ? "search" : "local", inert: saveTarget ? "inert" : void 0 },
-              result && !result.warning && !rows.length && !busy ? h(
-                "div",
-                { className: "dsh-comfyui-flow-empty" },
-                icon(items.length || online ? "search" : "library", 28),
-                h("span", null, t(online ? items.length ? "flowNoneLoaded" : "flowNoResults" : items.length ? "noMatches" : "emptyLocal")),
-                (filter || term || online && result.query) && libraryButton(t("flowReset"), reset)
-              ) : null,
-              ...rows.map((item, index) => {
-                if (!online) return h(
-                  "article",
-                  { key: item.name, className: "dsh-comfyui-library-item", "data-recent": savedName === item.name ? "" : void 0 },
-                  h("span", { className: "dsh-comfyui-art", "aria-hidden": true }, icon("canvas", 20)),
-                  h(
-                    "div",
-                    null,
-                    h("strong", { title: item.name }, titleOf(item)),
-                    h("span", { className: "dsh-comfyui-sheet-hint", title: `workflows/${item.name}.json` }, `workflows/${folderOf(item)}`)
-                  ),
-                  h("button", {
-                    type: "button",
-                    className: "dsh-comfyui-button",
-                    "aria-label": `${t("checkFlow")} ${item.name}`,
-                    disabled: busy,
-                    "aria-busy": busy ? "true" : void 0,
-                    onClick: () => choose(() => [item])
-                  }, t("checkFlow"), icon("right", 14))
-                );
-                const info = [item.author, item.base];
-                return h(
-                  "article",
-                  { key: item.versionId ?? index, className: "dsh-comfyui-library-item" },
-                  h(
-                    "span",
-                    { className: "dsh-comfyui-art", "aria-hidden": true },
-                    icon("canvas", 36),
-                    item.thumbnail ? h("img", { src: item.thumbnail, alt: "", loading: "lazy", referrerPolicy: "no-referrer", crossOrigin: "anonymous", onError: (e) => {
-                      e.target.hidden = true;
-                    } }) : null
-                  ),
-                  h(
-                    "div",
-                    null,
-                    h("strong", { title: item.name }, item.name),
-                    h("span", { className: "dsh-comfyui-sheet-hint dsh-comfyui-flow-meta", title: info.filter(Boolean).join(" \xB7 ") }, info.filter(Boolean).join(" \xB7 ")),
-                    item.description && h("button", {
-                      type: "button",
-                      className: "dsh-comfyui-flow-notes",
-                      title: t("authorNotes"),
-                      "aria-haspopup": "dialog",
-                      onClick: () => setNotes(item)
-                    }, h("span", { dir: "auto" }, item.description), icon("right", 14)),
-                    h("span", { className: "dsh-comfyui-sheet-hint" }, `${item.downloads.toLocaleString()} ${t("downloads")}`),
-                    h(
-                      "div",
-                      { className: "dsh-comfyui-library-row" },
-                      supported(item) ? h("button", {
-                        type: "button",
-                        className: "dsh-comfyui-button",
-                        "aria-label": `${t("checkFlow")} ${item.name}`,
-                        disabled: busy,
-                        "aria-busy": busy ? "true" : void 0,
-                        onClick: () => choose(async (signal) => (await request({ action: "download", versionId: item.versionId }, signal)).files.map((file) => ({ ...file, versionId: item.versionId })), false, item)
-                      }, t("checkFlow")) : h("span", { className: "dsh-comfyui-sheet-hint" }, t(item.format ? "tooLarge" : "sourceOnly")),
-                      h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, t("sourcePage"), icon("external", 14))
-                    )
-                  )
-                );
-              }),
-              result?.nextCursor ? libraryButton(t("moreResults"), () => search(true), busy || query.trim() !== result.query, false, !!busy) : null
-            )
-          ),
-          selection ? h(WorkflowPreview, {
-            t,
-            sessionId,
-            selection,
-            onBack: () => setSelection(null),
-            onOpen,
-            onDraft,
-            onSaved: afterSave
-          }) : null,
-          notes !== null && selection === null ? h(AuthorNotesDialog, {
-            item: notes,
-            onClose: () => setNotes(null),
-            t
-          }) : null
-        );
-      }
-      function AuthorNotesDialog({ item, onClose, t }) {
-        const ref = useRef(null);
-        useLayoutEffect(() => {
-          const dialog = ref.current;
-          const trigger = document.activeElement;
-          dialog.showModal();
-          dialog.querySelector("[data-notes-close]")?.focus({ preventScroll: true });
-          return () => {
-            dialog.close();
-            if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
-          };
-        }, []);
-        return h(
-          "dialog",
-          {
-            ref,
-            className: "dsh-comfyui-notes-dialog",
-            "aria-label": `${t("authorNotes")} \xB7 ${item.name}`,
-            onCancel: (event) => {
-              event.preventDefault();
-              onClose();
-            },
-            onKeyDown: (event) => {
-              if (event.key === "Escape") event.stopPropagation();
-            },
-            onClick: (event) => {
-              if (event.target === event.currentTarget) onClose();
-            }
-          },
-          h(
-            "header",
-            null,
-            h(
-              "div",
-              { className: "dsh-comfyui-notes-heading" },
-              h("span", null, t("authorNotes")),
-              h("strong", { title: item.name }, item.name)
-            ),
-            h("button", {
-              type: "button",
-              className: "dsh-comfyui-button dsh-comfyui-notes-close",
-              "data-notes-close": "",
-              "aria-label": t("close"),
-              title: t("close"),
-              onClick: onClose
-            }, icon("clear", 16))
-          ),
-          h("div", { className: "dsh-comfyui-notes-body", dir: "auto", tabIndex: 0 }, item.description)
-        );
-      }
-      function MediaPreview({ src, name, onClose, t, run, onReview }) {
-        const ref = useRef(null);
-        const [size, setSize] = useState("");
-        const [failed, setFailed] = useState(false);
-        const [actual, setActual] = useState(false);
-        useLayoutEffect(() => {
-          const dialog = ref.current;
-          const trigger = document.activeElement;
-          dialog.showModal();
-          dialog.querySelector("[data-media-close]")?.focus({ preventScroll: true });
-          return () => {
-            dialog.close();
-            if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
-          };
-        }, []);
-        return h(
-          "dialog",
-          {
-            ref,
-            className: "dsh-comfyui-media-dialog",
-            "aria-label": `${t("mediaPreview")} \xB7 ${name}`,
-            onCancel: (event) => {
-              event.preventDefault();
-              onClose();
-            },
-            onKeyDown: (event) => {
-              if (event.key === "Escape") event.stopPropagation();
-            },
-            onClick: (event) => {
-              if (event.target === event.currentTarget) onClose();
-            }
-          },
-          h(
-            "header",
-            null,
-            h("strong", { title: name }, name),
-            size && h("span", null, size),
-            size && libraryButton(t(actual ? "mediaFit" : "mediaActual"), () => setActual(!actual)),
-            h("button", { type: "button", className: "dsh-comfyui-button", "data-media-close": "", "aria-label": t("mediaClose"), title: t("mediaClose"), onClick: onClose }, icon("clear"))
-          ),
-          failed ? h("p", { role: "alert" }, t("mediaFailed")) : h(
-            "div",
-            { className: "dsh-comfyui-media-stage", "data-actual": actual, tabIndex: actual ? 0 : -1 },
-            h("img", {
-              src,
-              alt: name,
-              onError: () => setFailed(true),
-              onLoad: (event) => setSize(`${event.currentTarget.naturalWidth} \xD7 ${event.currentTarget.naturalHeight}`)
-            })
-          ),
-          run ? h(
-            "footer",
-            null,
-            onReview && !failed ? libraryButton(t("runReview"), onReview) : null,
-            h("span", null, `${t("mediaSource")} \xB7 ${run.promptId}`),
-            run.startedAt != null && h("span", null, new Date(run.startedAt).toLocaleString()),
-            Object.entries(run.seeds ?? {}).map(([id, seed]) => seed?.field && !seed.overridden && h("code", { key: id }, `${id}.${seed.field} = ${seed.value}`)),
-            run.overrides?.map((item) => h("code", { key: `${item.nodeId}.${item.field}` }, `${item.nodeId}.${item.field} = ${JSON.stringify(item.to)}`))
-          ) : null
-        );
-      }
-      function mediaTile({ name, url, t, onPreview, kind = "image", output = false }) {
-        const image = kind === "image";
-        const label = `${t("mediaPreview")} \xB7 ${name}`;
-        const thumbnail = image ? h("img", {
-          src: `${url}&preview=webp`,
-          alt: "",
-          loading: "lazy",
-          decoding: "async",
-          // Dimensions describe the decoded preview. Read the original only when opened.
-          onLoad: (event) => {
-            const img = event.currentTarget;
-            const tile = img.closest(".dsh-comfyui-media-tile");
-            if (tile) tile.dataset.size = `${img.naturalWidth} \xD7 ${img.naturalHeight}`;
-          },
-          onError: (event) => {
-            event.currentTarget.hidden = true;
-          }
-        }) : null;
-        const fallback = h(
-          "span",
-          { className: "dsh-comfyui-media-fallback" },
-          icon(image ? "inputs" : kind === "video" ? "start" : "library", 24),
-          image ? t("mediaFailed") : `${t(kind === "video" ? "mediaVideo" : "mediaFile")} \xB7 ${name.split(".").pop().toUpperCase()}`
-        );
-        const preview = { type: "button", onClick: () => onPreview({ src: url, name }), "aria-label": label, title: label, "aria-haspopup": "dialog" };
-        return h(
-          "div",
-          { key: url, className: "dsh-comfyui-media-tile" },
-          output ? h(
-            "a",
-            {
-              className: "dsh-comfyui-media-link",
-              href: url,
-              download: name,
-              "aria-label": t("runDownload").replace("{{filename}}", () => name)
-            },
-            thumbnail,
-            fallback,
-            h(
-              "span",
-              { className: "dsh-comfyui-run-file" },
-              h("span", { title: name }, name),
-              h("span", null, t("download"))
-            )
-          ) : h("button", { ...preview, className: "dsh-comfyui-media-link" }, thumbnail, fallback, h("strong", { title: name }, name)),
-          output && image && onPreview ? h("button", { ...preview, className: "dsh-comfyui-media-zoom" }, icon("search")) : null
-        );
-      }
-      function MediaDeleteButton({ t, busy, name, scope, onDelete }) {
-        if (!deletableMediaName(name, scope)) return null;
-        return h("button", {
-          type: "button",
-          className: "dsh-comfyui-button dsh-comfyui-icon-button dsh-comfyui-media-delete",
-          title: t("deleteFile"),
-          "aria-label": `${t("deleteFile")}: ${name}`,
-          "data-delete-file": scope,
-          disabled: busy,
-          onClick: () => {
-            if (!busy && window.confirm(deleteConfirmMessage(t, name))) void onDelete(name);
-          }
-        }, icon("trash", 15));
-      }
-      function ResourceBrowser({ t, sessionId, images, start, serverReady, addImage, onDraft, canDelete = false }) {
-        const { run, busy, feedback, error, setError } = useLibraryTask(t);
-        const [query, setQuery] = useState("");
-        const [folder, setFolder] = useState(void 0);
-        const [categories, setCategories] = useState(null);
-        const [data, setData] = useState(null);
-        const [notice, setNotice] = useState("");
-        const [copied, setCopied] = useState("");
-        const [uploads, setUploads] = useState([]);
-        const [preview, setPreview] = useState(null);
-        const [uploading, setUploading] = useState("");
-        const uploaded = uploads[0];
-        const results = useRef(null);
-        const pendingClear = useRef(false);
-        useLayoutEffect(() => {
-          if (results.current) results.current.scrollTop = 0;
-        }, [uploads, data?.query]);
-        const search = (target = folder, next = false, term = next ? data.query : query, keepNotice = false) => {
-          if (!next) pendingClear.current = false;
-          return run(async (signal) => {
-            if (!next) {
-              if (!keepNotice) setNotice("");
-              setFolder(target);
-              setData(null);
-            }
-            const page = await libraryRequest(sessionId, { action: images ? "inputs" : "models", folder: target, query: term, offset: next ? data.nextOffset : 0 }, signal);
-            if (!images) {
-              setCategories(page.categories);
-              setFolder(page.folder);
-            }
-            setData({ ...page, query: term, items: next ? [.../* @__PURE__ */ new Set([...data.items, ...page.items])] : page.items });
-          });
-        };
-        useEffect(() => {
-          void search();
-        }, []);
-        const clear = () => {
-          setQuery("");
-          void search(folder, false, "", !!uploaded);
-        };
-        useEffect(() => {
-          if (!copied) return void 0;
-          const timer = setTimeout(() => setCopied(""), 1600);
-          return () => clearTimeout(timer);
-        }, [copied]);
-        useEffect(() => {
-          if (busy || uploading || !pendingClear.current) return;
-          pendingClear.current = false;
-          if (!error && query === "" && data?.query) clear();
-        }, [busy, uploading, error, query, data?.query, folder, uploaded]);
-        const pinned = data ? uploads.filter((name) => name.toLowerCase().includes(data.query.trim().toLowerCase())) : [];
-        const rows = pinned.length ? [.../* @__PURE__ */ new Set([...pinned, ...data.items])] : data?.items;
-        const initialError = !data && error && !busy ? error : "";
-        const wasReady = useRef(serverReady);
-        useEffect(() => {
-          const was = wasReady.current;
-          wasReady.current = serverReady;
-          if (serverReady && !was && initialError && !busy) void search();
-        }, [serverReady]);
-        const upload = (file) => {
-          setNotice("");
-          if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return setError(t("imageFormat"));
-          if (file.size > 20 * 1024 * 1024) return setError(t("fileLimit"));
-          setUploading(file.name);
-          void run(async (signal) => {
-            const requested = file.name.split(/[\\/]/).pop();
-            const known = /* @__PURE__ */ new Set([...data?.items ?? [], ...uploads]);
-            const { input } = await libraryRequest(sessionId, { action: "upload" }, signal, file);
-            setUploads((previous) => [input, ...previous.filter((name) => name !== input)]);
-            const label = input !== requested ? t("uploadCopy") : known.has(requested) ? t("uploadKept") : t("uploaded");
-            setNotice(`${label} \xB7 ${input !== requested ? `${requested} \u2192 ` : ""}${input}`);
-            if (!data) setData({ query, items: [], nextOffset: null });
-          }, "mediaUploading").finally(() => setUploading(""));
-        };
-        return h(
-          React.Fragment,
-          null,
-          h(
-            "form",
-            { className: "dsh-comfyui-library-row dsh-comfyui-media-tools", onSubmit: (event) => {
-              event.preventDefault();
-              if (!busy) void search();
-            } },
-            categories ? h(
-              "select",
-              { value: folder, "aria-label": t("pickFolder"), title: t("pickFolder"), disabled: busy, onChange: (event) => {
-                if (!busy) void search(event.target.value);
-              } },
-              categories.map((name) => h("option", { key: name, value: name }, name))
-            ) : null,
-            h(SearchField, { value: query, placeholder: t("filterFiles"), t, onChange: (value) => {
-              setQuery(value.slice(0, 120));
-              if (value !== "") pendingClear.current = false;
-              else if (shouldReloadAfterClear(value, uploading, !!data?.query, busy)) clear();
-              else if (busy || uploading) pendingClear.current = true;
-            } }),
-            h("button", { className: "dsh-comfyui-button", type: "submit", disabled: busy, "aria-busy": busy ? "true" : void 0, "data-primary": !images ? "true" : void 0 }, icon("search"), t("search")),
-            !images ? h("button", {
-              className: "dsh-comfyui-button dsh-comfyui-icon-button",
-              type: "button",
-              disabled: busy,
-              title: t("modelRefresh"),
-              "aria-label": t("modelRefresh"),
-              onClick: () => {
-                void search(folder);
-              }
-            }, icon("refresh")) : null,
-            images ? h(FilePicker, { images, busy, label: t("uploadInput"), onFile: upload }) : null
-          ),
-          uploading ? h(
-            "div",
-            { className: "dsh-comfyui-media-upload", role: "status" },
-            h("progress", { "aria-label": t("mediaUploading") }),
-            h("span", null, `${t("mediaUploading")} ${uploading}`)
-          ) : initialError ? libraryStateBanner(initialError, [
-            libraryButton(t("retry"), () => search()),
-            libraryStartButton(start, t)
-          ].filter(Boolean)) : feedback,
-          notice ? h(
-            "div",
-            { role: "status", className: "dsh-comfyui-library-row" },
-            h("span", { className: "dsh-comfyui-sheet-saved" }, notice),
-            data && uploaded && !pinned.includes(uploaded) ? h(
-              React.Fragment,
-              null,
-              h("span", { className: "dsh-comfyui-sheet-hint" }, t("hiddenInput")),
-              libraryButton(t("showInput"), clear, busy)
-            ) : null
-          ) : null,
-          data && !rows.length && !busy ? h(
-            "div",
-            { className: "dsh-comfyui-page-empty", role: "status" },
-            h(
-              "p",
-              { className: "dsh-comfyui-empty-title" },
-              data.query.trim() ? t("noMatchesTitle") : images ? t("emptyInputsTitle") : t("emptyModelsTitle")
-            ),
-            h(
-              "p",
-              { className: "dsh-comfyui-sheet-hint" },
-              data.query.trim() ? t("noMatches") : images ? t("emptyInputs") : folder ? t("emptyModelsPath").replace("{{folder}}", folder) : t("emptyModels")
-            )
-          ) : null,
-          !images && rows?.length ? h(
-            "p",
-            { className: "dsh-comfyui-sheet-hint dsh-comfyui-model-count" },
-            `${t("mediaInstalled")} ${data.total ?? rows.length}`
-          ) : null,
-          h(
-            "div",
-            { ref: results, className: `dsh-comfyui-library-list ${images ? "dsh-comfyui-gallery" : "dsh-comfyui-models"}`, "data-kind": images ? "inputs" : "models" },
-            rows?.map((name) => {
-              if (images) return h(
-                "article",
-                { className: "dsh-comfyui-media-card", key: name, "data-recent": notice && name === uploaded ? "" : void 0 },
-                mediaTile({ name, url: `${panelUrl}view?${new URLSearchParams({ type: "input", filename: name })}`, t, onPreview: setPreview }),
-                h(
-                  "div",
-                  { className: "dsh-comfyui-media-card-actions" },
-                  libraryButton(t("addImage"), () => run(() => addImage(name)), busy),
-                  canDelete && deletableMediaName(name, "input") ? h(MediaDeleteButton, {
-                    t,
-                    busy,
-                    name,
-                    scope: "input",
-                    onDelete: (fileName) => {
-                      const shownUploads = uploads;
-                      void run(async (signal) => {
-                        await libraryRequest(sessionId, { action: "delete-input", name: fileName }, signal);
-                        setUploads((previous) => previous.filter((item) => item !== fileName));
-                        setData((current) => inputPageAfterDelete(current, shownUploads, fileName));
-                        setNotice("");
-                      });
-                    }
-                  }) : null
-                )
-              );
-              const parts = name.split(/[\\/]/);
-              const filename = parts.pop();
-              const path = [data.folder, ...parts].join("/");
-              const isCopied = copied === name;
-              return h(
-                "article",
-                { className: "dsh-comfyui-model-row", key: name },
-                icon("models", 17),
-                h("div", { title: `${data.folder}/${name}` }, h("strong", null, filename), h("span", null, path)),
-                h("button", {
-                  className: "dsh-comfyui-button dsh-comfyui-icon-button dsh-comfyui-model-copy",
-                  type: "button",
-                  title: isCopied ? t("copiedName") : `${t("copyName")} \xB7 ${name}`,
-                  "aria-label": `${t("copyName")} \xB7 ${filename}`,
-                  onClick: async () => {
-                    setNotice("");
-                    setError("");
-                    if (await copyText(name)) setCopied(name);
-                    else setError(t("copyFailed"));
-                  }
-                }, icon(isCopied ? "check" : "copy"))
-              );
-            }),
-            data?.nextOffset != null ? libraryButton(t("moreResults"), () => search(folder, true), busy) : null
-          ),
-          preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t })
-        );
-      }
-      function pageHeading(title, subtitle = "", actions2 = null) {
-        return h(
-          "header",
-          { className: "dsh-comfyui-page-head" },
-          h("div", null, h("h2", null, title), subtitle ? h("p", null, subtitle) : null),
-          actions2
-        );
-      }
-      function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery, canDelete }) {
-        const [title, hint] = {
-          inputs: ["inputTitle", "inputHint"],
-          models: ["modelTitle", "modelHint"],
-          civitai: ["findFlows", "discoverIntro"],
-          library: ["myFlows", "localFolder"]
-        }[page];
-        const heading = pageHeading(t(title), hint && t(hint));
-        return h(
-          "section",
-          { className: "dsh-comfyui-page dsh-comfyui-library", "aria-label": t(title) },
-          ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addImage, onDraft, canDelete })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading })
-        );
-      }
-      function RunSummary(props) {
-        const { run, t, onSelect = () => {
-        }, onMore = () => {
-        } } = props;
-        const query = props.query ?? "";
-        if (run === null) return h(
-          "div",
-          { className: "dsh-comfyui-run-empty" },
-          h("span", { className: "dsh-comfyui-empty-icon", "aria-hidden": true }, icon("latest-run", 26)),
-          h("p", { className: "dsh-comfyui-empty-title", role: "status" }, t("runEmptyTitle")),
-          h("p", { className: "dsh-comfyui-sheet-hint" }, t("runEmptyHint"))
-        );
-        const status = {
-          queued: "queued",
-          running: "runActive",
-          success: "runCompleted",
-          completed: "runCompleted",
-          error: "runFailed",
-          interrupted: "runInterrupted",
-          cancelled: "runCancelled",
-          lost: "runLost",
-          unknown: "runChecking"
-        };
-        const observation = { unreachable: "runUnreachable", missing: "runMissing" };
-        const node = run.node == null ? "" : t("runNode").replace("{{node}}", () => String(run.node));
-        const progress = run.status === "running" ? runLabel(run, t) : run.status === "error" ? node : "";
-        const notice = Object.hasOwn(observation, run.observation) ? t(observation[run.observation]) : "";
-        const listed = Array.isArray(props.runs) ? props.runs : [];
-        const latest = listed[0]?.promptId;
-        const selected = (props.promptId ?? run.promptId) || latest || run.promptId;
-        const choices = listed.some((item) => item.promptId === selected) ? listed : [...listed, { promptId: selected, submittedAt: run.startedAt }];
-        const allItems = Array.isArray(run.items) ? run.items : [];
-        const hasFiles = allItems.length > 0;
-        const formatTime = (time) => time == null ? "" : new Date(time).toLocaleString(void 0, { hour12: false });
-        const historyChoices = choices.map((item) => {
-          const time = formatTime(item.submittedAt);
-          return {
-            item,
-            time,
-            label: [item.promptId === latest ? t("runNewest") : "", time || item.promptId.slice(0, 8)].filter(Boolean).join(" \xB7 ")
-          };
-        });
-        const labelCounts = /* @__PURE__ */ new Map();
-        for (const { label: label2 } of historyChoices) labelCounts.set(label2, (labelCounts.get(label2) ?? 0) + 1);
-        const history = h(
-          "div",
-          { className: "dsh-comfyui-library-row dsh-comfyui-run-list" },
-          hasFiles ? h(SearchField, {
-            value: query,
-            placeholder: t("filterPage"),
-            t,
-            onChange: (value) => props.onQuery?.(value)
-          }) : null,
-          choices.length > 1 ? h("select", {
-            className: "dsh-comfyui-input",
-            "aria-label": t("runHistory"),
-            value: selected,
-            onChange: (event) => onSelect(event.target.value === latest ? "" : event.target.value)
-          }, historyChoices.map(({ item, time, label: label2 }) => {
-            const shortId = item.promptId.slice(0, 8);
-            return h(
-              "option",
-              { key: item.promptId, value: item.promptId, title: item.promptId },
-              labelCounts.get(label2) > 1 && time ? `${label2} \xB7 ${shortId}` : label2
-            );
-          })) : null,
-          props.promptId && latest ? libraryButton(t("runLatest"), () => onSelect("")) : null
-        );
-        if (selected !== run.promptId) return h(
-          "div",
-          { className: "dsh-comfyui-sheet-body" },
-          history,
-          props.readFailed ? null : h("span", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runLoading"))
-        );
-        const needle = query.trim().toLowerCase();
-        const items = needle === "" ? allItems : allItems.filter((item) => String(item.filename ?? "").toLowerCase().includes(needle));
-        const complete = run.status === "completed" || run.status === "success";
-        const label = run.status === "unknown" && notice ? notice : complete && !hasFiles && (run.offset ?? 0) === 0 ? t("runNoImages") : t(Object.hasOwn(status, run.status) ? status[run.status] : "runUnknown");
-        const submitted = choices.find((item) => item.promptId === selected)?.submittedAt ?? run.startedAt;
-        const details = h(
-          "details",
-          { className: "dsh-comfyui-media-details", key: run.promptId },
-          h("summary", null, t("mediaDetails")),
-          submitted == null ? null : h("span", null, formatTime(submitted)),
-          h("code", { className: "dsh-comfyui-run-id", title: "prompt_id" }, run.promptId)
-        );
-        const info = h(
-          "div",
-          { className: hasFiles ? "dsh-comfyui-run-info" : "dsh-comfyui-page-empty" },
-          hasFiles ? null : h("span", { className: "dsh-comfyui-empty-icon", "aria-hidden": true }, icon("latest-run", 26)),
-          h("strong", { className: hasFiles ? "dsh-comfyui-run-result" : "dsh-comfyui-empty-title", role: "status", "data-status": run.status }, label),
-          notice && notice !== label ? h("span", { className: "dsh-comfyui-sheet-hint" }, notice) : null,
-          progress ? h("span", { className: "dsh-comfyui-sheet-hint" }, progress) : null,
-          details
-        );
-        return h(
-          React.Fragment,
-          null,
-          hasFiles || choices.length > 1 || props.promptId && latest ? history : null,
-          info,
-          run.status === "error" && props.onDraft && run.promptId ? libraryStateBanner(run.error || label, [libraryButton(t("runDiagnose"), () => {
-            const target = { promptId: run.promptId };
-            props.onDraft([t("runDiagnoseDraft"), node, `comfyui_progress ${JSON.stringify(target)}`].filter(Boolean).join("\n"));
-          })]) : run.error ? h("div", { className: "dsh-comfyui-sheet-message", role: "alert" }, run.error) : null,
-          Array.isArray(run.overrides) && run.overrides.length > 0 ? h("span", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runOverrides").replace("{{fields}}", () => run.overrides.map((item) => `${item.nodeId}.${item.field}`).join(", "))) : null,
-          hasFiles ? h(
-            "div",
-            { className: "dsh-comfyui-run-main" },
-            items.length > 0 ? h(
-              "ul",
-              { className: "dsh-comfyui-run-images dsh-comfyui-gallery" },
-              items.map((item) => {
-                const url = `${panelUrl}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: "output" })}`;
-                const supportedImage = item.kind === "image" && /\.(png|jpe?g|webp)$/i.test(item.filename);
-                const reusable = props.onReuse && supportedImage;
-                const deletable = props.canDelete && !item.subfolder && deletableMediaName(item.filename, "output");
-                return h(
-                  "li",
-                  { key: item.id, className: "dsh-comfyui-media-card" },
-                  mediaTile({
-                    name: item.filename,
-                    url,
-                    kind: item.kind,
-                    t,
-                    output: true,
-                    onPreview: props.onPreview && ((preview) => {
-                      const target = { promptId: run.promptId, outputIds: [item.id], mode: "attach" };
-                      const reviewDraft = supportedImage && item.id && run.promptId ? `${t("runReviewDraft")}
-comfyui_outputs ${JSON.stringify(target)}` : void 0;
-                      props.onPreview({ ...preview, reviewDraft });
-                    })
-                  }),
-                  reusable || deletable ? h(
-                    "div",
-                    { className: "dsh-comfyui-media-card-actions" },
-                    reusable ? h("button", {
-                      className: "dsh-comfyui-button dsh-comfyui-reuse",
-                      type: "button",
-                      disabled: props.busy,
-                      "aria-busy": props.busy ? "true" : void 0,
-                      onClick: () => props.onReuse(item.id)
-                    }, t("copyInput")) : null,
-                    deletable ? h(MediaDeleteButton, {
-                      t,
-                      busy: props.busy,
-                      name: item.filename,
-                      scope: "output",
-                      onDelete: () => props.onDelete?.(item)
-                    }) : null
-                  ) : null
-                );
-              })
-            ) : h(
-              "div",
-              { className: "dsh-comfyui-page-empty" },
-              h("p", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("noPageMatches")),
-              libraryButton(t("clearFilter"), () => props.onQuery?.(""))
-            )
-          ) : null,
-          run.previousOffset == null && run.nextOffset == null ? null : h(
-            "div",
-            { className: "dsh-comfyui-run-pages" },
-            run.previousOffset != null ? libraryButton(t("runPrevious"), () => onMore(run.previousOffset)) : h("span"),
-            run.nextOffset != null ? libraryButton(t("runMore"), () => onMore(run.nextOffset)) : null
-          )
-        );
-      }
-      function OutputsPage({ sessionId, t, onCanvas, onDraft, initialPromptId, canDelete = false }) {
-        const { run, busy, feedback, setError } = useLibraryTask(t);
-        const sheet = useRef(null);
-        const [preview, setPreview] = useState(null);
-        const [copy, setCopy] = useState(null);
-        const [promptId, setPromptId] = useState(initialPromptId);
-        const [query, setQuery] = useState("");
-        const [page, setPage] = useState(null);
-        const [body, setBody] = useState(void 0);
-        const [readFailed, setReadFailed] = useState(false);
-        const [refresh, setRefresh] = useState(0);
-        const revalidate = useRef(true);
-        useLayoutEffect(() => {
-          if (sheet.current) sheet.current.scrollTop = 0;
-        }, [body?.run?.promptId, body?.run?.offset]);
-        useEffect(() => {
-          return pollOutputs(async (lifetime) => {
-            try {
-              const params = new URLSearchParams({ sessionId });
-              if (revalidate.current) {
-                params.set("refresh", "1");
-                revalidate.current = false;
-              }
-              if (promptId !== "") params.set("promptId", promptId);
-              if (page) {
-                params.set("offset", String(page.offset));
-                params.set("pageFor", page.promptId);
-              }
-              const signal = AbortSignal.any([lifetime, AbortSignal.timeout(5e3)]);
-              const response = await panelFetch(`${STATE_URL}?${params}`, { cache: "no-store", signal });
-              if (!response.ok) throw new Error(`HTTP ${response.status}`);
-              const next = await response.json();
-              if (next?.ok !== true || !Array.isArray(next.runs) || next.run !== null && !Array.isArray(next.run?.items)) {
-                throw new Error("Missing run state");
-              }
-              if (!lifetime.aborted) {
-                if (page && next.run?.promptId !== page.promptId) setPage(null);
-                setBody(next);
-                setReadFailed(false);
-              }
-              return next.run === null ? null : next.run.status ?? "unknown";
-            } catch {
-              if (!lifetime.aborted) setReadFailed(true);
-              return "unknown";
-            }
-          });
-        }, [page, promptId, sessionId, refresh]);
-        useEffect(() => {
-          if (!page || body?.run?.promptId !== page.promptId || (body.run.offset ?? 0) !== page.offset) return;
-          const turn = outputPageAfterEmpty(body.run);
-          if (turn !== void 0) setPage(turn);
-        }, [body, page]);
-        const activeCopy = copy?.promptId === body?.run?.promptId ? copy : null;
-        const content = h(
-          React.Fragment,
-          null,
-          feedback,
-          activeCopy?.input ? h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, `${t("copiedInput")} \xB7 ${activeCopy.input}`) : null,
-          readFailed ? h("div", { className: "dsh-comfyui-sheet-message", role: "status" }, t("runReadFailed")) : null,
-          body === void 0 ? readFailed ? null : h("div", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runLoading")) : h(RunSummary, {
-            run: body.run,
-            runs: body.runs,
-            t,
-            busy,
-            promptId,
-            readFailed,
-            query,
-            onQuery: setQuery,
-            canDelete,
-            onDraft,
-            onDelete: (item) => {
-              const target = body.run;
-              return run(async (signal) => {
-                await libraryRequest(sessionId, deleteOutputArgs(target, item), signal);
-                setBody((current) => {
-                  if (!current?.run) return current;
-                  const nextRun = outputRunAfterDelete(current.run, target, item.id);
-                  return nextRun === current.run ? current : { ...current, run: nextRun };
-                });
-                revalidate.current = true;
-                setRefresh((value) => value + 1);
-              });
-            },
-            onPreview: (item) => setPreview({ ...item, run: body.run }),
-            onSelect: (id) => {
-              revalidate.current = true;
-              setPromptId(id);
-              setPage(null);
-              setCopy(null);
-              setError("");
-            },
-            onMore: (offset) => setPage(offset ? { promptId: body.run.promptId, offset } : null),
-            onReuse: (outputId) => run(async (signal) => {
-              setCopy({ promptId: body.run.promptId });
-              const result = await libraryRequest(sessionId, { action: "reuse", promptId: body.run.promptId, outputId }, signal);
-              setCopy({ promptId: body.run.promptId, input: result.input });
-            })
-          })
-        );
-        return h(
-          "section",
-          { className: "dsh-comfyui-page dsh-comfyui-run-sheet", ref: sheet, "aria-label": t("outputs") },
-          pageHeading(t("outputTitle"), t("outputIntro"), body?.run ? libraryButton(t("runCanvas"), onCanvas, false) : null),
-          content,
-          preview && h(MediaPreview, {
-            ...preview,
-            onClose: () => setPreview(null),
-            t,
-            onReview: preview.reviewDraft && (() => {
-              setPreview(null);
-              onDraft(preview.reviewDraft);
-            })
-          })
-        );
-      }
-      function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession, onContext }) {
-        const iframeRef = useRef(null);
-        const appRef = useRef(null);
-        const lastForcedAtRef = useRef(0);
-        const forceNextRef = useRef(false);
-        const fittedRef = useRef(false);
-        const workflowFileCheckerRef = useRef(createWorkflowFileChecker({ check: workflowFileExists }));
-        const [status, setStatus] = useState("loading");
-        const [bootSeconds, setBootSeconds] = useState(0);
-        const [stats, setStats] = useState({ nodes: 0, links: 0, revision: 0, name: null, tabs: 0 });
-        const [message, setMessage] = useState("");
-        const [run, setRun] = useState(null);
-        const runRef = useRef(null);
-        runRef.current = run;
-        const cancelTimerRef = useRef(null);
-        const [runClock, setRunClock] = useState(0);
-        const [previewUrl, setPreviewUrl] = useState("");
-        const [lastSyncAt, setLastSyncAt] = useState(0);
-        const [notice, setNotice] = useState(null);
-        const [editingWindow, setEditingWindow] = useState(true);
-        const eventRef = useRef({ pending: null, timer: null, sentAt: 0, waiters: /* @__PURE__ */ new Map() });
-        const confirmedRef = useRef(/* @__PURE__ */ new Set());
-        const sessionRef = useRef(sessionId);
-        sessionRef.current = sessionId;
-        const servicePoll = useRef(null);
-        const [frameKey, setFrameKey] = useState(0);
-        const previousService = useRef(null);
-        const [service, setService] = useState(null);
-        const [page, setPage] = useState("canvas");
-        const [outputTarget, setOutputTarget] = useState(null);
-        useLayoutEffect(() => {
-          setNotice(null);
-        }, [sessionId, frameKey]);
-        const canvasButton = useRef(
-          /** @type {HTMLButtonElement | null} */
-          null
-        );
-        useEffect(() => {
-          if (page === "canvas" || compact && assistantOpen) return void 0;
-          const escape = (event) => {
-            if (event.key !== "Escape" || event.defaultPrevented || event.repeat || isComposingKey(event)) return;
-            const desk = canvasButton.current?.closest(".dsh-comfyui-desk");
-            if (!desk?.getClientRects().length || desk.closest('[inert], [aria-hidden="true"]')) return;
-            if (event.target !== document.body && event.target !== document && !desk.contains(event.target)) return;
-            if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
-            event.preventDefault();
-            event.stopPropagation();
-            const back = (
-              /** @type {HTMLButtonElement | null} */
-              desk.querySelector(".dsh-comfyui-library [data-back]")
-            );
-            if (back) return back.click();
-            setPage("canvas");
-            canvasButton.current?.focus();
-          };
-          document.addEventListener("keydown", escape);
-          return () => document.removeEventListener("keydown", escape);
-        }, [page, compact, assistantOpen]);
-        const discovery = useRef(null);
-        const [serviceEdits, setServiceEdits] = useState({});
-        const { values: form, dirty: settingsDirty, editable, needsSave } = serviceForm(service, serviceEdits);
-        const [serviceReadError, setServiceReadError] = useState(false);
-        const lastError = useRef(null);
-        const [copyResult, setCopyResult] = useState("");
-        useEffect(() => {
-          if (copyResult !== "copied") return;
-          const timer = setTimeout(() => setCopyResult(""), 2e3);
-          return () => clearTimeout(timer);
-        }, [copyResult]);
-        const [refreshing, setRefreshing] = useState(false);
-        const [checkedPath, setCheckedPath] = useState(null);
-        const [serviceBusy, setServiceBusy] = useState(false);
-        const [serviceNote, setServiceNote] = useState(
-          /** @type {{ tone: 'ok' | 'error' | 'refresh', text: string, launch?: boolean } | null} */
-          null
-        );
-        useEffect(() => {
-          if (!serviceNote || serviceNote.tone === "error") return void 0;
-          const timer = setTimeout(() => setServiceNote(null), 2500);
-          return () => clearTimeout(timer);
-        }, [serviceNote]);
-        const serverStarting = service !== null && (service.state === "starting" || service.state === "restarting");
-        const serverStopped = service !== null && service.health === false && !serverStarting && !probeMissed(service);
-        const dir = form.cwd.trim();
-        const stage = overlayPlan({ status, service, bootSeconds, dir, t });
-        const connectionIssue = serverStopped ? service.remote || stage.failed || serviceNote?.launch : status === "error" && !serverStarting;
-        const context = connectionIssue ? "connection" : !serverStarting && service?.health && editingWindow && lastSyncAt && status !== "loading" ? stats.nodes > 0 ? "workflow" : "blank" : null;
-        useLayoutEffect(() => {
-          onContext?.(context);
-        }, [context, onContext]);
-        const servicePeriod = servicePollMs(service);
-        const readApp = useCallback(() => {
-          const app = panelApp(iframeRef.current?.contentWindow);
-          if (app === null) return null;
-          appRef.current = app;
-          return app;
-        }, []);
-        const readEditor = useCallback(() => {
-          const app = readApp();
-          return app === null ? null : createEditorAdapter(app, iframeRef.current?.contentWindow);
-        }, [readApp]);
-        const loopRef = useRef(null);
-        const tRef = useRef(t);
-        tRef.current = t;
-        const postRef = useRef(null);
-        const post = useCallback(async (payload) => {
-          const id = typeof payload?.sessionId === "string" && payload.sessionId.length > 0 ? payload.sessionId : sessionId;
-          const response = await panelFetch(`${STATE_URL}?sessionId=${encodeURIComponent(id)}`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(payload)
-          });
-          if (!response.ok) throw new Error(`${t("syncFailed")} HTTP ${response.status}`);
-          return response.json().catch(() => null);
-        }, [sessionId, t]);
-        postRef.current = post;
-        if (loopRef.current === null || loopRef.current.sessionId !== sessionId) {
-          loopRef.current?.sync.reset();
-          loopRef.current = {
-            sessionId,
-            sync: createSync({
-              sessionId,
-              allow: () => loopRef.current?.sync === loop,
-              editor: readEditor,
-              post: (payload) => postRef.current(payload),
-              now: () => Date.now(),
-              connectionId: () => connectionIdRef.current,
-              onPost: () => {
-                forceNextRef.current = false;
-                setStatus("syncing");
-                setMessage("");
-              },
-              bridgeError: () => tRef.current("bridgeUnavailable")
-            })
-          };
-        }
-        const loop = loopRef.current.sync;
-        const loadService = useCallback(async (manual = false) => {
-          if (manual) {
-            servicePoll.current?.abort();
-            servicePoll.current = null;
-            setRefreshing(true);
-          }
-          if (servicePoll.current) return;
-          const request = new AbortController();
-          servicePoll.current = request;
-          try {
-            const signal = AbortSignal.any([request.signal, AbortSignal.timeout(1e4)]);
-            const response = await panelFetch(SERVICE_URL, { signal, cache: "no-store" });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const data = await response.json();
-            signal.throwIfAborted();
-            if (data?.ok !== true) throw new Error("Missing service status");
-            setService(data);
-            setServiceReadError(false);
-            if (manual) setServiceNote({ tone: "refresh", text: tRef.current("serverRefreshed") });
-          } catch {
-            if (!request.signal.aborted) {
-              lastError.current = "service-read";
-              setServiceReadError(true);
-            }
-          } finally {
-            if (servicePoll.current === request) servicePoll.current = null;
-            if (manual) setRefreshing(false);
-          }
-        }, []);
-        const serviceAction = async (action) => {
-          if (serviceBusy) return;
-          if (action === "stop" && !window.confirm(t("serverConfirmStop"))) return;
-          if (action === "restart" && !window.confirm(t("serverConfirmRestart"))) return;
-          servicePoll.current?.abort();
-          setServiceBusy(true);
-          setServiceNote(null);
-          setCheckedPath(null);
-          const signal = AbortSignal.timeout(3e4);
-          try {
-            const body = { action };
-            if (action === "check" || action === "save" || action === "start" && needsSave) body.settings = form;
-            const response = await panelFetch(SERVICE_URL, {
-              method: "POST",
-              signal,
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify(body)
-            });
-            const data = await response.json().catch(() => ({}));
-            signal.throwIfAborted();
-            if (!response.ok || data?.ok !== true) throw new Error(data?.error ?? `HTTP ${response.status}`);
-            if (action === "check") {
-              setCheckedPath({ cwd: form.cwd, command: data.command });
-              return;
-            }
-            setService(data);
-            setServiceReadError(false);
-            if (body.settings) setServiceEdits({});
-            if (action === "save" && data.durable !== false && !data.restartRequired) setServiceNote({ tone: "ok", text: t("serverSaved") });
-          } catch (error) {
-            lastError.current = "service-action";
-            setServiceNote({
-              tone: "error",
-              launch: action === "start" || action === "restart",
-              text: signal.aborted ? t("serverTimedOut") : `${t(action === "check" ? "serverCheckFailed" : "serverFailed")}: ${error instanceof Error ? error.message : String(error)}`
-            });
-          } finally {
-            setServiceBusy(false);
-          }
-        };
-        const adoptWorkflowName = useCallback(async (app, name) => {
-          const win = iframeRef.current?.contentWindow;
-          const startedSession = sessionRef.current;
-          const startedLoop = loopRef.current?.sync;
-          return adoptWorkflowFileName({
-            checker: workflowFileCheckerRef.current,
-            win,
-            app,
-            name,
-            // The lookup is async: by the time it resolves the session, loop, or
-            // iframe document may already belong to someone else.
-            isCurrent: () => sessionRef.current === startedSession && loopRef.current?.sync === startedLoop && startedLoop !== void 0 && iframeRef.current?.contentWindow === win && panelApp(win) === app,
-            // The editor now carries the name, so the next sync must not report
-            // it back as if it were a rename the user just made.
-            onAdopt: (adoptedName) => {
-              startedLoop.adopt(adoptedName);
-            }
-          });
-        }, []);
-        const applySync = useCallback((app, result) => {
-          if (result.reason === "unstable") {
-            setStatus("syncing");
-            return;
-          }
-          if (result.posted !== true) return;
-          if (result.accepted === false) {
-            setStatus((current) => current === "syncing" ? "ready" : current);
-            return;
-          }
-          setStats({ nodes: result.nodes, links: result.links, revision: result.revision, name: result.name, tabs: result.tabs });
-          if (result.adoptName !== null) void adoptWorkflowName(app, result.adoptName);
-          setLastSyncAt(result.at);
-          setStatus("ready");
-          if (!fittedRef.current && visibleRect(app.canvas) !== null && nodeBounds(app.rootGraph ?? app.graph) !== null) {
-            fittedRef.current = true;
-            void frameLoadedGraph(app).catch(() => {
-            });
-          }
-        }, [adoptWorkflowName]);
-        const pushNow = useCallback(async (force) => {
-          const app = readApp();
-          if (app === null) {
-            setStatus("loading");
-            setMessage("");
-            return { posted: false };
-          }
-          try {
-            const result = await loop.push(force);
-            applySync(app, result);
-            return result;
-          } catch (error) {
-            lastError.current = "sync";
-            setStatus("error");
-            setMessage(error instanceof Error ? error.message : String(error));
-            throw error;
-          }
-        }, [applySync, loop, readApp, t]);
-        const syncNow = useCallback(async (force = true) => {
-          try {
-            const result = await pushNow(force);
-            return result.posted === true && result.accepted !== false;
-          } catch {
-            return false;
-          }
-        }, [pushNow]);
-        useLayoutEffect(() => {
-          setStats(loop.snapshot());
-          setLastSyncAt(0);
-        }, [loop]);
-        useEffect(() => {
-          let cancelled = false;
-          void (async () => {
-            try {
-              await loop.settled();
-              if (cancelled) return;
-              await pushNow(true);
-            } catch {
-            }
-          })();
-          return () => {
-            cancelled = true;
-            loop.reset();
-          };
-        }, [sessionId, loop, pushNow]);
-        const editorHooks = useCallback(() => ({
-          liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
-          sync: async () => (await pushNow(true)).hostRevision ?? null
-        }), [pushNow]);
-        const applyOperations = useCallback(async (app, operations, options = {}) => {
-          const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, editorHooks());
-          return adapter.applyEdits(operations, {
-            atomic: options.atomic === true,
-            onApplied: options.onApplied ?? ((summary, touched) => {
-              setNotice({ text: `${t("modelEdited")}: ${summary}`, at: Date.now() });
-              flashNodes(app, touched);
-            })
-          });
-        }, [editorHooks, t]);
-        const applyWorkflow = useCallback((app, workflow, name) => {
-          const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
-            sync: async () => syncNow(true)
-          });
-          return adapter.loadWorkflow(workflow, {
-            fit: () => adapter.frameLoadedGraph(),
-            name
-          });
-        }, [syncNow]);
-        const switchToTab = useCallback((app, target) => {
-          const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
-            sync: async () => syncNow(true)
-          });
-          return adapter.switchTab(target, { fit: () => adapter.frameLoadedGraph() });
-        }, [syncNow]);
-        const closeEditorTab = useCallback((app, target) => {
-          const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
-            sync: async () => syncNow(true)
-          });
-          return adapter.closeTab(target);
-        }, [syncNow]);
-        const runCommand = useCallback(async (app, command) => {
-          if (command.kind === "screenshot") {
-            return createEditorAdapter(app, iframeRef.current?.contentWindow).captureScreenshot();
-          }
-          if (command.kind === "workflow") return applyWorkflow(app, command.workflow, command.name);
-          if (command.kind === "switch-tab") return switchToTab(app, { name: command.name, path: command.path });
-          if (command.kind === "close-tab") return closeEditorTab(app, { name: command.name, path: command.path });
-          assertEditTarget(app, command, connectionIdRef.current);
-          return applyOperations(app, command.operations ?? [], { atomic: command.atomic === true });
-        }, [applyOperations, applyWorkflow, switchToTab, closeEditorTab]);
-        const commandRef = useRef(null);
-        commandRef.current = runCommand;
-        const connectionIdRef = useRef(
-          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `panel-${Date.now()}-${Math.random().toString(16).slice(2)}`
-        );
-        const receiptCacheRef = useRef(/* @__PURE__ */ new Map());
-        const rememberReceipt = useCallback((payload) => {
-          const cache = receiptCacheRef.current;
-          const now = Date.now();
-          for (const [id, entry] of cache) {
-            if (now - entry.at > COMMAND_RECEIPT_TTL_MS2) cache.delete(id);
-          }
-          const previous = cache.get(payload.id);
-          cache.set(payload.id, { at: previous?.at ?? now, payload, accepted: false });
-          if (cache.size <= COMMAND_RECEIPT_CACHE_MAX) return;
-          const ordered = [...cache.entries()].sort((a, b) => a[1].at - b[1].at);
-          const excess = ordered.length - COMMAND_RECEIPT_CACHE_MAX;
-          for (let i = 0; i < excess; i += 1) cache.delete(ordered[i][0]);
-        }, []);
-        const markReceiptAccepted = (id) => {
-          const entry = receiptCacheRef.current.get(id);
-          if (entry !== void 0) entry.accepted = true;
-        };
-        const postCommandResult = useCallback(async (payload, retries = COMMAND_RECEIPT_RETRIES) => {
-          const body = {
-            ...payload,
-            connectionId: connectionIdRef.current
-          };
-          rememberReceipt(body);
-          let lastError2 = null;
-          for (let attempt = 0; attempt <= retries; attempt += 1) {
-            try {
-              const response = await panelFetch(COMMAND_RESULT_URL, {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify(body)
-              });
-              if (response.ok) {
-                markReceiptAccepted(body.id);
-                return true;
-              }
-              lastError2 = new Error(`command result HTTP ${response.status}`);
-            } catch (error) {
-              lastError2 = error;
-            }
-          }
-          if (retries > 0) console.warn("dsh-comfyui: failed to post command result; it will be resent on the next poll", lastError2);
-          return false;
-        }, [rememberReceipt]);
-        useEffect(() => {
-          if (sessionId === void 0 || sessionId === null) return void 0;
-          let disposed = false;
-          const abort = new AbortController();
-          const loop2 = async () => {
-            while (!disposed) {
-              try {
-                const response = await panelFetch(COMMAND_POLL_URL, {
-                  method: "POST",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify({
-                    sessionId,
-                    timeoutMs: 2e4,
-                    connectionId: connectionIdRef.current
-                  }),
-                  signal: abort.signal
-                });
-                if (!response.ok) throw new Error(`command poll HTTP ${response.status}`);
-                const data = await response.json();
-                if (!disposed && sessionRef.current === sessionId && typeof data?.editing === "boolean") {
-                  setEditingWindow(data.editing);
-                  loopRef.current?.sync?.setEditing?.(data.editing);
-                }
-                await flushCommandReceipts(receiptCacheRef.current, (payload2) => postCommandResult(payload2, 0));
-                const command = data?.command;
-                if (command === void 0 || command === null) continue;
-                const cached = typeof command.id === "string" ? receiptCacheRef.current.get(command.id) : void 0;
-                if (cached !== void 0) {
-                  await postCommandResult(cached.payload);
-                  continue;
-                }
-                if (disposed) {
-                  await postCommandResult({
-                    sessionId,
-                    id: command.id,
-                    ok: false,
-                    error: "The ComfyUI editor is closed. Return to ComfyUI and retry."
-                  });
-                  break;
-                }
-                let payload;
-                try {
-                  const app = readApp();
-                  if (app === null) throw new Error("The ComfyUI panel is still loading");
-                  const value = await commandRef.current(app, command);
-                  payload = { sessionId, id: command.id, ok: true, value };
-                } catch (error) {
-                  if (error instanceof WorkflowChangedError || error?.code === "WORKFLOW_CHANGED") {
-                    payload = {
-                      sessionId,
-                      id: command.id,
-                      ok: false,
-                      error: error instanceof Error ? error.message : "The active graph changed after it was read.",
-                      value: {
-                        ok: false,
-                        code: "WORKFLOW_CHANGED",
-                        message: error instanceof Error ? error.message : "The active graph changed after it was read.",
-                        retryable: false
-                      }
-                    };
-                  } else if (error instanceof AtomicSnapshotUnavailableError || error?.code === "ATOMIC_SNAPSHOT_UNAVAILABLE") {
-                    payload = {
-                      sessionId,
-                      id: command.id,
-                      ok: false,
-                      error: error instanceof Error ? error.message : "Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.",
-                      value: {
-                        ok: false,
-                        code: "ATOMIC_SNAPSHOT_UNAVAILABLE",
-                        message: error instanceof Error ? error.message : "Atomic edit refused: the editor could not snapshot the canvas, so nothing was changed.",
-                        retryable: false
-                      }
-                    };
-                  } else {
-                    payload = {
-                      sessionId,
-                      id: command.id,
-                      ok: false,
-                      error: error instanceof Error ? error.message : String(error),
-                      ...error instanceof EditBatchError ? { value: error.receipt } : {}
-                    };
-                  }
-                }
-                await postCommandResult(payload);
-              } catch {
-                if (disposed) break;
-                await new Promise((resolve) => setTimeout(resolve, 3e3));
-              }
-            }
-          };
-          void loop2();
-          return () => {
-            disposed = true;
-            abort.abort();
-          };
-        }, [postCommandResult, readApp, sessionId]);
-        const postEvent = useCallback((event) => {
-          if (sessionId === void 0 || sessionId === null) return Promise.resolve(false);
-          const box = eventRef.current;
-          const send = (payload) => panelFetch(EVENT_URL, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ sessionId, event: payload })
-          }).then(async (response) => {
-            let body = null;
-            try {
-              body = await response.json();
-            } catch {
-              body = null;
-            }
-            if (sessionRef.current !== sessionId) return false;
-            const owned = body === null || typeof body !== "object" ? true : body.ok === true && body.owned !== false;
-            if (owned && typeof payload.promptId === "string" && payload.promptId.length > 0) {
-              confirmedRef.current.add(payload.promptId);
-            }
-            return owned;
-          }).catch(() => sessionRef.current === sessionId);
-          const start = (payload) => {
-            const resolve = box.waiters.get(payload);
-            box.waiters.delete(payload);
-            void send(payload).then((owned) => {
-              if (resolve !== void 0) resolve(owned);
-            });
-          };
-          return new Promise((resolve) => {
-            const previous = box.pending;
-            const displaced = offerRelayEvent(box, event);
-            if (displaced !== null) {
-              const oldResolve = box.waiters.get(displaced);
-              box.waiters.delete(displaced);
-              if (oldResolve !== void 0) void send(displaced).then((owned) => oldResolve(owned));
-              box.waiters.set(event, resolve);
-            } else {
-              if (previous !== null && previous !== event) {
-                const staleResolve = box.waiters.get(previous);
-                box.waiters.delete(previous);
-                if (staleResolve !== void 0) staleResolve(false);
-              }
-              box.waiters.set(event, resolve);
-            }
-            if (box.timer !== null) return;
-            const wait = Math.max(0, 200 - (Date.now() - box.sentAt));
-            box.timer = setTimeout(() => {
-              box.timer = null;
-              const payload = box.pending;
-              box.pending = null;
-              if (payload === null) return;
-              box.sentAt = Date.now();
-              start(payload);
-            }, wait);
-          });
-        }, [sessionId]);
-        const applyEvent = useCallback((event) => {
-          if (event?.kind === "preview") {
-            const previewPromptId = typeof event.preview?.promptId === "string" && event.preview.promptId.length > 0 ? event.preview.promptId : null;
-            setRun((current) => {
-              if (current === null || current === void 0 || current.status !== "running") return current;
-              if (previewPromptId !== null && previewPromptId !== current.promptId) return current;
-              return applyRunEvent(current, event, Date.now());
-            });
-            return;
-          }
-          const promptId = typeof event?.promptId === "string" && event.promptId.length > 0 ? event.promptId : null;
-          if (promptId !== null && !confirmedRef.current.has(promptId)) return;
-          setRun((current) => applyRunEvent(current, event, Date.now()));
-        }, []);
-        const clearCancelTimer = useCallback(() => {
-          if (cancelTimerRef.current === null) return;
-          clearTimeout(cancelTimerRef.current);
-          cancelTimerRef.current = null;
-        }, []);
-        useEffect(() => {
-          confirmedRef.current = /* @__PURE__ */ new Set();
-          clearCancelTimer();
-          setRun(null);
-          const box = eventRef.current;
-          if (box.timer !== null) {
-            clearTimeout(box.timer);
-            box.timer = null;
-          }
-          box.pending = null;
-          for (const resolve of box.waiters.values()) resolve(false);
-          box.waiters.clear();
-        }, [sessionId, clearCancelTimer]);
-        const cancelRun = useCallback(async () => {
-          const current = runRef.current;
-          if (current === null || current === void 0 || current.status !== "running") return;
-          if (current.cancel === "busy") return;
-          const promptId = typeof current.promptId === "string" ? current.promptId : "";
-          if (promptId === "") return;
-          clearCancelTimer();
-          setRun((value) => value !== null && value.promptId === promptId && value.status === "running" ? applyRunEvent(value, { kind: "cancel", state: "busy" }) : value);
-          try {
-            const response = await panelFetch(CANCEL_URL, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              credentials: "same-origin",
-              body: JSON.stringify({ sessionId, promptId })
-            });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            let body = null;
-            try {
-              body = await response.json();
-            } catch {
-              body = null;
-            }
-            if (!cancelRequested(body)) throw new Error("cancel was not accepted");
-            if (sessionRef.current !== sessionId) return;
-            if (runRef.current?.promptId !== promptId || runRef.current.status !== "running") return;
-            cancelTimerRef.current = setTimeout(() => {
-              cancelTimerRef.current = null;
-              setRun((value) => value !== null && value.promptId === promptId && value.status === "running" && value.cancel === "busy" ? applyRunEvent(value, { kind: "cancel", state: "none" }) : value);
-            }, CANCEL_FALLBACK_MS);
-          } catch {
-            if (sessionRef.current !== sessionId) return;
-            clearCancelTimer();
-            setRun((value) => value !== null && value.promptId === promptId && value.status === "running" ? applyRunEvent(value, { kind: "cancel", state: "failed" }) : value);
-          }
-        }, [clearCancelTimer, sessionId]);
-        const cancelScope = run === null ? "" : `${run.promptId ?? ""}:${run.status ?? ""}`;
-        useEffect(() => clearCancelTimer, [cancelScope, clearCancelTimer]);
-        const previousRun = useRef(null);
-        useEffect(() => {
-          const before = previousRun.current;
-          previousRun.current = { sessionId, run };
-          if (before?.sessionId === sessionId && confirmedInterrupt(before.run, run)) onRunCancelled?.();
-        }, [run, sessionId, onRunCancelled]);
-        useEffect(() => {
-          if (sessionId === void 0 || sessionId === null) return void 0;
-          let attached = null;
-          const detach = () => {
-            if (attached === null) return;
-            attached.detach();
-            attached = null;
-          };
-          const editorApi = () => {
-            const win = iframeRef.current?.contentWindow;
-            for (const candidate of [win?.comfyAPI?.app?.app?.api, win?.comfyAPI?.api?.api]) {
-              if (typeof candidate?.addEventListener === "function") return candidate;
-            }
-            return null;
-          };
-          const attach = () => {
-            const api = editorApi();
-            if (api === null) return;
-            if (attached !== null && attached.api === api) return;
-            detach();
-            attached = { api, detach: relayEditorEvents(api, { applyEvent, postEvent }) };
-          };
-          attach();
-          const timer = setInterval(attach, 1e3);
-          return () => {
-            clearInterval(timer);
-            detach();
-          };
-        }, [applyEvent, postEvent, sessionId]);
-        const runningStartedAt = run !== null && run.status === "running" && typeof run.startedAt === "number" ? run.startedAt : null;
-        useEffect(() => {
-          if (runningStartedAt === null) return void 0;
-          const timer = setInterval(() => setRunClock(Date.now()), 1e3);
-          return () => clearInterval(timer);
-        }, [runningStartedAt]);
-        const previewBlob = run?.preview?.blob ?? null;
-        useEffect(() => {
-          if (previewBlob === null) {
-            setPreviewUrl("");
-            return void 0;
-          }
-          if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return void 0;
-          let url = "";
-          try {
-            url = URL.createObjectURL(previewBlob);
-          } catch {
-            setPreviewUrl("");
-            return void 0;
-          }
-          setPreviewUrl(url);
-          return () => URL.revokeObjectURL(url);
-        }, [previewBlob]);
-        useEffect(() => {
-          if (sessionId === void 0 || sessionId === null) return void 0;
-          let disposed = false;
-          let timer;
-          const tick = async () => {
-            if (disposed) return;
-            if (document.visibilityState !== "visible") return;
-            const app = readApp();
-            if (app === null) {
-              setStatus((current) => current === "ready" || current === "syncing" ? "loading" : current);
-              return;
-            }
-            try {
-              const due = Date.now() - lastForcedAtRef.current > 3e4;
-              if (due) lastForcedAtRef.current = Date.now();
-              const force = forceNextRef.current || due;
-              forceNextRef.current = false;
-              applySync(app, await loop.push(force));
-            } catch (error) {
-              lastError.current = "sync";
-              setStatus("error");
-              setMessage(error instanceof Error ? error.message : String(error));
-            }
-          };
-          timer = setInterval(() => {
-            void tick();
-          }, 1200);
-          void tick();
-          return () => {
-            disposed = true;
-            clearInterval(timer);
-          };
-        }, [applySync, loop, readApp, sessionId]);
-        useEffect(() => {
-          if (serviceBusy) return;
-          void loadService();
-          const timer = setInterval(() => {
-            if (document.visibilityState === "visible") void loadService();
-          }, servicePeriod);
-          return () => {
-            servicePoll.current?.abort();
-            servicePoll.current = null;
-            clearInterval(timer);
-          };
-        }, [loadService, servicePeriod, serviceBusy]);
-        const reload = useCallback(() => {
-          if (iframeRef.current === null) return;
-          loopRef.current?.sync.reset();
-          appRef.current = null;
-          fittedRef.current = false;
-          workflowFileCheckerRef.current.clear();
-          setRun(null);
-          setStatus("loading");
-          setMessage("");
-          setFrameKey((key) => key + 1);
-        }, [sessionId]);
-        useEffect(() => {
-          if (service === null) return;
-          const previous = previousService.current;
-          if (probeMissed(service) && previous?.health === false) return;
-          previousService.current = service;
-          if (shouldReloadEditor(previous, service, !!appRef.current)) reload();
-        }, [service, reload]);
-        useEffect(() => {
-          const counting = !serverStopped && (status === "loading" || serverStarting);
-          if (!counting) {
-            setBootSeconds(0);
-            return void 0;
-          }
-          setBootSeconds(0);
-          const started = Date.now();
-          const timer = setInterval(() => {
-            setBootSeconds(Math.round((Date.now() - started) / 1e3));
-          }, 1e3);
-          return () => clearInterval(timer);
-        }, [serverStarting, serverStopped, status]);
-        useEffect(() => {
-          if (notice === null) return void 0;
-          const timer = setTimeout(() => setNotice(null), 4500);
-          return () => clearTimeout(timer);
-        }, [notice]);
-        const syncTime = new Date(lastSyncAt);
-        const syncClock = `${String(syncTime.getHours()).padStart(2, "0")}:${String(syncTime.getMinutes()).padStart(2, "0")}`;
-        const syncBase = status === "syncing" ? t("syncPending") : lastSyncAt > 0 ? t("syncedAt").replace("{{time}}", syncClock) : "";
-        const syncLabel = editingWindow ? syncBase : [syncBase, t("viewOnly")].filter((part) => part !== "").join(" \xB7 ");
-        const runText = runLabel(run, t, runningStartedAt === null ? Date.now() : Math.max(Date.now(), runClock));
-        const filesTitle = run !== null && Array.isArray(run.files) && run.files.length > 0 ? run.files.join(" \xB7 ") : "";
-        const previewNode = run?.preview?.nodeId;
-        const previewTitle = previewNode === null || previewNode === void 0 ? filesTitle : [t("runNode").replace("{{node}}", String(previewNode)), filesTitle].filter((part) => part !== "").join(" \xB7 ");
-        if (sessionId === void 0 || sessionId === null) {
-          return h(
-            "div",
-            { className: "dsh-comfyui-panel" },
-            h("div", { className: "dsh-comfyui-notice" }, t("noSession"))
-          );
-        }
-        const plan = barPlan({ status, service, busy: serviceBusy || serviceReadError, dir, t });
-        const failure = serviceNote?.tone === "error" ? serviceNote.text : stage.failed ? stage.hint : "";
-        if (stage.stage === "stopped") {
-          if (needsSave || serviceNote?.launch || serviceReadError) stage.canStart = false;
-          if (serviceReadError || serviceNote?.launch) stage.hint = serviceReadError ? t("serverReadError") : failure;
-          else if (needsSave && !stage.needDir) stage.hint = t("serverPick");
-        }
-        const startAction = plan.actions.find((action) => action.action === "start");
-        const libraryStart = stage.stage === "stopped" && stage.canStart && startAction !== void 0 ? { disabled: startAction.disabled, title: startAction.title, onClick: () => {
-          void serviceAction("start");
-        } } : null;
-        const serverReady = service?.health === true;
-        const mode = service?.remote ? "serverRemote" : service?.configured ? "serverProfile" : service?.attached ? "serverAttached" : plan.healthy && !plan.owned ? "barExternal" : null;
-        const cpuAdvice = cpuModeFix(service, t, "serverCpuModeFixHere");
-        const navigate = (next, promptId = "") => {
-          if (compact && assistantOpen) onToggleAssistant();
-          if (next === "latest-run" && page !== next) setOutputTarget({ sessionId, promptId });
-          setPage(next);
-          if (next === "canvas") canvasButton.current?.focus();
-        };
-        const launchEdited = settingsDirty && Object.keys(serviceEdits).some((key) => key !== "autoStart");
-        const nextStart = plan.healthy && launchEdited ? plan.owned ? "serverNext" : "serverNextExternal" : service?.restartRequired && service.durable !== false ? "serverPending" : null;
-        const editService = (key, value) => {
-          setServiceNote(null);
-          setCheckedPath(null);
-          setServiceEdits((current) => {
-            const next = { ...current, [key]: value };
-            if (value === serviceForm(service, {}).values[key]) delete next[key];
-            return next;
-          });
-        };
-        const pathField = (key, label, placeholder) => h(
-          "label",
-          { className: "dsh-comfyui-field" },
-          h("span", null, t(label)),
-          h("input", {
-            className: "dsh-comfyui-input",
-            name: key,
-            value: form[key],
-            placeholder: t(placeholder),
-            required: key === "cwd",
-            "aria-invalid": key === "cwd" && settingsDirty && !dir ? true : void 0,
-            "aria-describedby": key === "cwd" && settingsDirty && !dir ? "dsh-comfyui-dir-error" : void 0,
-            spellCheck: false,
-            disabled: serviceBusy,
-            onChange: (event) => editService(key, event.target.value)
-          })
-        );
-        const checkField = (key, label) => h(
-          "label",
-          { className: "dsh-comfyui-check" },
-          h("input", {
-            type: "checkbox",
-            name: key,
-            checked: form[key],
-            disabled: serviceBusy,
-            onChange: (event) => editService(key, event.target.checked)
-          }),
-          t(label)
-        );
-        const hint = (text) => h("div", { className: "dsh-comfyui-sheet-hint" }, text);
-        const settingsPage = page === "server" && h(
-          "section",
-          {
-            className: "dsh-comfyui-page dsh-comfyui-settings-sheet",
-            "aria-label": t("settings")
-          },
-          pageHeading(t("serverTitle"), t("serverIntro"), settingsDirty && h("span", { role: "status", className: "dsh-comfyui-unsaved" }, t("serverDirty"))),
-          h(
-            "div",
-            { className: "dsh-comfyui-server-card" },
-            h(
-              "div",
-              { className: "dsh-comfyui-library-row" },
-              h("strong", null, t("serverControls")),
-              service && mode !== null && h("span", { className: "dsh-comfyui-server-mode" }, t(mode))
-            ),
-            h(
-              "div",
-              { className: "dsh-comfyui-library-row" },
-              h(
-                "div",
-                { style: { marginInlineEnd: "auto", minWidth: 0 } },
-                service && h("code", { className: "dsh-comfyui-server-origin" }, service.connection?.address ?? service.origin),
-                hint(serviceReadError ? t("serverReadError") : service ? plan.chipTitle : t("serverReading"))
-              ),
-              h(
-                "div",
-                { className: "dsh-comfyui-library-row dsh-comfyui-service-actions" },
-                libraryButton(t(refreshing ? "serverReading" : "serverRefresh"), () => {
-                  void loadService(true);
-                }, serviceBusy || refreshing),
-                !service?.remote && plan.actions.map((action) => h("button", {
-                  key: action.action,
-                  className: "dsh-comfyui-button",
-                  "data-action": action.action,
-                  type: "button",
-                  disabled: action.disabled,
-                  title: action.title,
-                  onClick: () => {
-                    void serviceAction(action.action);
-                  }
-                }, icon(action.action, 15), action.action === "start" && needsSave && !plan.healthy && !serverStarting ? t("serverSaveStart") : action.label)),
-                !service?.remote && plan.owned && service.state === "running" && h("button", {
-                  type: "button",
-                  className: "dsh-comfyui-button",
-                  "data-action": "restart",
-                  disabled: serviceBusy || settingsDirty || serviceReadError,
-                  title: settingsDirty ? t("serverDirty") : t("serverRestart"),
-                  onClick: () => {
-                    void serviceAction("restart");
-                  }
-                }, t(service.restartRequired ? "serverApply" : "serverRestart"))
-              )
-            ),
-            service?.remote ? hint(t("serverRemoteHint")) : plan.healthy && !plan.owned ? hint(t("serverExternalHint")) : null,
-            serverStopped && !stage.failed && (service.remote || stage.needDir) && !service.connection && hint(t("serverAddressHint")),
-            service?.configured && !service.remote && hint(t("serverProfileHint")),
-            failure && h(
-              "div",
-              { className: "dsh-comfyui-sheet-message", role: "alert" },
-              failure,
-              stage.log && h("div", null, h("code", null, stage.log))
-            ),
-            serviceNote?.tone === "refresh" && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, serviceNote.text),
-            service?.durable === false && h("div", { className: "dsh-comfyui-sheet-message", role: "status" }, t("serverMemory")),
-            h(
-              "div",
-              { className: "dsh-comfyui-library-row" },
-              libraryButton(t("copyDiagnostics"), async () => {
-                const report = diagnosticText(service, status, stats, lastError.current);
-                setCopyResult(await copyText(report) ? "copied" : report);
-              }, false),
-              copyResult === "copied" && h("span", { role: "status" }, t("copied"))
-            ),
-            copyResult && copyResult !== "copied" && h(
-              "div",
-              { role: "alert" },
-              hint(t("diagnosticsManual")),
-              h("textarea", {
-                readOnly: true,
-                rows: 6,
-                style: { width: "100%", boxSizing: "border-box" },
-                "aria-label": t("diagnostics"),
-                value: copyResult,
-                onFocus: (event) => event.target.select()
-              })
-            ),
-            (service?.pid || service?.logPath || lastSyncAt > 0) && h(
-              "details",
-              { className: "dsh-comfyui-diagnostic" },
-              h("summary", null, t("diagnostics")),
-              service?.pid ? h("div", null, "PID ", h("code", null, service.pid)) : null,
-              service?.logPath && !stage.log && h("div", null, t("serverLogPath"), " \xB7 ", h("code", null, service.logPath)),
-              lastSyncAt > 0 && h("div", null, t("canvas"), " \xB7 ", graphCounts(t, stats), ` \xB7 rev ${stats.revision} \xB7 `, syncLabel)
-            )
-          ),
-          service?.connection && h(AddressForm, {
-            key: service.connection.id,
-            connection: service.connection,
-            blocked: serviceBusy || settingsDirty || serviceReadError,
-            t
-          }),
-          editable && h(
-            "div",
-            { className: "dsh-comfyui-server-card" },
-            h("strong", null, t("directories")),
-            h(
-              "div",
-              { className: "dsh-comfyui-library-row dsh-comfyui-path-row" },
-              pathField("cwd", "serverDir", "serverDirHint"),
-              libraryButton(t("serverCheck"), () => {
-                void serviceAction("check");
-              }, serviceBusy || !dir, false, !!serviceBusy)
-            ),
-            hint(t("serverDirHelp")),
-            !dir && settingsDirty && h("div", { role: "alert", id: "dsh-comfyui-dir-error", className: "dsh-comfyui-sheet-message" }, t("serverRequired")),
-            checkedPath?.cwd === form.cwd && h(
-              "div",
-              { className: "dsh-comfyui-sheet-saved", role: "status" },
-              t("serverChecked"),
-              " \xB7 ",
-              h("code", null, checkedPath.command)
-            ),
-            cpuAdvice && hint(cpuAdvice),
-            h(
-              "details",
-              { key: cpuAdvice, open: cpuAdvice ? true : void 0 },
-              h("summary", null, t("serverAdvanced")),
-              h("strong", { style: { display: "block" } }, t("storagePaths")),
-              hint(t("serverPathHelp")),
-              pathField("inputDir", "serverInputDir", "serverInputDirHint"),
-              pathField("outputDir", "serverOutputDir", "serverOutputDirHint"),
-              h("strong", { style: { display: "block" } }, t("processor")),
-              checkField("cpuMode", "serverCpuMode"),
-              hint(t("serverCpuModeHint"))
-            ),
-            nextStart && h("div", { className: "dsh-comfyui-callout", role: "status", "data-saved": nextStart === "serverPending" }, t(nextStart)),
-            h(
-              "div",
-              { className: "dsh-comfyui-sheet-foot" },
-              checkField("autoStart", "serverAutoStart"),
-              serviceNote?.tone === "ok" && h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, serviceNote.text),
-              h(
-                "div",
-                { className: "dsh-comfyui-library-row" },
-                settingsDirty && libraryButton(t("serverUndo"), () => {
-                  setServiceEdits({});
-                  setServiceNote(null);
-                  setCheckedPath(null);
-                }, serviceBusy),
-                h("button", {
-                  className: "dsh-comfyui-button",
-                  "data-variant": "primary",
-                  type: "button",
-                  disabled: serviceBusy || !dir || !needsSave && service.durable !== false,
-                  onClick: () => {
-                    void serviceAction("save");
-                  }
-                }, t("serverSave"))
-              )
-            )
-          )
-        );
-        return h(
-          React.Fragment,
-          null,
-          h(TopBar, {
-            stats,
-            settingsDirty,
-            syncAlert: !editingWindow ? t("viewOnly") : status === "syncing" ? t("syncPending") : "",
-            syncLabel,
-            syncAt: lastSyncAt,
-            runText,
-            previewUrl,
-            previewTitle,
-            filesTitle,
-            run,
-            plan,
-            page,
-            canvasButton,
-            onPage: navigate,
-            assistantOpen,
-            approvalPending,
-            onToggleAssistant,
-            t,
-            onCancel: () => {
-              void cancelRun();
-            }
-          }),
-          h(
-            "div",
-            { className: "dsh-comfyui-panel", inert: compact && assistantOpen ? "inert" : void 0 },
-            message === "" ? null : h("div", { className: "dsh-comfyui-notice", "data-tone": status === "error" ? "error" : "info" }, message),
-            // Keep the editor at its real size. React 18 forwards inert only as a string attribute.
-            h(
-              "div",
-              { className: "dsh-comfyui-stage", inert: page === "canvas" ? void 0 : "inert" },
-              h("iframe", {
-                key: frameKey,
-                ref: iframeRef,
-                className: "dsh-comfyui-frame",
-                title: t("title"),
-                src: panelUrl,
-                allow: "clipboard-read; clipboard-write; fullscreen",
-                onLoad: () => {
-                  loopRef.current?.sync.reset();
-                  forceNextRef.current = true;
-                  appRef.current = null;
-                  fittedRef.current = false;
-                  setStatus("loading");
-                }
-              }),
-              // The iframe paints ComfyUI's own splash first; without this the
-              // panel looks stuck on a white rectangle while the frontend boots.
-              // A stopped server, a starting one, and a stuck frontend each get
-              // their own face: only the last untouched state is a bare spinner.
-              h(StageOverlay, {
-                stage,
-                t,
-                onReload: reload,
-                startDisabled: plan.actions[0].disabled,
-                onRecover: () => stage.canStart ? void serviceAction("start") : navigate("server")
-              }),
-              notice === null ? null : h("div", { className: "dsh-comfyui-toast" }, notice.text)
-            ),
-            settingsPage,
-            page === "latest-run" ? h(OutputsPage, {
-              key: sessionId,
-              sessionId,
-              t,
-              onDraft,
-              initialPromptId: outputTarget?.sessionId === sessionId ? outputTarget.promptId : "",
-              onCanvas: () => navigate("canvas"),
-              canDelete: service?.deletable === true
-            }) : null,
-            ["library", "civitai", "inputs", "models"].includes(page) ? h(LibraryPage, {
-              key: `${sessionId}:${frameKey}:${page}`,
-              page,
-              sessionId,
-              t,
-              start: libraryStart,
-              serverReady,
-              canvasName: stats.name,
-              discovery,
-              onDraft,
-              canDelete: service?.deletable === true,
-              readCanvas: () => {
-                const app = readApp();
-                const graph = app?.rootGraph ?? app?.graph;
-                if (!graph?.serialize) throw new Error(t("editorNeeded"));
-                return graph.serialize();
-              },
-              onSaved: () => {
-                void refreshWorkflowFiles(readApp()).catch(() => {
-                });
-              },
-              onOpen: async (workflow, name, options) => {
-                const app = readApp();
-                if (!app) throw new Error(t("editorNeeded"));
-                const opened = await openCheckedWorkflow(app, workflow, {
-                  name,
-                  label: typeof options?.label === "string" ? options.label : null,
-                  copy: options?.copy === true,
-                  signal: options?.signal,
-                  sync: async () => (await pushNow(true)).hostRevision != null,
-                  failure: t("tabFailed")
-                });
-                if (opened.preserved) setNotice({ text: t("draftKept") });
-                setPage((current) => current === page ? "canvas" : current);
-              },
-              addImage: async (name) => {
-                const app = readApp();
-                if (!app) throw new Error(t("editorNeeded"));
-                await refreshNodeDefs(app);
-                const bounds = nodeBounds(app.rootGraph ?? app.graph);
-                const pos = bounds ? [bounds.maxX + 80, bounds.minY] : [0, 0];
-                await applyEdits(app, [{ op: "add_node", type: "LoadImage", widgets: { image: name }, pos }], {
-                  liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
-                  sync: async () => (await pushNow(true)).hostRevision ?? null,
-                  onApplied: (_, ids) => {
-                    const node = findNode(app.rootGraph ?? app.graph, ids.values().next().value);
-                    const values = node?.widgets?.find((widget) => widget.name === "image")?.options?.values;
-                    if (Array.isArray(values) && !values.includes(name)) values.push(name);
-                    flashNodes(app, ids);
-                  }
-                });
-                await frameLoadedGraph(app).catch(() => {
-                });
-                setPage((current) => current === page ? "canvas" : current);
-              }
-            }) : null
-          )
-        );
-      }
+      const { TopBar, StageOverlay } = createPanelHeader({ React, icon, PanelIcon, DOCK_ID });
+      const ComfyPanel = createComfyPanel({ React, icon, controls, copyText, TopBar, StageOverlay, OutputsPage, LibraryPage, STATE_URL });
       let deskT = (key) => key;
       let deskCtx = null;
       function deskRemote(name) {
@@ -9577,2068 +11854,6 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
         } catch {
           return null;
         }
-      }
-      function formatClock(at) {
-        const date = new Date(at);
-        return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
-      }
-      function formatDuration(ms) {
-        if (ms < 1e3) return Math.round(ms) + "ms";
-        if (ms < 6e4) return (ms / 1e3).toFixed(ms < 1e4 ? 1 : 0) + "s";
-        return Math.round(ms / 6e4) + "m";
-      }
-      function DockImages({ images, sessionId, t }) {
-        const [srcs, setSrcs] = useState(null);
-        const [preview, setPreview] = useState(null);
-        const [attempt, setAttempt] = useState(0);
-        const imagesKey = dockImagesKey(images);
-        useEffect(() => {
-          let cancelled = false;
-          const session = deskRemote("session");
-          if (sessionId === null || session === null || typeof session.attachment !== "function") {
-            setSrcs([]);
-            return void 0;
-          }
-          void loadDockImages({
-            images,
-            sessionId,
-            // Successful URLs are cached by session + attachment; failures are
-            // not cached, so `attempt` retries only the failed entries.
-            fetchAttachment: (attachment) => session.attachment({ sessionId, attachment })
-          }).then((loaded) => {
-            if (!cancelled) setSrcs(loaded);
-          });
-          return () => {
-            cancelled = true;
-          };
-        }, [imagesKey, sessionId, attempt]);
-        if (srcs === null) return h("div", { className: "dsh-comfyui-dock-meta", role: "status" }, t("loading"));
-        const shown = srcs.flatMap((src, index) => {
-          if (!src) return [];
-          const name = images[index]?.name || `image-${index + 1}.${src.slice(11, src.indexOf(";"))}`;
-          return [h(
-            "figure",
-            { key: index },
-            h(
-              "button",
-              { type: "button", title: t("dockPreview"), "aria-label": `${t("dockPreview")} \xB7 ${name}`, onClick: () => setPreview({ src, name }) },
-              h("img", { className: "dsh-comfyui-dock-image", src, alt: name, loading: "lazy" })
-            ),
-            h("a", { href: src, download: name }, t("download"))
-          )];
-        });
-        return h(
-          "div",
-          { className: "dsh-comfyui-dock-images" },
-          shown,
-          shown.length < images.length ? h("button", { type: "button", className: "dsh-comfyui-dock-retry", onClick: () => {
-            setSrcs(null);
-            setAttempt((n) => n + 1);
-          } }, t("dockImageError"), " \xB7 ", t("retry")) : null,
-          preview ? h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }) : null
-        );
-      }
-      function questionCardDrafts(questions, recorded) {
-        const drafts = initialQuestionDrafts(questions, recorded);
-        if (!Array.isArray(recorded)) return drafts;
-        const answered = /* @__PURE__ */ new Set();
-        for (const item of recorded) {
-          if (item !== null && typeof item === "object" && !Array.isArray(item) && typeof item.id === "string") answered.add(item.id);
-        }
-        return questions.map((question, index) => answered.has(question.id) ? drafts[index] : { selected: [], custom: "", skipped: false });
-      }
-      function questionRecordedKey(recorded) {
-        return Array.isArray(recorded) ? JSON.stringify(recorded) : null;
-      }
-      function QuestionCard({ questions, answers = null, state = "open", callId = null, sessionId = null, asked = null, t }) {
-        const recorded = answers ?? (Array.isArray(asked?.review) ? asked.review : null);
-        const snap = typeof asked?.snapshot === "function" ? asked.snapshot() : null;
-        const phase = state === "settled" || state === "error" ? state : snap?.state === "continued" || state === "continued" ? "continued" : "open";
-        const [drafts, setDrafts] = useState(questionCardDrafts(questions, recorded));
-        const [busy, setBusy] = useState(false);
-        const [sent, setSent] = useState(false);
-        const [fault, setFault] = useState("");
-        const sentRef = useRef(false);
-        const lock = useRef(false);
-        const recordedKey = questionRecordedKey(recorded);
-        useEffect(() => {
-          setDrafts(questionCardDrafts(questions, recorded));
-          sentRef.current = false;
-          setSent(false);
-        }, [recordedKey]);
-        const locked = phase === "settled" || phase === "error" || sent || asked?.review != null;
-        const frozen = locked || busy;
-        const statusKey = sent ? "questionSent" : phase === "settled" ? "questionAnswered" : phase === "error" ? "questionFailed" : phase === "continued" ? "questionContinued" : "questionOpen";
-        const change = (index, next) => {
-          asked?.engage?.();
-          setDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? next : item));
-        };
-        const submit = (event) => {
-          event.preventDefault();
-          if (lock.current || sentRef.current || locked) return;
-          const batch = questionDraftBatch(questions, drafts);
-          if (!batch.ok) {
-            setFault(t("questionIncomplete"));
-            return;
-          }
-          const card = (asked && typeof asked.answer === "function" ? asked : null) ?? questionCardFor(sessionId, callId, deskCtx);
-          if (card === null) {
-            setFault(t("questionUnavailable"));
-            return;
-          }
-          lock.current = true;
-          setBusy(true);
-          setFault("");
-          card.engage?.();
-          void Promise.resolve(card.answer({ answers: batch.answers })).then(() => {
-            sentRef.current = true;
-            setSent(true);
-          }, (error) => {
-            const code = error?.code ?? error?.cause?.code;
-            const message = typeof error?.message === "string" ? error.message : "";
-            if (code === "REPLY_QUEUED" || message.includes("already queued")) {
-              sentRef.current = true;
-              setSent(true);
-            } else setFault(t("questionUnavailable"));
-          }).finally(() => {
-            lock.current = false;
-            setBusy(false);
-          });
-        };
-        return h(
-          "form",
-          {
-            className: "dsh-comfyui-question",
-            "data-call-id": callId ?? asked?.callId ?? "",
-            "data-state": sent ? "sent" : phase,
-            onSubmit: submit
-          },
-          h(
-            "div",
-            { className: "dsh-comfyui-question-kicker" },
-            h("strong", null, t("questionTitle")),
-            h("span", { "data-question-status": "" }, t(statusKey))
-          ),
-          questions.map((question, index) => {
-            const draft = drafts[index] ?? { selected: [], custom: "", skipped: false };
-            const multi = question.multi === true || question.multiSelect === true;
-            const options = Array.isArray(question.options) ? question.options : [];
-            return h(
-              "div",
-              {
-                key: question.id,
-                className: "dsh-comfyui-question-item",
-                "data-question-id": question.id,
-                "data-skipped": draft.skipped ? "true" : "false"
-              },
-              typeof question.header === "string" && question.header !== "" && question.header !== question.question ? h("p", { className: "dsh-comfyui-question-header" }, question.header) : null,
-              h("p", { className: "dsh-comfyui-question-text" }, question.question),
-              multi ? h("p", { className: "dsh-comfyui-question-hint" }, t("questionMulti")) : null,
-              typeof question.detail === "string" && question.detail !== "" ? h("div", { className: "dsh-comfyui-question-detail" }, renderMarkdown(question.detail, t)) : null,
-              options.length === 0 ? null : h(
-                "div",
-                { className: "dsh-comfyui-question-options", role: multi ? "group" : "radiogroup" },
-                options.map((option) => {
-                  const checked = draft.selected.includes(option.label);
-                  const recommended = option.label !== questionRecommendedLabel(option.label);
-                  return h(
-                    "button",
-                    {
-                      key: option.label,
-                      type: "button",
-                      className: "dsh-comfyui-question-option",
-                      "data-label": option.label,
-                      role: multi ? "checkbox" : "radio",
-                      "aria-checked": checked,
-                      disabled: frozen,
-                      onClick: () => {
-                        if (frozen) return;
-                        const selected = multi ? checked ? draft.selected.filter((label) => label !== option.label) : [...draft.selected, option.label] : [option.label];
-                        change(index, { selected, custom: multi ? draft.custom : "", skipped: false });
-                      }
-                    },
-                    h(
-                      "span",
-                      { className: "dsh-comfyui-question-option-label" },
-                      questionRecommendedLabel(option.label),
-                      recommended ? h("span", { className: "dsh-comfyui-question-badge" }, t("questionRecommended")) : null
-                    ),
-                    typeof option.description === "string" && option.description !== "" ? h("span", { className: "dsh-comfyui-question-option-detail" }, option.description) : null
-                  );
-                })
-              ),
-              draft.skipped ? h("p", { className: "dsh-comfyui-question-note", "data-skipped-label": "" }, t("questionSkipped")) : null,
-              !frozen || draft.custom !== "" ? h("textarea", {
-                className: "dsh-comfyui-question-custom",
-                rows: 2,
-                value: draft.custom,
-                disabled: frozen,
-                placeholder: t("questionCustom"),
-                "aria-label": t("questionCustom"),
-                onChange: (event) => change(index, { selected: multi ? draft.selected : [], custom: event.target.value, skipped: false })
-              }) : null,
-              frozen ? null : h(
-                "div",
-                { className: "dsh-comfyui-question-actions" },
-                h("button", {
-                  type: "button",
-                  className: "dsh-comfyui-question-skip",
-                  "data-action": "skip",
-                  onClick: () => change(index, { selected: [], custom: "", skipped: true })
-                }, t("questionSkip"))
-              )
-            );
-          }),
-          locked ? null : h(
-            "div",
-            { className: "dsh-comfyui-question-actions" },
-            h("button", { type: "submit", className: "dsh-comfyui-question-submit", "data-action": "submit", disabled: busy, "aria-busy": busy ? "true" : void 0 }, t("questionSubmit"))
-          ),
-          fault === "" ? null : h("p", { className: "dsh-comfyui-question-fault", role: "alert" }, fault)
-        );
-      }
-      function ApprovalCard({ approval, args = null, t, resolveText }) {
-        const [state, setState] = useState("open");
-        const [busy, setBusy] = useState(false);
-        const [fault, setFault] = useState("");
-        const lockRef = useRef(false);
-        useEffect(() => {
-          lockRef.current = false;
-          setState("open");
-          setBusy(false);
-          setFault("");
-        }, [approval]);
-        if (approval == null) return null;
-        const resolveTitle = () => {
-          const display = approval.displayReason;
-          if (typeof display === "string" && display.trim() !== "") return display.trim();
-          if (display != null && typeof display === "object") {
-            if (typeof resolveText === "function") {
-              try {
-                const resolved = resolveText(display);
-                if (typeof resolved === "string" && resolved.trim() !== "") return resolved.trim();
-              } catch {
-              }
-            }
-            const fallback = display.zh ?? display.en;
-            if (typeof fallback === "string" && fallback.trim() !== "") return fallback.trim();
-          }
-          if (typeof approval.reason === "string" && approval.reason.trim() !== "") return approval.reason.trim();
-          return t("approvalEscalation", { tool: approval.toolName }).replace("{{tool}}", () => approval.toolName);
-        };
-        const rawArgs = typeof args === "string" ? args.trim() : args != null ? toolDetail(args) : "";
-        const formattedArgs = rawArgs && !/^\{\s*\}$/u.test(rawArgs) ? prettyDetail(rawArgs) : "";
-        const answerable = approval.answerable !== false;
-        const respond = async (decision) => {
-          if (lockRef.current || state === "sent" || approval.answerable === false) return;
-          lockRef.current = true;
-          setBusy(true);
-          setFault("");
-          try {
-            await approval.answer(decision);
-            setState("sent");
-          } catch {
-            lockRef.current = false;
-            setState("error");
-            setFault(t("approvalUnavailable"));
-          } finally {
-            setBusy(false);
-          }
-        };
-        return h(
-          "div",
-          {
-            className: "dsh-comfyui-approval",
-            role: "group",
-            "aria-live": "assertive",
-            "data-state": state,
-            "data-call-id": typeof approval.callId === "string" && approval.callId !== "" ? approval.callId : void 0
-          },
-          h(
-            "div",
-            { className: "dsh-comfyui-approval-head" },
-            h("strong", null, state === "sent" ? t("approvalSent") : t("approvalTitle")),
-            h("code", { className: "dsh-comfyui-approval-tool", title: approval.toolName }, approval.toolName)
-          ),
-          h("p", { className: "dsh-comfyui-approval-title" }, resolveTitle()),
-          formattedArgs !== "" ? h(
-            "details",
-            { className: "dsh-comfyui-approval-args", open: true },
-            h("summary", null, t("toolArgs")),
-            h("pre", null, formattedArgs)
-          ) : null,
-          answerable && state !== "sent" && h("p", { className: "dsh-comfyui-approval-hint" }, t(formattedArgs ? "approvalHint" : "approvalNoArgs")),
-          answerable && state !== "sent" ? h(
-            "div",
-            { className: "dsh-comfyui-approval-actions" },
-            h("button", {
-              type: "button",
-              className: "dsh-comfyui-button",
-              "data-action": "reject",
-              disabled: busy,
-              "aria-busy": busy ? "true" : void 0,
-              onClick: () => {
-                void respond("rejected");
-              }
-            }, t("approvalReject")),
-            h("button", {
-              type: "button",
-              className: "dsh-comfyui-button",
-              "data-primary": "true",
-              "data-action": "allow",
-              disabled: busy,
-              "aria-busy": busy ? "true" : void 0,
-              onClick: () => {
-                void respond("allowed-once");
-              }
-            }, t("approvalAllow"))
-          ) : null,
-          fault !== "" ? h("p", { className: "dsh-comfyui-approval-fault", role: "alert" }, fault) : null
-        );
-      }
-      function DockRow({ row, t, sessionId = null, asked = null, approval = null, resolveText = void 0, queueRunning = false, onEditQueue = null, onSteerQueue = null, onRemoveQueue = null }) {
-        const [expanded, setExpanded] = useState(false);
-        const [preview, setPreview] = useState(null);
-        const images = row.images?.length ? h(DockImages, { images: row.images, sessionId, t }) : null;
-        if (row.role === "turn") {
-          const label = dockTurnLabels.get(row.status);
-          return h(
-            "div",
-            { className: "dsh-comfyui-dock-note", "data-role": "turn", "data-status": row.status, "data-tone": row.status === "aborted" ? "ok" : "error" },
-            label === void 0 ? null : h("strong", null, t(label)),
-            row.text === "" ? null : h("div", null, row.text)
-          );
-        }
-        if (row.role === "tool" && Array.isArray(row.questions) && row.questions.length > 0) {
-          return h(QuestionCard, {
-            questions: row.questions,
-            answers: row.answers ?? null,
-            state: row.questionState ?? "open",
-            callId: row.callId ?? null,
-            sessionId,
-            asked: asked && (typeof asked.callId !== "string" || asked.callId === "" || asked.callId === row.callId) ? asked : null,
-            t
-          });
-        }
-        if (row.role === "reasoning") {
-          const running = row.status === "running";
-          const summary = dockReasoningSummary(row.text, running);
-          return h(
-            "div",
-            { className: "dsh-comfyui-dock-row", "data-role": "reasoning", "data-status": row.status },
-            h(
-              "div",
-              { className: "dsh-comfyui-dock-tool", "data-status": running ? "running" : "done" },
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "dsh-comfyui-dock-tool-row",
-                  title: `${t("dockThink")} \xB7 ${t("dockDetails")}`,
-                  "aria-expanded": expanded,
-                  onClick: () => setExpanded((value) => !value)
-                },
-                h("span", { className: "dsh-comfyui-dock-tool-leading", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
-                h("span", { className: "dsh-comfyui-dock-tool-title" }, t("dockThink")),
-                summary !== "" ? h("span", { className: "dsh-comfyui-dock-tool-sep", "aria-hidden": true }) : null,
-                summary !== "" ? h("span", { className: "dsh-comfyui-dock-tool-summary" }, summary) : null
-              ),
-              expanded ? h("div", { className: "dsh-comfyui-dock-think-body" }, renderMarkdown(row.text, t, false)) : null
-            )
-          );
-        }
-        if (row.role === "context") {
-          const recall = row.recall === true;
-          const label = typeof row.label === "string" ? row.label : "";
-          const titleText = t(recall ? "dockContextRecall" : "dockContextInjection");
-          return h(
-            "div",
-            { className: "dsh-comfyui-dock-row", "data-role": "context", "data-recall": recall ? "true" : void 0 },
-            h(
-              "div",
-              { className: "dsh-comfyui-dock-tool", "data-status": "done" },
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "dsh-comfyui-dock-tool-row",
-                  title: `${titleText}${label === "" ? "" : " \xB7 " + label} \xB7 ${t("dockDetails")}`,
-                  "aria-expanded": expanded,
-                  onClick: () => setExpanded((value) => !value)
-                },
-                h("span", { className: "dsh-comfyui-dock-tool-leading", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
-                h("span", { className: "dsh-comfyui-dock-tool-title" }, titleText),
-                label !== "" ? h("span", { className: "dsh-comfyui-dock-tool-sep", "aria-hidden": true }) : null,
-                label !== "" ? h("span", { className: "dsh-comfyui-dock-tool-summary" }, label) : null
-              ),
-              expanded ? h("div", { className: "dsh-comfyui-dock-context-body" }, row.text) : null
-            )
-          );
-        }
-        if (row.role === "tool") {
-          const info = describeTool(row, t);
-          const title = toolTitle(row, info, t);
-          const summary = toolSummary(row);
-          const status = t(info.status === "error" ? "toolFailed" : info.status === "done" ? "toolDone" : "toolRunning");
-          const timing = typeof row.durationMs === "number" ? formatDuration(row.durationMs) : "";
-          const meta = info.status === "running" ? status : timing;
-          const detail = summary !== "" || info.status === "error";
-          const body = expanded ? h(
-            "div",
-            { className: "dsh-comfyui-dock-io" },
-            h(
-              "div",
-              { className: "dsh-comfyui-dock-io-section" },
-              h("span", { className: "dsh-comfyui-dock-io-label" }, t("dockTool")),
-              h("code", { className: "dsh-comfyui-dock-io-text" }, `${row.name ?? row.text} \xB7 ${status}`)
-            ),
-            typeof row.args === "string" ? h(
-              "div",
-              { className: "dsh-comfyui-dock-io-section" },
-              h("span", { className: "dsh-comfyui-dock-io-label" }, t("toolArgs")),
-              h("pre", { className: "dsh-comfyui-dock-io-text" }, prettyDetail(row.args))
-            ) : null,
-            typeof row.result === "string" ? h(
-              "div",
-              { className: "dsh-comfyui-dock-io-section" },
-              h("span", { className: "dsh-comfyui-dock-io-label" }, t(info.status === "error" ? "dockError" : "toolResult")),
-              h("pre", { className: "dsh-comfyui-dock-io-text", "data-error": info.status === "error" ? "true" : void 0 }, prettyDetail(row.result))
-            ) : null
-          ) : null;
-          return h(
-            "div",
-            { className: "dsh-comfyui-dock-row", "data-role": "tool", "data-status": info.status },
-            h(
-              "div",
-              { className: "dsh-comfyui-dock-tool", "data-status": info.status },
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "dsh-comfyui-dock-tool-row",
-                  title: `${title} \xB7 ${status} \xB7 ${t("dockDetails")}`,
-                  "aria-expanded": expanded,
-                  onClick: () => setExpanded((value) => !value)
-                },
-                h("span", { className: "dsh-comfyui-dock-tool-leading", "aria-hidden": true }, icon(expanded ? "down" : "right", 14)),
-                h("span", { className: "dsh-comfyui-dock-tool-title" }, title),
-                detail ? h("span", { className: "dsh-comfyui-dock-tool-sep", "aria-hidden": true }) : null,
-                detail ? h("span", { className: "dsh-comfyui-dock-tool-summary" }, summary !== "" ? summary : status) : null,
-                meta !== "" ? h("span", { className: "dsh-comfyui-dock-tool-meta", "aria-label": status }, meta) : null
-              ),
-              images,
-              info.changes.length ? h(
-                "div",
-                { className: "dsh-comfyui-dock-diff" },
-                t("dockOverrides"),
-                info.changes.slice(0, expanded ? void 0 : 3).map((change, index) => h(
-                  "div",
-                  { key: index },
-                  h("code", null, `#${change.nodeId} ${change.field}`),
-                  " ",
-                  h("del", null, JSON.stringify(change.from)),
-                  " \u2192 ",
-                  h("ins", null, JSON.stringify(change.to))
-                ))
-              ) : null,
-              body
-            ),
-            approval && typeof row.callId === "string" && row.callId === approval.callId ? h(ApprovalCard, { key: approval.key, approval, args: row.args ?? approval.args ?? approval.arguments ?? null, t, resolveText }) : null
-          );
-        }
-        const stamp = typeof row.at === "number" ? formatClock(row.at) : "";
-        const tokens = typeof row.tokens === "number" ? t("tokens").replace("{{count}}", String(row.tokens)) : "";
-        return h(
-          "div",
-          { className: "dsh-comfyui-dock-row", "data-role": row.role, "data-status": row.status },
-          h("div", { className: "dsh-comfyui-dock-msg", onClick: (event) => {
-            const image = event.target;
-            if (image.matches?.("img.dsh-comfyui-md-image")) setPreview({ src: image.src, name: image.alt });
-          } }, row.text ? renderMarkdown(row.text, t, row.role === "user") : null, images),
-          preview ? h(MediaPreview, { ...preview, onClose: () => setPreview(null), t }) : null,
-          h(
-            "div",
-            { className: "dsh-comfyui-dock-meta" },
-            stamp.length > 0 ? h("span", null, stamp) : null,
-            tokens.length > 0 ? h("span", null, tokens) : null,
-            row.status === "queued" ? h("span", null, t("assistantQueued")) : null,
-            row.status === "steering" ? h("span", null, t("assistantSteering")) : null,
-            row.status === "sending" ? h("span", null, t("assistantSending")) : null,
-            (row.status === "queued" || row.status === "steering") && row.messageId && (onEditQueue || onRemoveQueue) ? h(
-              "span",
-              { className: "dsh-comfyui-dock-queue-actions" },
-              onEditQueue ? h("button", { type: "button", className: "dsh-comfyui-dock-queue-action", onClick: () => onEditQueue(row) }, t("dockQueueEdit")) : null,
-              row.status === "queued" && onSteerQueue ? h("button", {
-                type: "button",
-                className: "dsh-comfyui-dock-queue-action",
-                disabled: !queueRunning,
-                title: queueRunning ? void 0 : t("assistantSteerUnavailable"),
-                onClick: () => onSteerQueue(row)
-              }, t("dockQueueSteer")) : null,
-              onRemoveQueue ? h("button", { type: "button", className: "dsh-comfyui-dock-queue-action", onClick: () => onRemoveQueue(row) }, t("dockQueueRemove")) : null
-            ) : null,
-            row.role === "assistant" && row.status !== "streaming" ? h(CopyRow, { text: row.text, t }) : null
-          )
-        );
-      }
-      const TranscriptRow = typeof React.memo === "function" ? React.memo(DockRow) : DockRow;
-      function isComposingKey(event) {
-        return event.isComposing === true || event.keyCode === 229;
-      }
-      function AssistantDock({ t, sessionId, context, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
-        const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false));
-        const [pending, setPending] = useState([]);
-        const [draft, setDraft] = useState(carry?.text ?? "");
-        const [attachment, setAttachment] = useState(null);
-        const [attaching, setAttaching] = useState(false);
-        const [stopping, setStopping] = useState(false);
-        const [canStop, setCanStop] = useState(false);
-        const contentRef = useRef(null);
-        const following = useRef(true);
-        const olderAnchor = useRef(
-          /** @type {null | { top: number, height: number, count: number, first: string | null }} */
-          null
-        );
-        const [otherSession, setOtherSession] = useState(null);
-        const [busy, setBusy] = useState(false);
-        const [error, setError] = useState(carry === null ? null : { message: carry.message, text: "" });
-        const [busyEnter, setBusyEnter] = useState(
-          /** @type {'queue' | 'steer'} */
-          DEFAULT_BUSY_ENTER
-        );
-        const [native, setNative] = useState(
-          /** @type {null | { sessionId: string, input: any, session: any }} */
-          null
-        );
-        const [nativePending, setNativePending] = useState(
-          /** @type {{ id: string, text: string, status: string }[]} */
-          []
-        );
-        const [inputBusy, setInputBusy] = useState(false);
-        const [inputPhase, setInputPhase] = useState("plain");
-        const [olderBusy, setOlderBusy] = useState(false);
-        const [stick, setStick] = useState(true);
-        const [menu, setMenu] = useState(null);
-        const [modelPane, setModelPane] = useState("root");
-        const [modelQuery, setModelQuery] = useState("");
-        const [modelHighlight, setModelHighlight] = useState(0);
-        const modelMenuRef = useRef(
-          /** @type {HTMLDivElement | null} */
-          null
-        );
-        const searchInputRef = useRef(
-          /** @type {HTMLInputElement | null} */
-          null
-        );
-        const modelCellRef = useRef(
-          /** @type {HTMLButtonElement | null} */
-          null
-        );
-        const effortCellRef = useRef(
-          /** @type {HTMLButtonElement | null} */
-          null
-        );
-        const [confirmPreset, setConfirmPreset] = useState(null);
-        const [options, setOptions] = useState(null);
-        const [menuBusy, setMenuBusy] = useState(false);
-        const [menuError, setMenuError] = useState("");
-        const [note, setNote] = useState(
-          /** @type {{ tone: 'ok' | 'error', text: string } | null} */
-          null
-        );
-        useEffect(() => {
-          if (note === null) return void 0;
-          const timer = setTimeout(() => setNote(null), 6e3);
-          return () => clearTimeout(timer);
-        }, [note]);
-        const [questionLive, setQuestionLive] = useState(null);
-        const [approvalLive, setApprovalLive] = useState(null);
-        useEffect(() => {
-          onApprovalChange?.(approvalLive != null);
-        }, [approvalLive, onApprovalChange]);
-        const [questionTick, setQuestionTick] = useState(0);
-        useEffect(() => {
-          if (sessionId === null) return void 0;
-          let ui = null;
-          try {
-            ui = deskCtx === null ? null : deskCtx.get("uiSession");
-          } catch {
-            ui = null;
-          }
-          const source = questionFeed(ui);
-          if (source === null) return void 0;
-          const read = () => {
-            let map = null;
-            try {
-              map = source.getSnapshot();
-            } catch {
-              map = null;
-            }
-            const entry = questionEntry(typeof map?.get === "function" ? map.get(sessionId) : null);
-            setQuestionLive(questionInteraction(entry, sessionId));
-            setApprovalLive(approvalInteraction(entry, sessionId));
-          };
-          read();
-          return source.subscribe(read);
-        }, [sessionId, open]);
-        useEffect(() => {
-          if (typeof questionLive?.subscribe !== "function") return void 0;
-          return questionLive.subscribe(() => setQuestionTick((value) => value + 1));
-        }, [questionLive]);
-        const logRef = useRef(null);
-        const inputRef = useRef(
-          /** @type {HTMLTextAreaElement | null} */
-          null
-        );
-        useLayoutEffect(() => {
-          if (floating) inputRef.current?.focus({ preventScroll: true });
-        }, [floating]);
-        useLayoutEffect(() => {
-          draftRef.current = (text) => {
-            setDraft((current) => current ? `${current}
-${text}` : text);
-            requestAnimationFrame(() => {
-              const field = inputRef.current;
-              if (!field) return;
-              field.focus({ preventScroll: true });
-              field.setSelectionRange(field.value.length, field.value.length);
-              field.scrollTop = field.scrollHeight;
-            });
-          };
-          return () => {
-            draftRef.current = null;
-          };
-        }, [draftRef]);
-        useLayoutEffect(() => {
-          const field = inputRef.current;
-          if (field === null) return;
-          field.style.overflowY = "hidden";
-          field.style.height = "auto";
-          field.style.height = `${field.scrollHeight}px`;
-          field.style.overflowY = "";
-        }, [draft, open, width]);
-        const [slashIndex, setSlashIndex] = useState(0);
-        const [slashDismissed, setSlashDismissed] = useState(false);
-        const held = useRef({ model: null, preset: null });
-        const follow = useRef(null);
-        const busyRef = useRef(false);
-        busyRef.current = busy;
-        const sentText = useRef("");
-        const sentMode = useRef(
-          /** @type {'queue' | 'steer'} */
-          "queue"
-        );
-        const lastNotice = useRef(0);
-        const epoch = useRef(0);
-        const [boundSession, setBoundSession] = useState(sessionId);
-        useLayoutEffect(() => {
-          followRef.current = (id) => {
-            if (id === sessionId) {
-              setOtherSession(null);
-              return false;
-            }
-            if (busy) return false;
-            if (draft.trim() || attachment || attaching) {
-              setOtherSession(id);
-              return false;
-            }
-            onSession(id);
-            return true;
-          };
-          return () => {
-            followRef.current = null;
-          };
-        }, [busy, draft, attachment, attaching, followRef, onSession, sessionId]);
-        if (boundSession !== sessionId) {
-          const previous = boundSession;
-          setOtherSession(null);
-          setBoundSession(sessionId);
-          epoch.current += 1;
-          held.current = { model: null, preset: null };
-          setAttaching(false);
-          setStopping(false);
-          setOlderBusy(false);
-          setOptions(null);
-          setNote(null);
-          setQuestionLive(null);
-          setApprovalLive(null);
-          following.current = true;
-          if (previous !== null) {
-            setAttachment(null);
-            setView(dockView(createDockHistory().read(), null, false));
-            setPending(() => []);
-            setBusy(false);
-            setInputBusy(false);
-            setInputPhase("plain");
-            setNative(null);
-            setNativePending([]);
-            setStick(true);
-            setSlashDismissed(false);
-            setSlashIndex(0);
-            setMenu(null);
-            setModelPane("root");
-            setModelQuery("");
-            setConfirmPreset(null);
-            if (carry !== null && carry !== void 0) {
-              setDraft(typeof carry.text === "string" ? carry.text : "");
-              setError({ message: typeof carry.message === "string" ? carry.message : "", text: "" });
-            } else {
-              setDraft("");
-              setError(null);
-            }
-          }
-        }
-        useEffect(() => {
-          if (sessionId === null) return void 0;
-          const generation = epoch.current;
-          const controller = new AbortController();
-          const current = () => epoch.current === generation;
-          let identityProbe = true;
-          follow.current = watchDesk(sessionId, {
-            lookup: () => deskRemote("session"),
-            load: async (signal, beforeSeq, window2) => {
-              const params = new URLSearchParams();
-              if (beforeSeq !== void 0) params.set("beforeSeq", String(beforeSeq));
-              if (window2 !== void 0 && typeof window2.maxMessages === "number") params.set("maxMessages", String(window2.maxMessages));
-              const query = params.toString();
-              const url = query === "" ? DESK_TRANSCRIPT_URL : `${DESK_TRANSCRIPT_URL}?${query}`;
-              return (await panelFetch(url, { signal })).json();
-            },
-            publish: (next) => {
-              if (current()) setView(next);
-            },
-            adopt: (id) => {
-              if (!current() || busyRef.current) return false;
-              return followRef.current?.(id) ?? false;
-            },
-            // `?current=1` reads the bound id. `current: true` marks a Host that
-            // does not resume an agent for that read. An older answer stops the
-            // poll; focus and a chat 409 still notice a switch.
-            identify: async (signal) => {
-              if (identityProbe === false) return null;
-              const body = await (await panelFetch(DESK_URL + "?current=1", { signal })).json();
-              if (body?.current !== true) {
-                identityProbe = false;
-                return null;
-              }
-              return body?.ok === true && typeof body.sessionId === "string" ? body.sessionId : null;
-            }
-          }, controller.signal);
-          return () => controller.abort();
-        }, [sessionId, onSession]);
-        const loadOlderPage = useCallback(async () => {
-          if (olderBusy) return;
-          const generation = epoch.current;
-          const log = logRef.current;
-          const wasFollowing = following.current;
-          olderAnchor.current = log === null ? null : {
-            top: log.scrollTop,
-            height: log.scrollHeight,
-            count: view.rows.length,
-            first: view.rows.length > 0 ? view.rows[0].id : null
-          };
-          following.current = false;
-          setStick(false);
-          setOlderBusy(true);
-          let loaded = false;
-          try {
-            loaded = await follow.current?.loadOlder?.() === true;
-          } finally {
-            if (epoch.current === generation) setOlderBusy(false);
-          }
-          if (!loaded && epoch.current === generation) {
-            olderAnchor.current = null;
-            following.current = wasFollowing;
-            setStick(wasFollowing);
-          }
-        }, [olderBusy, view.rows.length]);
-        useEffect(() => {
-          if (sessionId === null) {
-            setNative(null);
-            setNativePending([]);
-            setInputBusy(false);
-            return void 0;
-          }
-          const sessions = remoteNamespace(deskCtx, "sessions");
-          const conversation = remoteNamespace(deskCtx, "conversation");
-          if (sessions === null || typeof sessions.retain !== "function" || typeof conversation?.input?.for !== "function") {
-            setNative(null);
-            setNativePending([]);
-            setInputBusy(false);
-            return void 0;
-          }
-          let reference;
-          try {
-            reference = sessions.retain(sessionId, { source: "comfyuiDesk" });
-          } catch {
-            setNative(null);
-            setNativePending([]);
-            setInputBusy(false);
-            return void 0;
-          }
-          let cancelled = false;
-          let teardown = () => {
-          };
-          const attach2 = (binding) => {
-            if (cancelled) return;
-            try {
-              const input = conversation.input.for(binding.ctx);
-              if (typeof input?.submit !== "function" || typeof input?.state?.subscribe !== "function" || typeof input?.notices?.subscribe !== "function") {
-                throw new Error("native input unavailable");
-              }
-              const session = binding.session;
-              const publishPending = () => {
-                let snapshot = null;
-                try {
-                  snapshot = session.getSnapshot?.() ?? null;
-                } catch {
-                  snapshot = null;
-                }
-                const list = Array.isArray(snapshot?.pendingSubmissions) ? snapshot.pendingSubmissions : [];
-                setNativePending(list.map((item) => ({
-                  id: String(item.requestId),
-                  text: typeof item.text === "string" ? item.text : "",
-                  status: item.placement === "steering" ? "steering" : item.placement === "queued" ? "queued" : "sending"
-                })));
-              };
-              const stopState = input.state.subscribe(() => {
-                const phase2 = input.state.getSnapshot()?.phase;
-                setInputBusy(phase2 === "adjudicating" || phase2 === "submitting" || phase2 === "sending");
-                setInputPhase(phase2 === "plain" ? "plain" : String(phase2 ?? "plain"));
-              });
-              lastNotice.current = 0;
-              const stopNotices = input.notices.subscribe(() => {
-                const notice = input.notices.getSnapshot();
-                if (!notice || typeof notice.text !== "string" || notice.seq === lastNotice.current) return;
-                lastNotice.current = notice.seq;
-                if (notice.level === "error") {
-                  const text = sentText.current;
-                  if (text !== "") setDraft((current) => current.trim() === "" || current.trim() === text ? text : current);
-                  setError({ message: notice.text, text, mode: sentMode.current });
-                } else {
-                  setNote({ tone: "ok", text: notice.text });
-                }
-              });
-              const stopSession = typeof session?.subscribe === "function" ? session.subscribe(publishPending) : () => {
-              };
-              publishPending();
-              teardown = () => {
-                try {
-                  stopState?.();
-                } catch {
-                }
-                try {
-                  stopNotices?.();
-                } catch {
-                }
-                try {
-                  stopSession?.();
-                } catch {
-                }
-              };
-              setNative({ sessionId, input, session });
-              const phase = input.state.getSnapshot?.()?.phase;
-              setInputBusy(phase === "adjudicating" || phase === "submitting" || phase === "sending");
-              setInputPhase(phase === "plain" ? "plain" : String(phase ?? "plain"));
-            } catch {
-              setNative(null);
-              setNativePending([]);
-              setInputBusy(false);
-              setInputPhase("plain");
-            }
-          };
-          const fail = () => {
-            if (cancelled) return;
-            setNative(null);
-            setNativePending([]);
-            setInputBusy(false);
-          };
-          const ready = reference?.ready;
-          if (ready && typeof ready.then === "function") ready.then(attach2, fail);
-          else if (reference?.binding) attach2(reference.binding);
-          else fail();
-          return () => {
-            cancelled = true;
-            teardown();
-            try {
-              reference?.release?.();
-            } catch {
-            }
-            setNative(null);
-            setNativePending([]);
-            setInputBusy(false);
-            setInputPhase("plain");
-          };
-        }, [sessionId]);
-        const activeNative = native !== null && native.sessionId === sessionId ? native : null;
-        const steerable = view.running === true;
-        const pendingVisible = (item) => !view.observed.has(item.id) && !view.queue.some((row) => row.rpcId === item.id);
-        useEffect(() => {
-          setPending((current) => current.some((item) => !pendingVisible(item)) ? current.filter(pendingVisible) : current);
-        }, [view]);
-        const thinking = !view.reconnecting && view.running && questionLive == null && approvalLive == null;
-        const workingTool = view.rows.at(-1)?.status === "running";
-        useEffect(() => {
-          const nativeStop = activeNative !== null && typeof activeNative.session?.cancel === "function";
-          if (view.running) setCanStop(typeof deskRemote("session")?.cancel === "function" || nativeStop);
-          else setCanStop(false);
-        }, [view.running, sessionId, open, view.reconnecting, activeNative]);
-        useLayoutEffect(() => {
-          const log = logRef.current;
-          if (!log || !open || !stick) return void 0;
-          const followBottom = () => {
-            if (following.current) log.scrollTop = log.scrollHeight;
-          };
-          followBottom();
-          if (typeof ResizeObserver === "undefined") return void 0;
-          const observer = new ResizeObserver(followBottom);
-          observer.observe(log);
-          observer.observe(contentRef.current);
-          return () => observer.disconnect();
-        }, [open, stick, sessionId]);
-        useLayoutEffect(() => {
-          const log = logRef.current;
-          const anchor = olderAnchor.current;
-          if (anchor !== null) {
-            const first = view.rows.length > 0 ? view.rows[0].id : null;
-            if (first === anchor.first && view.rows.length <= anchor.count) {
-              return;
-            }
-            olderAnchor.current = null;
-            if (first !== anchor.first && view.rows.length > anchor.count && log !== null) {
-              log.scrollTop = anchor.top + (log.scrollHeight - anchor.height);
-            }
-            return;
-          }
-          if (log && following.current) log.scrollTop = log.scrollHeight;
-        }, [view, pending, questionLive, approvalLive]);
-        useLayoutEffect(() => {
-          if (open && approvalLive) logRef.current?.querySelector(".dsh-comfyui-approval")?.scrollIntoView({ block: "nearest" });
-        }, [open, approvalLive]);
-        const onScroll = (event) => {
-          const log = event.currentTarget;
-          following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
-          setStick(following.current);
-        };
-        const jumpToLatest = () => {
-          const log = logRef.current;
-          following.current = true;
-          if (log !== null) log.scrollTop = log.scrollHeight;
-          setStick(true);
-        };
-        const admit = useCallback(async (message, options2 = (
-          /** @type {{ retry?: boolean, requestId?: string, mode?: 'queue' | 'steer', source?: 'enter' | 'click' }} */
-          {}
-        )) => {
-          const { retry = false, requestId, mode: requestedMode, source = "enter" } = options2;
-          const generation = epoch.current;
-          const current = () => epoch.current === generation;
-          if (busy || inputBusy || message.length === 0) return;
-          if (sessionId === null) {
-            setError({ message: t("assistantClosed"), text: message });
-            return;
-          }
-          if (message.trim().startsWith("/")) {
-            const commands = deskRemote("commands");
-            if (commands === null) {
-              setError({ message: t("commandFailed"), text: message });
-              return;
-            }
-            setBusy(true);
-            setError(null);
-            if (!retry) setDraft("");
-            const result = await remoteCall(() => commands.execute(sessionId, message.trim(), []));
-            if (!current()) return;
-            setBusy(false);
-            const outcome = commandOutcome(result);
-            if (outcome !== null) setNote(outcome);
-            else {
-              setError({ message: result?.error?.message ?? t("commandFailed"), text: message });
-              setDraft((value) => value || message);
-            }
-            void follow.current?.refresh();
-            return;
-          }
-          const mode = requestedMode === "steer" && steerable ? "steer" : "queue";
-          let shellDraft = null;
-          if (activeNative !== null) {
-            try {
-              const shell = activeNative.input.state.getSnapshot?.();
-              if (shell?.phase === "plain" && (shell.attachmentIds?.length ?? 0) === 0 && (shell.draft === "" || shell.draft === message)) shellDraft = shell.draft;
-            } catch {
-              shellDraft = null;
-            }
-          }
-          if (activeNative !== null && shellDraft !== null) {
-            sentText.current = message;
-            sentMode.current = mode;
-            let submitted = false;
-            try {
-              if (shellDraft !== message) activeNative.input.setDraft(message);
-              const ready = activeNative.input.state.getSnapshot?.();
-              if (ready?.phase === "plain" && ready?.draft === message && (ready?.attachmentIds?.length ?? 0) === 0) {
-                activeNative.input.submit(mode, source);
-                submitted = true;
-              }
-            } catch {
-            }
-            if (submitted) {
-              if (!retry) {
-                setDraft("");
-                setAttachment(null);
-              } else setDraft((value) => value.trim() === message ? "" : value);
-              setError(null);
-              following.current = true;
-              setStick(true);
-              void follow.current?.refresh();
-              return;
-            }
-            if (shellDraft !== message) {
-              try {
-                activeNative.input.setDraft(shellDraft);
-              } catch {
-              }
-            }
-          }
-          const id = requestId ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-          const failed = (detail) => {
-            setPending((current2) => current2.filter((item) => item.id !== id));
-            setDraft((current2) => current2 === "" ? message : current2);
-            setError({ message: detail || t("assistantFailed"), text: message, requestId: id, mode });
-          };
-          setBusy(true);
-          setError(null);
-          following.current = true;
-          setStick(true);
-          setPending((current2) => [...current2, { id, text: message, accepted: false }]);
-          if (!retry) {
-            setDraft("");
-            setAttachment(null);
-          } else setDraft((value) => value.trim() === message ? "" : value);
-          try {
-            const response = await panelFetch(DESK_CHAT_URL, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ message, sessionId, requestId: id, mode })
-            });
-            if (!current()) return;
-            const body = await response.json().catch(() => null);
-            if (!current()) return;
-            if (response.status === 409 && typeof body?.sessionId === "string" && body.sessionId !== sessionId) {
-              setPending((current2) => current2.filter((item) => item.id !== id));
-              setDraft((current2) => current2 === "" ? message : current2);
-              setError({ message: t("assistantSessionChanged"), text: "", mode });
-              if (inputRef.current?.value?.trim()) {
-                setError(null);
-                setOtherSession(body.sessionId);
-              } else onSession(body.sessionId, { text: message, message: t("assistantSessionChanged") });
-            } else if (body?.ok !== true) {
-              failed(typeof body?.error === "string" ? body.error : "");
-            } else {
-              setPending((current2) => current2.map((item) => item.id === id ? { ...item, accepted: true } : item));
-              void follow.current?.refresh();
-            }
-          } catch {
-            if (current()) failed("");
-          } finally {
-            if (current()) setBusy(false);
-          }
-        }, [activeNative, busy, inputBusy, onSession, sessionId, steerable, t]);
-        const remoteCall = async (fn) => {
-          try {
-            return await fn();
-          } catch {
-            return null;
-          }
-        };
-        const queueUpdate = useCallback(async (itemId, action) => {
-          if (activeNative !== null && typeof activeNative.session?.updateQueue === "function") {
-            return remoteCall(() => activeNative.session.updateQueue(itemId, action));
-          }
-          const remote = deskRemote("session");
-          if (remote === null || typeof remote.updateQueue !== "function") return null;
-          return remoteCall(() => remote.updateQueue({ sessionId, itemId, action }));
-        }, [activeNative, sessionId]);
-        const queueFailure = (reply) => {
-          const code = reply?.error?.code;
-          if (code === "session/queue-item-not-found") {
-            void follow.current?.refresh();
-            return;
-          }
-          if (code === "session/steer-unavailable") {
-            setNote({ tone: "error", text: t("assistantSteerUnavailable") });
-            void follow.current?.refresh();
-            return;
-          }
-          setError({ message: reply?.error?.message || t("dockQueueFailed"), text: "" });
-        };
-        const runQueueAction = useCallback(async (row, action, onDone) => {
-          if (!row?.messageId) return;
-          const generation = epoch.current;
-          const reply = await queueUpdate(row.messageId, action);
-          if (generation !== epoch.current) return;
-          if (reply?.ok !== true) {
-            queueFailure(reply);
-            return;
-          }
-          if (onDone) onDone(row);
-          else void follow.current?.refresh();
-        }, [queueUpdate, t]);
-        const editQueueRow = useCallback((row) => runQueueAction(row, { kind: "remove" }, (edited) => {
-          const text = typeof edited.text === "string" ? edited.text : "";
-          setDraft((current) => current.trim() === "" ? text : `${current.trimEnd()}
-${text}`);
-          setError(null);
-          requestAnimationFrame(() => inputRef.current?.focus());
-        }), [runQueueAction]);
-        const steerQueueRow = useCallback(async (row) => {
-          await runQueueAction(row, { kind: "steer" });
-        }, [runQueueAction]);
-        const removeQueueRow = useCallback(async (row) => {
-          await runQueueAction(row, { kind: "remove" });
-        }, [runQueueAction]);
-        const loadOptions = useCallback(async () => {
-          const generation = epoch.current;
-          const session = deskRemote("session");
-          const models = deskRemote("models");
-          const presets = deskRemote("permissionPresets");
-          const commands = deskRemote("commands");
-          const catalog = await remoteCall(() => models === null ? session?.modelCatalog() : models.catalog());
-          const presetCatalog = presets === null ? null : await remoteCall(() => presets.catalog());
-          const listed = sessionId === null || commands === null ? null : await remoteCall(() => commands.list(sessionId));
-          const projected = session === null || sessionId === null ? null : await remoteCall(() => session.projections({ sessionId }));
-          if (generation !== epoch.current) return;
-          const values = projected?.ok === true && projected.value?.kind === "sequenced" ? projected.value.values : null;
-          const projectedModel = resolveProjectedModel(values?.modelSelection);
-          let model = projectedModel !== null ? projectedModel : catalog?.ok === true ? catalog.value?.default ?? null : null;
-          const heldModel = held.current.model;
-          if (heldModel !== null) {
-            const same = model?.provider === heldModel.provider && model?.model === heldModel.model && (model?.reasoningEffort ?? void 0) === (heldModel.reasoningEffort ?? void 0);
-            if (same) held.current.model = null;
-            else model = heldModel;
-          }
-          let preset = typeof values?.permissions?.currentValue === "string" ? values.permissions.currentValue : null;
-          if (held.current.preset !== null) {
-            if (preset === held.current.preset) held.current.preset = null;
-            else preset = held.current.preset;
-          }
-          setOptions({
-            models: catalog?.ok === true && Array.isArray(catalog.value?.groups) ? catalog.value.groups : [],
-            model,
-            modelFailed: catalog === null || catalog.ok !== true,
-            presets: presetCatalog?.ok === true && Array.isArray(presetCatalog.value?.options) ? presetCatalog.value.options : [],
-            preset,
-            presetFailed: presetCatalog === null || presetCatalog.ok !== true,
-            commands: listed?.ok === true && Array.isArray(listed.value) ? listed.value : []
-          });
-        }, [sessionId]);
-        const claimCommand = (name) => {
-          setDraft("/" + name + " ");
-          setSlashDismissed(true);
-          setMenuError("");
-          setTimeout(() => inputRef.current?.focus(), 0);
-        };
-        const pickCommand = (row) => {
-          setSlashDismissed(true);
-          setSlashIndex(0);
-          setMenuError("");
-          if (row.action === "claim") {
-            claimCommand(row.name);
-            return;
-          }
-          runCommand("/" + row.name);
-        };
-        const finishOption = (result, where = "menu") => {
-          if (result === null || result.ok !== true) {
-            const message = result?.error?.message;
-            const text = typeof message === "string" && message.length > 0 ? message : t("optionFailed");
-            if (where === "note") setNote({ tone: "error", text });
-            else setMenuError(text);
-            return;
-          }
-          const outcome = commandOutcome(result);
-          if (outcome !== null) setNote(outcome);
-          if (where !== "stay") setMenu(null);
-          void loadOptions();
-        };
-        const chooseModel = (provider, model, reasoningEffort = void 0, keepMenuOpen = false) => {
-          setMenuBusy(true);
-          setMenuError("");
-          const session = deskRemote("session");
-          if (session === null || sessionId === null) {
-            setMenuBusy(false);
-            finishOption(null);
-            return;
-          }
-          void remoteCall(() => session.selectModel({
-            sessionId,
-            provider,
-            model,
-            ...typeof reasoningEffort === "string" && reasoningEffort !== "" ? { reasoningEffort } : {}
-          })).then((result) => {
-            const selected = result?.ok === true ? result.value?.selected ?? { provider, model } : null;
-            if (selected !== null && typeof selected.provider === "string") {
-              held.current.model = selected;
-              setOptions((current) => current === null ? current : { ...current, model: selected, modelFailed: false });
-            }
-            finishOption(result, keepMenuOpen ? "stay" : "menu");
-            if (result?.ok === true && !keepMenuOpen) inputRef.current?.focus({ preventScroll: true });
-          }).finally(() => setMenuBusy(false));
-        };
-        const selectedModelEntry = () => {
-          if (options?.model == null) return null;
-          for (const group of options.models) {
-            if (group?.id !== options.model.provider || !Array.isArray(group.models)) continue;
-            const entry = group.models.find((item) => item?.id === options.model.model);
-            if (entry) return entry;
-          }
-          return null;
-        };
-        const effortChoices = () => {
-          if (options?.model == null) return [];
-          return modelEffortChoices(selectedModelEntry(), String(options.model.provider), t);
-        };
-        const selectedModelName = () => {
-          if (options?.model == null) return t("model");
-          const entry = selectedModelEntry();
-          return typeof entry?.name === "string" && entry.name !== "" ? entry.name : String(options.model.model);
-        };
-        const currentEffortText = () => {
-          const entry = selectedModelEntry();
-          if (entry === null) return void 0;
-          if (entry.reasoning === void 0) return options?.model?.reasoningEffort;
-          const effective = currentEffortId();
-          if (effective === void 0) return t("effortDefault");
-          const match = (entry.reasoning.efforts ?? []).find((level) => level?.id === effective);
-          return typeof match?.name === "string" && match.name !== "" ? match.name : String(effective);
-        };
-        const currentEffortId = () => {
-          const entry = selectedModelEntry();
-          return options?.model?.reasoningEffort ?? entry?.reasoning?.defaultEffort;
-        };
-        const chooseEffort = (effortId) => {
-          if (options?.model == null) return;
-          if (currentEffortId() === effortId) {
-            setMenu(null);
-            inputRef.current?.focus({ preventScroll: true });
-            return;
-          }
-          chooseModel(options.model.provider, options.model.model, effortId, false);
-        };
-        const chooseModelEntry = (provider, model) => {
-          if (options?.model != null && options.model.provider === provider && options.model.model === model) {
-            setMenu(null);
-            inputRef.current?.focus({ preventScroll: true });
-            return;
-          }
-          chooseModel(provider, model, void 0, false);
-        };
-        const openModelMenu = () => {
-          setOptions(null);
-          void loadOptions();
-          setModelPane("root");
-          setModelQuery("");
-          setModelHighlight(0);
-          setMenu("model");
-        };
-        const closeModelMenu = (focusInput) => {
-          setMenu(null);
-          setModelPane("root");
-          setModelQuery("");
-          setModelHighlight(0);
-          if (focusInput) inputRef.current?.focus({ preventScroll: true });
-        };
-        const drillModelPane = (next) => {
-          setModelPane(next);
-          setModelQuery("");
-          setModelHighlight(0);
-          requestAnimationFrame(() => {
-            const container = modelMenuRef.current;
-            if (container === null) return;
-            if (next === "model" && searchInputRef.current !== null) searchInputRef.current.focus();
-            else {
-              const checked = container.querySelector('button[role="menuitemradio"][aria-checked="true"]') ?? container.querySelector('button[role="menuitemradio"], button[role="menuitem"]');
-              checked?.focus();
-            }
-          });
-        };
-        const backModelPane = () => {
-          if (modelPane === "root") {
-            closeModelMenu(true);
-            return;
-          }
-          const previous = modelPane;
-          setModelPane("root");
-          setModelQuery("");
-          setModelHighlight(0);
-          requestAnimationFrame(() => (previous === "model" ? modelCellRef.current : effortCellRef.current)?.focus());
-        };
-        const choosePreset = (value) => {
-          setMenuBusy(true);
-          setMenuError("");
-          const commands = deskRemote("commands");
-          if (commands === null || sessionId === null || !/^[A-Za-z0-9_-]+$/u.test(value)) {
-            setMenuBusy(false);
-            finishOption(null);
-            return;
-          }
-          void remoteCall(() => commands.execute(sessionId, "/permission " + value, [])).then((result) => {
-            const failed = result === null || result.ok !== true || result.value === void 0;
-            if (!failed) {
-              held.current.preset = value;
-              setOptions((current) => current === null ? current : { ...current, preset: value });
-            }
-            finishOption(failed ? { ok: false, error: { message: result?.error?.message || t("optionFailed") } } : result);
-          }).finally(() => setMenuBusy(false));
-        };
-        const runCommand = (command) => {
-          setMenuBusy(true);
-          setMenuError("");
-          const commands = deskRemote("commands");
-          if (commands === null || sessionId === null) {
-            setMenuBusy(false);
-            finishOption(null);
-            return;
-          }
-          void remoteCall(() => commands.execute(sessionId, command, [])).then((result) => finishOption(result, "note")).finally(() => setMenuBusy(false));
-        };
-        const PERMISSION_MODES = [
-          ["read-only", "preset.readOnly", "preset.readOnlyDetail"],
-          ["workspace-write", "preset.workspaceWrite", "preset.workspaceWriteDetail"],
-          ["danger-full-access", "preset.fullAccess", "preset.fullAccessDetail"]
-        ];
-        const permissionCopy = (option) => {
-          const known = PERMISSION_MODES.find(([value]) => value === option?.value);
-          if (known !== void 0) return { label: t(known[1]), detail: t(known[2]) };
-          const name = typeof option?.name === "string" && option.name.length > 0 ? option.name : String(option?.value ?? "");
-          const detail = typeof option?.description === "string" ? option.description : "";
-          return { label: name, detail };
-        };
-        const orderedPresets = (presets) => {
-          const known = [];
-          const rest = [];
-          for (const option of presets) {
-            const index = PERMISSION_MODES.findIndex(([value]) => value === option?.value);
-            if (index >= 0) known[index] = option;
-            else rest.push(option);
-          }
-          return [...known.filter((option) => option !== void 0), ...rest];
-        };
-        const presetLabel = () => {
-          if (options === null || typeof options.preset !== "string") return "";
-          const found = options.presets.find((item) => item?.value === options.preset);
-          if (found === void 0) return permissionCopy({ value: options.preset, name: options.preset }).label;
-          return permissionCopy(found).label;
-        };
-        const menuRow = (key, label, active2, onClick) => h("button", {
-          key,
-          type: "button",
-          className: "dsh-comfyui-dock-menu-item",
-          "data-active": active2,
-          disabled: menuBusy,
-          onClick
-        }, label);
-        const menuCommand = (row, selected) => h(
-          "button",
-          {
-            key: "c-" + row.name,
-            type: "button",
-            role: "option",
-            "aria-selected": selected === true,
-            className: "dsh-comfyui-dock-menu-item",
-            "data-more": row.more === true,
-            "data-selected": selected === true,
-            disabled: menuBusy,
-            // The keyboard belongs to the composer: a click must not take it, or the
-            // next character would not land in the line being typed.
-            onMouseDown: (event) => event.preventDefault(),
-            onClick: () => pickCommand(row)
-          },
-          row.glyph === null ? null : h("span", { className: "dsh-comfyui-dock-menu-icon" }, commandGlyph(row.glyph)),
-          h(
-            "span",
-            { className: "dsh-comfyui-dock-menu-choice" },
-            h("span", { className: "dsh-comfyui-dock-menu-label" }, row.label),
-            row.detail.length > 0 ? h("span", { className: "dsh-comfyui-dock-menu-detail" }, row.detail) : null
-          )
-        );
-        const modelCell = (key, ref, label, value, onClick) => h(
-          "button",
-          {
-            key,
-            ref,
-            type: "button",
-            role: "menuitem",
-            className: "dsh-comfyui-dock-menu-cell",
-            disabled: menuBusy,
-            onClick
-          },
-          h("span", { className: "dsh-comfyui-dock-menu-cell-label" }, label),
-          h("span", { className: "dsh-comfyui-dock-menu-cell-value" }, value),
-          h("span", { className: "dsh-comfyui-dock-menu-cell-chevron", "aria-hidden": true }, icon("right", 12))
-        );
-        const modelOption = (key, label, selected, onClick, extra = {}) => h(
-          "button",
-          {
-            key,
-            type: "button",
-            role: "menuitemradio",
-            "aria-checked": selected ? "true" : "false",
-            className: "dsh-comfyui-dock-menu-option",
-            "data-highlighted": extra.highlighted === true ? "true" : void 0,
-            title: typeof extra.title === "string" ? extra.title : void 0,
-            disabled: menuBusy,
-            onFocus: typeof extra.onFocus === "function" ? extra.onFocus : void 0,
-            onClick
-          },
-          h("span", { className: "dsh-comfyui-dock-menu-option-name" }, label),
-          h("span", { className: "dsh-comfyui-dock-menu-option-check", "aria-hidden": "true" }, selected ? icon("check", 14) : null)
-        );
-        const modelMenuProps = () => {
-          if (menu !== "model") return {};
-          return {
-            ref: modelMenuRef,
-            role: "menu",
-            "aria-label": t("modelMenuAria"),
-            onKeyDown: (event) => {
-              if (event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
-              const target = event.target;
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                backModelPane();
-                return;
-              }
-              if (event.key === "Tab" && event.shiftKey) {
-                event.preventDefault();
-                backModelPane();
-                return;
-              }
-              const inSearch = target === searchInputRef.current;
-              const container = modelMenuRef.current;
-              const radios = container === null ? [] : [...container.querySelectorAll('button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled])')];
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                if (radios.length === 0) return;
-                event.preventDefault();
-                if (inSearch) {
-                  const choices = modelFilteredChoices();
-                  if (choices.length === 0) return;
-                  const next2 = (modelHighlight + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
-                  setModelHighlight(next2);
-                  return;
-                }
-                const current = radios.indexOf(target);
-                const next = current < 0 ? event.key === "ArrowDown" ? 0 : radios.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + radios.length) % radios.length;
-                radios[next]?.focus();
-                return;
-              }
-              if (inSearch && event.key === "Enter" && !event.nativeEvent?.isComposing) {
-                event.preventDefault();
-                const choices = modelFilteredChoices();
-                if (choices.length === 0) return;
-                const choice = choices[Math.min(modelHighlight, choices.length - 1)];
-                if (choice) chooseModelEntry(choice.provider, String(choice.model?.id ?? ""));
-                return;
-              }
-              if (inSearch && event.key === "Tab" && event.shiftKey !== true) {
-                const choices = modelFilteredChoices();
-                if (choices.length === 0) return;
-                event.preventDefault();
-                const choice = choices[Math.min(modelHighlight, choices.length - 1)];
-                if (choice) chooseModelEntry(choice.provider, String(choice.model?.id ?? ""));
-                return;
-              }
-              if (event.key === "Tab" && target?.getAttribute?.("role") === "menuitemradio") {
-                event.preventDefault();
-                target.click();
-              }
-            }
-          };
-        };
-        const modelFilteredRows = () => {
-          if (options === null) return [];
-          const needle = modelQuery.trim().toLowerCase();
-          return options.models.map((group) => ({
-            group: String(group?.id ?? ""),
-            label: typeof group?.name === "string" ? group.name : String(group?.id ?? ""),
-            models: (Array.isArray(group?.models) ? group.models : []).filter((item) => needle === "" || String(item?.name ?? item?.id ?? "").toLowerCase().includes(needle))
-          })).filter((group) => group.models.length > 0);
-        };
-        const modelFilteredChoices = () => modelFilteredRows().flatMap((group) => group.models.map((model) => ({ provider: group.group, model })));
-        const menuRows = () => {
-          if (menu === "model") {
-            if (options === null) return [h("p", { key: "load", className: "dsh-comfyui-dock-menu-empty" }, t("loading"))];
-            if (options.modelFailed) return [h("p", { key: "fail", className: "dsh-comfyui-dock-menu-empty" }, t("optionsFailed"))];
-            const modelLabel = options.model == null ? t("modelTriggerFallback") : selectedModelName();
-            const effortText = currentEffortText();
-            const efforts = effortChoices();
-            if (modelPane === "root") {
-              const rows2 = [modelCell("cell-model", modelCellRef, t("model"), modelLabel, () => drillModelPane("model"))];
-              if (efforts.length > 0 || selectedModelEntry()?.reasoning !== void 0) {
-                rows2.push(modelCell("cell-effort", effortCellRef, t("effort"), effortText ?? t("effortDefault"), () => drillModelPane("effort")));
-              }
-              return rows2;
-            }
-            if (modelPane === "effort") {
-              const activeEffort = currentEffortId();
-              if (efforts.length === 0) return [h("p", { key: "effort-none", className: "dsh-comfyui-dock-menu-empty" }, t("effortEmpty"))];
-              return efforts.map((item) => modelOption(
-                "e-" + (item.id ?? "default"),
-                item.label,
-                activeEffort === item.id,
-                () => chooseEffort(item.id)
-              ));
-            }
-            const totalModels = options.models.reduce((sum, group) => sum + (Array.isArray(group?.models) ? group.models.length : 0), 0);
-            const groups = modelFilteredRows();
-            let modelIndex = 0;
-            const rows = [];
-            if (totalModels > 4) {
-              rows.push(h(
-                "div",
-                { key: "model-search", className: "dsh-comfyui-dock-menu-search" },
-                h("input", {
-                  ref: searchInputRef,
-                  type: "text",
-                  role: "searchbox",
-                  className: "dsh-comfyui-dock-menu-search-input",
-                  placeholder: t("modelSearch"),
-                  "aria-label": t("modelSearch"),
-                  value: modelQuery,
-                  onChange: (event) => {
-                    setModelQuery(event.target.value);
-                    setModelHighlight(0);
-                  }
-                }),
-                modelQuery !== "" ? h("button", {
-                  type: "button",
-                  className: "dsh-comfyui-dock-menu-search-clear",
-                  "aria-label": t("searchClear"),
-                  title: t("searchClear"),
-                  onClick: () => {
-                    setModelQuery("");
-                    searchInputRef.current?.focus();
-                  }
-                }, icon("clear", 12)) : null
-              ));
-            }
-            for (const group of groups) {
-              rows.push(h("p", { key: "g-" + group.group, className: "dsh-comfyui-dock-menu-head" }, group.label));
-              for (const item of group.models) {
-                const modelId = String(item?.id ?? "");
-                const active2 = options.model?.provider === group.group && options.model?.model === item?.id;
-                const label = typeof item?.name === "string" && item.name !== "" ? item.name : modelId;
-                const flatIndex = modelIndex++;
-                rows.push(modelOption("m-" + group.group + "-" + modelId, label, active2, () => chooseModelEntry(group.group, modelId), {
-                  title: label,
-                  highlighted: flatIndex === modelHighlight,
-                  onFocus: () => {
-                    if (modelHighlight !== flatIndex) setModelHighlight(flatIndex);
-                  }
-                }));
-              }
-            }
-            if (groups.length === 0) {
-              rows.push(h("p", { key: "none", className: "dsh-comfyui-dock-menu-empty" }, totalModels === 0 ? t("modelEmpty") : t("modelSearchEmpty")));
-            }
-            return rows;
-          }
-          if (menu === "preset") {
-            if (options === null) return [h("p", { key: "load", className: "dsh-comfyui-dock-menu-empty" }, t("loading"))];
-            if (options.presetFailed) return [h("p", { key: "fail", className: "dsh-comfyui-dock-menu-empty" }, t("optionsFailed"))];
-            if (confirmPreset !== null) {
-              return [
-                h("p", { key: "title", className: "dsh-comfyui-dock-menu-head" }, t("confirmFullTitle")),
-                h("p", { key: "body", className: "dsh-comfyui-dock-menu-detail" }, t("confirmFullBody")),
-                menuRow("cancel", t("confirmCancel"), false, () => setConfirmPreset(null)),
-                menuRow("enable", t("confirmFullEnable"), false, () => {
-                  const value = confirmPreset;
-                  setConfirmPreset(null);
-                  choosePreset(value);
-                })
-              ];
-            }
-            const rows = orderedPresets(options.presets).map((option) => {
-              const value = String(option?.value ?? "");
-              const copy = permissionCopy(option);
-              const label = h(
-                "span",
-                { className: "dsh-comfyui-dock-menu-choice" },
-                h("span", null, copy.label),
-                copy.detail.length > 0 ? h("span", { className: "dsh-comfyui-dock-menu-detail" }, copy.detail) : null
-              );
-              return menuRow("p-" + value, label, options.preset === option?.value, () => {
-                if (value === "danger-full-access" && options.preset !== value) {
-                  setConfirmPreset(value);
-                  return;
-                }
-                choosePreset(value);
-              });
-            });
-            if (rows.length === 0) rows.push(h("p", { key: "none", className: "dsh-comfyui-dock-menu-empty" }, t("optionsEmpty")));
-            return rows;
-          }
-          return [];
-        };
-        useEffect(() => {
-          if (menu === null) return void 0;
-          const close = (event) => {
-            const target = event.target;
-            if (target instanceof Element && target.closest(".dsh-comfyui-dock-menu") !== null) return;
-            setConfirmPreset(null);
-            setMenu(null);
-          };
-          document.addEventListener("pointerdown", close);
-          return () => document.removeEventListener("pointerdown", close);
-        }, [menu]);
-        useEffect(() => {
-          void loadOptions();
-        }, [loadOptions, sessionId]);
-        useEffect(() => watchBusyEnter(deskCtx, sessionId, setBusyEnter), [sessionId]);
-        const plainMessageDraft = draft.trim() !== "" && inputPhase === "plain" && !draft.trimStart().startsWith("/");
-        const primarySubmitMode = resolveSubmitMode(busyEnter, steerable, "enter", steerable);
-        const canSteerQueue = !busy && !inputBusy && !attaching && !attachment && draft.trim() === "" && steerable && view.queue.length > 0;
-        const steerAllQueued = useCallback(async () => {
-          if (!steerable || draft.trim() !== "") return;
-          if (activeNative !== null && typeof activeNative.input?.steerQueue === "function") {
-            try {
-              activeNative.input.steerQueue();
-              return;
-            } catch {
-            }
-          }
-          const queued = view.queue.filter((row) => row.status === "queued" && row.messageId);
-          if (queued.length === 0) return;
-          const generation = epoch.current;
-          for (const row of queued) {
-            const reply = await queueUpdate(row.messageId, { kind: "steer" });
-            if (generation !== epoch.current) return;
-            if (reply?.ok !== true) {
-              const code = reply?.error?.code;
-              if (code === "session/steer-unavailable" || code === "session/queue-item-not-found") return;
-              setNote({ tone: "error", text: t("queueSteerFailed") });
-              return;
-            }
-          }
-          void follow.current?.refresh();
-        }, [activeNative, draft, queueUpdate, steerable, t, view.queue]);
-        const send = (event, gesture = "enter") => {
-          event.preventDefault();
-          if (attaching || busy || inputBusy) return;
-          if (attachment && draft.trimStart().startsWith("/")) {
-            setError({ message: t("dockCommandFile"), text: "" });
-            return;
-          }
-          const line = [draft.trim(), attachment?.body].filter(Boolean).join("\n\n");
-          if (line.length > 4e3) {
-            setError({ message: t("dockLimit"), text: "" });
-            return;
-          }
-          if (gesture === "accelerated" && canSteerQueue) {
-            void steerAllQueued();
-            return;
-          }
-          const mode = resolveSubmitMode(busyEnter, steerable, gesture === "click" ? "enter" : gesture, steerable);
-          const source = gesture === "click" ? "click" : "enter";
-          void admit(line, error?.text === line ? { requestId: error.requestId, mode, source } : { mode, source });
-        };
-        const triggerModelLabel = options?.model == null ? t("modelTriggerFallback") : selectedModelName();
-        const triggerEffortLabel = currentEffortText();
-        const triggerTitle = triggerEffortLabel === void 0 ? triggerModelLabel : `${triggerModelLabel} \xB7 ${triggerEffortLabel}`;
-        const triggerAria = t(triggerEffortLabel === void 0 ? "modelTriggerAria" : "modelTriggerAriaEffort").replace("{{model}}", triggerModelLabel).replace("{model}", triggerModelLabel).replace("{{effort}}", triggerEffortLabel ?? "").replace("{effort}", triggerEffortLabel ?? "");
-        const attach = async (file) => {
-          if (!file || attaching || busy) return;
-          const generation = epoch.current;
-          setAttaching(true);
-          try {
-            if (!/\.(?:txt|md|json)$/iu.test(file.name)) throw new Error(t("dockAttachmentError"));
-            if (file.size > 16e3) throw new Error(t("dockLimit"));
-            const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-            if (!text.trim() || text.includes("\0")) throw new Error(t("dockAttachmentError"));
-            const fence = "`".repeat(Math.max(3, ...Array.from(text.matchAll(/`+/gu), (match) => match[0].length + 1)));
-            const body = `[${file.name.replace(/[\r\n]/gu, " ")}]
-${fence}
-${text}
-${fence}`;
-            if (body.length > 4e3) throw new Error(t("dockLimit"));
-            if (generation !== epoch.current) return;
-            setAttachment({ name: file.name, body });
-            setError(null);
-            inputRef.current?.focus();
-          } catch (reason) {
-            if (generation === epoch.current) setError({ message: reason instanceof Error && reason.message === t("dockLimit") ? reason.message : t("dockAttachmentError"), text: "" });
-          } finally {
-            if (generation === epoch.current) setAttaching(false);
-          }
-        };
-        const stopResponse = async () => {
-          if (!sessionId || stopping) return;
-          const generation = epoch.current;
-          setStopping(true);
-          const nativeStop = activeNative !== null && typeof activeNative.session?.cancel === "function";
-          const reply = nativeStop ? await remoteCall(() => activeNative.session.cancel()) : await remoteCall(() => deskRemote("session")?.cancel({ sessionId }));
-          if (generation !== epoch.current) return;
-          setStopping(false);
-          if (reply?.ok !== true) setNote({ tone: "error", text: nativeStop ? t("dockStopFailed") : reply?.error?.message || t("dockStopFailed") });
-          void follow.current?.refresh();
-        };
-        if (assistantRef) assistantRef.current = { running: view.running === true, stop: stopResponse };
-        useEffect(() => {
-          if (interruptHint && !view.running) onDismissInterruptHint?.();
-        }, [interruptHint, view.running, onDismissInterruptHint]);
-        const startNew = () => {
-          if (busy || inputBusy) return;
-          if ((draft.trim() || attachment || attaching) && !window.confirm(t("assistantNewConfirm"))) return;
-          const generation = epoch.current;
-          setBusy(true);
-          setError(null);
-          const fail = (message) => {
-            if (epoch.current !== generation) return;
-            setError({ message: message || t("assistantFailed"), text: "" });
-          };
-          void (async () => {
-            try {
-              const response = await panelFetch(DESK_URL, {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ action: "new" })
-              });
-              const body = await response.json().catch(() => null);
-              if (epoch.current !== generation) return;
-              if (body?.ok === true && typeof body.sessionId === "string") onSession(body.sessionId);
-              else {
-                fail(typeof body?.error === "string" && body.error.length > 0 ? body.error : t("assistantFailed"));
-              }
-            } catch {
-              fail(t("assistantFailed"));
-            } finally {
-              if (epoch.current === generation) setBusy(false);
-            }
-          })();
-        };
-        const shown = [...view.rows];
-        if (view.liveReasoning !== "") shown.push({ id: "live-reasoning", role: "reasoning", text: view.liveReasoning, status: "running" });
-        if (view.live !== "") shown.push({ id: "live", role: "assistant", text: view.live, status: "streaming" });
-        shown.push(...view.queue);
-        for (const item of pending.filter(pendingVisible)) {
-          shown.push({ id: "pending-" + item.id, role: "user", text: item.text, status: item.accepted ? "queued" : "sending" });
-        }
-        for (const item of nativePending.filter(pendingVisible)) {
-          shown.push({ id: "native-" + item.id, role: "user", text: item.text, status: item.status });
-        }
-        const displayedError = error?.requestId !== void 0 && !pendingVisible({ id: error.requestId }) ? null : error;
-        const waiting = questionLive != null;
-        const badge = view.reconnecting ? "assistantReconnecting" : approvalLive != null ? "approvalOpen" : waiting ? "questionOpen" : thinking ? "assistantWorking" : view.queue.length > 0 ? "assistantQueued" : null;
-        const showStarter = !shown.length && !badge && sessionId && !busy && !inputBusy && !displayedError && !draft && !attachment && !attaching && inputPhase === "plain";
-        const suggestions = context === "workflow" ? [["canvas", "suggestExplain", "draftExplain"], ["search", "suggestCheck", "draftCheckCanvas"], ["server", "suggestTune", "draftTune"]] : context === "connection" ? [["server", "suggestConnect", "draftConnect"]] : context === "blank" ? [["library", "suggestBrowse", "draftBrowse"]] : [];
-        const leading = draft.trimStart();
-        const slashQuery = leading.startsWith("/") && !/^\/\S*\s/u.test(leading) ? leading.slice(1) : null;
-        const slashOpen = slashQuery !== null && !slashDismissed && !attachment;
-        const title = !view.truncated && view.rows.find((row) => row.role === "user" && row.text)?.text.split("\n")[0].slice(0, 100) || t("assistant");
-        const askedRow = questionRowFor(shown, questionLive);
-        const approvalRow = approvalRowFor(shown, approvalLive);
-        const resolveLocaleText = typeof deskCtx?.locale?.resolveText === "function" ? (value) => deskCtx.locale.resolveText(value) : void 0;
-        const slashSections = slashOpen ? slashMenu(options?.commands, slashQuery, t) : [];
-        const slashRows = slashSections.flatMap((section) => section.rows);
-        const active = slashRows.length === 0 ? 0 : Math.min(slashIndex, slashRows.length - 1);
-        useEffect(() => {
-          if (!slashOpen) return void 0;
-          setMenu(null);
-          setMenuError("");
-          void loadOptions();
-          return void 0;
-        }, [slashOpen, loadOptions]);
-        return h(
-          "aside",
-          {
-            id: DOCK_ID,
-            className: "dsh-comfyui-dock",
-            hidden: !open,
-            style: { width },
-            "aria-label": t("assistant"),
-            onKeyDown: (event) => {
-              if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
-              if (!slashOpen && menu === null) return;
-              event.preventDefault();
-              event.stopPropagation();
-              if (slashOpen) setSlashDismissed(true);
-              setConfirmPreset(null);
-              setMenu(null);
-              inputRef.current?.focus({ preventScroll: true });
-            }
-          },
-          h(
-            "header",
-            { className: "dsh-comfyui-dock-head" },
-            h(
-              "div",
-              { className: "dsh-comfyui-dock-title" },
-              h("strong", { title, "aria-label": `${t("assistant")} \xB7 ${title}` }, title),
-              badge === null ? null : h("span", { className: "dsh-comfyui-dock-badge", role: "status" }, t(badge))
-            ),
-            h("button", {
-              type: "button",
-              className: "dsh-comfyui-button dsh-comfyui-dock-new",
-              disabled: busy || inputBusy || sessionId === null,
-              onClick: startNew
-            }, t("assistantNew")),
-            floating && h("button", {
-              type: "button",
-              className: "dsh-comfyui-button dsh-comfyui-dock-close",
-              "aria-label": t("close"),
-              title: t("close"),
-              onClick: onClose
-            }, icon("clear", 16))
-          ),
-          open ? h(
-            "div",
-            { className: "dsh-comfyui-dock-log", ref: logRef, onScroll, tabIndex: 0, "aria-label": t("assistant") },
-            h(
-              "div",
-              { ref: contentRef, className: "dsh-comfyui-dock-content" },
-              showStarter ? h(
-                "div",
-                { className: "dsh-comfyui-dock-empty" },
-                h("p", null, t(suggestions.length ? "dockSuggestHint" : "dockEmpty")),
-                suggestions.map(([symbol, label, question]) => h("button", {
-                  type: "button",
-                  key: question,
-                  className: "dsh-comfyui-suggestion",
-                  title: t(question),
-                  onClick: () => draftRef.current?.(t(question))
-                }, icon(
-                  /** @type {'canvas' | 'search' | 'server' | 'library'} */
-                  symbol,
-                  16
-                ), t(label), icon("right", 14)))
-              ) : null,
-              view.truncated && shown.length > 0 ? h(
-                "div",
-                { className: "dsh-comfyui-dock-older" },
-                h("button", {
-                  type: "button",
-                  className: "dsh-comfyui-dock-older-button",
-                  disabled: olderBusy,
-                  onClick: () => {
-                    void loadOlderPage();
-                  }
-                }, olderBusy ? t("dockLoadingOlder") : t("dockLoadOlder"))
-              ) : null,
-              shown.map((row) => h(TranscriptRow, {
-                key: `${sessionId}:${row.id}`,
-                row,
-                t,
-                sessionId,
-                asked: askedRow?.id === row.id ? questionLive : null,
-                approval: approvalRow?.id === row.id ? approvalLive : null,
-                resolveText: approvalRow?.id === row.id ? resolveLocaleText : void 0,
-                questionTick: askedRow?.id === row.id ? questionTick : 0,
-                queueRunning: steerable,
-                onEditQueue: editQueueRow,
-                onSteerQueue: steerQueueRow,
-                onRemoveQueue: removeQueueRow
-              })),
-              questionLive && askedRow == null ? h(QuestionCard, {
-                key: questionLive.key ?? questionLive.callId ?? "live-question",
-                questions: questionLive.questions,
-                state: questionLive.snapshot?.().state === "continued" ? "continued" : "open",
-                callId: questionLive.callId ?? null,
-                sessionId,
-                asked: questionLive,
-                t
-              }) : null,
-              approvalLive && approvalRow == null ? h(ApprovalCard, {
-                key: approvalLive.key ?? approvalLive.callId ?? "live-approval",
-                approval: approvalLive,
-                args: approvalLive.args ?? approvalLive.arguments ?? null,
-                t,
-                resolveText: resolveLocaleText
-              }) : null,
-              thinking && !workingTool && view.live === "" && view.liveReasoning === "" ? h(
-                "div",
-                { className: "dsh-comfyui-dock-row", "data-role": "assistant", "data-thinking": "true" },
-                h(
-                  "div",
-                  { className: "dsh-comfyui-thinking" },
-                  h("span", { className: "dsh-comfyui-thinking-dot" }),
-                  h("span", { className: "dsh-comfyui-thinking-dot" }),
-                  h("span", { className: "dsh-comfyui-thinking-dot" }),
-                  h("span", { className: "dsh-comfyui-thinking-label" }, t("assistantThinking"))
-                )
-              ) : null
-            )
-          ) : null,
-          open ? h("button", {
-            type: "button",
-            className: "dsh-comfyui-dock-jump",
-            hidden: stick || shown.length === 0,
-            onClick: jumpToLatest
-          }, t("assistantJump")) : null,
-          open && interruptHint ? h(
-            "div",
-            { className: "dsh-comfyui-dock-note dsh-comfyui-dock-interrupt", role: "status" },
-            h("span", null, t("runInterruptedAssistantRunning")),
-            h(
-              "div",
-              { className: "dsh-comfyui-dock-interrupt-actions" },
-              canStop ? libraryButton(t("stopAssistantToo"), () => {
-                onDismissInterruptHint?.();
-                void stopResponse();
-              }, stopping) : null,
-              h("button", { type: "button", className: "dsh-comfyui-dock-action", "aria-label": t("dockDismiss"), onClick: () => onDismissInterruptHint?.() }, icon("clear", 14))
-            )
-          ) : null,
-          open && otherSession && h(
-            "div",
-            { className: "dsh-comfyui-dock-note", role: "status" },
-            t("assistantOtherSession"),
-            " ",
-            libraryButton(t("assistantSwitch"), () => {
-              if (window.confirm(t("assistantSwitchConfirm"))) onSession(otherSession);
-            }, busy)
-          ),
-          open && note !== null ? h("div", { className: "dsh-comfyui-dock-note", "data-tone": note.tone }, note.text) : null,
-          open && displayedError !== null ? h(
-            "div",
-            { className: "dsh-comfyui-dock-error", role: "alert" },
-            h("span", { className: "dsh-comfyui-dock-error-text" }, displayedError.message),
-            h("button", { type: "button", className: "dsh-comfyui-dock-action", "aria-label": t("dockDismiss"), onClick: () => setError(null) }, icon("clear", 14)),
-            displayedError.text.length > 0 && !busy && !inputBusy ? h("button", {
-              type: "button",
-              className: "dsh-comfyui-dock-retry",
-              onClick: () => {
-                void admit(displayedError.text, { retry: true, requestId: displayedError.requestId, mode: displayedError.mode });
-              }
-            }, t("retry")) : null
-          ) : null,
-          open ? h(
-            "div",
-            {
-              className: "dsh-comfyui-dock-controls",
-              // The chips read as placeholders until the remotes behind them answer.
-              "data-ready": presetLabel().length > 0 && typeof options?.model?.model === "string"
-            },
-            h("button", {
-              type: "button",
-              className: "dsh-comfyui-dock-chip",
-              onClick: () => {
-                setConfirmPreset(null);
-                setOptions(null);
-                void loadOptions();
-                setMenu("preset");
-              }
-            }, presetLabel() || t("permissions")),
-            h(
-              "button",
-              {
-                type: "button",
-                className: "dsh-comfyui-dock-chip",
-                "data-kind": "model",
-                "aria-label": triggerAria,
-                "aria-expanded": menu === "model" ? "true" : "false",
-                title: triggerTitle,
-                onClick: () => {
-                  if (menu === "model") closeModelMenu(false);
-                  else openModelMenu();
-                }
-              },
-              h("span", { className: "dsh-comfyui-dock-chip-model" }, triggerModelLabel),
-              triggerEffortLabel === void 0 ? null : h("span", { className: "dsh-comfyui-dock-chip-effort" }, triggerEffortLabel)
-            )
-          ) : null,
-          open && attachment ? h(
-            "div",
-            { className: "dsh-comfyui-dock-file" },
-            h("span", null, attachment.name),
-            h("button", { type: "button", "aria-label": t("dockRemove"), className: "dsh-comfyui-dock-action", onClick: () => setAttachment(null) }, icon("clear", 14))
-          ) : null,
-          open ? h(
-            "form",
-            { className: "dsh-comfyui-dock-form", onSubmit: (event) => send(event, "enter") },
-            h("textarea", {
-              ref: inputRef,
-              title: t("dockSendHint"),
-              className: "dsh-comfyui-dock-input",
-              rows: 1,
-              value: draft,
-              placeholder: canSteerQueue ? t("steerQueuePlaceholder") : t("assistantPlaceholder"),
-              "aria-label": canSteerQueue ? t("steerQueuePlaceholder") : t("assistantPlaceholder"),
-              onPaste: (event) => {
-                const pasted = event.clipboardData?.files?.[0] ?? [...event.clipboardData?.items ?? []].find((item) => item.kind === "file")?.getAsFile();
-                if (!pasted) return;
-                event.preventDefault();
-                void attach(pasted);
-              },
-              onChange: (event) => {
-                setDraft(event.target.value);
-                setSlashIndex(0);
-                setSlashDismissed(false);
-              },
-              onKeyDown: (event) => {
-                if (isComposingKey(event.nativeEvent)) return;
-                if (slashOpen) {
-                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                    event.preventDefault();
-                    if (slashRows.length > 0) {
-                      const step = event.key === "ArrowDown" ? 1 : -1;
-                      setSlashIndex((active + step + slashRows.length) % slashRows.length);
-                    }
-                    return;
-                  }
-                  if (event.key === "Enter" && !event.shiftKey && slashRows.length > 0) {
-                    event.preventDefault();
-                    pickCommand(slashRows[active]);
-                    return;
-                  }
-                }
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  if (event.ctrlKey || event.metaKey) send(event, "accelerated");
-                  else event.currentTarget.form?.requestSubmit();
-                }
-              }
-            }),
-            canStop && view.running && !draft.trim() && !attachment ? h("button", {
-              type: "button",
-              className: "dsh-comfyui-send",
-              "data-stop": true,
-              disabled: stopping,
-              onClick: stopResponse,
-              title: t("dockStop"),
-              "aria-label": t("dockStop")
-            }, icon("stop", 16)) : h("button", {
-              className: "dsh-comfyui-send",
-              type: "button",
-              disabled: busy || inputBusy || attaching || !draft.trim() && !attachment,
-              onClick: (event) => send(event, "click"),
-              "aria-label": busy || inputBusy ? t("dockSending") : steerable && plainMessageDraft ? t(primarySubmitMode === "steer" ? "dockSendSteer" : "dockSendQueue") : t("dockSendDefault"),
-              title: busy || inputBusy ? t("dockSending") : steerable && plainMessageDraft ? t(primarySubmitMode === "steer" ? "dockSendSteer" : "dockSendQueue") : t("dockSendDefault")
-            }, icon("send", 17)),
-            slashOpen ? h(
-              "div",
-              {
-                className: "dsh-comfyui-dock-menu",
-                role: "listbox",
-                "aria-label": t("sectionCommands")
-              },
-              // Commands come from the session registry, so a plugin that adds
-              // /rewind appears here without this file knowing it. An empty
-              // query is the native menu's two sections; a typed one is the
-              // ranked matches.
-              slashSections.length === 0 ? h("p", { key: "none", className: "dsh-comfyui-dock-menu-empty" }, t("optionsEmpty")) : slashSections.map((section, sectionIndex) => h(
-                "div",
-                { key: "s" + String(sectionIndex) },
-                section.title === null ? null : h("p", { className: "dsh-comfyui-dock-menu-head" }, section.title),
-                section.rows.map((row) => menuCommand(row, slashRows[active] === row))
-              ))
-            ) : menu !== null ? h(
-              "div",
-              { className: "dsh-comfyui-dock-menu", ...modelMenuProps() },
-              menuError.length > 0 ? h("p", { className: "dsh-comfyui-dock-menu-error" }, menuError) : null,
-              ...menuRows()
-            ) : null
-          ) : null
-        );
       }
       function dockWidthBounds(deskWidth) {
         const available = Math.max(0, deskWidth - DOCK_HANDLE_WIDTH);
@@ -11901,7 +12116,6 @@ ${fence}`;
           workflowNameFromEditor,
           bindWorkflowLabel,
           mapApiEvent,
-          offerRelayEvent,
           relayEditorEvents,
           readPreview,
           progressSummary,

@@ -2,678 +2,42 @@
  * Host-side run submission, seed control, cancel, and run ownership.
  */
 import { mkdtemp, writeFile } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { listRunOutputs } from './outputs.js'
 import { RunOwnerNotDurable } from './storage.js'
 import { submissionOrder } from './session-store.js'
-import { historyError, historyStatus, isQueue, queueHas, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
+import { isQueue, queueHas, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
 
+import { applySeedControls } from './seed-controls.js'
+import { applyPromptOverrides } from './prompt-overrides.js'
+import {
+  executionFromHistory, executionFromQueue, findSubmissionInHistory, findSubmissionInQueue,
+  getPendingSubmission, promptExtraData, putPendingSubmission, submissionUnknownBody,
+} from './submission-helpers.js'
+import {
+  MAX_OUTPUT_IMAGE_BYTES, MAX_OUTPUT_VIDEO_BYTES, clampOffset, collectOutputImages, historyReport, outputImageMediaType,
+  outputPage,
+} from './execution-outputs.js'
+
+export { applySeedControls }
+export {
+  applyPromptOverrides, copyApiPrompt, describeObjectInfoInput, findObjectInfoInputSpec, overrideSchemaReason,
+} from './prompt-overrides.js'
+export {
+  PENDING_SUBMISSION_MAX, PENDING_SUBMISSION_TTL_MS, executionFromExtra, executionFromHistory, executionFromQueue,
+  findSubmissionInHistory, findSubmissionInQueue, getPendingSubmission, promptExtraData, prunePendingSubmissions,
+  putPendingSubmission, submissionUnknownBody,
+} from './submission-helpers.js'
+export {
+  MAX_OUTPUT_IMAGE_BYTES, MAX_OUTPUT_IMAGES, MAX_OUTPUT_VIDEO_BYTES, OUTPUT_IMAGE_TIMEOUT_MS, OUTPUT_PAGE_SIZE,
+  clampOffset, collectOutputImages, createDeletedOutputTracker, historyReport, outputImageMediaType, outputPage,
+} from './execution-outputs.js'
+
+/** @param {unknown} value */
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
-
-const SEED_CONTROLS = new Set(['fixed', 'randomize', 'increment', 'decrement'])
-
-/**
- * Honour a node's "control after generate" when the Host queues the prompt.
- *
- * The control is a frontend behaviour: the editor rewrites the seed *after*
- * queueing, so the API prompt the panel hands us still carries one fixed seed.
- * Without this, a run driven by `comfyui_run` would quietly reproduce the last
- * image even though the workflow says "randomize".
- *
- * `increment` and `decrement` need one more thing the editor cannot give us:
- * after its own run the frontend advances the widget, so the next value is one
- * past the last seed *used*. The panel is canonical and keeps showing the old
- * number, so `cursor` remembers how far this session has walked past it; a seed
- * the user has edited since (the widget no longer matches what the walk started
- * from) becomes the new base.
- *
- * Returns a fresh prompt (the stored state is shared) plus the seeds used, so
- * the run result stays reproducible. A `cursor` is updated in place: pass a
- * copy when the run may still be rejected.
- *
- * @param {any} workflow
- * @param {any} prompt
- * @param {() => number} [random]
- * @param {Map<string, { from: number, used: number }> | null} [cursor]
- * @param {{ skipSeedNodes?: Set<string> } | null} [options]
- *   skipSeedNodes: node ids whose seed was set by a temporary override.
- */
-export function applySeedControls(workflow, prompt, random = Math.random, cursor = null, options = null) {
-  const skipSeedNodes = options?.skipSeedNodes instanceof Set ? options.skipSeedNodes : null
-  const nodes = Array.isArray(workflow?.nodes) ? workflow.nodes : []
-  const controlOf = new Map()
-  for (const node of nodes) {
-    if (!isObject(node) || !Array.isArray(node.widgets_values)) continue
-    const control = node.widgets_values.find(value => typeof value === 'string' && SEED_CONTROLS.has(value))
-    if (control !== undefined) controlOf.set(String(node.id), control)
-  }
-  if (controlOf.size === 0 && (skipSeedNodes === null || skipSeedNodes.size === 0)) return { prompt, seeds: {} }
-
-  const next = {}
-  const seeds = {}
-  for (const [id, node] of Object.entries(isObject(prompt) ? prompt : {})) {
-    if (!isObject(node) || !isObject(node.inputs)) {
-      next[id] = node
-      continue
-    }
-    // An explicit seed override wins over control-after-generate for this run.
-    // It is temporary, so it must not move the seed cursor that later runs use.
-    if (skipSeedNodes?.has(id)) {
-      const field = ['noise_seed', 'seed'].find(name => Number.isInteger(node.inputs[name]))
-      if (field !== undefined) {
-        seeds[id] = { field, value: node.inputs[field], overridden: true }
-      }
-      next[id] = node
-      continue
-    }
-    const control = controlOf.get(id)
-    if (control === undefined || control === 'fixed') {
-      next[id] = node
-      continue
-    }
-    const field = ['noise_seed', 'seed'].find(name => Number.isInteger(node.inputs[name]))
-    if (field === undefined) {
-      next[id] = node
-      continue
-    }
-    const current = node.inputs[field]
-    let value
-    if (control === 'randomize') value = Math.floor(random() * 2 ** 48)
-    else {
-      const previous = cursor?.get(id)
-      const base = previous !== undefined && previous.from === current ? previous.used : current
-      value = control === 'increment' ? base + 1 : Math.max(0, base - 1)
-    }
-    cursor?.set(id, { from: current, used: value })
-    next[id] = { ...node, inputs: { ...node.inputs, [field]: value } }
-    seeds[id] = { field, value }
-  }
-  return { prompt: next, seeds }
-}
-
-/** @param {unknown} value */
-function isScalar(value) {
-  return value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
-}
-
-/**
- * Read a finite number option from an object_info input options object.
- * @param {unknown} value
- * @returns {number | null}
- */
-function finiteOption(value) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-/**
- * Normalize one ComfyUI `/object_info` input spec into a checkable shape.
- * Combo lists may be the type slot itself (`[['euler', …], {}]`) or
- * `['COMBO', { options: […] }]`. Link types (MODEL, CLIP, …) are not widgets.
- * @param {unknown} spec
- * @returns {{ kind: 'int', min: number | null, max: number | null }
- *   | { kind: 'float', min: number | null, max: number | null }
- *   | { kind: 'string' }
- *   | { kind: 'boolean' }
- *   | { kind: 'combo', choices: string[] }
- *   | { kind: 'link' }
- *   | { kind: 'unknown' }}
- */
-export function describeObjectInfoInput(spec) {
-  if (!Array.isArray(spec) || spec.length === 0) return { kind: 'unknown' }
-  const type = spec[0]
-  const options = spec.length > 1 && isObject(spec[1]) ? spec[1] : {}
-  if (Array.isArray(type)) {
-    if (!type.every(value => typeof value === 'string')) return { kind: 'unknown' }
-    return { kind: 'combo', choices: type }
-  }
-  if (type === 'COMBO') {
-    const choices = options.options
-    if (!Array.isArray(choices) || !choices.every(value => typeof value === 'string')) {
-      return { kind: 'combo', choices: [] }
-    }
-    return { kind: 'combo', choices }
-  }
-  if (type === 'INT') {
-    return { kind: 'int', min: finiteOption(options.min), max: finiteOption(options.max) }
-  }
-  if (type === 'FLOAT') {
-    return { kind: 'float', min: finiteOption(options.min), max: finiteOption(options.max) }
-  }
-  if (type === 'STRING') return { kind: 'string' }
-  if (type === 'BOOLEAN') return { kind: 'boolean' }
-  if (typeof type === 'string' && /^[A-Z][A-Z0-9_]*$/u.test(type)) return { kind: 'link' }
-  return { kind: 'unknown' }
-}
-
-/**
- * Look up one input spec on a class in a full `/object_info` map.
- * @param {any} objectInfo
- * @param {string} classType
- * @param {string} field
- * @returns {unknown | null} the raw spec, or null when the class/field is absent.
- */
-export function findObjectInfoInputSpec(objectInfo, classType, field) {
-  if (!isObject(objectInfo) || typeof classType !== 'string' || classType.length === 0) return null
-  if (typeof field !== 'string' || field.length === 0) return null
-  const entry = objectInfo[classType]
-  if (!isObject(entry) || !isObject(entry.input)) return null
-  for (const section of ['required', 'optional']) {
-    const inputs = entry.input[section]
-    if (!isObject(inputs) || !Object.prototype.hasOwnProperty.call(inputs, field)) continue
-    return inputs[field]
-  }
-  return null
-}
-
-/**
- * Extra checks once `/object_info` describes this widget.
- * Returns null when the value is acceptable or the spec is too incomplete to judge.
- * @param {unknown} value
- * @param {ReturnType<typeof describeObjectInfoInput>} desc
- * @returns {string | null}
- */
-export function overrideSchemaReason(value, desc) {
-  if (desc.kind === 'unknown') return null
-  if (desc.kind === 'link') return 'only existing scalar widget inputs can be overridden'
-  if (desc.kind === 'int') {
-    if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value)) {
-      return 'override value must be an integer'
-    }
-    if (desc.min !== null && value < desc.min) return `override value must be >= ${desc.min}`
-    // Seed and similar fields publish max above Number.MAX_SAFE_INTEGER; only
-    // enforce a max that JavaScript can compare safely.
-    if (desc.max !== null && Number.isSafeInteger(desc.max) && value > desc.max) {
-      return `override value must be <= ${desc.max}`
-    }
-    return null
-  }
-  if (desc.kind === 'float') {
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      return 'override value must be a finite number'
-    }
-    if (desc.min !== null && value < desc.min) return `override value must be >= ${desc.min}`
-    if (desc.max !== null && value > desc.max) return `override value must be <= ${desc.max}`
-    return null
-  }
-  if (desc.kind === 'string') {
-    if (typeof value !== 'string') return 'override value must be a string'
-    return null
-  }
-  if (desc.kind === 'boolean') {
-    if (typeof value !== 'boolean') return 'override value must be a boolean'
-    return null
-  }
-  if (desc.kind === 'combo') {
-    if (typeof value !== 'string') return 'override value must be a string enum value'
-    // An empty combo (no models installed yet, dynamic list) is incomplete:
-    // keep the scalar string and let ComfyUI decide.
-    if (desc.choices.length === 0) return null
-    if (!desc.choices.includes(value)) {
-      const preview = desc.choices.slice(0, 8).join(', ')
-      const more = desc.choices.length > 8 ? `, … (${desc.choices.length} choices)` : ''
-      return `override value must be one of: ${preview}${more}`
-    }
-    return null
-  }
-  return null
-}
-
-/**
- * Copy an API prompt so overrides and seed rewrites never mutate session state.
- * @param {any} prompt
- */
-export function copyApiPrompt(prompt) {
-  /** @type {Record<string, any>} */
-  const next = {}
-  for (const [id, node] of Object.entries(isObject(prompt) ? prompt : {})) {
-    if (!isObject(node)) {
-      next[id] = node
-      continue
-    }
-    next[id] = {
-      ...node,
-      ...(isObject(node.inputs) ? { inputs: { ...node.inputs } } : {}),
-    }
-  }
-  return next
-}
-
-/**
- * Apply temporary scalar parameter overrides to a copy of the synced API prompt.
- *
- * Always rejects missing nodes, unknown input names, linked/complex values, and
- * non-scalar overrides. When `objectInfo` is a full `/object_info` map, also
- * checks INT/FLOAT ranges and COMBO choices for inputs the schema describes.
- * If the class or field is missing from `objectInfo`, or the spec is incomplete
- * (unknown kind / empty combo), the scalar checks still apply and the value is
- * not rejected for schema reasons — ComfyUI remains the final authority.
- *
- * @param {any} prompt - the synced API prompt (not mutated).
- * @param {Record<string, Record<string, unknown>>} overrides - node id -> input name -> value.
- * @param {any} [objectInfo] - optional `/object_info` map; omit or null to skip schema checks.
- * @returns {{ ok: true, prompt: Record<string, any>, applied: Array<{ nodeId: string, field: string, from: unknown, to: unknown }>, validation: 'schema' | 'scalar' } | { ok: false, errors: Array<{ nodeId?: string, field?: string, reason: string }> }}
- */
-export function applyPromptOverrides(prompt, overrides, objectInfo = null) {
-  if (!isObject(overrides)) {
-    return { ok: false, errors: [{ reason: 'overrides must be an object keyed by node id' }] }
-  }
-  /** @type {Array<{ nodeId?: string, field?: string, reason: string }>} */
-  const errors = []
-  /** @type {Array<{ nodeId: string, field: string, from: unknown, to: unknown }>} */
-  const applied = []
-  const next = copyApiPrompt(prompt)
-  const useSchema = isObject(objectInfo)
-
-  for (const [nodeId, fields] of Object.entries(overrides)) {
-    if (!isObject(fields)) {
-      errors.push({ nodeId, reason: 'override for a node must be an object of input names to scalar values' })
-      continue
-    }
-    const node = next[nodeId]
-    if (!isObject(node) || !isObject(node.inputs)) {
-      errors.push({ nodeId, reason: 'node is not in the synced API prompt' })
-      continue
-    }
-    for (const [field, value] of Object.entries(fields)) {
-      if (!Object.prototype.hasOwnProperty.call(node.inputs, field)) {
-        errors.push({ nodeId, field, reason: 'input does not exist on this node' })
-        continue
-      }
-      const current = node.inputs[field]
-      if (!isScalar(current)) {
-        errors.push({ nodeId, field, reason: 'only existing scalar widget inputs can be overridden' })
-        continue
-      }
-      if (!isScalar(value)) {
-        errors.push({ nodeId, field, reason: 'override value must be a string, number, boolean, or null' })
-        continue
-      }
-      if (useSchema) {
-        const classType = typeof node.class_type === 'string' ? node.class_type : ''
-        const spec = findObjectInfoInputSpec(objectInfo, classType, field)
-        if (spec !== null) {
-          const reason = overrideSchemaReason(value, describeObjectInfoInput(spec))
-          if (reason !== null) {
-            errors.push({ nodeId, field, reason })
-            continue
-          }
-        }
-      }
-      applied.push({ nodeId, field, from: current, to: value })
-      node.inputs[field] = value
-    }
-  }
-
-  if (errors.length > 0) return { ok: false, errors }
-  return { ok: true, prompt: next, applied, validation: useSchema ? 'schema' : 'scalar' }
-}
-
-/**
- * Match a prompt by the Host-issued submission id ComfyUI kept in extra_data.
- * Used when recovering a lost `/prompt` response. A missing field does not match.
- * @param {any[]} list
- * @param {string} sessionId
- * @param {string} submissionId
- * @returns {string[]}
- */
-function submissionPromptsFromItems(list, sessionId, submissionId) {
-  /** @type {string[]} */
-  const ids = []
-  if (typeof sessionId !== 'string' || sessionId.length === 0) return ids
-  if (typeof submissionId !== 'string' || submissionId.length === 0) return ids
-  for (const item of list) {
-    if (!Array.isArray(item) || item.length < 4) continue
-    const promptId = item[1]
-    const extra = item[3]
-    if (typeof promptId !== 'string' || promptId.length === 0) continue
-    if (!isObject(extra)) continue
-    if (extra.dsh_session_id !== sessionId) continue
-    if (extra.dsh_submission_id !== submissionId) continue
-    ids.push(promptId)
-  }
-  return ids
-}
-
-/**
- * Scan `/queue` for the prompt that carries this Host submission id.
- * @param {any} data
- * @param {string} sessionId
- * @param {string} submissionId
- * @returns {string[]}
- */
-export function findSubmissionInQueue(data, sessionId, submissionId) {
-  if (!isObject(data) || !Array.isArray(data.queue_running) || !Array.isArray(data.queue_pending)) return []
-  return [
-    ...submissionPromptsFromItems(data.queue_running, sessionId, submissionId),
-    ...submissionPromptsFromItems(data.queue_pending, sessionId, submissionId),
-  ]
-}
-
-/**
- * Scan `/history` for the prompt that carries this Host submission id.
- * @param {any} data
- * @param {string} sessionId
- * @param {string} submissionId
- * @returns {string[]}
- */
-export function findSubmissionInHistory(data, sessionId, submissionId) {
-  if (!isObject(data) || typeof sessionId !== 'string' || sessionId.length === 0) return []
-  if (typeof submissionId !== 'string' || submissionId.length === 0) return []
-  /** @type {any[]} */
-  const items = []
-  for (const [promptId, entry] of Object.entries(data)) {
-    if (!isObject(entry) || !Array.isArray(entry.prompt)) continue
-    const item = entry.prompt.slice()
-    if (typeof item[1] !== 'string' || item[1].length === 0) item[1] = promptId
-    items.push(item)
-  }
-  return submissionPromptsFromItems(items, sessionId, submissionId)
-}
-
-/**
- * Build the extra_data object posted with `/prompt`.
- * dsh_* keys stay on the ComfyUI prompt for recovery and the outputs page;
- * only extra_pnginfo.workflow is written into PNG text chunks by SaveImage.
- * @param {{
- *   sessionId: string,
- *   submissionId: string,
- *   revision: number,
- *   workflow: any,
- *   overrides?: any[],
- *   seeds?: Record<string, any>,
- * }} input
- */
-export function promptExtraData(input) {
-  const { sessionId, submissionId, revision, workflow, overrides, seeds } = input
-  return {
-    dsh_session_id: sessionId,
-    dsh_submission_id: submissionId,
-    dsh_workflow_revision: revision,
-    // Overrides stay out of PNG chunks: SaveImage only writes
-    // extra_pnginfo, which still carries the unchanged canvas.
-    ...(Array.isArray(overrides) && overrides.length > 0 ? { dsh_overrides: overrides } : {}),
-    ...(isObject(seeds) && Object.keys(seeds).length > 0 ? { dsh_seeds: seeds } : {}),
-    // SaveImage writes each extra_pnginfo key as a PNG text chunk, so
-    // the UI workflow travels with the image and a PNG dragged back
-    // into ComfyUI restores it. The API prompt is not attached.
-    extra_pnginfo: { workflow },
-  }
-}
-
-/**
- * Result body when `/prompt` may have been accepted but the response was lost.
- * @param {string} submissionId
- * @param {Record<string, unknown>} [extra]
- * @returns {{ status: 'submission_unknown', submissionId: string, retryable: false } & Record<string, unknown>}
- */
-export function submissionUnknownBody(submissionId, extra = {}) {
-  return {
-    status: 'submission_unknown',
-    submissionId,
-    retryable: false,
-    ...extra,
-  }
-}
-
-/**
- * How long an unresolved `/prompt` intent stays queryable by submissionId.
- * Fifteen minutes is long enough for a follow-up `comfyui_progress` in the same
- * turn chain, and shorter than the run-tracker's 30-minute `lost` budget so a
- * stale intent expires while ComfyUI may still hold the prompt in queue/history.
- */
-export const PENDING_SUBMISSION_TTL_MS = 15 * 60 * 1000
-
-/**
- * Cap on in-memory submission intents for one Host process: unresolved
- * `submission_unknown` entries and recently recovered submissionId→promptId
- * mappings. Successful `/prompt` responses are never stored here, so in-flight
- * successes cannot evict an unknown. 32 bounds process-wide debris without
- * dropping a short burst of parallel unknown failures.
- */
-export const PENDING_SUBMISSION_MAX = 32
-
-/**
- * Drop pending entries older than PENDING_SUBMISSION_TTL_MS.
- * @param {Map<string, { sessionId: string, at: number }>} map
- * @param {number} [now]
- */
-export function prunePendingSubmissions(map, now = Date.now()) {
-  for (const [id, entry] of map) {
-    if (typeof entry?.at !== 'number' || now - entry.at > PENDING_SUBMISSION_TTL_MS) map.delete(id)
-  }
-}
-
-/**
- * Remember an unresolved (or just-recovered) submission intent. Call this only
- * when a `/prompt` response is lost and immediate recovery failed, or when
- * recording a successful recovery mapping — not before every queue request.
- * Prunes expired entries and evicts the oldest when the map would exceed
- * PENDING_SUBMISSION_MAX.
- * @param {Map<string, any>} map
- * @param {string} submissionId
- * @param {{ sessionId: string, at: number } & Record<string, unknown>} entry
- */
-export function putPendingSubmission(map, submissionId, entry) {
-  prunePendingSubmissions(map, entry.at)
-  if (map.has(submissionId)) map.delete(submissionId)
-  while (map.size >= PENDING_SUBMISSION_MAX) {
-    const oldest = map.keys().next().value
-    if (oldest === undefined) break
-    map.delete(oldest)
-  }
-  map.set(submissionId, entry)
-}
-
-/**
- * Look up a pending submission for this session.
- * Another session's id, a missing id, or an expired id all return `expired`
- * without revealing whether a foreign entry existed.
- * @param {Map<string, { sessionId: string, at: number }>} map
- * @param {string} sessionId
- * @param {string} submissionId
- * @param {number} [now]
- * @returns {{ kind: 'expired' } | { kind: 'pending', entry: any }}
- */
-export function getPendingSubmission(map, sessionId, submissionId, now = Date.now()) {
-  prunePendingSubmissions(map, now)
-  if (typeof sessionId !== 'string' || sessionId.length === 0) return { kind: 'expired' }
-  if (typeof submissionId !== 'string' || submissionId.length === 0) return { kind: 'expired' }
-  const entry = map.get(submissionId)
-  if (entry === undefined) return { kind: 'expired' }
-  if (entry.sessionId !== sessionId) return { kind: 'expired' }
-  if (typeof entry.at !== 'number' || now - entry.at > PENDING_SUBMISSION_TTL_MS) {
-    map.delete(submissionId)
-    return { kind: 'expired' }
-  }
-  return { kind: 'pending', entry }
-}
-/**
- * Read the overrides and seeds ComfyUI kept with a queued or finished prompt.
- * extra_data survives in /queue and /history, unlike the in-memory execution note.
- * @param {any} extra
- * @returns {{ overrides?: any[], seeds?: any } | null}
- */
-export function executionFromExtra(extra) {
-  if (!isObject(extra)) return null
-  /** @type {{ overrides?: any[], seeds?: any }} */
-  const meta = {}
-  if (Array.isArray(extra.dsh_overrides) && extra.dsh_overrides.length > 0) meta.overrides = extra.dsh_overrides
-  if (isObject(extra.dsh_seeds) && Object.keys(extra.dsh_seeds).length > 0) meta.seeds = extra.dsh_seeds
-  return meta.overrides || meta.seeds ? meta : null
-}
-
-/**
- * @param {any} queue
- * @param {string} promptId
- */
-export function executionFromQueue(queue, promptId) {
-  if (!isObject(queue) || typeof promptId !== 'string') return null
-  for (const list of [queue.queue_running, queue.queue_pending]) {
-    if (!Array.isArray(list)) continue
-    for (const item of list) {
-      if (Array.isArray(item) && item[1] === promptId) return executionFromExtra(item[3])
-    }
-  }
-  return null
-}
-
-/**
- * @param {any} history
- * @param {string} promptId
- */
-export function executionFromHistory(history, promptId) {
-  if (!isObject(history) || typeof promptId !== 'string') return null
-  const entry = history[promptId]
-  if (!isObject(entry) || !Array.isArray(entry.prompt)) return null
-  return executionFromExtra(entry.prompt[3])
-}
-
-const PANEL_PREFIX = '/comfyui'
-
-/** Most output images one run result carries; a longer list would bloat the message. */
-export const MAX_OUTPUT_IMAGES = 4
-
-/** Per-image byte cap for an output returned as an attachment. */
-export const MAX_OUTPUT_IMAGE_BYTES = 20 * 1024 * 1024
-
-/** Cap for one saved video. Image attachments keep the smaller limit. */
-export const MAX_OUTPUT_VIDEO_BYTES = 100 * 1024 * 1024
-
-/** Saved outputs shown on one page of the run sheet or metadata result. */
-export const OUTPUT_PAGE_SIZE = 8
-
-/** How long one output image fetch may take. */
-export const OUTPUT_IMAGE_TIMEOUT_MS = 20000
-
-/** Media types the attachment service accepts from a ComfyUI output. */
-const OUTPUT_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
-
-/** Extension fallback when `/view` does not declare a supported content type. */
-const OUTPUT_IMAGE_EXTENSIONS = new Map([
-  ['.png', 'image/png'],
-  ['.jpg', 'image/jpeg'],
-  ['.jpeg', 'image/jpeg'],
-  ['.webp', 'image/webp'],
-])
-
-/**
- * @param {any} history - a settled history entry or run record with its outputs.
- * @yields {{filename: string, subfolder: string}} saved image descriptors in report order.
- */
-function* outputImageEntries(history) {
-  if (!isObject(history) || !isObject(history.outputs)) return
-  for (const output of Object.values(history.outputs)) {
-    if (!isObject(output) || !Array.isArray(output.images)) continue
-    for (const image of output.images) {
-      if (!isObject(image) || image.type !== 'output') continue
-      if (typeof image.filename !== 'string' || image.filename.length === 0) continue
-      yield {
-        filename: image.filename,
-        subfolder: typeof image.subfolder === 'string' ? image.subfolder : '',
-      }
-    }
-  }
-}
-
-/** @param {any} history - one `/history/{id}` entry or a tracked run. */
-export function collectOutputImages(history) {
-  const images = []
-  for (const image of outputImageEntries(history)) {
-    images.push(image)
-    if (images.length === MAX_OUTPUT_IMAGES) break
-  }
-  return images
-}
-
-/**
- * Reduce one raw ComfyUI history entry to the facts tool results need. The
- * entry carries the submitted prompt graph, including the whole canvas
- * workflow in extra_pnginfo, so it must never be handed to the model.
- * @param {any} entry - one `/history/{id}` value.
- * @returns {{status: string, node: string | null, error: string | null, images: string[]}}
- */
-function historyReport(entry) {
-  const status = historyStatus(entry?.status)
-  const failure = status === 'error' ? historyError(entry?.status) : { node: null, error: null }
-  return {
-    status,
-    node: failure.node,
-    error: failure.error,
-    images: collectOutputImages(entry).map(image => image.filename),
-  }
-}
-
-/** @param {unknown} value - a query or tool offset. */
-export function clampOffset(value) {
-  const number = Number(value)
-  return Number.isSafeInteger(number) && number >= 0 ? number : 0
-}
-
-/**
- * One page of saved images and videos. Temporary previews stay out of this list.
- * `isDeleted` filters files deleted from disk that history still reports, so
- * page offsets and boundaries are computed over the remaining items only.
- * @param {any} run - a tracked run with history outputs.
- * @param {number} offset - zero-based start.
- * @param {(item: import('./outputs.js').RunOutput) => boolean} [isDeleted]
- */
-export function outputPage(run, offset, isDeleted = () => false) {
-  const items = listRunOutputs(run).filter(item => item.type === 'output' && !isDeleted(item))
-  // A page that ran past the end after deletions lands on the last non-empty page.
-  const start = offset < items.length ? offset : Math.max(0, Math.floor((items.length - 1) / OUTPUT_PAGE_SIZE) * OUTPUT_PAGE_SIZE)
-  const page = items.slice(start, start + OUTPUT_PAGE_SIZE).map(({ id, filename, subfolder, kind, mediaType }) => ({
-    id, filename, subfolder, kind, mediaType,
-  }))
-  return { items: page, total: items.length, offset: start, previousOffset: start > 0 ? Math.max(0, start - OUTPUT_PAGE_SIZE) : null, nextOffset: start + page.length < items.length ? start + page.length : null }
-}
-
-/**
- * Remember top-level output files deleted from disk so history-based state
- * polling does not resurrect their cards. When a file exists again at the same
- * path it is treated as regenerated and shown (and its mark cleared).
- * @param {(dir: string, name: string) => boolean} existsFile
- */
-export function createDeletedOutputTracker(existsFile) {
-  /** @type {Map<string, { dir: string, name: string }>} */
-  const marks = new Map()
-  return {
-    get size() { return marks.size },
-    /** @param {string} dir @param {string} name */
-    remember(dir, name) {
-      const key = `${dir}\0${name}`
-      marks.delete(key)
-      marks.set(key, { dir, name })
-      while (marks.size > 2048) marks.delete(marks.keys().next().value)
-    },
-    /** @param {string | null} dir @param {import('./outputs.js').RunOutput} item */
-    isDeleted(dir, item) {
-      if (dir === null || item.subfolder !== '') return false
-      const key = `${dir}\0${item.filename}`
-      if (!marks.has(key)) return false
-      if (existsFile(dir, item.filename)) {
-        marks.delete(key)
-        return false
-      }
-      return true
-    },
-  }
-}
-
-/**
- * Resolve the media type of a ComfyUI output image.
- * @param {string} filename - the output file name from history.
- * @param {string} [contentType] - the `/view` Content-Type, already stripped of parameters.
- * @returns {string | undefined} the supported media type, or undefined when neither source declares one.
- */
-export function outputImageMediaType(filename, contentType) {
-  if (typeof contentType === 'string' && OUTPUT_IMAGE_MEDIA_TYPES.has(contentType)) return contentType
-  if (typeof filename !== 'string') return undefined
-  return OUTPUT_IMAGE_EXTENSIONS.get(extname(filename).toLowerCase())
-}
-
 
 /**
  * @param {Record<string, any>} deps - collaborators from apply()
@@ -682,7 +46,7 @@ export function createExecution(deps) {
   const {
     sessionStore, store, tracker, runWaits, commands,
     fetchJson, fetchBytes, clientId, ctx,
-    json, delay, clamp,
+    delay, clamp,
     sessionDirectory,
     objectInfoCache,
   } = deps
@@ -705,7 +69,7 @@ export function createExecution(deps) {
    * to scalar-only validation instead of rejecting every value.
    * @returns {Promise<any | null>}
    */
-  async function loadObjectInfoSafe() {
+  async function loadObjectInfoSafe(signal) {
     if (objectInfoCache == null) return null
     const holdMs = typeof objectInfoCache.testHoldMs === 'number' ? objectInfoCache.testHoldMs : 0
     if (holdMs > 0) {
@@ -716,7 +80,7 @@ export function createExecution(deps) {
       return objectInfoCache.data
     }
     try {
-      const response = await fetchJson('/object_info', 30000)
+      const response = await fetchJson('/object_info', 30000, { signal })
       if (response.ok !== true || !isObject(response.data)) return null
       objectInfoCache.at = Date.now()
       objectInfoCache.data = response.data
@@ -869,10 +233,11 @@ export function createExecution(deps) {
   
   /** @param {string} sessionId */
   async function recentRuns(sessionId) {
-    const runs = await store.sessionRuns(sessionId)
+    const runs = await store.recentSessionRuns(sessionId)
     const latest = sessionStore.latestSubmission(sessionId)
-    if (latest !== null && !runs.some(run => run.promptId === latest.promptId)
-      && await store.runOwner(latest.promptId) === sessionId) runs.push(latest)
+    if (!latest || runs.some(run => run.promptId === latest.promptId)) return runs
+    if (await store.runOwner(latest.promptId) !== sessionId) return runs
+    runs.push(latest)
     return runs.sort((a, b) => submissionOrder(b.order, a.order) || b.promptId.localeCompare(a.promptId)).slice(0, 10)
   }
   
@@ -1185,6 +550,9 @@ export function createExecution(deps) {
         // concurrent increment runs cannot read the same cursor. GPU wait stays
         // outside this gate.
         const submitted = await withSessionSubmit(sessionId, async () => {
+          // The signal may have aborted while this run waited for an earlier
+          // submission's session gate. Cancelled runs must not POST /prompt.
+          if (exec.signal.aborted) throw new Error('comfyui_run was cancelled')
           const state = sessionStore.get(sessionId)
           if (state === undefined) throw new Error('No ComfyUI workflow has synced in this session. Return to ComfyUI first.')
           if (state.prompt === null) throw new Error('The synced workflow has no API prompt yet. Wait for the ComfyUI panel to finish syncing.')
@@ -1195,7 +563,10 @@ export function createExecution(deps) {
           let appliedOverrides = []
           let workingPrompt = state.prompt
           if (args?.overrides !== undefined) {
-            const objectInfo = await loadObjectInfoSafe()
+            const objectInfo = await loadObjectInfoSafe(exec.signal)
+            // Parameter checks awaited /object_info; a cancellation that arrived
+            // meanwhile must not queue the graph.
+            if (exec.signal.aborted) throw new Error('comfyui_run was cancelled')
             // A panel sync may have replaced the session record while we awaited.
             if (expectedRevision !== null) {
               const current = sessionStore.get(sessionId)
@@ -1259,6 +630,9 @@ export function createExecution(deps) {
               return { kind: 'reply', reply: workflowChanged(current?.revision ?? null) }
             }
           }
+          // Final guard immediately before /prompt: no cancellation may slip
+          // through the gate wait or schema check and still queue a run.
+          if (exec.signal.aborted) throw new Error('comfyui_run was cancelled')
           const submittedAt = Date.now()
           const ticket = sessionStore.beginSubmission()
           const submissionId = randomUUID()

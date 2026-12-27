@@ -32,6 +32,8 @@
  * still does: the domain is quarantined and persistence stays off.
  */
 
+import { submissionOrder } from './session-store.js'
+
 const TABLE = 'sessions'
 const WORKFLOWS_TABLE = 'workflows'
 const SETTINGS_TABLE = 'settings'
@@ -42,6 +44,8 @@ const RUN_OWNERS_TABLE = 'run_owners'
 const DOMAIN = 'dsh_comfyui'
 const MAX_RECORDS = 20
 const MAX_PENDING = 20
+const RECENT_RUN_LIMIT = 10
+const MAX_RECENT_CACHES = 64
 
 function invalid(message) {
   throw new TypeError(`dsh-comfyui: ${message}`)
@@ -241,6 +245,9 @@ export function createWorkflowStore(ctx, logger, onRestore, scope = '') {
   const runOwnerWrites = new Map()
   /** @type {Map<string, Set<string>>} */
   const orderedRunsBySession = new Map()
+  /** sessionId -> its newest ordered runs, invalidated whenever an owner changes. */
+  /** @type {Map<string, { promptId: string, order: RunOrder }[]>} */
+  const recentRunsCache = new Map()
   let domain = null
   let closed = false
   let reason = 'storageDomain is not mounted'
@@ -306,6 +313,24 @@ export function createWorkflowStore(ctx, logger, onRestore, scope = '') {
       orderedRunsBySession.set(owner.sessionId, prompts)
     }
     prompts.add(promptId)
+    recentRunsCache.delete(owner.sessionId)
+  }
+
+  /**
+   * Collect the session's ordered runs from memory and the durable table.
+   * @param {string} sessionId
+   * @returns {{ promptId: string, order: RunOrder }[]} copies in unspecified order.
+   */
+  function orderedSessionRuns(sessionId) {
+    const owners = domain?.table(RUN_OWNERS_TABLE)
+    const runs = []
+    for (const promptId of orderedRunsBySession.get(sessionId) ?? []) {
+      const owner = visibleOwner(promptId, owners?.get(promptId))
+      if (owner?.sessionId === sessionId && owner.order !== undefined) {
+        runs.push({ promptId, order: { ...owner.order } })
+      }
+    }
+    return runs
   }
 
   /**
@@ -396,6 +421,7 @@ export function createWorkflowStore(ctx, logger, onRestore, scope = '') {
     if (deskSettled && pendingDesk === deskSettledValue) pendingDesk = null
     dropSettled(pendingRunOwners, settledOwners)
     orderedRunsBySession.clear()
+    recentRunsCache.clear()
     for (const [promptId, owner] of owners.entries()) indexRun(promptId, owner)
     for (const [promptId, owner] of pendingRunOwners) indexRun(promptId, owner)
     domain = opened
@@ -704,15 +730,32 @@ export function createWorkflowStore(ctx, logger, onRestore, scope = '') {
      */
     async sessionRuns(sessionId) {
       await gate()
-      const owners = domain?.table(RUN_OWNERS_TABLE)
-      const runs = []
-      for (const promptId of orderedRunsBySession.get(sessionId) ?? []) {
-        const owner = visibleOwner(promptId, owners?.get(promptId))
-        if (owner?.sessionId === sessionId && owner.order !== undefined) {
-          runs.push({ promptId, order: { ...owner.order } })
+      return orderedSessionRuns(sessionId)
+    },
+    /**
+     * List the newest ordered runs of one session, newest first, at most ten.
+     * Uses the same submission ordering and prompt-id tie-break as the tools.
+     * The per-session result is cached and invalidated whenever an owner changes
+     * or the domain opens or closes. Owners without an order remain available
+     * through runOwner and are not included, matching sessionRuns.
+     * @param {string} sessionId - the owning session.
+     * @returns {Promise<{ promptId: string, order: RunOrder }[]>} copied runs in display order.
+     */
+    async recentSessionRuns(sessionId) {
+      await gate()
+      let runs = recentRunsCache.get(sessionId)
+      if (runs === undefined) {
+        runs = orderedSessionRuns(sessionId)
+          .sort((a, b) => submissionOrder(b.order, a.order) || b.promptId.localeCompare(a.promptId))
+          .slice(0, RECENT_RUN_LIMIT)
+        while (recentRunsCache.size >= MAX_RECENT_CACHES) {
+          const oldest = recentRunsCache.keys().next().value
+          if (oldest === undefined) break
+          recentRunsCache.delete(oldest)
         }
+        recentRunsCache.set(sessionId, runs)
       }
-      return runs
+      return runs.map(({ promptId, order }) => ({ promptId, order: { ...order } }))
     },
     /**
      * @param {string} promptId - the prompt to look up.
@@ -756,6 +799,7 @@ export function createWorkflowStore(ctx, logger, onRestore, scope = '') {
       }
       const closing = domain
       domain = null
+      recentRunsCache.clear()
       await closing?.close().catch(() => {})
     },
   }

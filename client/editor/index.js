@@ -74,7 +74,6 @@ export {
   runLabel,
   cancelLabel,
   cancelRequested,
-  offerRelayEvent,
   mapApiEvent,
   relayEditorEvents,
 } from './events.js'
