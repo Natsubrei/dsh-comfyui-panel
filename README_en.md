@@ -160,6 +160,8 @@ Before editing or running, the assistant passes the revision it read as `expecte
 
 Open **Settings → Current connection** to see the ComfyUI address and how it is managed. The default is `http://127.0.0.1:8188`.
 
+![Settings showing the current connection, ComfyUI server address, startup directory and server controls](assets/readme/settings.png)
+
 ### Start a local server
 
 1. Under **Startup settings**, enter the ComfyUI directory containing `main.py`; the extracted top-level folder of a Windows portable build also works.

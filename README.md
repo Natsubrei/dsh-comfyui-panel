@@ -160,6 +160,8 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 
 在 **设置** 页的 **当前连接** 中查看 ComfyUI 地址和管理方式。默认地址是 `http://127.0.0.1:8188`。
 
+![设置页显示当前连接、ComfyUI 服务地址、启动目录和服务管理选项](assets/readme/settings.png)
+
 ### 启动本机服务
 
 1. 在 **启动配置** 中填写包含 `main.py` 的 ComfyUI 目录；Windows 便携版也可以填写解压后的外层目录。

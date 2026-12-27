@@ -1,8 +1,8 @@
 /**
  * Check that each bilingual page shows the screenshots captured for it.
  *
- * Both READMEs open with a share card followed by five screenshots.
- * The guide shows the slash menu and the configuration page shows Settings.
+ * Both READMEs open with a share card followed by the main screenshots, including Settings.
+ * The guide shows the slash menu and the configuration page also shows Settings.
  *
  * Part of `npm test`.
  */
@@ -19,7 +19,7 @@ const MIN_WIDTH = 600
  * Both languages show the same pictures in reading order.
  */
 const SCREENSHOTS = {
-  README: ['social-preview.png', 'panel.png', 'explain.png', 'latest-run.png', 'failed.png', 'library.png'],
+  README: ['social-preview.png', 'panel.png', 'explain.png', 'latest-run.png', 'failed.png', 'library.png', 'settings.png'],
   'docs/guide': ['commands.png'],
   'docs/configuration': ['settings.png'],
   'docs/tools': [],
@@ -64,7 +64,7 @@ for (const [base, names] of Object.entries(SCREENSHOTS)) {
 
 assert.deepEqual(readdirSync(join(ROOT, 'docs')).filter(name => /\.png$/iu.test(name)), [], 'Keep screenshots out of docs/')
 const pngs = readdirSync(join(ROOT, IMAGES)).filter(name => name.endsWith('.png')).sort()
-const expectedPngs = Object.values(SCREENSHOTS).flat().sort()
+const expectedPngs = [...new Set(Object.values(SCREENSHOTS).flat())].sort()
 assert.deepEqual(pngs, expectedPngs, `${IMAGES} PNG inventory`)
 for (const name of expectedPngs) {
   const size = pngSize(join(ROOT, IMAGES, name))
