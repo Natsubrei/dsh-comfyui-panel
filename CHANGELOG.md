@@ -11,6 +11,8 @@ the version bump.
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-27
+
 ### Changed
 
 - Canvas sync skips the full JSON round trip when checking an unchanged workflow. Outputs reuses the ten most recent runs until the session's records change.
@@ -1056,7 +1058,8 @@ the version bump.
 - First working panel: `/comfyui` HTTP + WebSocket proxy, same-origin iframe,
   workflow and event bridges, run tools, and hashed asset caching.
 
-[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.20.0...v0.20.1
