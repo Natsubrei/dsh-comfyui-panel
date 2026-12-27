@@ -2,7 +2,7 @@
 
 [项目首页](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/README.md) · [使用指南](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/guide.md) · [配置与排障](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration.md) · [English](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools_en.md)
 
-助手在对话中调用以下 18 个工具操作画布、查询依赖和运行工作流。读取或保存画布前，当前会话需要有已同步或已恢复的工作流。运行还需要可用的 API prompt。列出、读取或保存服务端文件都需要连接 ComfyUI。DSH 将会话草稿、运行记录和设置保存在 `dsh_comfyui` 中；存储不可用时，临时保存在内存里的数据可能在重启后丢失。
+助手在对话中调用以下 18 个工具操作画布、查询依赖和运行工作流。读取或保存画布前，当前会话需要有已同步或已恢复的工作流。运行还需要可用的 API prompt。列出、读取或保存服务端文件都需要连接 ComfyUI。DSH 将会话草稿、运行记录和设置保存在 `dsh_comfyui` 中；切换服务地址后使用独立存储域。存储不可用时，临时保存在内存里的数据可能在重启后丢失。
 
 ## 工具清单
 

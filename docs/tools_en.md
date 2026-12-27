@@ -2,7 +2,7 @@
 
 [Project home](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/README_en.md) · [User guide](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/guide_en.md) · [Configuration and troubleshooting](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration_en.md) · [简体中文](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools.md)
 
-The assistant calls these 18 tools to edit the canvas, check dependencies, and run workflows. Reading or saving the canvas requires a synced or restored workflow in the current session. Running it also requires an API prompt. Listing, reading, or saving files on the server requires a ComfyUI connection. DSH stores session drafts, run records, and settings in `dsh_comfyui`. If storage is unavailable, data held in memory may be lost on restart.
+The assistant calls these 18 tools to edit the canvas, check dependencies, and run workflows. Reading or saving the canvas requires a synced or restored workflow in the current session. Running it also requires an API prompt. Listing, reading, or saving files on the server requires a ComfyUI connection. DSH stores session drafts, run records, and settings in `dsh_comfyui`; a different server address uses a separate storage domain. If storage is unavailable, data held in memory may be lost on restart.
 
 ## Tool reference
 
