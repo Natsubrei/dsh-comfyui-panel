@@ -20,6 +20,7 @@ the version bump.
 
 ### Changed
 
+- The DSH plugin page now displays the package README directly; the separate localized detail documents and preview illustration were removed.
 - `comfyui_outputs` now omits raw `outputs` by default. Metadata pages include `total` and up to eight files. Pass `includeRaw=true` with a prompt ID to restore the full field.
 - Outputs pauses polling in hidden tabs and checks less often when idle. The Host shares concurrent execution detail requests and caches settled results for up to one minute.
 

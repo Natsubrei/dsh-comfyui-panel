@@ -7,15 +7,15 @@
  * while the whole suite stays green. Both lists are kept by hand, so this
  * checks them against the imports the entry points reach.
  *
- * The same files decide the plugin's detail page: a locale file names the
- * Markdown document for its language, and a document that does not ship turns
- * that page into a failed read instead of the README fallback.
+ * The plugin page uses the package README unless a locale file names a detail
+ * document. When `meta.detail` is present, its document and local images must
+ * ship too; a missing target fails the page instead of falling back.
  *
  * Part of `npm test`.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -92,9 +92,8 @@ for (const file of shipped) {
   }
 }
 
-// The detail page reads `meta.detail` out of the locale file for the UI
-// language, and names a document by its path in the package. A document that
-// does not ship fails that page; the Host does not fall back to the README.
+// A locale can optionally point `meta.detail` at a packaged Markdown document
+// instead of the README. Any such target and its local images must ship.
 const locales = existsSync(join(ROOT, 'locale'))
   ? readdirSync(join(ROOT, 'locale')).filter(name => name.endsWith('.json')).sort()
   : []
@@ -115,21 +114,24 @@ for (const name of locales) {
     fail(`${path}: ${error.message}`)
     continue
   }
-  for (const field of ['title', 'description', 'detail']) {
+  for (const field of ['title', 'description']) {
     const value = meta?.[field]
     if (typeof value !== 'string' || value.trim() === '') fail(`${path}: meta.${field} is not a non-empty string`)
   }
   const detail = typeof meta?.detail === 'string' ? meta.detail : null
   if (detail === null) continue
-  const expected = name === 'en.json' ? 'docs/DETAIL.md' : `docs/DETAIL.${name.slice(0, -5)}.md`
-  if (detail !== expected || !packed.has(detail)) {
-    fail(`${path}: expected a packaged detail document at ${expected}, got ${detail}`)
+  if (!packed.has(detail)) {
+    fail(`${path}: meta.detail names ${detail}, which does not ship`)
     continue
   }
   const markdown = readFileSync(join(ROOT, detail), 'utf8').trim()
-  const image = /^!\[([^\]\r\n]+)\]\(([\w.-]+\.svg)\)$/u.exec(markdown)
-  if (!image || !image[1].trim()) fail(`${detail}: expected one local SVG with alternative text`)
-  else if (!packed.has(`docs/${image[2]}`)) fail(`${detail}: docs/${image[2]} does not ship`)
+  for (const [, alt, target] of markdown.matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/gu)) {
+    if (!alt.trim()) fail(`${detail}: image ${target} has empty alternative text`)
+    if (/^[a-z][a-z0-9+.-]*:/iu.test(target)) continue
+    const local = posix.normalize(posix.join(posix.dirname(detail), target))
+    if (local === '..' || local.startsWith('../') || local.startsWith('/')) fail(`${detail}: ${target} escapes the package`)
+    else if (!packed.has(local)) fail(`${detail}: ${target} does not ship`)
+  }
 }
 
 if (failures.length > 0) {
