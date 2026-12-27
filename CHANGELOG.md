@@ -13,6 +13,7 @@ the version bump.
 
 ### Added
 
+- Settings can test a trusted ComfyUI address, show versions, device and latency, and save it through DSH. Switching servers separates assistant sessions, saved workflows, startup settings and media URLs by address.
 - The panel now supports DSH `0.4.0-rc.1` and tests it alongside earlier releases in CI.
 - Settings can copy a diagnostic report without server addresses, local paths, credentials or workflow contents. If clipboard access is blocked, you can select the report manually.
 - The DSH plugin manager now shows localized setup and trust information with a bundled illustration.

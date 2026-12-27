@@ -24,6 +24,7 @@ const LAYERS = [
   ]],
   ['module', [
     'test/commands.mjs',
+    'test/connection.mjs',
     'test/session-store.mjs',
     'test/storage.mjs',
     'test/run-tracker.mjs',

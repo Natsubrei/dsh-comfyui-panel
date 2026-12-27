@@ -31,6 +31,7 @@ import { describeTool, prettyDetail, toolDetail, toolSummary, toolTitle } from '
 import { createIcons } from './icons.js'
 import { en, zh } from './i18n.js'
 import { diagnosticText } from './diagnostics.js'
+import { createAddressForm, panelFetch as fetch, panelUrl as PANEL_URL } from './connection.js'
 import {
   barPlan, cpuModeFix, overlayPlan, probeMissed, serviceForm, servicePollMs, shouldReloadEditor,
 } from './service-model.js'
@@ -252,7 +253,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'dshComfyUI'
     const PANEL_KEY = 'comfyui'
-    const PANEL_URL = '/comfyui/'
+    const AddressForm = createAddressForm({ h, useState, libraryButton })
     const DESK_URL = '/api/comfyui/desk'
     const DESK_CHAT_URL = '/api/comfyui/desk/chat'
     const DESK_TRANSCRIPT_URL = '/api/comfyui/desk/transcript'
@@ -2555,7 +2556,7 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'dsh-comfyui-library-row' },
             h('div', { style: { marginInlineEnd: 'auto', minWidth: 0 } },
-              service && h('code', { className: 'dsh-comfyui-server-origin' }, service.origin),
+              service && h('code', { className: 'dsh-comfyui-server-origin' }, service.connection?.address ?? service.origin),
               hint(serviceReadError ? t('serverReadError') : service ? plan.chipTitle : t('serverReading'))),
             h('div', { className: 'dsh-comfyui-library-row dsh-comfyui-service-actions' },
               libraryButton(t(refreshing ? 'serverReading' : 'serverRefresh'), () => { void loadService(true) }, serviceBusy || refreshing),
@@ -2570,7 +2571,7 @@ window.__ModuleLoader__.load({
               }, t(service.restartRequired ? 'serverApply' : 'serverRestart'))),
           ),
           service?.remote ? hint(t('serverRemoteHint')) : plan.healthy && !plan.owned ? hint(t('serverExternalHint')) : null,
-          serverStopped && !stage.failed && (service.remote || stage.needDir) && hint(t('serverAddressHint')),
+          serverStopped && !stage.failed && (service.remote || stage.needDir) && !service.connection && hint(t('serverAddressHint')),
           service?.configured && !service.remote && hint(t('serverProfileHint')),
           failure && h('div', { className: 'dsh-comfyui-sheet-message', role: 'alert' }, failure,
             stage.log && h('div', null, h('code', null, stage.log))),
@@ -2592,6 +2593,8 @@ window.__ModuleLoader__.load({
             service?.logPath && !stage.log && h('div', null, t('serverLogPath'), ' · ', h('code', null, service.logPath)),
             lastSyncAt > 0 && h('div', null, t('canvas'), ' · ', graphCounts(t, stats), ` · rev ${stats.revision} · `, syncLabel)),
         ),
+        service?.connection && h(AddressForm, { key: service.connection.id, connection: service.connection,
+          blocked: serviceBusy || settingsDirty || serviceReadError, t }),
         editable && h('div', { className: 'dsh-comfyui-server-card' },
           h('strong', null, t('directories')),
           h('div', { className: 'dsh-comfyui-library-row dsh-comfyui-path-row' },

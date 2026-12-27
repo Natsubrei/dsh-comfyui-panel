@@ -14,6 +14,8 @@ The panel accepts a startup directory. A `supervise` block in the profile’s `c
 
 ## Upstream
 
+An authenticated owner can test an HTTP(S) address from the DSH host. The test requests `/system_stats` without cookies, authorization or redirects and limits the response to 512 KiB and five seconds. The panel requires explicit trust for hosts other than `localhost`, `127.0.0.1` and `[::1]`. Separate proxy paths prevent cache collisions, but all editors still share the DSH browser origin and its local storage.
+
 Prefer a loopback `upstream`. The proxy removes the DSH admission cookie (`dsh-auth` and `dsh-auth-…`) before forwarding HTTP and WebSocket requests. **Authorization is not forwarded by default**, so a DSH bearer token does not reach ComfyUI. Other cookies that ComfyUI itself set may still cross, because an authenticated remote ComfyUI may rely on them.
 
 Only enable `forwardAuthorization` if you trust the remote server to receive the browser’s `Authorization` header.

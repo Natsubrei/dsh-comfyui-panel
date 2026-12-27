@@ -1,4 +1,5 @@
 /** Host library requests and the dependency-check draft copy. */
+import { panelFetch } from './connection.js'
 
 /** @param {string} sessionId @param {Record<string, any>} args @param {AbortSignal} [signal] @param {File} [file] */
 export async function libraryRequest(sessionId, args, signal, file) {
@@ -6,7 +7,7 @@ export async function libraryRequest(sessionId, args, signal, file) {
   const timeout = AbortSignal.timeout(45_000)
   // Several callers (a confirmed delete, for one) have no caller signal;
   // `AbortSignal.any` rejects undefined, so fall back to the budget alone.
-  const response = await fetch(`/api/comfyui/library${query}`, {
+  const response = await panelFetch(`/api/comfyui/library${query}`, {
     method: 'POST', signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
     headers: { 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
     body: file ?? JSON.stringify({ sessionId, ...args }),

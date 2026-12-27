@@ -2347,6 +2347,20 @@
     remoteUnavailable: "Can\u2019t connect to the remote ComfyUI server",
     barDisconnected: "Disconnected",
     serverAddressHint: "Already running on another port or host? Set upstream in your DSH profile\u2019s cordis.patch.yml.",
+    addressTitle: "ComfyUI server address",
+    addressTest: "Test connection",
+    addressDefault: "Use default",
+    addressSave: "Save and reconnect",
+    addressFrontend: "Frontend",
+    addressTrust: "I trust this server and its custom nodes. Their scripts can access my signed-in DSH session.",
+    addressConfirm: "Switch servers for this profile and reload open panels? Save your workflow first. Unsaved changes may be lost and a server started by the panel may stop.",
+    addressInvalid: "Enter an HTTP or HTTPS address without credentials, query or fragment.",
+    addressInvalidResponse: "The server did not return valid ComfyUI system information.",
+    addressOffline: "Could not reach ComfyUI. Check the address and server status.",
+    addressLocked: "This profile only allows testing here. Manage the address in the DSH profile.",
+    addressFailed: "Could not save the address. Check the DSH profile for overrides.",
+    addressUnknown: "Save status unknown. Refresh the page to check the active address.",
+    addressStale: "Another change is in progress or the server changed. Refresh before retrying.",
     notRunningHint: "The canvas opens automatically after startup.",
     notRunningPick: "Start ComfyUI yourself, or enter its folder in Settings and choose Save and start.",
     installHint: "No ComfyUI yet?",
@@ -2359,7 +2373,7 @@
     oneLink: "1 link",
     linkCount: "{{n}} links",
     editorLoading: "Loading the editor\u2026",
-    bridgeUnavailable: "ComfyUI did not expose its editor API. Check that the panel is served from /comfyui/.",
+    bridgeUnavailable: "ComfyUI did not expose its editor API. Check that the editor loads through the DSH proxy.",
     syncFailed: "Could not send the workflow to the Host.",
     viewOnly: "View only \u2014 another window is editing",
     // Not "Running": the server state already says that, and two "Running"
@@ -2832,6 +2846,20 @@
     remoteUnavailable: "\u65E0\u6CD5\u8FDE\u63A5\u5230\u8FDC\u7A0B ComfyUI",
     barDisconnected: "\u672A\u8FDE\u63A5",
     serverAddressHint: "\u5DF2\u5728\u5176\u4ED6\u7AEF\u53E3\u6216\u673A\u5668\u4E0A\u542F\u52A8\uFF1F\u8BF7\u5728 DSH \u914D\u7F6E\u6587\u4EF6 cordis.patch.yml \u4E2D\u4FEE\u6539 upstream\u3002",
+    addressTitle: "ComfyUI \u670D\u52A1\u5730\u5740",
+    addressTest: "\u6D4B\u8BD5\u8FDE\u63A5",
+    addressDefault: "\u6062\u590D\u9ED8\u8BA4\u5730\u5740",
+    addressSave: "\u4FDD\u5B58\u5E76\u91CD\u65B0\u8FDE\u63A5",
+    addressFrontend: "\u524D\u7AEF",
+    addressTrust: "\u6211\u4FE1\u4EFB\u6B64\u670D\u52A1\u5668\u53CA\u5176\u81EA\u5B9A\u4E49\u8282\u70B9\u3002\u5B83\u4EEC\u7684\u811A\u672C\u53EF\u4EE5\u4F7F\u7528\u6211\u7684 DSH \u767B\u5F55\u4F1A\u8BDD\u3002",
+    addressConfirm: "\u5207\u6362\u6B64 profile \u7684\u670D\u52A1\u5E76\u5237\u65B0\u5DF2\u6253\u5F00\u7684\u9762\u677F\uFF1F\u8BF7\u5148\u4FDD\u5B58\u5DE5\u4F5C\u6D41\u3002\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u53EF\u80FD\u4E22\u5931\uFF0C\u7531\u9762\u677F\u542F\u52A8\u7684\u670D\u52A1\u53EF\u80FD\u505C\u6B62\u3002",
+    addressInvalid: "\u8BF7\u586B\u5199 HTTP \u6216 HTTPS \u5730\u5740\uFF0C\u4E0D\u8981\u5305\u542B\u51ED\u636E\u3001\u67E5\u8BE2\u53C2\u6570\u6216\u7247\u6BB5\u3002",
+    addressInvalidResponse: "\u670D\u52A1\u5668\u672A\u8FD4\u56DE\u6709\u6548\u7684 ComfyUI \u7CFB\u7EDF\u4FE1\u606F\u3002",
+    addressOffline: "\u65E0\u6CD5\u8FDE\u63A5 ComfyUI\uFF0C\u8BF7\u68C0\u67E5\u5730\u5740\u548C\u670D\u52A1\u72B6\u6001\u3002",
+    addressLocked: "\u6B64\u5904\u4EC5\u53EF\u6D4B\u8BD5\u8FDE\u63A5\u3002\u8BF7\u5728 DSH profile \u4E2D\u7BA1\u7406\u5730\u5740\u3002",
+    addressFailed: "\u5730\u5740\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 DSH profile \u4E2D\u662F\u5426\u6709\u8986\u76D6\u914D\u7F6E\u3002",
+    addressUnknown: "\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u4FDD\u5B58\u7ED3\u679C\uFF0C\u8BF7\u5237\u65B0\u9875\u9762\u6838\u5BF9\u5F53\u524D\u5730\u5740\u3002",
+    addressStale: "\u670D\u52A1\u5730\u5740\u5DF2\u53D8\u66F4\u6216\u6B63\u5728\u4FDD\u5B58\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002",
     notRunningHint: "\u542F\u52A8\u540E\u4F1A\u81EA\u52A8\u6253\u5F00\u753B\u5E03\u3002",
     notRunningPick: "\u53EF\u4EE5\u81EA\u884C\u542F\u52A8 ComfyUI\uFF0C\u6216\u5728\u300C\u8BBE\u7F6E\u300D\u4E2D\u586B\u5199 ComfyUI \u76EE\u5F55\uFF0C\u70B9\u300C\u4FDD\u5B58\u5E76\u542F\u52A8\u300D\u3002",
     installHint: "\u8FD8\u6CA1\u88C5 ComfyUI\uFF1F",
@@ -2844,7 +2872,7 @@
     oneLink: "1 \u6761\u8FDE\u7EBF",
     linkCount: "{{n}} \u6761\u8FDE\u7EBF",
     editorLoading: "\u6B63\u5728\u52A0\u8F7D\u7F16\u8F91\u5668\u2026",
-    bridgeUnavailable: "ComfyUI \u6CA1\u6709\u66B4\u9732\u7F16\u8F91\u5668 API\u3002\u8BF7\u786E\u8BA4\u9762\u677F\u662F\u901A\u8FC7 /comfyui/ \u540C\u6E90\u52A0\u8F7D\u7684\u3002",
+    bridgeUnavailable: "ComfyUI \u6CA1\u6709\u66B4\u9732\u7F16\u8F91\u5668 API\u3002\u8BF7\u786E\u8BA4\u7F16\u8F91\u5668\u901A\u8FC7 DSH \u4EE3\u7406\u540C\u6E90\u52A0\u8F7D\u3002",
     syncFailed: "\u5DE5\u4F5C\u6D41\u672A\u80FD\u53D1\u9001\u5230 Host\u3002",
     viewOnly: "\u53EA\u8BFB \u2014 \u53E6\u4E00\u4E2A\u7A97\u53E3\u6B63\u5728\u7F16\u8F91",
     queued: "\u6392\u961F\u4E2D",
@@ -3153,6 +3181,110 @@
     }, null, 2);
   }
 
+  // client/connection.js
+  var serverId = "";
+  var panelUrl = "/comfyui/";
+  async function panelFetch(url, options = {}) {
+    const response = await fetch(url, serverId ? {
+      ...options,
+      headers: { ...options.headers, "x-comfyui-server": serverId }
+    } : options);
+    const id = response.headers?.get?.("x-comfyui-server");
+    if (response.headers?.get?.("x-comfyui-stale") || serverId && id && id !== serverId) {
+      window.location.reload();
+      throw new Error("ComfyUI server changed");
+    }
+    if (id && !serverId) {
+      serverId = id;
+      panelUrl = `${response.headers.get("x-comfyui-prefix")}/`;
+    }
+    return response;
+  }
+  function createAddressForm({ h, useState, libraryButton }) {
+    return function AddressForm({ connection, blocked, t }) {
+      const [address, setAddress] = useState(connection.address);
+      const [trusted, setTrusted] = useState(false);
+      const [pending, setPending] = useState("");
+      const [result, setResult] = useState(null);
+      const value = address.trim();
+      const remote = URL.canParse(value) && !["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname);
+      const disabled = !!pending || !value || remote && !trusted;
+      function change(next) {
+        setAddress(next);
+        setResult(null);
+        setTrusted(false);
+      }
+      async function submit(action) {
+        if (action === "connect" && !window.confirm(t("addressConfirm"))) return;
+        setPending(action);
+        setResult(null);
+        try {
+          const response = await panelFetch("/api/comfyui/service", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action, address: value, expectedId: connection.id, trusted }),
+            signal: AbortSignal.timeout(action === "connect" ? 3e4 : 8e3)
+          });
+          const data = await response.json();
+          if (data.ok && action === "connect" && data.id !== connection.id) return window.location.reload();
+          setResult(data);
+        } catch {
+          setResult({ error: action === "connect" ? "unknown" : "unreachable" });
+        } finally {
+          setPending("");
+        }
+      }
+      const errorKey = {
+        invalid_address: "addressInvalid",
+        invalid_response: "addressInvalidResponse",
+        unreachable: "addressOffline",
+        stale: "addressStale",
+        busy: "addressStale",
+        read_only: "addressLocked",
+        trust_required: "addressTrust",
+        unknown: "addressUnknown"
+      }[result?.error] ?? "addressFailed";
+      return h(
+        "div",
+        { className: "dsh-comfyui-server-card" },
+        h(
+          "label",
+          { className: "dsh-comfyui-field" },
+          h("strong", null, t("addressTitle")),
+          h("input", {
+            className: "dsh-comfyui-input",
+            type: "url",
+            name: "upstream",
+            value: address,
+            autoComplete: "off",
+            spellCheck: false,
+            disabled: !!pending,
+            onChange: (event) => change(event.target.value)
+          })
+        ),
+        remote && h(
+          "label",
+          { className: "dsh-comfyui-check" },
+          h("input", { type: "checkbox", checked: trusted, disabled: !!pending, onChange: (event) => setTrusted(event.target.checked) }),
+          t("addressTrust")
+        ),
+        !connection.editable && h("div", { className: "dsh-comfyui-sheet-hint" }, t("addressLocked")),
+        h(
+          "div",
+          { className: "dsh-comfyui-library-row" },
+          libraryButton(t("addressTest"), () => submit("probe"), disabled, false, pending === "probe"),
+          libraryButton(t("addressDefault"), () => change("http://127.0.0.1:8188"), !!pending, false, false),
+          libraryButton(t("addressSave"), () => submit("connect"), disabled || blocked || !connection.editable || value === connection.address, true, pending === "connect")
+        ),
+        result && (result.ok ? h(
+          "div",
+          { role: "status", className: "dsh-comfyui-sheet-hint" },
+          `ComfyUI ${result.backend} \xB7 ${t("addressFrontend")} ${result.frontend ?? "\u2014"} \xB7 ${result.device ?? "\u2014"} \xB7 ${result.latencyMs} ms`
+        ) : h("div", { role: "alert", className: "dsh-comfyui-sheet-message" }, t(errorKey)))
+      );
+    };
+  }
+
   // client/service-model.js
   function probeMissed(service) {
     return service?.state === "running" && service.health === false;
@@ -3340,7 +3472,7 @@
   async function libraryRequest(sessionId, args, signal, file) {
     const query = file ? `?${new URLSearchParams({ file: file.name, action: args.action })}` : "";
     const timeout = AbortSignal.timeout(45e3);
-    const response = await fetch(`/api/comfyui/library${query}`, {
+    const response = await panelFetch(`/api/comfyui/library${query}`, {
       method: "POST",
       signal: signal === void 0 ? timeout : AbortSignal.any([signal, timeout]),
       headers: { "Content-Type": file ? "application/octet-stream" : "application/json" },
@@ -5193,6 +5325,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
 .dsh-comfyui-server-card .dsh-comfyui-library-row > .dsh-comfyui-field { flex: 1 1 200px; min-width: 0; }
 .dsh-comfyui-server-card .dsh-comfyui-path-row { align-items: end; }
 @container (min-width: 721px) {
+  .dsh-comfyui-settings-sheet .dsh-comfyui-server-card > .dsh-comfyui-field,
   .dsh-comfyui-settings-sheet .dsh-comfyui-server-card > details .dsh-comfyui-field {
     display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 16px;
     margin-top: 10px;
@@ -5202,7 +5335,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
   }
   .dsh-comfyui-settings-sheet .dsh-comfyui-path-row .dsh-comfyui-field { display: contents; }
 }
-.dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; }
+.dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; overflow-wrap: anywhere; }
 .dsh-comfyui-server-mode { color: var(--ink2); margin-inline-start: auto; font-size: var(--small); }
 .dsh-comfyui-server-card > details { border-top: 1px solid var(--divider); padding-top: 14px; }
 .dsh-comfyui-server-card summary { cursor: pointer; font-weight: 500; color: var(--ink2); }
@@ -6728,7 +6861,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
       const { parseInline, parseMarkdown, renderInline, renderMarkdown, copyText, CopyRow } = createMarkdown({ h, useState });
       const NS = "dshComfyUI";
       const PANEL_KEY = "comfyui";
-      const PANEL_URL = "/comfyui/";
+      const AddressForm = createAddressForm({ h, useState, libraryButton });
       const DESK_URL = "/api/comfyui/desk";
       const DESK_CHAT_URL = "/api/comfyui/desk/chat";
       const DESK_TRANSCRIPT_URL = "/api/comfyui/desk/transcript";
@@ -7965,7 +8098,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
               if (images) return h(
                 "article",
                 { className: "dsh-comfyui-media-card", key: name, "data-recent": notice && name === uploaded ? "" : void 0 },
-                mediaTile({ name, url: `${PANEL_URL}view?${new URLSearchParams({ type: "input", filename: name })}`, t, onPreview: setPreview }),
+                mediaTile({ name, url: `${panelUrl}view?${new URLSearchParams({ type: "input", filename: name })}`, t, onPreview: setPreview }),
                 h(
                   "div",
                   { className: "dsh-comfyui-media-card-actions" },
@@ -8149,7 +8282,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
               "ul",
               { className: "dsh-comfyui-run-images dsh-comfyui-gallery" },
               items.map((item) => {
-                const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: "output" })}`;
+                const url = `${panelUrl}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: "output" })}`;
                 const supportedImage = item.kind === "image" && /\.(png|jpe?g|webp)$/i.test(item.filename);
                 const reusable = props.onReuse && supportedImage;
                 const deletable = props.canDelete && !item.subfolder && deletableMediaName(item.filename, "output");
@@ -8233,7 +8366,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
                 params.set("pageFor", page.promptId);
               }
               const signal = AbortSignal.any([lifetime, AbortSignal.timeout(5e3)]);
-              const response = await fetch(`${STATE_URL}?${params}`, { cache: "no-store", signal });
+              const response = await panelFetch(`${STATE_URL}?${params}`, { cache: "no-store", signal });
               if (!response.ok) throw new Error(`HTTP ${response.status}`);
               const next = await response.json();
               if (next?.ok !== true || !Array.isArray(next.runs) || next.run !== null && !Array.isArray(next.run?.items)) {
@@ -8426,7 +8559,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
         const postRef = useRef(null);
         const post = useCallback(async (payload) => {
           const id = typeof payload?.sessionId === "string" && payload.sessionId.length > 0 ? payload.sessionId : sessionId;
-          const response = await fetch(`${STATE_URL}?sessionId=${encodeURIComponent(id)}`, {
+          const response = await panelFetch(`${STATE_URL}?sessionId=${encodeURIComponent(id)}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify(payload)
@@ -8467,7 +8600,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
           servicePoll.current = request;
           try {
             const signal = AbortSignal.any([request.signal, AbortSignal.timeout(1e4)]);
-            const response = await fetch(SERVICE_URL, { signal, cache: "no-store" });
+            const response = await panelFetch(SERVICE_URL, { signal, cache: "no-store" });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const data = await response.json();
             signal.throwIfAborted();
@@ -8497,7 +8630,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
           try {
             const body = { action };
             if (action === "check" || action === "save" || action === "start" && needsSave) body.settings = form;
-            const response = await fetch(SERVICE_URL, {
+            const response = await panelFetch(SERVICE_URL, {
               method: "POST",
               signal,
               headers: { "content-type": "application/json" },
@@ -8686,7 +8819,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
           let lastError2 = null;
           for (let attempt = 0; attempt <= retries; attempt += 1) {
             try {
-              const response = await fetch(COMMAND_RESULT_URL, {
+              const response = await panelFetch(COMMAND_RESULT_URL, {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify(body)
@@ -8710,7 +8843,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
           const loop2 = async () => {
             while (!disposed) {
               try {
-                const response = await fetch(COMMAND_POLL_URL, {
+                const response = await panelFetch(COMMAND_POLL_URL, {
                   method: "POST",
                   headers: { "content-type": "application/json" },
                   body: JSON.stringify({
@@ -8802,7 +8935,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
         const postEvent = useCallback((event) => {
           if (sessionId === void 0 || sessionId === null) return Promise.resolve(false);
           const box = eventRef.current;
-          const send = (payload) => fetch(EVENT_URL, {
+          const send = (payload) => panelFetch(EVENT_URL, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ sessionId, event: payload })
@@ -8896,7 +9029,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
           clearCancelTimer();
           setRun((value) => value !== null && value.promptId === promptId && value.status === "running" ? applyRunEvent(value, { kind: "cancel", state: "busy" }) : value);
           try {
-            const response = await fetch(CANCEL_URL, {
+            const response = await panelFetch(CANCEL_URL, {
               method: "POST",
               headers: { "content-type": "application/json" },
               credentials: "same-origin",
@@ -9161,7 +9294,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
               h(
                 "div",
                 { style: { marginInlineEnd: "auto", minWidth: 0 } },
-                service && h("code", { className: "dsh-comfyui-server-origin" }, service.origin),
+                service && h("code", { className: "dsh-comfyui-server-origin" }, service.connection?.address ?? service.origin),
                 hint(serviceReadError ? t("serverReadError") : service ? plan.chipTitle : t("serverReading"))
               ),
               h(
@@ -9194,7 +9327,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
               )
             ),
             service?.remote ? hint(t("serverRemoteHint")) : plan.healthy && !plan.owned ? hint(t("serverExternalHint")) : null,
-            serverStopped && !stage.failed && (service.remote || stage.needDir) && hint(t("serverAddressHint")),
+            serverStopped && !stage.failed && (service.remote || stage.needDir) && !service.connection && hint(t("serverAddressHint")),
             service?.configured && !service.remote && hint(t("serverProfileHint")),
             failure && h(
               "div",
@@ -9235,6 +9368,12 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
               lastSyncAt > 0 && h("div", null, t("canvas"), " \xB7 ", graphCounts(t, stats), ` \xB7 rev ${stats.revision} \xB7 `, syncLabel)
             )
           ),
+          service?.connection && h(AddressForm, {
+            key: service.connection.id,
+            connection: service.connection,
+            blocked: serviceBusy || settingsDirty || serviceReadError,
+            t
+          }),
           editable && h(
             "div",
             { className: "dsh-comfyui-server-card" },
@@ -9335,7 +9474,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
                 ref: iframeRef,
                 className: "dsh-comfyui-frame",
                 title: t("title"),
-                src: PANEL_URL,
+                src: panelUrl,
                 allow: "clipboard-read; clipboard-write; fullscreen",
                 onLoad: () => {
                   loopRef.current?.sync.reset();
@@ -10163,7 +10302,7 @@ ${text}` : text);
               if (window2 !== void 0 && typeof window2.maxMessages === "number") params.set("maxMessages", String(window2.maxMessages));
               const query = params.toString();
               const url = query === "" ? DESK_TRANSCRIPT_URL : `${DESK_TRANSCRIPT_URL}?${query}`;
-              return (await fetch(url, { signal })).json();
+              return (await panelFetch(url, { signal })).json();
             },
             publish: (next) => {
               if (current()) setView(next);
@@ -10177,7 +10316,7 @@ ${text}` : text);
             // poll; focus and a chat 409 still notice a switch.
             identify: async (signal) => {
               if (identityProbe === false) return null;
-              const body = await (await fetch(DESK_URL + "?current=1", { signal })).json();
+              const body = await (await panelFetch(DESK_URL + "?current=1", { signal })).json();
               if (body?.current !== true) {
                 identityProbe = false;
                 return null;
@@ -10477,7 +10616,7 @@ ${text}` : text);
             setAttachment(null);
           } else setDraft((value) => value.trim() === message ? "" : value);
           try {
-            const response = await fetch(DESK_CHAT_URL, {
+            const response = await panelFetch(DESK_CHAT_URL, {
               method: "POST",
               headers: { "content-type": "application/json" },
               body: JSON.stringify({ message, sessionId, requestId: id, mode })
@@ -11159,7 +11298,7 @@ ${fence}`;
           };
           void (async () => {
             try {
-              const response = await fetch(DESK_URL, {
+              const response = await panelFetch(DESK_URL, {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({ action: "new" })
@@ -11618,7 +11757,7 @@ ${fence}`;
         }, [sessionId]);
         useEffect(() => {
           const controller = new AbortController();
-          const read = () => fetch(DESK_URL, { signal: controller.signal }).then((response) => response.json()).then((body) => {
+          const read = () => panelFetch(DESK_URL, { signal: controller.signal }).then((response) => response.json()).then((body) => {
             if (controller.signal.aborted) return;
             if (body?.ok === true && typeof body.sessionId === "string") followRef.current?.(body.sessionId);
             else setFailed(typeof body?.error === "string" ? body.error : deskT("assistantFailed"));

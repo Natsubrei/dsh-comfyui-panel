@@ -225,9 +225,10 @@ export const WORKFLOW_DOMAIN = {
  * @param ctx - the plugin context; `storageDomain` can mount later.
  * @param logger - host logger for degraded-mode warnings.
  * @param {(records: { sessions: any[], settings: any, deskId: string | null }) => void} onRestore - called when durable records are available.
+ * @param {string} [scope] - address fingerprint for a different ComfyUI server.
  * @returns a store handle whose `backend` is `storage` or `memory`.
  */
-export function createWorkflowStore(ctx, logger, onRestore) {
+export function createWorkflowStore(ctx, logger, onRestore, scope = '') {
   /** sessionId -> record written before the domain finished opening, or kept after a failed flush. */
   const pending = new Map()
   /** Service settings written before the domain finished opening, or kept after a failed flush. */
@@ -427,7 +428,7 @@ export function createWorkflowStore(ctx, logger, onRestore) {
     /** @type {any} */
     let opened = null
     try {
-      opened = await facility.open(WORKFLOW_DOMAIN)
+      opened = await facility.open(scope ? { ...WORKFLOW_DOMAIN, name: `${DOMAIN}_${scope}` } : WORKFLOW_DOMAIN)
       if (closed || opened == null) return
       await flushBuffered(opened)
     } catch (error) {

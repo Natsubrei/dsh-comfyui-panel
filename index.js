@@ -24,6 +24,7 @@ import { createServiceController, frontendReport, planFromSettings } from './ser
 import { deleteLocalMedia, resolveDeleteRoots } from './server/file-delete.js'
 import { needsCpuMode } from './server/supervisor.js'
 import { createCommandChannel } from './server/commands.js'
+import { createConnection } from './server/connection.js'
 import { createSessionStore, submissionOrder } from './server/session-store.js'
 import { checkWorkflowDependencies } from './server/dependencies.js'
 import { createLibrary } from './server/library.js'
@@ -70,7 +71,11 @@ const dshVersion = runningVersion()
 export function apply(ctx, rawConfig = {}) {
   const config = normalizeConfig(rawConfig)
   const upstream = config.upstream
-  const prefix = config.prefix
+  const connection = createConnection(ctx, upstream, config.supervise.enabled || config.forwardAuthorization)
+  const base = rawConfig?.connectionBase
+  // Preserve the original desk and storage domain on the first switch and on return.
+  const scope = base && base !== connection.view.id ? connection.view.id.slice(0, 32) : ''
+  const prefix = scope ? `${config.prefix}-${scope}` : config.prefix
   const clientId = `dsh-comfyui-${randomUUID()}`
   /** cached /object_info for comfyui_node_info */
   const objectInfoCache = { at: 0, data: null, testHoldMs: 0 }
@@ -86,7 +91,7 @@ export function apply(ctx, rawConfig = {}) {
   let cachedDeviceType = null
 
   let deskId = null
-  const store = createWorkflowStore(ctx, ctx.logger, restoreWorkflows)
+  const store = createWorkflowStore(ctx, ctx.logger, restoreWorkflows, scope)
   const commands = createCommandChannel()
   const sessionStore = createSessionStore({
     logger: ctx.logger,
@@ -261,6 +266,24 @@ export function apply(ctx, rawConfig = {}) {
     sessionStore.release(sessionId)
   })
 
+  function registerRoute(route) {
+    return ctx.connection.fetch.register({
+      ...route,
+      async fetch(request) {
+        const id = request.headers.get('x-comfyui-server')
+        if (id && id !== connection.view.id) {
+          return Response.json({ ok: false, error: 'stale' }, { status: 409, headers: { 'x-comfyui-stale': '1' } })
+        }
+        const response = await route.fetch(request)
+        if (route.path === '/api/comfyui/desk') {
+          response.headers.set('x-comfyui-server', connection.view.id)
+          response.headers.set('x-comfyui-prefix', prefix)
+        }
+        return response
+      },
+    })
+  }
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: prefix,
@@ -275,7 +298,7 @@ export function apply(ctx, rawConfig = {}) {
   }), 'dsh-comfyui: websocket proxy')
 
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/state',
       methods: ['GET', 'POST'],
       requestBody: 'buffered',
@@ -285,7 +308,7 @@ export function apply(ctx, rawConfig = {}) {
   }, 'dsh-comfyui: bridge route')
 
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/events',
       methods: ['POST'],
       requestBody: 'buffered',
@@ -295,7 +318,7 @@ export function apply(ctx, rawConfig = {}) {
   }, 'dsh-comfyui: event route')
 
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/cancel',
       methods: ['POST'],
       requestBody: 'buffered',
@@ -305,7 +328,7 @@ export function apply(ctx, rawConfig = {}) {
   }, 'dsh-comfyui: cancel route')
 
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/commands/poll',
       methods: ['POST'],
       requestBody: 'buffered',
@@ -315,7 +338,7 @@ export function apply(ctx, rawConfig = {}) {
   }, 'dsh-comfyui: command poll route')
 
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/commands/result',
       methods: ['POST'],
       requestBody: 'buffered',
@@ -325,7 +348,7 @@ export function apply(ctx, rawConfig = {}) {
   }, 'dsh-comfyui: command result route')
 
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/commands/status',
       methods: ['GET'],
       // DSH builds a streaming Request unless the route asks for a buffered
@@ -338,7 +361,7 @@ export function apply(ctx, rawConfig = {}) {
   }, 'dsh-comfyui: command status route')
 
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/service',
       methods: ['GET', 'POST'],
       requestBody: 'buffered',
@@ -373,7 +396,7 @@ export function apply(ctx, rawConfig = {}) {
     },
   })
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/library', methods: ['POST'], requestBody: 'buffered',
       async fetch(request) {
         try {
@@ -394,7 +417,7 @@ export function apply(ctx, rawConfig = {}) {
   let deskSessionQueue = Promise.resolve()
 
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/desk',
       methods: ['GET', 'POST'],
       requestBody: 'buffered',
@@ -404,7 +427,7 @@ export function apply(ctx, rawConfig = {}) {
   }, 'dsh-comfyui: desk session route')
 
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/desk/transcript',
       methods: ['GET'],
       requestBody: 'buffered',
@@ -414,7 +437,7 @@ export function apply(ctx, rawConfig = {}) {
   }, 'dsh-comfyui: desk transcript route')
 
   ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
+    const dispose = registerRoute({
       path: '/api/comfyui/desk/chat',
       methods: ['POST'],
       requestBody: 'buffered',
@@ -1072,6 +1095,7 @@ export function apply(ctx, rawConfig = {}) {
     return {
       ...snapshot,
       origin: upstream.origin,
+      connection: { ...connection.view, prefix },
       deletable: mediaDeleteRoots().allowed,
       durable: !store.settingsPending,
       health: stats.ok === true,
@@ -1100,6 +1124,12 @@ export function apply(ctx, rawConfig = {}) {
     }
     const action = typeof body?.action === 'string' ? body.action : ''
     try {
+      if (action === 'probe' || action === 'connect') {
+        if (!/^application\/json(?:;|$)/iu.test(request.headers.get('content-type') ?? '')) {
+          return json({ ok: false, error: 'expected_json' }, 415)
+        }
+        return connection.handle(body)
+      }
       if (action === 'check') {
         const settings = service.prepare(body.settings)
         const { command } = planFromSettings(settings, upstream)

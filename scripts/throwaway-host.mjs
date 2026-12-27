@@ -185,18 +185,20 @@ export async function collapseSidebar(browser) {
  * @param {any} options.config - plugin configuration object.
  * @param {string} [options.dsh] - `dsh` executable or path (defaults to `dsh` on PATH).
  * @param {boolean} [options.keep] - keep the throwaway home on close.
+ * @param {boolean} [options.profile] - put the patch in the temporary editable web profile.
  * @param {string} [options.prefix] - temp directory name prefix.
  * @param {(log: string) => Promise<void> | void} [options.onCloseLog] - receives Host stdout/stderr on close.
  * @returns {Promise<{origin: string, launch: string, cookie: {name: string, value: string}, root: string, close: () => Promise<void>}>}
  */
-export async function startThrowawayHost({ config, dsh = 'dsh', keep = false, prefix = 'comfy-throwaway-', onCloseLog }) {
+export async function startThrowawayHost({ config, dsh = 'dsh', keep = false, profile = false, prefix = 'comfy-throwaway-', onCloseLog }) {
   const root = await realpath(await mkdtemp(join(tmpdir(), prefix)))
   await mkdir(join(root, 'node_modules'), { recursive: true })
   await symlink(ROOT, join(root, 'node_modules', 'dsh-comfyui-panel'), 'dir')
-  const patch = join(root, 'preview.patch.json')
+  const patch = profile ? join(root, 'dsh', 'profiles', 'web', 'cordis.patch.yml') : join(root, 'preview.patch.json')
+  if (profile) await mkdir(join(root, 'dsh', 'profiles', 'web'), { recursive: true })
   await writeFile(patch, JSON.stringify([{ insert: [{ id: 'dsh-comfyui-panel', name: 'dsh-comfyui-panel', config }] }]))
 
-  const host = spawn(dsh, ['web', '--patch', patch, '--host', '127.0.0.1', '--port', '0', '--no-open'], {
+  const host = spawn(dsh, ['web', ...(profile ? [] : ['--patch', patch]), '--host', '127.0.0.1', '--port', '0', '--no-open'], {
     cwd: root,
     env: {
       ...process.env,

@@ -41,6 +41,7 @@ export const resourcesStyles = `
 .dsh-comfyui-server-card .dsh-comfyui-library-row > .dsh-comfyui-field { flex: 1 1 200px; min-width: 0; }
 .dsh-comfyui-server-card .dsh-comfyui-path-row { align-items: end; }
 @container (min-width: 721px) {
+  .dsh-comfyui-settings-sheet .dsh-comfyui-server-card > .dsh-comfyui-field,
   .dsh-comfyui-settings-sheet .dsh-comfyui-server-card > details .dsh-comfyui-field {
     display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 16px;
     margin-top: 10px;
@@ -50,7 +51,7 @@ export const resourcesStyles = `
   }
   .dsh-comfyui-settings-sheet .dsh-comfyui-path-row .dsh-comfyui-field { display: contents; }
 }
-.dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; }
+.dsh-comfyui-server-origin { font-size: 14px; display: block; margin-bottom: 4px; user-select: text; overflow-wrap: anywhere; }
 .dsh-comfyui-server-mode { color: var(--ink2); margin-inline-start: auto; font-size: var(--small); }
 .dsh-comfyui-server-card > details { border-top: 1px solid var(--divider); padding-top: 14px; }
 .dsh-comfyui-server-card summary { cursor: pointer; font-weight: 500; color: var(--ink2); }

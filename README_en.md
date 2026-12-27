@@ -68,7 +68,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 ## Quick start
 
 1. Open **ComfyUI** from the DSH sidebar. The panel connects to `http://127.0.0.1:8188` by default; the top bar shows **Server online** or **External** once it's ready to open workflows.
-2. If your local server is stopped, open **Settings**, enter the ComfyUI directory, choose **Check directory**, then **Save and start**. For another port or a remote server, [change the connection address](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration_en.md#change-the-connection-address) first.
+2. If your local server is stopped, open **Settings**, enter the ComfyUI directory, choose **Check directory**, then **Save and start**. For another port or a remote server, [change the connection address](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration_en.md#change-the-connection-address) in **Settings**, select **Test connection**, then **Save and reconnect**.
 3. Pick a file under **My workflows**, click **Preview**, then **Open workflow**. For a local file, click **Import JSON / ZIP**. Once it syncs, ask the assistant on the right or start from a suggestion in the empty conversation.
 
 ## Docs

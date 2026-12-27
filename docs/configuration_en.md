@@ -27,6 +27,16 @@ For a server managed by the panel, choose **Restart to apply**. **Restarting int
 
 ## Change the connection address
 
+1. In **Settings → ComfyUI server address**, enter an HTTP or HTTPS URL. Path prefixes are supported. Omit credentials, query strings and fragments. Confirm you trust a remote server first. **Use default** only fills in `http://127.0.0.1:8188`.
+2. Select **Test connection**. The DSH host requests `/system_stats` and reports versions, device and round-trip time without changing the active connection.
+3. Save workflows and startup settings in all tabs before choosing **Save and reconnect**. The plugin tests the address again before DSH saves it and reloads the plugin. This affects the entire profile. Open panels refresh and a process started by the panel may stop. A failed test or rejected write leaves the previous configuration intact.
+
+The plugin separates assistant sessions, saved workflows, startup settings and media caches by address. The first switch records the original address fingerprint in `connectionBase` so switching back restores persisted data. Keep this field when editing manually.
+
+Only testing is available if DSH lacks a configuration editor, `supervise.enabled` or `forwardAuthorization` is enabled, or the existing address contains credentials, a query or a fragment. A higher-priority override can also prevent saving.
+
+### Manual configuration
+
 In your active DSH profile’s `cordis.patch.yml`, use the same `id` to override the plugin configuration. Replace `upstream` in the example with your server address. **The patch replaces the entire `config` block**, so keep `prefix: /comfyui` and any other options you need.
 
 ```yaml

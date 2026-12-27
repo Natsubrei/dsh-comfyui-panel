@@ -133,6 +133,10 @@ function hasContentHash(pathname) {
 export function createProxy({ ctx, config, upstream, prefix }) {
   const basePath = upstream.pathname.replace(/\/+$/, '')
   const assetsPath = `${basePath}/assets/`
+  const sockets = new Set()
+  ctx.effect?.(() => () => {
+    for (const socket of sockets) socket.destroy()
+  }, 'dsh-comfyui: close editor sockets on reconnect')
   // Keep IPv6 brackets in the Host header, but strip them for socket APIs.
   const hostname = upstream.hostname.replace(/^\[|\]$/gu, '')
   // RFC 6066 excludes IP literals from SNI. An empty servername disables it.
@@ -227,6 +231,11 @@ export function createProxy({ ctx, config, upstream, prefix }) {
       ctx.logger?.warn(`dsh-comfyui: websocket upstream failed: ${error.message}`)
     }
     upstreamSocket.once('error', fail)
+    sockets.add(socket)
+    socket.once('close', () => {
+      sockets.delete(socket)
+      upstreamSocket.destroy()
+    })
     socket.once('error', () => upstreamSocket.destroy())
   
     upstreamSocket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () => {

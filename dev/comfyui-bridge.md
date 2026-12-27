@@ -4,7 +4,7 @@ The panel uses ComfyUI frontend APIs that can change between releases. Repeat th
 
 ## Editor surface
 
-The editor runs in a same-origin iframe under `/comfyui/`. Access the app through `iframe.contentWindow.comfyAPI.app.app`. Wait for the app and check `app.isGraphReady` before reading `rootGraph` to avoid the warning “ComfyApp graph accessed before initialization”.
+The editor runs in a same-origin iframe. The desk response supplies `x-comfyui-prefix` (`/comfyui` for the original server, `/comfyui-<fingerprint>` for other addresses). Access the app through `iframe.contentWindow.comfyAPI.app.app`. Wait for the app and check `app.isGraphReady` before reading `rootGraph` to avoid the warning “ComfyApp graph accessed before initialization”.
 
 | Member | Relied on for |
 | --- | --- |
