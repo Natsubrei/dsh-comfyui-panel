@@ -163,6 +163,7 @@ window.__ModuleLoader__.load({
       const assistantRef = useRef({ running: false, stop: null })
       const [approvalPending, setApprovalPending] = useState(false)
       const [context, setContext] = useState(null)
+      const [review, setReview] = useState(null)
       const [interruptHint, setInterruptHint] = useState(false)
       const dismissInterruptHint = useCallback(() => setInterruptHint(false), [])
       const opener = useRef(/** @type {HTMLElement | null} */ (null))
@@ -291,6 +292,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsh-comfyui-notice' }, failed ?? deskT('loading')),
           )
           : h(ComfyPanel, { sessionId, t: deskT, compact, assistantOpen: open, approvalPending, onToggleAssistant: toggleAssistant, onSession, onContext: setContext,
+            reviewPending: review?.sessionId === sessionId, onReview: setReview, setCompactOpen,
             onRunCancelled: () => {
               if (shouldOfferStopAssistant(true, assistantRef.current?.running === true)) setInterruptHint(true)
             },
@@ -324,6 +326,7 @@ window.__ModuleLoader__.load({
         }) : null,
         h(AssistantDock, {
           draftRef, followRef, assistantRef, interruptHint, context, onApprovalChange: setApprovalPending,
+          review: review?.sessionId === sessionId ? review : null,
           onDismissInterruptHint: dismissInterruptHint,
           t: deskT,
           sessionId,

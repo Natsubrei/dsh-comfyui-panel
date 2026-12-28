@@ -117,6 +117,7 @@ These actions work on the current canvas and one run at a time. The assistant do
 
 ### Assistant and conversations
 
+- **Review and undo assistant edits** above the composer. Click a node to locate and highlight it. When the assistant finishes, keep the edits, undo the turn or open the original in a new tab. The panel blocks undo if you have since edited the canvas. See [Reviewing assistant edits](docs/guide_en.md#reviewing-assistant-edits).
 - An empty conversation suggests actions based on the current canvas, such as explaining the workflow, checking dependencies, trying a parameter or recommending a saved workflow. Clicking a suggestion only fills the draft; it never sends it automatically.
 - **Switching chats never switches the canvas.** Every conversation reads and edits the current canvas. To change the workflow, switch tabs or open another file.
 - Send text or paste a UTF-8 `.txt`, `.md` or `.json` file; messages and attachments together are limited to 4,000 characters. Upload images on the **Inputs** page.
@@ -215,7 +216,7 @@ npm run typecheck
 npm test
 ```
 
-Run the real DSH configuration-saving test separately with `node test/ui/connection.mjs`. Before releasing, commit your changes with notes under `[Unreleased]` in `CHANGELOG.md`. Run `npm run release -- --version x.y.z` on a clean `main` branch to create the version commit, update the market index and tag the release.
+Run the real DSH configuration-saving test separately with `node test/ui/connection.mjs`. To exercise the edit review card in a real browser, run `node test/ui/review.mjs`; it starts a throwaway DSH Host with a mock ComfyUI and leaves your configuration untouched. Before releasing, commit your changes with notes under `[Unreleased]` in `CHANGELOG.md`. Run `npm run release -- --version x.y.z` on a clean `main` branch to create the version commit, update the market index and tag the release.
 
 ## License
 

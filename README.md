@@ -117,6 +117,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 
 ### 助手与对话
 
+- **查看和撤销助手修改** — 输入框上方会列出最近一轮对当前工作流的改动。点节点名可定位并高亮。助手结束后可保留修改、撤销本轮，或在新标签里打开修改前的副本。手动改过画布后，面板会阻止直接覆盖。详见[修改审查](docs/guide.md#查看和撤销助手修改)。
 - 空会话会根据当前画布给出建议，例如解释工作流、检查依赖、调一个参数或推荐已保存的工作流；点建议只会填入草稿，不会自动发送。
 - **切换会话不会切换画布。** 所有对话都读写当前打开的画布；切换画布需要切换标签或打开其他工作流。
 - 支持发送文字、粘贴 UTF-8 编码的 `.txt`、`.md`、`.json` 文件，消息和附件合计最多 4,000 个字符；图片请到 **输入** 页上传。
@@ -215,7 +216,7 @@ npm run typecheck
 npm test
 ```
 
-涉及真实 DSH 配置保存的测试可用 `node test/ui/connection.mjs` 单独运行。发版前将变更写入 `CHANGELOG.md` 的 `[Unreleased]` 并提交。在干净的 `main` 分支运行 `npm run release -- --version x.y.z`，脚本会生成版本提交、更新市场索引并创建标签。
+涉及真实 DSH 配置保存的测试可用 `node test/ui/connection.mjs` 单独运行；修改审查卡片的真实浏览器交互可用 `node test/ui/review.mjs` 验证，它会启动一次性的 DSH Host 和模拟 ComfyUI，不影响当前配置。发版前将变更写入 `CHANGELOG.md` 的 `[Unreleased]` 并提交。在干净的 `main` 分支运行 `npm run release -- --version x.y.z`，脚本会生成版本提交、更新市场索引并创建标签。
 
 ## License
 

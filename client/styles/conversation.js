@@ -386,11 +386,12 @@ export const conversationStyles = `
 .dsh-comfyui-question-fault { margin: 8px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .dsh-comfyui-question-note { margin: 6px 0 0; color: var(--ink3); font-size: 12px; }
 
-.dsh-comfyui-assistant-toggle[data-approval="pending"] { position: relative; }
-.dsh-comfyui-assistant-toggle[data-approval="pending"]::after {
+.dsh-comfyui-assistant-toggle:is([data-approval="pending"], [data-review="pending"]) { position: relative; }
+.dsh-comfyui-assistant-toggle:is([data-approval="pending"], [data-review="pending"])::after {
   content: ''; position: absolute; top: 3px; inset-inline-end: 3px;
   width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--base);
 }
+.dsh-comfyui-assistant-toggle[data-review="pending"]::after { background: var(--focus); }
 .dsh-comfyui-approval {
   width: 100%; box-sizing: border-box;
   margin-top: 6px;

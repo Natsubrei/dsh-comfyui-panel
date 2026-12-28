@@ -64,9 +64,11 @@ export async function refreshNodeDefs(app, timeoutMs = 5000) {
  * @param {any} workflow - a serialized UI workflow.
  * @param {any | null} [target] - the store's workflow for the file being loaded.
  * @param {AbortSignal} [signal] - cancelled when the requesting session leaves.
+ * @param {() => void} [beforeLoad] - recheck a review target after refreshing definitions.
+ * @param {() => boolean} [isCurrent] - rechecked by ComfyUI immediately before replacing the graph.
  * @returns {Promise<{nodes: number, links: number}>} the loaded graph's size.
  */
-export async function applyWorkflowGraph(app, workflow, target = null, signal) {
+export async function applyWorkflowGraph(app, workflow, target = null, signal, beforeLoad, isCurrent) {
   signal?.throwIfAborted()
   if (workflow === null || typeof workflow !== 'object' || Array.isArray(workflow) || !Array.isArray(workflow.nodes)) {
     throw new Error('The saved workflow is not a ComfyUI UI workflow')
@@ -87,7 +89,12 @@ export async function applyWorkflowGraph(app, workflow, target = null, signal) {
       throw new DraftChangedError('The draft changed while loading the workflow. Check the canvas before retrying.')
     }
   }
-  await app.loadGraphData(workflow, true, false, target)
+  beforeLoad?.()
+  const loaded = await app.loadGraphData(workflow, true, false, target,
+    typeof isCurrent === 'function' ? { isCurrent } : undefined)
+  if (loaded === false) {
+    throw new Error('ComfyUI cancelled the workflow load before replacing the graph')
+  }
   const graph = app.rootGraphOrUndefined ?? app.rootGraph ?? app.graph
   graph?.setDirtyCanvas?.(true, true)
   const links = graph?.links instanceof Map ? graph.links.size : Object.keys(graph?.links ?? {}).length

@@ -7,6 +7,7 @@ import {
   createEditorAdapter, refreshWorkflowFiles,
 } from '../editor/index.js'
 import { refreshNodeDefs } from '../editor/tabs.js'
+import { createEditReview } from '../editor/review.js'
 import { createServiceSettings } from '../pages/settings.js'
 import { panelFetch as fetch, panelUrl as PANEL_URL } from '../connection.js'
 import { probeMissed, shouldReloadEditor } from '../service-model.js'
@@ -80,7 +81,7 @@ export function createComfyPanel({ React, icon, controls, copyText, TopBar, Stag
   const useRunBar = createRunBar(React)
   const useCommands = createCommandPoller(React)
 
-  function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession, onContext }) {
+  function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession, onContext, reviewPending, onReview, setCompactOpen }) {
     const iframeRef = useRef(null)
     const appRef = useRef(null)
     const lastForcedAtRef = useRef(0)
@@ -323,7 +324,16 @@ export function createComfyPanel({ React, icon, controls, copyText, TopBar, Stag
       }
     }, [sessionId, loop, pushNow])
 
-    useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, setEditingWindow, setNotice, t })
+    const editingRef = useRef(editingWindow)
+    editingRef.current = editingWindow
+    const review = React.useMemo(() => createEditReview({
+      sessionId, readApp, publish: onReview,
+      canEdit: () => editingRef.current && sessionRef.current === sessionId,
+      sync: async () => (await pushNow(true)).hostRevision != null,
+      showCanvas: () => { setPage('canvas'); setCompactOpen(false) },
+    }), [sessionId, readApp, pushNow, onReview, setCompactOpen])
+    useLayoutEffect(() => () => review.clear(), [review, frameKey])
+    useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, review, setEditingWindow, setNotice, t })
 
     const { run, runText, previewUrl, previewTitle, filesTitle, cancelRun } = useRunBar({
       sessionId, sessionRef, iframeRef, frameKey, onRunCancelled, t,
@@ -439,7 +449,7 @@ export function createComfyPanel({ React, icon, controls, copyText, TopBar, Stag
         run,
         plan,
         page, canvasButton, onPage: navigate,
-        assistantOpen, approvalPending, onToggleAssistant, t,
+        assistantOpen, approvalPending, reviewPending, onToggleAssistant, t,
         onCancel: () => { void cancelRun() },
       }),
       h('div', { className: 'dsh-comfyui-panel', inert: compact && assistantOpen ? 'inert' : undefined },
@@ -454,6 +464,7 @@ export function createComfyPanel({ React, icon, controls, copyText, TopBar, Stag
             src: PANEL_URL,
             allow: 'clipboard-read; clipboard-write; fullscreen',
             onLoad: () => {
+              review.clear()
               loopRef.current?.sync.reset()
               forceNextRef.current = true
               appRef.current = null

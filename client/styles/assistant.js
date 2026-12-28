@@ -103,6 +103,29 @@ export const assistantStyles = `
 .dsh-comfyui-dock-diff { padding: 8px 16px; max-height: 148px; overflow: auto; }
 .dsh-comfyui-dock-diff del { color: var(--ink3); }
 .dsh-comfyui-dock-diff ins { color: var(--accent); text-decoration: none; }
+.dsh-comfyui-review {
+  flex: 0 1 auto; min-height: 32px; max-height: 38%; overflow: auto;
+  margin: 0 12px 8px; padding: 0 10px; background: var(--elev); color: var(--ink2);
+  border: 1px solid var(--card-stroke); border-radius: var(--r-md);
+  font-size: var(--dsh-content-font-size-secondary, 13px); line-height: 1.5; overflow-wrap: anywhere;
+}
+.dsh-comfyui-review-toggle, .dsh-comfyui-review-node {
+  background: none; padding: 0; border: 0; font: inherit; text-align: start; cursor: pointer;
+}
+.dsh-comfyui-review-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; color: var(--ink); }
+.dsh-comfyui-review-toggle span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.dsh-comfyui-review-list { margin: 0; padding: 0; list-style: none; max-height: 18vh; overflow: auto; overscroll-behavior: contain; }
+.dsh-comfyui-review-list li { padding: 5px 0; border-top: 1px solid var(--divider); }
+.dsh-comfyui-review-node { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 0; color: var(--focus); overflow-wrap: anywhere; }
+.dsh-comfyui-review-locate { color: var(--ink3); font-size: 11px; white-space: nowrap; }
+.dsh-comfyui-review-node:is(:hover, :focus-visible) { text-decoration: underline; }
+.dsh-comfyui-review-values { white-space: pre-wrap; font-family: var(--dsw-font-family-mono, monospace); }
+.dsh-comfyui-review-values ins { color: var(--ink); text-decoration: none; font-weight: 600; }
+.dsh-comfyui-review [role=alert] { color: var(--error); }
+.dsh-comfyui-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 0; }
+.dsh-comfyui-review-actions .dsh-comfyui-button { font-size: 12px; padding: 4px 10px; min-height: 32px; }
+.dsh-comfyui-review-confirm { padding: 6px 0 2px; border-top: 1px solid var(--divider); }
+.dsh-comfyui-review-confirm p { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   .dsh-comfyui-dock-tool-row { transition: none; }
 }

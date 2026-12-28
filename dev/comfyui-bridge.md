@@ -14,7 +14,7 @@ The editor runs in a same-origin iframe. The desk response supplies `x-comfyui-p
 | `app.api` | Provides `clientId`, execution events, and `fetchApi` for user workflows. |
 | `app.extensionManager.workflow` | Manages tabs through `openWorkflows`, `isActive`, `getWorkflowByPath`, `createNewTemporary`, and `closeWorkflow`. Each tab holds its own `activeState`. |
 | `app.extensionManager.dialog` | Opens `dirtyClose` for a modified file. |
-| `app.loadGraphData(graph, clean, restoreView, workflow)` | The fourth argument picks the tab that receives the graph. |
+| `app.loadGraphData(graph, clean, restoreView, workflow, { isCurrent })` | The fourth argument picks the tab that receives the graph. The fifth lets the frontend recheck a guard immediately before replacing the graph; returning `false` cancels the load. |
 | `app.reloadNodeDefs()` | Refreshes definitions before loading. The panel falls back to `refreshComboInNodes()` when the method is missing and continues after a failure or a five-second timeout. |
 
 `source.connect()` can report success even when a dynamic input redirects the link. The panel checks both node IDs and both slot indices on the stored link.
@@ -28,6 +28,7 @@ The editor runs in a same-origin iframe. The desk response supplies `x-comfyui-p
 
 ## Draft protection
 
+- The Host tags edit commands with the session turn when available. The receiving window retains a detached pre-edit graph for the latest turn on one tab. Snapshot the result before the async sync starts. Undo checks the live tab and camera-stripped graph again after the Host sync, before `loadGraphData`, and through its `isCurrent` option at the point where ComfyUI replaces the graph. Both `reloadNodeDefs()` and the frontend's workflow load queue can yield to new edits. A cancelled or conflicted load leaves the live graph intact and offers a temporary copy. Older frontends that ignore the fifth argument cannot cancel a queued restore.
 - Programmatic edits can bypass the change tracker’s mouse and keyboard listeners. The panel calls `activeWorkflow.changeTracker.captureCanvasState()` after edits and before checking `isModified` in the workflow library. Older frontends use `checkState()`.
 - **Open workflow** in the library reuses a tab with the path `workflows/<name>.json` and preserves unsaved edits. The `comfyui_workflow_load` tool reloads the file from disk. Use `comfyui_workflow_switch` to resume editing an open tab.
 - A blank draft tab is closed after a load only if it was empty before, is still empty afterwards, is inactive, and uniquely owns its path.

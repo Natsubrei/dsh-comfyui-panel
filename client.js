@@ -651,8 +651,9 @@
       models: "models",
       server: "settings"
     };
-    function TopBar({ stats, syncLabel, syncAt, syncAlert, settingsDirty, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, approvalPending, onPage, onCancel, onToggleAssistant, t }) {
-      const assistantLabel = approvalPending ? `${t("assistant")} \xB7 ${t("approvalOpen")}` : t("assistant");
+    function TopBar({ stats, syncLabel, syncAt, syncAlert, settingsDirty, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, approvalPending, reviewPending, onPage, onCancel, onToggleAssistant, t }) {
+      const hint = approvalPending ? t("approvalOpen") : reviewPending && !assistantOpen ? t("reviewOpen") : "";
+      const assistantLabel = hint ? `${t("assistant")} \xB7 ${hint}` : t("assistant");
       const counts = graphCounts(t, stats);
       const name = typeof stats.name === "string" ? stats.name : "";
       const statTitle = `${counts} \xB7 rev ${stats.revision}`;
@@ -781,6 +782,7 @@
           "aria-controls": DOCK_ID,
           "aria-expanded": assistantOpen,
           "data-approval": approvalPending && !assistantOpen ? "pending" : void 0,
+          "data-review": reviewPending && !assistantOpen && !approvalPending ? "pending" : void 0,
           "aria-label": assistantLabel,
           title: assistantLabel,
           onClick: onToggleAssistant
@@ -1063,11 +1065,11 @@
     return { ok: true, answers };
   }
   function initialQuestionDrafts(questions, answers) {
-    const byId = /* @__PURE__ */ new Map();
+    const byId2 = /* @__PURE__ */ new Map();
     if (Array.isArray(answers)) {
       for (const item of answers) {
         if (questionRecord(item) && typeof item.id === "string") {
-          byId.set(
+          byId2.set(
             item.id,
             /** @type {import('./server/desk.js').DeskAnswer} */
             item
@@ -1076,7 +1078,7 @@
       }
     }
     return questions.map((question) => {
-      const recorded = byId.get(question.id);
+      const recorded = byId2.get(question.id);
       if (recorded !== void 0) {
         const custom = typeof recorded.custom === "string" ? recorded.custom : "";
         const selected = Array.isArray(recorded.selected) ? recorded.selected.filter((item) => typeof item === "string") : [];
@@ -1542,12 +1544,12 @@
     if (Array.isArray(graph?._groups)) return graph._groups;
     return [];
   }
-  function findGroup(graph, groupId) {
-    if (groupId === null || groupId === void 0) return void 0;
+  function findGroup(graph, groupId2) {
+    if (groupId2 === null || groupId2 === void 0) return void 0;
     const groups = graphGroups(graph);
-    const numeric = Number(groupId);
+    const numeric = Number(groupId2);
     return groups.find(
-      (group) => group != null && (group.id === groupId || Number.isFinite(numeric) && Number(group.id) === numeric)
+      (group) => group != null && (group.id === groupId2 || Number.isFinite(numeric) && Number(group.id) === numeric)
     );
   }
   function groupBounding(group) {
@@ -1652,10 +1654,10 @@
         return String(operation?.op ?? "?");
     }
   }
-  function projectGraph(app) {
+  function projectGraph(app, fullText = false) {
     const graph = app.rootGraph ?? app.graph;
     const nodes = Array.isArray(graph?._nodes) ? graph._nodes : [];
-    const links = graph?.links instanceof Map ? graph.links : new Map(Object.entries(graph?.links ?? {}));
+    const links = typeof graph?.links?.get === "function" ? graph.links : new Map(Object.entries(graph?.links ?? {}));
     const linkOf = (id) => links.get(id) ?? links.get(String(id));
     const projected = [];
     for (const node of nodes) {
@@ -1667,7 +1669,7 @@
         if (widget === null || typeof widget !== "object" || widget.value === void 0) continue;
         const name = typeof widget.name === "string" && widget.name.length > 0 ? widget.name : null;
         if (name === null || name === "__proto__") continue;
-        widgets[name] = projectValue(widget.value);
+        widgets[name] = fullText && typeof widget.value === "string" ? widget.value : projectValue(widget.value);
       }
       const inputs = /* @__PURE__ */ Object.create(null);
       for (const input of Array.isArray(node.inputs) ? node.inputs : []) {
@@ -2013,36 +2015,91 @@
     }
     return viewShowsAll(app);
   }
+  var FLASH_MS = 1600;
+  var ACTIVE_FLASHES = /* @__PURE__ */ new WeakMap();
   function flashNodes(app, ids) {
-    if (ids === void 0 || ids.size === 0) return;
-    const canvas = app.canvas;
+    const canvas = app?.canvas;
     if (canvas === null || canvas === void 0 || typeof canvas.setDirty !== "function") return;
-    const previous = canvas.onDrawForeground;
-    const until = Date.now() + 1600;
-    canvas.onDrawForeground = function drawEditHighlight(ctx, graph) {
-      if (typeof previous === "function") previous.call(this, ctx, graph);
-      if (Date.now() > until) {
-        canvas.onDrawForeground = previous;
-        return;
-      }
-      const scale = this.ds?.scale ?? 1;
-      ctx.save();
-      ctx.strokeStyle = "rgba(96, 165, 250, .95)";
-      ctx.lineWidth = 3 / scale;
-      for (const node of Array.isArray(graph?._nodes) ? graph._nodes : []) {
-        if (!ids.has(Number(node.id))) continue;
-        const x = Number(node.pos?.[0]);
-        const y = Number(node.pos?.[1]);
-        const w = Number(node.size?.[0]);
-        const h = Number(node.size?.[1]);
-        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) continue;
-        const pad = 5 / scale;
-        ctx.strokeRect(x - pad, y - pad, w + pad * 2, h + pad * 2);
-      }
-      ctx.restore();
-      this.setDirty(true, false);
-    };
+    const targets = /* @__PURE__ */ new Set();
+    for (const id of ids ?? []) {
+      const value = Number(id);
+      if (Number.isFinite(value)) targets.add(value);
+    }
+    if (targets.size === 0) return;
+    let state = ACTIVE_FLASHES.get(canvas);
+    if (state === void 0 || canvas.onDrawForeground !== state.draw) {
+      const previous = canvas.onDrawForeground;
+      const next = { ids: /* @__PURE__ */ new Set(), until: 0, previous, draw: null };
+      next.draw = function drawEditHighlight(ctx, visibleArea) {
+        if (typeof next.previous === "function") next.previous.call(this, ctx, visibleArea);
+        if (Date.now() > next.until) {
+          if (canvas.onDrawForeground === next.draw) canvas.onDrawForeground = next.previous;
+          if (ACTIVE_FLASHES.get(canvas) === next) ACTIVE_FLASHES.delete(canvas);
+          return;
+        }
+        const graph = this?.graph ?? app?.graph ?? app?.rootGraph;
+        if (app?.rootGraph && graph !== app.rootGraph) return;
+        const scale = Number(this?.ds?.scale ?? canvas.ds?.scale) > 0 ? Number(this?.ds?.scale ?? canvas.ds?.scale) : 1;
+        ctx.save();
+        ctx.strokeStyle = "rgba(96, 165, 250, .95)";
+        ctx.lineWidth = 3 / scale;
+        for (const node of Array.isArray(graph?._nodes) ? graph._nodes : []) {
+          if (!next.ids.has(Number(node.id))) continue;
+          const x = Number(node.pos?.[0]);
+          const y = Number(node.pos?.[1]);
+          const w = Number(node.size?.[0]);
+          const h = Number(node.size?.[1]);
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) continue;
+          const pad = 5 / scale;
+          ctx.strokeRect(x - pad, y - pad, w + pad * 2, h + pad * 2);
+        }
+        ctx.restore();
+        if (typeof this?.setDirty === "function") this.setDirty(true, false);
+        else canvas.setDirty(true, false);
+      };
+      ACTIVE_FLASHES.set(canvas, next);
+      state = next;
+      canvas.onDrawForeground = next.draw;
+    }
+    for (const id of targets) state.ids.add(id);
+    state.until = Date.now() + FLASH_MS;
     canvas.setDirty(true, true);
+  }
+  function locateReviewNode(app, id) {
+    if (app === null || app === void 0 || app.isGraphReady === false) return false;
+    const canvas = app.canvas;
+    if (canvas === null || canvas === void 0) return false;
+    const rootGraph = app.rootGraph ?? app.graph;
+    if (rootGraph === null || rootGraph === void 0) return false;
+    if (app.rootGraph && app.graph && app.graph !== app.rootGraph) return false;
+    const shownGraph = canvas.graph ?? app.graph ?? rootGraph;
+    if (shownGraph !== rootGraph) return false;
+    if (typeof id !== "number" && typeof id !== "string") return false;
+    if (typeof id === "string" && id.trim() === "") return false;
+    const targetId = Number(id);
+    if (!Number.isFinite(targetId)) return false;
+    const nodes = Array.isArray(shownGraph._nodes) ? shownGraph._nodes : [];
+    const node = nodes.find((candidate) => Number(candidate?.id) === targetId);
+    if (node === void 0) return false;
+    const bounds = nodeBounds({ _nodes: [node] });
+    const view = visibleRect(canvas);
+    if (!bounds || !view) return false;
+    const ds = canvas.ds;
+    const w = bounds.maxX - bounds.minX;
+    const h = bounds.maxY - bounds.minY;
+    const fit = Math.min(view.width / w, view.height / h) * 0.9;
+    const scale = Math.max(ds.min_scale ?? 0.1, Math.min(ds.max_scale ?? 10, fit, 1));
+    if (!Number.isFinite(scale) || scale <= 0) return false;
+    const centerX = bounds.minX + w / 2;
+    const centerY = bounds.minY + h / 2;
+    ds.scale = scale;
+    ds.offset = [
+      view.width / (2 * scale) - centerX,
+      view.height / (2 * scale) - centerY
+    ];
+    canvas.setDirty?.(true, true);
+    flashNodes(app, /* @__PURE__ */ new Set([targetId]));
+    return true;
   }
 
   // client/editor/state.js
@@ -2113,7 +2170,7 @@
       if (timer !== null) clearTimeout(timer);
     }
   }
-  async function applyWorkflowGraph(app, workflow, target = null, signal) {
+  async function applyWorkflowGraph(app, workflow, target = null, signal, beforeLoad, isCurrent) {
     signal?.throwIfAborted();
     if (workflow === null || typeof workflow !== "object" || Array.isArray(workflow) || !Array.isArray(workflow.nodes)) {
       throw new Error("The saved workflow is not a ComfyUI UI workflow");
@@ -2132,7 +2189,17 @@
         throw new DraftChangedError("The draft changed while loading the workflow. Check the canvas before retrying.");
       }
     }
-    await app.loadGraphData(workflow, true, false, target);
+    beforeLoad?.();
+    const loaded = await app.loadGraphData(
+      workflow,
+      true,
+      false,
+      target,
+      typeof isCurrent === "function" ? { isCurrent } : void 0
+    );
+    if (loaded === false) {
+      throw new Error("ComfyUI cancelled the workflow load before replacing the graph");
+    }
     const graph = app.rootGraphOrUndefined ?? app.rootGraph ?? app.graph;
     graph?.setDirtyCanvas?.(true, true);
     const links = graph?.links instanceof Map ? graph.links.size : Object.keys(graph?.links ?? {}).length;
@@ -2387,18 +2454,19 @@
     }
     return receipt;
   }
-  async function restoreEditSnapshot(app, snapshot) {
+  async function restoreEditSnapshot(app, snapshot2, beforeLoad, isCurrent) {
     const expected = JSON.stringify((() => {
-      const copy = JSON.parse(JSON.stringify(snapshot));
+      const copy = JSON.parse(JSON.stringify(snapshot2));
       if (copy.extra !== null && typeof copy.extra === "object" && !Array.isArray(copy.extra)) {
         delete copy.extra.ds;
         if (Object.keys(copy.extra).length === 0) delete copy.extra;
       }
       return copy;
     })());
+    const guard = typeof isCurrent === "function" ? () => liveGraphSignature(app) === expected || isCurrent() : void 0;
     try {
       const active = app?.extensionManager?.workflow?.activeWorkflow ?? null;
-      await applyWorkflowGraph(app, snapshot, active);
+      await applyWorkflowGraph(app, snapshot2, active, void 0, beforeLoad, guard);
       captureEditorState(app);
       return liveGraphSignature(app) === expected;
     } catch {
@@ -2408,15 +2476,15 @@
   async function applyEdits(app, operations, { liteGraph, sync, onApplied, atomic = false }) {
     const graph = app.rootGraph ?? app.graph;
     if (graph === void 0 || graph === null || liteGraph == null) throw new Error("ComfyUI graph is not ready");
-    let snapshot = null;
+    let snapshot2 = null;
     if (atomic === true) {
       if (typeof graph.serialize !== "function") throw new AtomicSnapshotUnavailableError();
       try {
-        snapshot = JSON.parse(JSON.stringify(graph.serialize()));
+        snapshot2 = JSON.parse(JSON.stringify(graph.serialize()));
       } catch {
-        snapshot = null;
+        snapshot2 = null;
       }
-      if (snapshot === null) throw new AtomicSnapshotUnavailableError();
+      if (snapshot2 === null) throw new AtomicSnapshotUnavailableError();
     }
     const batch = executeOperations(app, operations, liteGraph);
     if (batch.failed !== null && atomic === true) {
@@ -2430,8 +2498,8 @@
         syncError: null,
         state: "rollback_failed"
       };
-      if (snapshot !== null) {
-        const restored = await restoreEditSnapshot(app, snapshot);
+      if (snapshot2 !== null) {
+        const restored = await restoreEditSnapshot(app, snapshot2);
         if (restored) {
           receipt2.state = "rolled_back";
           receipt2.nodes = graph._nodes?.length ?? receipt2.nodes;
@@ -2531,7 +2599,7 @@
           atomic: options.atomic === true
         });
       },
-      restoreSnapshot: (snapshot) => restoreEditSnapshot(app, snapshot),
+      restoreSnapshot: (snapshot2) => restoreEditSnapshot(app, snapshot2),
       loadWorkflow: (workflow, options = {}) => {
         const sync = options.sync ?? hooks.sync;
         if (typeof sync !== "function") throw new Error("EditorAdapter.loadWorkflow needs a sync hook");
@@ -2648,7 +2716,7 @@
   var COMMAND_RECEIPT_CACHE_MAX = 128;
   function createCommandPoller(React) {
     const { useCallback, useEffect, useRef } = React;
-    return function useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, setEditingWindow, setNotice, t }) {
+    return function useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, review, setEditingWindow, setNotice, t }) {
       const syncNow = useCallback(async (force = true) => {
         try {
           const result = await pushNow(force);
@@ -2657,20 +2725,25 @@
           return false;
         }
       }, [pushNow]);
-      const editorHooks = useCallback(() => ({
-        liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
-        sync: async () => (await pushNow(true)).hostRevision ?? null
-      }), [pushNow]);
-      const applyOperations = useCallback(async (app, operations, options = {}) => {
-        const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, editorHooks());
-        return adapter.applyEdits(operations, {
-          atomic: options.atomic === true,
-          onApplied: options.onApplied ?? ((summary, touched) => {
+      const applyOperations = useCallback(async (app, command) => {
+        const finish = review.begin(app, command);
+        const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow);
+        return adapter.applyEdits(command.operations ?? [], {
+          atomic: command.atomic === true,
+          sync: async () => {
+            try {
+              finish();
+            } catch {
+              setNotice({ text: t("reviewUnavailable"), at: Date.now() });
+            }
+            return (await pushNow(true)).hostRevision ?? null;
+          },
+          onApplied: (summary, touched) => {
             setNotice({ text: `${t("modelEdited")}: ${summary}`, at: Date.now() });
             flashNodes(app, touched);
-          })
+          }
         });
-      }, [editorHooks, t]);
+      }, [pushNow, review, t]);
       const applyWorkflow = useCallback((app, workflow, name) => {
         const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
           sync: async () => syncNow(true)
@@ -2693,6 +2766,7 @@
         return adapter.closeTab(target);
       }, [syncNow]);
       const runCommand = useCallback(async (app, command) => {
+        if (review.busy) throw new WorkflowChangedError("The user is restoring an earlier canvas. Read it again after the restore.");
         if (command.kind === "screenshot") {
           return createEditorAdapter(app, iframeRef.current?.contentWindow).captureScreenshot();
         }
@@ -2700,8 +2774,8 @@
         if (command.kind === "switch-tab") return switchToTab(app, { name: command.name, path: command.path });
         if (command.kind === "close-tab") return closeEditorTab(app, { name: command.name, path: command.path });
         assertEditTarget(app, command, connectionId);
-        return applyOperations(app, command.operations ?? [], { atomic: command.atomic === true });
-      }, [applyOperations, applyWorkflow, switchToTab, closeEditorTab]);
+        return applyOperations(app, command);
+      }, [applyOperations, applyWorkflow, switchToTab, closeEditorTab, review]);
       const commandRef = useRef(null);
       commandRef.current = runCommand;
       const receiptCacheRef = useRef(/* @__PURE__ */ new Map());
@@ -2779,7 +2853,7 @@
                 await postCommandResult(cached.payload);
                 continue;
               }
-              if (disposed) {
+              if (disposed || sessionRef.current !== sessionId) {
                 await postCommandResult({
                   sessionId,
                   id: command.id,
@@ -2884,13 +2958,13 @@
     let latest = Promise.resolve({ posted: false });
     let debounceHandle = null;
     let debounceWait = null;
-    function snapshot() {
+    function snapshot2() {
       return { revision, name: displayName, nodes: lastNodes, links: lastLinks, tabs: lastTabs, at: lastAt };
     }
     function reset() {
       epoch += 1;
       generation += 1;
-      const skipped = { posted: false, ...snapshot(), hostRevision: null };
+      const skipped = { posted: false, ...snapshot2(), hostRevision: null };
       dropDebounce(skipped);
       latest = Promise.resolve(skipped);
       owedToHost = false;
@@ -3016,9 +3090,9 @@
       waiter.resolve(result);
     }
     async function push(force = false) {
-      if (sessionId === void 0 || sessionId === null) return { posted: false, ...snapshot() };
+      if (sessionId === void 0 || sessionId === null) return { posted: false, ...snapshot2() };
       if (allow?.() === false) {
-        const held = { posted: false, held: true, ...snapshot() };
+        const held = { posted: false, held: true, ...snapshot2() };
         dropDebounce(held);
         return held;
       }
@@ -3033,7 +3107,7 @@
         }
         return pushOnce(force);
       }
-      if (!hasPendingChange()) return { posted: false, ...snapshot() };
+      if (!hasPendingChange()) return { posted: false, ...snapshot2() };
       return scheduleDebounced();
     }
     function scheduleDebounced() {
@@ -3064,7 +3138,7 @@
       debounceWait = null;
       if (waiter === null) return;
       if (allow?.() === false) {
-        waiter.resolve({ posted: false, held: true, ...snapshot() });
+        waiter.resolve({ posted: false, held: true, ...snapshot2() });
         return;
       }
       try {
@@ -3092,7 +3166,7 @@
       const adoptRetry = noteEditorName(editorNamePeek, lastHostName);
       const adoptRetryDue = adoptRetry !== null && adoptRetry.tries > 0 && now() >= adoptRetry.nextAt;
       if (!force && !adoptRetryDue && jsonPeek === lastJson && !renamedPeek && tabsJsonPeek === lastTabsJson) {
-        return { posted: false, ...snapshot() };
+        return { posted: false, ...snapshot2() };
       }
       const started = ++generation;
       const startedEpoch = epoch;
@@ -3108,9 +3182,9 @@
       });
       latest = run;
       const latestView = async () => {
-        if (epoch !== startedEpoch) return { posted: false, ...snapshot(), hostRevision: null };
+        if (epoch !== startedEpoch) return { posted: false, ...snapshot2(), hostRevision: null };
         const result = await latest;
-        if (epoch !== startedEpoch) return { posted: false, ...snapshot(), hostRevision: null };
+        if (epoch !== startedEpoch) return { posted: false, ...snapshot2(), hostRevision: null };
         return result;
       };
       void send().then(finish, fail);
@@ -3118,18 +3192,18 @@
       async function send() {
         const captured = await captureConsistent(view, started);
         if (started !== generation) return latestView();
-        if (allow?.() === false) return { posted: false, held: true, ...snapshot(), hostRevision: null };
+        if (allow?.() === false) return { posted: false, held: true, ...snapshot2(), hostRevision: null };
         if (captured === null) {
           lastJson = "";
           lastTabsJson = "";
-          return { posted: false, reason: "unstable", ...snapshot(), hostRevision: null };
+          return { posted: false, reason: "unstable", ...snapshot2(), hostRevision: null };
         }
         const { workflow, prompt, editorName, tabs, clientId: capturedClientId, semantic, json, tabsJson } = captured;
         const renamed = lastEditorName === void 0 ? editorName !== null : lastEditorName !== editorName;
         const adoptRetry2 = noteEditorName(editorName, lastHostName);
         const adoptRetryDue2 = adoptRetry2 !== null && adoptRetry2.tries > 0 && now() >= adoptRetry2.nextAt;
         if (!force && !adoptRetryDue2 && capturedClientId === lastClientId && json === lastJson && !renamed && tabsJson === lastTabsJson) {
-          return { posted: false, ...snapshot() };
+          return { posted: false, ...snapshot2() };
         }
         lastClientId = capturedClientId;
         lastJson = json;
@@ -3268,7 +3342,390 @@
     function owesHost() {
       return owedToHost;
     }
-    return { push, snapshot, reset, adopt, settled, setEditing, owesHost };
+    return { push, snapshot: snapshot2, reset, adopt, settled, setEditing, owesHost };
+  }
+
+  // client/editor/review-diff.js
+  function byId(items) {
+    const map = /* @__PURE__ */ new Map();
+    for (const [index, item] of (items ?? []).entries()) {
+      if (item && Number.isSafeInteger(Number(item.id ?? index))) map.set(Number(item.id ?? index), item);
+    }
+    return map;
+  }
+  function allIds(a, b) {
+    return [.../* @__PURE__ */ new Set([...a.keys(), ...b.keys()])].sort((left, right) => left - right);
+  }
+  function groupId(group) {
+    if (group === null || typeof group !== "object" || group.id === null || group.id === void 0 || group.id === "") return null;
+    const id = Number(group.id);
+    return Number.isSafeInteger(id) ? id : null;
+  }
+  function indexGroups(items) {
+    return (items ?? []).map((group, index) => ({
+      group: group && typeof group === "object" ? group : {},
+      index,
+      id: groupId(group)
+    }));
+  }
+  function groupFingerprint(group) {
+    return JSON.stringify([group.title ?? "", group.bounding ?? null, group.color ?? null]);
+  }
+  function groupPairs(before, after) {
+    const pairs = [];
+    const removed = [];
+    const added = [];
+    const oldById = /* @__PURE__ */ new Map();
+    const newById = /* @__PURE__ */ new Map();
+    const oldAnonymous = [];
+    const newAnonymous = [];
+    for (const entry of before) {
+      if (entry.id === null) oldAnonymous.push(entry);
+      else oldById.set(entry.id, entry);
+    }
+    for (const entry of after) {
+      if (entry.id === null) newAnonymous.push(entry);
+      else newById.set(entry.id, entry);
+    }
+    for (const id of [.../* @__PURE__ */ new Set([...oldById.keys(), ...newById.keys()])].sort((left, right) => left - right)) {
+      const was = oldById.get(id);
+      const now = newById.get(id);
+      if (was && now) pairs.push({ before: was, after: now });
+      else if (was) removed.push(was);
+      else added.push(now);
+    }
+    const pool = /* @__PURE__ */ new Map();
+    for (const entry of newAnonymous) {
+      const key = groupFingerprint(entry.group);
+      const list = pool.get(key) ?? [];
+      list.push(entry);
+      pool.set(key, list);
+    }
+    const oldLeft = [];
+    for (const entry of oldAnonymous) {
+      const list = pool.get(groupFingerprint(entry.group));
+      if (list?.length) pairs.push({ before: entry, after: list.shift() });
+      else oldLeft.push(entry);
+    }
+    const newLeft = [...pool.values()].flat().sort((left, right) => left.index - right.index);
+    const oldByTitle = /* @__PURE__ */ new Map();
+    const newByTitle = /* @__PURE__ */ new Map();
+    for (const entry of oldAnonymous) {
+      if (typeof entry.group.title !== "string" || entry.group.title.length === 0) continue;
+      oldByTitle.set(entry.group.title, [...oldByTitle.get(entry.group.title) ?? [], entry]);
+    }
+    for (const entry of newAnonymous) {
+      if (typeof entry.group.title !== "string" || entry.group.title.length === 0) continue;
+      newByTitle.set(entry.group.title, [...newByTitle.get(entry.group.title) ?? [], entry]);
+    }
+    const usedOld = /* @__PURE__ */ new Set();
+    const usedNew = /* @__PURE__ */ new Set();
+    for (const [title, oldEntries] of oldByTitle) {
+      const newEntries = newByTitle.get(title);
+      if (oldEntries.length !== 1 || newEntries?.length !== 1 || !oldLeft.includes(oldEntries[0]) || !newLeft.includes(newEntries[0])) continue;
+      pairs.push({ before: oldEntries[0], after: newEntries[0] });
+      usedOld.add(oldEntries[0]);
+      usedNew.add(newEntries[0]);
+    }
+    for (const entry of oldLeft) if (!usedOld.has(entry)) removed.push(entry);
+    for (const entry of newLeft) if (!usedNew.has(entry)) added.push(entry);
+    return { pairs, removed, added };
+  }
+  function normalize({ workflow, project }) {
+    const projected = byId(project?.nodes);
+    const nodes = byId(workflow.nodes);
+    const connections = /* @__PURE__ */ new Map();
+    for (const [id, node] of nodes) {
+      const live = projected.get(id);
+      const mode = node.mode ?? live?.mode ?? 0;
+      const inputs = /* @__PURE__ */ new Map();
+      for (const [name, source] of Object.entries(live?.inputs ?? {})) {
+        if (typeof source === "string") inputs.set(name, "#" + source.replace(/^#/, ""));
+      }
+      for (const input of node.inputs ?? []) {
+        if (input?.link === null) inputs.delete(input.name);
+      }
+      connections.set(id, inputs);
+      nodes.set(id, {
+        type: node.type,
+        label: node.title || live?.title || node.type,
+        widgets: { ...node.widgets_values_named, ...live?.widgets },
+        mode: { 0: "always", 2: "mute", 4: "bypass" }[mode] ?? String(mode),
+        pos: node.pos,
+        size: node.size,
+        inputs: node.inputs
+      });
+    }
+    for (const link of workflow.links ?? []) {
+      if (!link) continue;
+      const [, origin, output, target, slot] = Array.isArray(link) ? link : [link.id, link.origin_id, link.origin_slot, link.target_id, link.target_slot];
+      const name = nodes.get(Number(target))?.inputs?.[slot]?.name;
+      if (name && origin != null && output != null) connections.get(Number(target)).set(name, `#${origin}:${output}`);
+    }
+    return { nodes, connections, groups: indexGroups(workflow.groups) };
+  }
+  function reviewDiff(before, after) {
+    const old = normalize(before);
+    const next = normalize(after);
+    const changes = [];
+    function compare(base, kind, from, to, field = void 0) {
+      if (from === to || JSON.stringify(from) === JSON.stringify(to)) return;
+      changes.push({
+        ...base,
+        kind,
+        ...field !== void 0 && { field },
+        ...from !== void 0 && { from },
+        ...to !== void 0 && { to }
+      });
+    }
+    for (const id of allIds(old.nodes, next.nodes)) {
+      const was = old.nodes.get(id);
+      const now = next.nodes.get(id);
+      const replaced = was && now && was.type !== now.type;
+      if (!now || replaced) changes.push({ kind: "remove", id, label: was.label, locate: false });
+      if (!was || replaced) changes.push({ kind: "add", id, label: now.label, locate: true });
+      if (!was || !now || replaced) continue;
+      const base = { id, label: now.label, locate: true };
+      for (const field of /* @__PURE__ */ new Set([...Object.keys(was.widgets), ...Object.keys(now.widgets)])) {
+        compare(
+          base,
+          "widget",
+          Object.hasOwn(was.widgets, field) ? was.widgets[field] : void 0,
+          Object.hasOwn(now.widgets, field) ? now.widgets[field] : void 0,
+          field
+        );
+      }
+      const previous = old.connections.get(id);
+      const current = next.connections.get(id);
+      for (const field of /* @__PURE__ */ new Set([...previous.keys(), ...current.keys()])) {
+        compare(base, current.has(field) ? "connect" : "disconnect", previous.get(field), current.get(field), field);
+      }
+      compare(base, "title", was.label, now.label);
+      compare(base, "mode", was.mode, now.mode);
+      compare(base, "position", was.pos, now.pos);
+      compare(base, "size", was.size, now.size);
+    }
+    const groups = groupPairs(old.groups, next.groups);
+    const events = [
+      ...groups.pairs.map((pair) => ({ order: pair.before.index, tie: 1, pair })),
+      ...groups.removed.map((entry) => ({ order: entry.index, tie: 0, removed: entry })),
+      ...groups.added.map((entry) => ({ order: entry.index, tie: 2, added: entry }))
+    ].sort((left, right) => left.order - right.order || left.tie - right.tie);
+    for (const event of events) {
+      if (event.pair) {
+        const { before: was, after: now } = event.pair;
+        const base = { id: now.id ?? now.index, label: now.group.title ?? "", locate: false };
+        for (const field of ["title", "bounding", "color"]) compare(base, "groupUpdate", was.group[field], now.group[field], field);
+      } else if (event.removed) {
+        const entry = event.removed;
+        changes.push({ kind: "groupRemove", id: entry.id ?? entry.index, label: entry.group.title ?? "", locate: false });
+      } else {
+        const entry = event.added;
+        changes.push({ kind: "groupAdd", id: entry.id ?? entry.index, label: entry.group.title ?? "", locate: false });
+      }
+    }
+    return changes;
+  }
+
+  // client/workflow-open.js
+  function workflowKey(name) {
+    if (typeof name !== "string") return null;
+    const key = name.trim();
+    return key.length > 0 ? key : null;
+  }
+  function importStem(label) {
+    if (typeof label !== "string") return null;
+    const stem = label.trim().replace(/\\/g, "/").replace(/\.json$/i, "");
+    if (stem.length === 0 || stem.startsWith("/") || stem.endsWith("/") || stem.split("/").includes("..")) return null;
+    const parts = stem.split("/");
+    if (parts.some((part) => part.length === 0 || /[:*?"<>|]/.test(part) || UNSAVED_WORKFLOW.test(part))) return null;
+    return stem;
+  }
+  function temporaryLoadTarget(app, label, workflow) {
+    const stem = importStem(label);
+    const manager = app?.extensionManager?.workflow;
+    if (stem === null || typeof manager?.createNewTemporary !== "function") return null;
+    try {
+      const created = manager.createNewTemporary(`${stem}.json`, structuredClone(workflow));
+      if (created != null && typeof created.path === "string" && created.path.startsWith("workflows/")) return created;
+    } catch {
+    }
+    return null;
+  }
+  async function openCheckedWorkflow(app, workflow, { name = null, label = null, copy = false, preserveBlank = false, sync, failure, signal }) {
+    const manager = app?.extensionManager?.workflow;
+    if (!manager?.openWorkflows || typeof manager.isActive !== "function") throw new Error(failure);
+    const fileName = copy ? null : workflowKey(name);
+    if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles(app);
+    signal?.throwIfAborted();
+    captureEditorState(app);
+    const previousTab = openTabEntries(app).find((tab) => manager.isActive(tab) === true) ?? null;
+    const previousBlank = previousTab !== null && isUntouchedBlank(app, previousTab);
+    const before = readTabs(app);
+    const wanted = fileName === null ? null : `workflows/${fileName}.json`;
+    const open = wanted === null ? null : openTabEntries(app).find((tab) => tab.path === wanted) ?? null;
+    let reused = false;
+    let preserved = false;
+    let target = null;
+    if (open !== null && fileName !== null) {
+      reused = true;
+      target = open;
+      if (open.isModified === true) {
+        preserved = true;
+        if (manager.isActive(open) !== true) await activateTab(app, open, signal);
+      } else {
+        await applyWorkflowGraph(app, structuredClone(workflow), open, signal);
+      }
+    } else if (fileName !== null) {
+      const indexed = fileWorkflow(app, fileName);
+      if (indexed == null) throw new Error(failure);
+      target = indexed;
+      await applyWorkflowGraph(app, structuredClone(workflow), indexed, signal);
+    } else {
+      target = temporaryLoadTarget(app, label, workflow);
+      await applyWorkflowGraph(app, structuredClone(workflow), target, signal);
+    }
+    signal?.throwIfAborted();
+    const after = readTabs(app);
+    const active = after.find((tab) => tab.active);
+    if (active === void 0) throw new Error(failure);
+    if (before.some((old) => !after.some((tab) => tab.path === old.path))) throw new Error(failure);
+    if (fileName !== null) {
+      if (active.path !== wanted) throw new Error(failure);
+    } else if (before.some((tab) => tab.path === active.path)) {
+      throw new Error(failure);
+    } else if (target != null && active.path !== target.path) {
+      throw new Error(failure);
+    }
+    if (previousBlank && !preserveBlank) await closeReplacedDraft(app, previousTab, target, previousBlank);
+    signal?.throwIfAborted();
+    await frameLoadedGraph(app).catch(() => {
+    });
+    signal?.throwIfAborted();
+    if (!await sync()) throw new Error("The workflow opened, but the Host did not confirm the graph. Check the canvas before retrying.");
+    return { path: active.path, name: workflowNameFromEditor(app), reused, preserved };
+  }
+  async function openLibraryCopy(app, workflow, sync, failure, label = null) {
+    return openCheckedWorkflow(app, workflow, { label, copy: true, sync, failure });
+  }
+
+  // client/editor/review.js
+  function snapshot(app, signature = liveGraphSignature(app)) {
+    const workflow = JSON.parse(signature);
+    if (!Array.isArray(workflow?.nodes)) throw new WorkflowChangedError();
+    return { workflow, project: projectGraph(app, true), signature };
+  }
+  var activeTab = (app) => app?.extensionManager?.workflow?.activeWorkflow ?? null;
+  function createEditReview({ sessionId, readApp, canEdit, sync, publish, showCanvas }) {
+    let latest = null;
+    let busy = false;
+    let lifetime = new AbortController();
+    function clear() {
+      lifetime.abort();
+      lifetime = new AbortController();
+      latest = null;
+      publish(null);
+    }
+    function begin(app, command) {
+      const tab = activeTab(app);
+      const turnId = command.turnId || command.id;
+      const { signal } = lifetime;
+      const before = snapshot(app, command.targetGraphSignature || void 0);
+      return () => {
+        if (signal.aborted || app !== readApp() || tab !== activeTab(app)) return;
+        const after = snapshot(app);
+        if (before.signature === after.signature) return;
+        const prior = latest?.turnId === turnId && latest.app === app && latest.tab === tab ? latest : null;
+        const interrupted = !!prior && prior.after !== before.signature;
+        const base = interrupted ? before : prior?.base ?? before;
+        const changes = reviewDiff(base, after);
+        const earlier = interrupted ? prior.changes : prior?.earlier ?? [];
+        const item = {
+          turnId,
+          app,
+          tab,
+          base,
+          earlier,
+          changes: [...earlier, ...changes],
+          after: after.signature,
+          original: prior?.original ?? before.workflow,
+          conflict: interrupted || !!prior?.conflict
+        };
+        if (!item.changes.length && !item.conflict && base.signature === after.signature) return clear();
+        latest = item;
+        publish({
+          sessionId,
+          turnId,
+          singleBatch: !command.turnId,
+          name: workflowNameFromEditor(app),
+          changes: item.changes,
+          conflict: item.conflict,
+          act: (action, id) => act(item, action, id)
+        });
+      };
+    }
+    async function act(item, action, id) {
+      if (item !== latest || busy) return "reviewBusy";
+      if (action === "keep") {
+        clear();
+        return "reviewKept";
+      }
+      const { app, tab } = item;
+      const { signal } = lifetime;
+      const current = () => !signal.aborted && item === latest && app === readApp();
+      const sameTab = () => current() && tab === activeTab(app);
+      if (!current()) return "editorNeeded";
+      if (action === "locate") {
+        if (!sameTab()) return "reviewTab";
+        if (!locateReviewNode(app, id)) return "reviewMissing";
+        showCanvas();
+        return null;
+      }
+      if (action !== "undo" && action !== "copy") return "reviewUnavailable";
+      if (!canEdit()) return "viewOnly";
+      const copy = action === "copy";
+      const conflict = () => !tab || item.conflict || !sameTab() || liveGraphSignature(app) !== item.after;
+      busy = true;
+      try {
+        if (!copy && conflict()) return "reviewConflict";
+        if (!await sync() || !current() || !canEdit()) return "reviewNoSync";
+        const workflow = structuredClone(item.original);
+        if (copy) {
+          await openCheckedWorkflow(app, workflow, {
+            copy: true,
+            preserveBlank: true,
+            signal,
+            failure: "reviewCopyFailed",
+            sync: () => current() && canEdit() && sync()
+          });
+        } else {
+          if (conflict()) return "reviewConflict";
+          let blocked = false;
+          const allowed = () => {
+            if (current() && canEdit() && !conflict()) return true;
+            blocked = true;
+            return false;
+          };
+          const restored = await restoreEditSnapshot(app, workflow, () => {
+            if (!allowed()) throw new WorkflowChangedError();
+          }, allowed);
+          if (blocked || !current()) return "reviewConflict";
+          if (!await sync()) return "reviewSyncFailed";
+          if (!restored) return "reviewUndoFailed";
+        }
+        if (!current()) return "reviewBusy";
+        clear();
+        showCanvas();
+        return copy ? "reviewCopied" : "reviewUndone";
+      } catch {
+        return copy ? "reviewCopyFailed" : "reviewUndoFailed";
+      } finally {
+        busy = false;
+      }
+    }
+    return { begin, clear, get busy() {
+      return busy;
+    } };
   }
 
   // client/diagnostics.js
@@ -3817,88 +4274,6 @@
     };
   }
 
-  // client/workflow-open.js
-  function workflowKey(name) {
-    if (typeof name !== "string") return null;
-    const key = name.trim();
-    return key.length > 0 ? key : null;
-  }
-  function importStem(label) {
-    if (typeof label !== "string") return null;
-    const stem = label.trim().replace(/\\/g, "/").replace(/\.json$/i, "");
-    if (stem.length === 0 || stem.startsWith("/") || stem.endsWith("/") || stem.split("/").includes("..")) return null;
-    const parts = stem.split("/");
-    if (parts.some((part) => part.length === 0 || /[:*?"<>|]/.test(part) || UNSAVED_WORKFLOW.test(part))) return null;
-    return stem;
-  }
-  function temporaryLoadTarget(app, label, workflow) {
-    const stem = importStem(label);
-    const manager = app?.extensionManager?.workflow;
-    if (stem === null || typeof manager?.createNewTemporary !== "function") return null;
-    try {
-      const created = manager.createNewTemporary(`${stem}.json`, structuredClone(workflow));
-      if (created != null && typeof created.path === "string" && created.path.startsWith("workflows/")) return created;
-    } catch {
-    }
-    return null;
-  }
-  async function openCheckedWorkflow(app, workflow, { name = null, label = null, copy = false, sync, failure, signal }) {
-    const manager = app?.extensionManager?.workflow;
-    if (!manager?.openWorkflows || typeof manager.isActive !== "function") throw new Error(failure);
-    const fileName = copy ? null : workflowKey(name);
-    if (fileName && !fileWorkflow(app, fileName)) await refreshWorkflowFiles(app);
-    signal?.throwIfAborted();
-    captureEditorState(app);
-    const previousTab = openTabEntries(app).find((tab) => manager.isActive(tab) === true) ?? null;
-    const previousBlank = previousTab !== null && isUntouchedBlank(app, previousTab);
-    const before = readTabs(app);
-    const wanted = fileName === null ? null : `workflows/${fileName}.json`;
-    const open = wanted === null ? null : openTabEntries(app).find((tab) => tab.path === wanted) ?? null;
-    let reused = false;
-    let preserved = false;
-    let target = null;
-    if (open !== null && fileName !== null) {
-      reused = true;
-      target = open;
-      if (open.isModified === true) {
-        preserved = true;
-        if (manager.isActive(open) !== true) await activateTab(app, open, signal);
-      } else {
-        await applyWorkflowGraph(app, structuredClone(workflow), open, signal);
-      }
-    } else if (fileName !== null) {
-      const indexed = fileWorkflow(app, fileName);
-      if (indexed == null) throw new Error(failure);
-      target = indexed;
-      await applyWorkflowGraph(app, structuredClone(workflow), indexed, signal);
-    } else {
-      target = temporaryLoadTarget(app, label, workflow);
-      await applyWorkflowGraph(app, structuredClone(workflow), target, signal);
-    }
-    signal?.throwIfAborted();
-    const after = readTabs(app);
-    const active = after.find((tab) => tab.active);
-    if (active === void 0) throw new Error(failure);
-    if (before.some((old) => !after.some((tab) => tab.path === old.path))) throw new Error(failure);
-    if (fileName !== null) {
-      if (active.path !== wanted) throw new Error(failure);
-    } else if (before.some((tab) => tab.path === active.path)) {
-      throw new Error(failure);
-    } else if (target != null && active.path !== target.path) {
-      throw new Error(failure);
-    }
-    if (previousBlank) await closeReplacedDraft(app, previousTab, target, previousBlank);
-    signal?.throwIfAborted();
-    await frameLoadedGraph(app).catch(() => {
-    });
-    signal?.throwIfAborted();
-    if (!await sync()) throw new Error("The workflow opened, but the Host did not confirm the graph. Check the canvas before retrying.");
-    return { path: active.path, name: workflowNameFromEditor(app), reused, preserved };
-  }
-  async function openLibraryCopy(app, workflow, sync, failure, label = null) {
-    return openCheckedWorkflow(app, workflow, { label, copy: true, sync, failure });
-  }
-
   // client/panel/panel.js
   var WORKFLOW_FILE_NEGATIVE_TTL_MS = 4e3;
   function createWorkflowFileChecker({ check, negativeTtlMs = WORKFLOW_FILE_NEGATIVE_TTL_MS, now = () => Date.now(), maxEntries = 200 }) {
@@ -3946,7 +4321,7 @@
     const useServiceSettings = createServiceSettings({ React, icon, controls, copyText });
     const useRunBar = createRunBar(React);
     const useCommands = createCommandPoller(React);
-    function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession, onContext }) {
+    function ComfyPanel({ sessionId, t, compact, assistantOpen, approvalPending, onToggleAssistant, onDraft, onRunCancelled, onSession, onContext, reviewPending, onReview, setCompactOpen }) {
       const iframeRef = useRef(null);
       const appRef = useRef(null);
       const lastForcedAtRef = useRef(0);
@@ -4140,7 +4515,21 @@
           loop.reset();
         };
       }, [sessionId, loop, pushNow]);
-      useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, setEditingWindow, setNotice, t });
+      const editingRef = useRef(editingWindow);
+      editingRef.current = editingWindow;
+      const review = React.useMemo(() => createEditReview({
+        sessionId,
+        readApp,
+        publish: onReview,
+        canEdit: () => editingRef.current && sessionRef.current === sessionId,
+        sync: async () => (await pushNow(true)).hostRevision != null,
+        showCanvas: () => {
+          setPage("canvas");
+          setCompactOpen(false);
+        }
+      }), [sessionId, readApp, pushNow, onReview, setCompactOpen]);
+      useLayoutEffect(() => () => review.clear(), [review, frameKey]);
+      useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, review, setEditingWindow, setNotice, t });
       const { run, runText, previewUrl, previewTitle, filesTitle, cancelRun } = useRunBar({
         sessionId,
         sessionRef,
@@ -4250,6 +4639,7 @@
           onPage: navigate,
           assistantOpen,
           approvalPending,
+          reviewPending,
           onToggleAssistant,
           t,
           onCancel: () => {
@@ -4272,6 +4662,7 @@
               src: panelUrl,
               allow: "clipboard-read; clipboard-write; fullscreen",
               onLoad: () => {
+                review.clear();
                 loopRef.current?.sync.reset();
                 forceNextRef.current = true;
                 appRef.current = null;
@@ -4603,6 +4994,42 @@
     syncHint: "Push the current graph to the model now",
     reload: "Reload",
     modelEdited: "Model edit",
+    reviewCount: "Assistant edits ({{n}})",
+    reviewLocate: "Show on canvas",
+    reviewLocateShort: "Locate",
+    reviewOpen: "Review edits",
+    reviewUndoBatch: "Undo edit",
+    reviewKeep: "Keep",
+    reviewUndo: "Undo turn",
+    reviewCopy: "Open original copy",
+    reviewUndoConfirm: "Restore the canvas to before these assistant edits? Saved files and outputs are unchanged.",
+    reviewConfirmUndo: "Confirm undo",
+    reviewCancel: "Cancel",
+    reviewKept: "Edits kept on the canvas.",
+    reviewUndone: "Canvas restored to before the assistant edits.",
+    reviewCopied: "Opened the previous canvas in a new tab.",
+    reviewConflict: "The tab or canvas changed. Undo is blocked to protect your work. Open a copy of the previous canvas instead.",
+    reviewTab: "Return to the edited tab to locate this node.",
+    reviewMissing: "Cannot locate the node. Check the root canvas.",
+    reviewWait: "Review actions are available when the assistant finishes.",
+    reviewBusy: "The edit is no longer available or the editor is busy.",
+    reviewUnavailable: "Cannot display the latest edits. Check the canvas.",
+    reviewUndoFailed: "Could not verify the restored canvas. Check it before editing again.",
+    reviewCopyFailed: "Could not verify the copy. Check the tabs before trying again.",
+    reviewNoSync: "Could not confirm editing access. Check the connection and try again.",
+    reviewSyncFailed: "The canvas may have changed, but sync was not confirmed. Check it before continuing.",
+    review_add: "Added",
+    review_remove: "Removed",
+    review_widget: "Parameter",
+    review_connect: "Connected",
+    review_disconnect: "Disconnected",
+    review_title: "Title",
+    review_mode: "Mode",
+    review_position: "Position",
+    review_size: "Size",
+    review_groupAdd: "Group added",
+    review_groupRemove: "Group removed",
+    review_groupUpdate: "Group changed",
     syncedAt: "synced {{time}}",
     syncPending: "syncing\u2026",
     notRunning: "ComfyUI is not running",
@@ -5102,6 +5529,42 @@
     syncHint: "\u7ACB\u5373\u628A\u5F53\u524D\u5DE5\u4F5C\u6D41\u63A8\u7ED9\u6A21\u578B",
     reload: "\u91CD\u8F7D",
     modelEdited: "\u6A21\u578B\u4FEE\u6539",
+    reviewCount: "\u52A9\u624B\u4FEE\u6539\u4E86 {{n}} \u5904",
+    reviewLocate: "\u5728\u753B\u5E03\u4E0A\u5B9A\u4F4D",
+    reviewLocateShort: "\u5B9A\u4F4D",
+    reviewOpen: "\u67E5\u770B\u4FEE\u6539",
+    reviewUndoBatch: "\u64A4\u9500\u6B64\u6B21\u4FEE\u6539",
+    reviewKeep: "\u4FDD\u7559\u4FEE\u6539",
+    reviewUndo: "\u64A4\u9500\u672C\u8F6E",
+    reviewCopy: "\u6253\u5F00\u4FEE\u6539\u524D\u526F\u672C",
+    reviewUndoConfirm: "\u6062\u590D\u5230\u52A9\u624B\u4FEE\u6539\u524D\u7684\u753B\u5E03\uFF1F\u5DF2\u4FDD\u5B58\u7684\u6587\u4EF6\u548C\u8F93\u51FA\u4E0D\u53D7\u5F71\u54CD\u3002",
+    reviewConfirmUndo: "\u786E\u8BA4\u64A4\u9500",
+    reviewCancel: "\u53D6\u6D88",
+    reviewKept: "\u5DF2\u4FDD\u7559\u753B\u5E03\u4E0A\u7684\u4FEE\u6539\u3002",
+    reviewUndone: "\u753B\u5E03\u5DF2\u6062\u590D\u5230\u52A9\u624B\u4FEE\u6539\u524D\u3002",
+    reviewCopied: "\u5DF2\u5728\u65B0\u6807\u7B7E\u4E2D\u6253\u5F00\u4FEE\u6539\u524D\u7684\u753B\u5E03\u3002",
+    reviewConflict: "\u6807\u7B7E\u6216\u753B\u5E03\u6709\u53D8\u5316\u3002\u4E3A\u4FDD\u7559\u540E\u7EED\u7F16\u8F91\uFF0C\u5DF2\u963B\u6B62\u64A4\u9500\u3002\u4F60\u53EF\u4EE5\u6253\u5F00\u4FEE\u6539\u524D\u7684\u526F\u672C\u3002",
+    reviewTab: "\u8BF7\u5148\u5207\u56DE\u52A9\u624B\u4FEE\u6539\u7684\u6807\u7B7E\uFF0C\u518D\u5B9A\u4F4D\u8282\u70B9\u3002",
+    reviewMissing: "\u65E0\u6CD5\u5B9A\u4F4D\u8282\u70B9\uFF0C\u8BF7\u68C0\u67E5\u539F\u8282\u70B9\u662F\u5426\u4ECD\u5728\u4E3B\u753B\u5E03\u4E0A\u3002",
+    reviewWait: "\u52A9\u624B\u7ED3\u675F\u540E\u53EF\u4FDD\u7559\u6216\u64A4\u9500\u4FEE\u6539\u3002",
+    reviewBusy: "\u8FD9\u6B21\u4FEE\u6539\u5DF2\u5931\u6548\u6216\u7F16\u8F91\u5668\u6B63\u5FD9\u3002",
+    reviewUnavailable: "\u65E0\u6CD5\u663E\u793A\u6700\u65B0\u4FEE\u6539\uFF0C\u8BF7\u68C0\u67E5\u753B\u5E03\u3002",
+    reviewUndoFailed: "\u65E0\u6CD5\u786E\u8BA4\u753B\u5E03\u5DF2\u6062\u590D\uFF0C\u8BF7\u5148\u68C0\u67E5\u753B\u5E03\u3002",
+    reviewCopyFailed: "\u65E0\u6CD5\u786E\u8BA4\u526F\u672C\u662F\u5426\u6253\u5F00\uFF0C\u8BF7\u5148\u67E5\u770B\u6807\u7B7E\u9875\u3002",
+    reviewNoSync: "\u65E0\u6CD5\u786E\u8BA4\u7F16\u8F91\u6743\u9650\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002",
+    reviewSyncFailed: "\u753B\u5E03\u53EF\u80FD\u5DF2\u6539\u53D8\uFF0C\u4F46\u672A\u786E\u8BA4\u540C\u6B65\u6210\u529F\u3002\u8BF7\u5148\u68C0\u67E5\u753B\u5E03\u3002",
+    review_add: "\u65B0\u589E\u8282\u70B9",
+    review_remove: "\u5220\u9664\u8282\u70B9",
+    review_widget: "\u53C2\u6570",
+    review_connect: "\u8FDE\u63A5",
+    review_disconnect: "\u65AD\u5F00",
+    review_title: "\u6807\u9898",
+    review_mode: "\u8FD0\u884C\u6A21\u5F0F",
+    review_position: "\u4F4D\u7F6E",
+    review_size: "\u5C3A\u5BF8",
+    review_groupAdd: "\u65B0\u589E\u5206\u7EC4",
+    review_groupRemove: "\u5220\u9664\u5206\u7EC4",
+    review_groupUpdate: "\u4FEE\u6539\u5206\u7EC4",
     syncedAt: "\u5DF2\u540C\u6B65 {{time}}",
     syncPending: "\u540C\u6B65\u4E2D\u2026",
     notRunning: "ComfyUI \u672A\u542F\u52A8",
@@ -6582,12 +7045,12 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           } catch {
             return false;
           }
-          const snapshot = result?.value ?? result;
-          if (!alive() || snapshot === null || typeof snapshot !== "object" || !Array.isArray(snapshot.records)) return false;
-          activeJournal.prepend(snapshot.records, snapshot.hasMore === true);
+          const snapshot2 = result?.value ?? result;
+          if (!alive() || snapshot2 === null || typeof snapshot2 !== "object" || !Array.isArray(snapshot2.records)) return false;
+          activeJournal.prepend(snapshot2.records, snapshot2.hasMore === true);
           const window2 = activeJournal.read();
-          history = { ...foldOlder(history.rows, window2, history.baseSeq), truncated: snapshot.hasMore === true };
-          olderExhausted = snapshot.hasMore !== true;
+          history = { ...foldOlder(history.rows, window2, history.baseSeq), truncated: snapshot2.hasMore === true };
+          olderExhausted = snapshot2.hasMore !== true;
           show();
           return true;
         }
@@ -8459,6 +8922,131 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
     };
   }
 
+  // client/assistant/review.js
+  function createReviewCard(React) {
+    const { createElement: h, useEffect, useState } = React;
+    const value = (item) => item === void 0 ? "\u2014" : JSON.stringify(item);
+    return function ReviewCard({ review, t, running, onDone }) {
+      const [pending, setPending] = useState("");
+      const [error, setError] = useState("");
+      const [expanded, setExpanded] = useState(true);
+      const [confirmUndo, setConfirmUndo] = useState(false);
+      useEffect(() => setConfirmUndo(false), [review]);
+      const busy = pending !== "";
+      const blocked = running || busy;
+      const act = async (action, id = void 0) => {
+        if (busy) return;
+        setPending(action);
+        setError("");
+        try {
+          const result = await review.act(action, id);
+          if (["reviewKept", "reviewUndone", "reviewCopied"].includes(result)) onDone(t(result));
+          else if (result) setError(result);
+        } catch {
+          setError("reviewUnavailable");
+        } finally {
+          setPending("");
+        }
+      };
+      const button = (action, key, primary = false) => h("button", {
+        className: "dsh-comfyui-button",
+        type: "button",
+        disabled: blocked,
+        "data-review-action": action,
+        "data-primary": primary || void 0,
+        "aria-busy": pending === action || void 0,
+        onClick: () => {
+          if (action === "undo" && !confirmUndo) {
+            setConfirmUndo(true);
+            return;
+          }
+          setConfirmUndo(false);
+          void act(action);
+        }
+      }, t(key));
+      const conflict = review.conflict || error === "reviewConflict";
+      const title = review.changes.length ? t("reviewCount").replace("{{n}}", String(review.changes.length)) : t("modelEdited");
+      return h(
+        "section",
+        { className: "dsh-comfyui-review", "aria-label": title },
+        h(
+          "button",
+          {
+            type: "button",
+            className: "dsh-comfyui-review-toggle",
+            "aria-expanded": expanded,
+            onClick: () => setExpanded(!expanded)
+          },
+          h("strong", null, title),
+          h("span", { title: review.name }, review.name),
+          h("span", { "aria-hidden": true }, expanded ? "\u25BE" : "\u25B8")
+        ),
+        expanded && h(
+          React.Fragment,
+          null,
+          !!review.changes.length && h("ul", { className: "dsh-comfyui-review-list" }, review.changes.map((change, index) => {
+            const label = `#${change.id} ${change.label}`;
+            return h(
+              "li",
+              { key: index },
+              h("div", null, change.locate ? h("button", {
+                type: "button",
+                disabled: busy,
+                className: "dsh-comfyui-review-node",
+                title: t("reviewLocate"),
+                "aria-label": `${t("reviewLocate")} ${label}`,
+                onClick: () => void act("locate", change.id)
+              }, label, h("span", { className: "dsh-comfyui-review-locate" }, t("reviewLocateShort"))) : label, " \xB7 ", t(`review_${change.kind}`), change.field ? ` ${change.field}` : ""),
+              (change.from !== void 0 || change.to !== void 0) && h(
+                "div",
+                { className: "dsh-comfyui-review-values" },
+                h("del", null, value(change.from)),
+                " \u2192 ",
+                h("ins", null, value(change.to))
+              )
+            );
+          })),
+          conflict && h("div", { role: "alert" }, t("reviewConflict")),
+          error && error !== "reviewConflict" && h("div", { role: "alert" }, t(error)),
+          running && h("div", { role: "status" }, t("reviewWait")),
+          h(
+            "div",
+            { className: "dsh-comfyui-review-actions" },
+            button("keep", "reviewKeep"),
+            !conflict && button("undo", review.singleBatch ? "reviewUndoBatch" : "reviewUndo"),
+            button("copy", "reviewCopy")
+          ),
+          confirmUndo && h(
+            "div",
+            { className: "dsh-comfyui-review-confirm" },
+            h("p", { role: "status" }, t("reviewUndoConfirm")),
+            h(
+              "div",
+              { className: "dsh-comfyui-review-actions" },
+              h("button", {
+                type: "button",
+                className: "dsh-comfyui-button",
+                "data-review-action": "confirm-undo",
+                disabled: blocked,
+                onClick: () => {
+                  setConfirmUndo(false);
+                  void act("undo");
+                }
+              }, t("reviewConfirmUndo")),
+              h("button", {
+                type: "button",
+                className: "dsh-comfyui-button",
+                "data-review-action": "cancel-undo",
+                disabled: busy,
+                onClick: () => setConfirmUndo(false)
+              }, t("reviewCancel"))
+            )
+          )
+        )
+      );
+    };
+  }
+
   // client/assistant/submission.js
   var DEFAULT_BUSY_ENTER = "queue";
   function normalizeBusyEnter(value) {
@@ -8552,7 +9140,8 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
     };
     const useDockMenus = createDockMenus({ React, icon, deskRemote, commandOutcome, commandGlyph, remoteCall });
     const { TranscriptRow, QuestionCard, ApprovalCard } = transcript;
-    function AssistantDock({ t, sessionId, context, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
+    const ReviewCard = createReviewCard(React);
+    function AssistantDock({ t, sessionId, context, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint, review = null }) {
       const deskCtx = contextOf();
       const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false));
       const [pending, setPending] = useState([]);
@@ -8840,13 +9429,13 @@ ${text}` : text);
             }
             const session = binding.session;
             const publishPending = () => {
-              let snapshot = null;
+              let snapshot2 = null;
               try {
-                snapshot = session.getSnapshot?.() ?? null;
+                snapshot2 = session.getSnapshot?.() ?? null;
               } catch {
-                snapshot = null;
+                snapshot2 = null;
               }
-              const list = Array.isArray(snapshot?.pendingSubmissions) ? snapshot.pendingSubmissions : [];
+              const list = Array.isArray(snapshot2?.pendingSubmissions) ? snapshot2.pendingSubmissions : [];
               setNativePending(list.map((item) => ({
                 id: String(item.requestId),
                 text: typeof item.text === "string" ? item.text : "",
@@ -9444,6 +10033,13 @@ ${fence}`;
             }
           }, t("retry")) : null
         ) : null,
+        open && review && h(ReviewCard, {
+          key: review.turnId,
+          review,
+          t,
+          running: view.running || view.reconnecting,
+          onDone: (text) => setNote({ tone: "ok", text })
+        }),
         open ? controls : null,
         open && attachment ? h(
           "div",
@@ -10981,11 +11577,12 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-question-fault { margin: 8px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .dsh-comfyui-question-note { margin: 6px 0 0; color: var(--ink3); font-size: 12px; }
 
-.dsh-comfyui-assistant-toggle[data-approval="pending"] { position: relative; }
-.dsh-comfyui-assistant-toggle[data-approval="pending"]::after {
+.dsh-comfyui-assistant-toggle:is([data-approval="pending"], [data-review="pending"]) { position: relative; }
+.dsh-comfyui-assistant-toggle:is([data-approval="pending"], [data-review="pending"])::after {
   content: ''; position: absolute; top: 3px; inset-inline-end: 3px;
   width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--base);
 }
+.dsh-comfyui-assistant-toggle[data-review="pending"]::after { background: var(--focus); }
 .dsh-comfyui-approval {
   width: 100%; box-sizing: border-box;
   margin-top: 6px;
@@ -11729,6 +12326,29 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 .dsh-comfyui-dock-diff { padding: 8px 16px; max-height: 148px; overflow: auto; }
 .dsh-comfyui-dock-diff del { color: var(--ink3); }
 .dsh-comfyui-dock-diff ins { color: var(--accent); text-decoration: none; }
+.dsh-comfyui-review {
+  flex: 0 1 auto; min-height: 32px; max-height: 38%; overflow: auto;
+  margin: 0 12px 8px; padding: 0 10px; background: var(--elev); color: var(--ink2);
+  border: 1px solid var(--card-stroke); border-radius: var(--r-md);
+  font-size: var(--dsh-content-font-size-secondary, 13px); line-height: 1.5; overflow-wrap: anywhere;
+}
+.dsh-comfyui-review-toggle, .dsh-comfyui-review-node {
+  background: none; padding: 0; border: 0; font: inherit; text-align: start; cursor: pointer;
+}
+.dsh-comfyui-review-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; color: var(--ink); }
+.dsh-comfyui-review-toggle span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.dsh-comfyui-review-list { margin: 0; padding: 0; list-style: none; max-height: 18vh; overflow: auto; overscroll-behavior: contain; }
+.dsh-comfyui-review-list li { padding: 5px 0; border-top: 1px solid var(--divider); }
+.dsh-comfyui-review-node { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 0; color: var(--focus); overflow-wrap: anywhere; }
+.dsh-comfyui-review-locate { color: var(--ink3); font-size: 11px; white-space: nowrap; }
+.dsh-comfyui-review-node:is(:hover, :focus-visible) { text-decoration: underline; }
+.dsh-comfyui-review-values { white-space: pre-wrap; font-family: var(--dsw-font-family-mono, monospace); }
+.dsh-comfyui-review-values ins { color: var(--ink); text-decoration: none; font-weight: 600; }
+.dsh-comfyui-review [role=alert] { color: var(--error); }
+.dsh-comfyui-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 0; }
+.dsh-comfyui-review-actions .dsh-comfyui-button { font-size: 12px; padding: 4px 10px; min-height: 32px; }
+.dsh-comfyui-review-confirm { padding: 6px 0 2px; border-top: 1px solid var(--divider); }
+.dsh-comfyui-review-confirm p { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   .dsh-comfyui-dock-tool-row { transition: none; }
 }
@@ -11868,6 +12488,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         const assistantRef = useRef({ running: false, stop: null });
         const [approvalPending, setApprovalPending] = useState(false);
         const [context, setContext] = useState(null);
+        const [review, setReview] = useState(null);
         const [interruptHint, setInterruptHint] = useState(false);
         const dismissInterruptHint = useCallback(() => setInterruptHint(false), []);
         const opener = useRef(
@@ -12015,6 +12636,9 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
             onToggleAssistant: toggleAssistant,
             onSession,
             onContext: setContext,
+            reviewPending: review?.sessionId === sessionId,
+            onReview: setReview,
+            setCompactOpen,
             onRunCancelled: () => {
               if (shouldOfferStopAssistant(true, assistantRef.current?.running === true)) setInterruptHint(true);
             },
@@ -12053,6 +12677,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
             interruptHint,
             context,
             onApprovalChange: setApprovalPending,
+            review: review?.sessionId === sessionId ? review : null,
             onDismissInterruptHint: dismissInterruptHint,
             t: deskT,
             sessionId,

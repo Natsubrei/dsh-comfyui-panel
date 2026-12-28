@@ -1,6 +1,7 @@
 import { panelFetch as fetch } from '../connection.js'
 import { isComposingKey } from '../pages/controls.js'
 import { createDockMenus } from './menus.js'
+import { createReviewCard } from './review.js'
 import { DEFAULT_BUSY_ENTER, resolveSubmitMode, watchBusyEnter } from './submission.js'
 import { approvalInteraction, approvalRowFor, questionEntry, questionFeed, questionInteraction, questionRowFor } from './questions.js'
 import { createDockHistory, dockView, watchDesk } from './history.js'
@@ -23,13 +24,14 @@ export function createAssistantDock({ React, icon, contextOf, deskRemote, remote
   }
   const useDockMenus = createDockMenus({ React, icon, deskRemote, commandOutcome, commandGlyph, remoteCall })
   const { TranscriptRow, QuestionCard, ApprovalCard } = transcript
+  const ReviewCard = createReviewCard(React)
 
   /**
    * The session's composer. A line is admitted to the desk session, not answered here.
-   * @param {{ t: (key: string) => string, sessionId: string | null, context?: string | null, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void, onApprovalChange: (pending: boolean) => void, assistantRef?: { current: { running: boolean, stop: (() => Promise<void>) | null } | null } | null, interruptHint?: boolean, onDismissInterruptHint?: () => void }} props - the dock's session and layout controls.
+   * @param {{ t: (key: string) => string, sessionId: string | null, context?: string | null, review?: any, open: boolean, floating: boolean, width: number | undefined, carry: { text: string, message: string } | null, draftRef: { current: ((text: string) => void) | null }, followRef: {current: ((id: string) => boolean) | null}, onSession: (sessionId: string, carry?: { text: string, message: string }) => void, onClose?: () => void, onApprovalChange: (pending: boolean) => void, assistantRef?: { current: { running: boolean, stop: (() => Promise<void>) | null } | null } | null, interruptHint?: boolean, onDismissInterruptHint?: () => void }} props - the dock's session and layout controls.
    * @returns {any} the column.
    */
-  function AssistantDock({ t, sessionId, context, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint }) {
+  function AssistantDock({ t, sessionId, context, open, floating, width, carry, onSession, onClose, draftRef, followRef, assistantRef, onApprovalChange, interruptHint = false, onDismissInterruptHint, review = null }) {
     const deskCtx = contextOf()
     /** @type {[DockView, (view: DockView) => void]} */
     const [view, setView] = useState(() => dockView(createDockHistory().read(), null, false))
@@ -834,6 +836,10 @@ export function createAssistantDock({ React, icon, contextOf, deskRemote, remote
             onClick: () => { void admit(displayedError.text, { retry: true, requestId: displayedError.requestId, mode: displayedError.mode }) },
           }, t('retry'))
           : null) : null,
+      open && review && h(ReviewCard, {
+        key: review.turnId, review, t, running: view.running || view.reconnecting,
+        onDone: text => setNote({ tone: 'ok', text }),
+      }),
       open ? controls : null,
       open && attachment ? h('div', { className: 'dsh-comfyui-dock-file' }, h('span', null, attachment.name),
         h('button', { type: 'button', 'aria-label': t('dockRemove'), className: 'dsh-comfyui-dock-action', onClick: () => setAttachment(null) }, icon('clear', 14))) : null,

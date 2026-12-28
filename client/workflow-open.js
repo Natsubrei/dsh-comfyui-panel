@@ -76,13 +76,13 @@ export function temporaryLoadTarget(app, label, workflow) {
  * The caller returns to the canvas after this resolves.
  * @param {any} app - the editor's `comfyAPI.app.app`.
  * @param {any} workflow - a serialized UI workflow.
- * @param {{ name?: string | null, label?: string | null, copy?: boolean, sync: () => Promise<boolean>, failure: string, signal?: AbortSignal }} options
+ * @param {{ name?: string | null, label?: string | null, copy?: boolean, preserveBlank?: boolean, sync: () => Promise<boolean>, failure: string, signal?: AbortSignal }} options
  *   `sync` reports whether the Host accepted the graph. `failure` is thrown
  *   when the editor cannot show the tab this open asked for.
  * @returns {Promise<{ path: string, name: string | null, reused: boolean, preserved: boolean }>}
  *   the tab now showing. `preserved` means a modified draft was not replaced.
  */
-export async function openCheckedWorkflow(app, workflow, { name = null, label = null, copy = false, sync, failure, signal }) {
+export async function openCheckedWorkflow(app, workflow, { name = null, label = null, copy = false, preserveBlank = false, sync, failure, signal }) {
   const manager = app?.extensionManager?.workflow
   if (!manager?.openWorkflows || typeof manager.isActive !== 'function') throw new Error(failure)
   const fileName = copy ? null : workflowKey(name)
@@ -129,7 +129,7 @@ export async function openCheckedWorkflow(app, workflow, { name = null, label = 
   } else if (target != null && active.path !== target.path) {
     throw new Error(failure)
   }
-  if (previousBlank) await closeReplacedDraft(app, previousTab, target, previousBlank)
+  if (previousBlank && !preserveBlank) await closeReplacedDraft(app, previousTab, target, previousBlank)
   signal?.throwIfAborted()
   await frameLoadedGraph(app).catch(() => {})
   signal?.throwIfAborted()

@@ -11,7 +11,7 @@ const COMMAND_RECEIPT_CACHE_MAX = 128
 /** Keep one poll per session while the editor and callbacks change. */
 export function createCommandPoller(React) {
   const { useCallback, useEffect, useRef } = React
-  return function useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, setEditingWindow, setNotice, t }) {
+  return function useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, review, setEditingWindow, setNotice, t }) {
     const syncNow = useCallback(async (force = true) => {
       try {
         const result = await pushNow(force)
@@ -21,21 +21,25 @@ export function createCommandPoller(React) {
       }
     }, [pushNow])
 
-    const editorHooks = useCallback(() => ({
-      liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
-      sync: async () => (await pushNow(true)).hostRevision ?? null,
-    }), [pushNow])
-
-    const applyOperations = useCallback(async (app, operations, options = {}) => {
-      const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, editorHooks())
-      return adapter.applyEdits(operations, {
-        atomic: options.atomic === true,
-        onApplied: options.onApplied ?? ((summary, touched) => {
+    const applyOperations = useCallback(async (app, command) => {
+      const finish = review.begin(app, command)
+      const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow)
+      return adapter.applyEdits(command.operations ?? [], {
+        atomic: command.atomic === true,
+        sync: async () => {
+          try { finish() } catch {
+            // A third-party widget can refuse projection after a partial edit.
+            // Still deliver the real receipt and synchronize the changed graph.
+            setNotice({ text: t('reviewUnavailable'), at: Date.now() })
+          }
+          return (await pushNow(true)).hostRevision ?? null
+        },
+        onApplied: (summary, touched) => {
           setNotice({ text: `${t('modelEdited')}: ${summary}`, at: Date.now() })
           flashNodes(app, touched)
-        }),
+        },
       })
-    }, [editorHooks, t])
+    }, [pushNow, review, t])
 
     const applyWorkflow = useCallback((app, workflow, name) => {
       const adapter = createEditorAdapter(app, iframeRef.current?.contentWindow, {
@@ -62,6 +66,7 @@ export function createCommandPoller(React) {
     }, [syncNow])
 
     const runCommand = useCallback(async (app, command) => {
+      if (review.busy) throw new WorkflowChangedError('The user is restoring an earlier canvas. Read it again after the restore.')
       if (command.kind === 'screenshot') {
         return createEditorAdapter(app, iframeRef.current?.contentWindow).captureScreenshot()
       }
@@ -71,8 +76,8 @@ export function createCommandPoller(React) {
       // Edit commands carry the Host's view of connection, tab and graph so a
       // user change during the sync interval is caught even before revision moves.
       assertEditTarget(app, command, connectionId)
-      return applyOperations(app, command.operations ?? [], { atomic: command.atomic === true })
-    }, [applyOperations, applyWorkflow, switchToTab, closeEditorTab])
+      return applyOperations(app, command)
+    }, [applyOperations, applyWorkflow, switchToTab, closeEditorTab, review])
 
     const commandRef = useRef(null)
     commandRef.current = runCommand
@@ -165,7 +170,7 @@ export function createCommandPoller(React) {
               await postCommandResult(cached.payload)
               continue
             }
-            if (disposed) {
+            if (disposed || sessionRef.current !== sessionId) {
               await postCommandResult({
                 sessionId,
                 id: command.id,

@@ -160,9 +160,11 @@ export async function synchronizeResult(receipt, sync) {
  * Restore a pre-batch UI workflow and verify the live signature matches.
  * @param {any} app
  * @param {any} snapshot
+ * @param {() => void} [beforeLoad]
+ * @param {() => boolean} [isCurrent]
  * @returns {Promise<boolean>}
  */
-export async function restoreEditSnapshot(app, snapshot) {
+export async function restoreEditSnapshot(app, snapshot, beforeLoad, isCurrent) {
   const expected = JSON.stringify((() => {
     const copy = JSON.parse(JSON.stringify(snapshot))
     if (copy.extra !== null && typeof copy.extra === 'object' && !Array.isArray(copy.extra)) {
@@ -171,9 +173,12 @@ export async function restoreEditSnapshot(app, snapshot) {
     }
     return copy
   })())
+  const guard = typeof isCurrent === 'function'
+    ? () => liveGraphSignature(app) === expected || isCurrent()
+    : undefined
   try {
     const active = app?.extensionManager?.workflow?.activeWorkflow ?? null
-    await applyWorkflowGraph(app, snapshot, active)
+    await applyWorkflowGraph(app, snapshot, active, undefined, beforeLoad, guard)
     captureEditorState(app)
     return liveGraphSignature(app) === expected
   } catch {

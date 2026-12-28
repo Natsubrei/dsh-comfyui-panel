@@ -11,6 +11,17 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- Review the latest assistant edits above the composer. Compare old and new values, see node, link, group and layout changes, and click a node to locate it on the canvas.
+- Keep the changes, undo the turn on its original tab (with a confirmation step), or open the previous canvas as a copy. Undo checks for conflicting edits and verifies editing access before restoring. The restore point stays in the current window until dismissed, replaced or cleared by a session change or editor reload.
+
+### Fixed
+
+- Node highlights now use the graph being drawn and share an overlay when edits arrive close together.
+- Undo now uses ComfyUI's load cancellation hook to recheck immediately before replacing the graph, so a manual edit made while a restore is queued is preserved and reported as a conflict.
+- Review diffs no longer match groups without ids by list position; they pair by explicit id, unchanged content or a unique title, and otherwise show a removal and addition.
+
 ## [0.22.1] - 2026-12-27
 
 ### Changed

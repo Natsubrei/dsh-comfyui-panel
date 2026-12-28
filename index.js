@@ -158,6 +158,13 @@ export function apply(ctx, rawConfig = {}) {
     objectInfoCache,
     textOutput, clamp,
     checkDependencies,
+    turnOf: session => {
+      try {
+        return ctx.get('agents')?.turnBoundaryOf?.(session)?.lastTurn
+      } catch {
+        return undefined
+      }
+    },
   })
   const {
     graphReadTool, editTool, screenshotTool, nodeInfoTool,

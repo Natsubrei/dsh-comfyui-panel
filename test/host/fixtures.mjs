@@ -43,11 +43,14 @@ export function createHost(storage, services = new Map()) {
   const fetches = new Map()
   const handlers = new Map()
   const agents = new Map()
+  const turns = new Map()
   const disposers = []
   const host = {
     routes,
     fetches,
     agents,
+    /** Per-session lastTurn that the stubbed agents service projects, like the real registry. */
+    turns,
     services,
     logger: { info() {}, warn() {}, error() {} },
     effect(factory) {
@@ -86,7 +89,13 @@ export function createHost(storage, services = new Map()) {
       return () => {}
     },
     get(name) {
-      if (name === 'agents') return { get: id => agents.get(id), list: () => [...agents.values()] }
+      if (name === 'agents') {
+        return {
+          get: id => agents.get(id),
+          list: () => [...agents.values()],
+          turnBoundaryOf: session => ({ lastTurn: turns.get(session?.id) ?? 0 }),
+        }
+      }
       if (name === 'storageDomain') return storage
       return services.get(name)
     },

@@ -24,6 +24,7 @@ export function createWorkflowTools(deps) {
     objectInfoCache,
     textOutput, clamp,
     checkDependencies,
+    turnOf,
   } = deps
   let workflowWrites = Promise.resolve()
   /** @type {Promise<string> | null} */
@@ -264,9 +265,13 @@ export function createWorkflowTools(deps) {
           }
         }
         const atomic = args?.atomic === true
+        // Trusted turn identity comes from the Host session projection, never from tool arguments.
+        const turn = turnOf?.(exec?.agent?.session)
+        const turnId = Number.isSafeInteger(turn) && turn > 0 ? String(turn) : undefined
         const id = randomUUID()
         const answer = await commands.ask(sessionId, {
           id,
+          ...(turnId === undefined ? {} : { turnId }),
           operations,
           atomic,
           targetConnectionId: commands.editingConnection(sessionId),

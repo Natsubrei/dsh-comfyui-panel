@@ -19,6 +19,18 @@ Click the assistant icon at the right of the top bar to expand or collapse the c
 
 Empty-conversation suggestions follow the canvas. When disconnected, you can ask for connection troubleshooting. With a blank canvas, ask for a saved workflow recommendation. Once nodes are present, ask for an explanation, a dependency check, or a parameter to try first. Clicking a suggestion only fills the draft, and suggestions hide once you start typing.
 
+### Reviewing assistant edits
+
+Try asking “Set the sampler to 24 steps and change the seed to 123. Don't run it yet.” The panel lists actual changes above the composer. Click the heading to collapse the list or a node name to locate and highlight it on the canvas. Deleted nodes and groups have no location button.
+
+When the assistant finishes, choose an action.
+
+- **Keep** dismisses the review and leaves the canvas as it is. Save the workflow separately to write a file.
+- **Undo turn** asks for confirmation before restoring the active tab to its state before the first edit. Pan, zoom and selection are ignored. The panel blocks a restore if the canvas changed, another tab is active, or this window lost editing access.
+- **Open original copy** opens the earlier canvas in a separate tab, keeping your current work intact. Use it to compare versions or recover a setting after a conflict.
+
+The window keeps one restore point in memory for the latest assistant edits. Consecutive edits in one turn on one tab are grouped. On older DSH versions without turn information, each edit call is reviewed separately. Switching conversations, reloading the editor or closing the panel clears the restore point. Undo only changes the canvas. Saved files, submitted jobs and outputs are unaffected. Temporary run settings still appear on the run in the conversation.
+
 ### Sending messages and attachments
 
 | Action | Shortcut |

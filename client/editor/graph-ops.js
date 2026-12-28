@@ -183,10 +183,11 @@ export function describeOperation(operation, result) {
  * and input names are known. An input becomes `"<sourceNodeId>:<slot>"`,
  * matching what comfyui_edit's connect.from expects.
  */
-export function projectGraph(app) {
+export function projectGraph(app, fullText = false) {
   const graph = app.rootGraph ?? app.graph
   const nodes = Array.isArray(graph?._nodes) ? graph._nodes : []
-  const links = graph?.links instanceof Map ? graph.links : new Map(Object.entries(graph?.links ?? {}))
+  // A Map owned by the editor iframe fails instanceof Map in the panel.
+  const links = typeof graph?.links?.get === 'function' ? graph.links : new Map(Object.entries(graph?.links ?? {}))
   const linkOf = id => links.get(id) ?? links.get(String(id))
   const projected = []
   for (const node of nodes) {
@@ -201,7 +202,7 @@ export function projectGraph(app) {
       if (widget === null || typeof widget !== 'object' || widget.value === undefined) continue
       const name = typeof widget.name === 'string' && widget.name.length > 0 ? widget.name : null
       if (name === null || name === '__proto__') continue
-      widgets[name] = projectValue(widget.value)
+      widgets[name] = fullText && typeof widget.value === 'string' ? widget.value : projectValue(widget.value)
     }
     const inputs = Object.create(null)
     for (const input of Array.isArray(node.inputs) ? node.inputs : []) {

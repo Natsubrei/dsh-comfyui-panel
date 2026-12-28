@@ -208,6 +208,57 @@ export async function runEdit() {
     })
   }
 
+  // Edits are stamped with the assistant turn from the Host session projection.
+  {
+    const editInTurn = async (turn, extra = {}) => {
+      host.turns.set('s1', turn)
+      const pendingPoll = host.fetches.get('/api/comfyui/commands/poll').fetch(new Request(
+        'http://127.0.0.1/api/comfyui/commands/poll',
+        { method: 'POST', body: JSON.stringify({ sessionId: 's1', connectionId: 'panel-pr2', timeoutMs: 3000 }) },
+      ))
+      await delay(30)
+      const pending = s1.tools.get('comfyui_edit').execute({
+        operations: [{ op: 'set_widget', id: 7, name: 'steps', value: 6 }],
+        ...extra,
+      }, exec)
+      const { command } = await (await pendingPoll).json()
+      await host.fetches.get('/api/comfyui/commands/result').fetch(new Request(
+        'http://127.0.0.1/api/comfyui/commands/result',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            sessionId: 's1', connectionId: 'panel-pr2', id: command.id, ok: true,
+            value: { applied: 1, nodes: 2, links: 1, revision: null, state: 'completed' },
+          }),
+        },
+      ))
+      await pending
+      return command
+    }
+
+    const first = await editInTurn(3, { turnId: 'spoofed' })
+    assert.equal(first.turnId, '3', 'a model-supplied turnId never overrides the Host turn')
+    const sameTurn = await editInTurn(3)
+    assert.equal(sameTurn.turnId, first.turnId, 'edits in one assistant turn share one turnId')
+    const nextTurn = await editInTurn(4)
+    assert.notEqual(nextTurn.turnId, sameTurn.turnId, 'the next assistant turn gets a new turnId')
+    const noTurn = await editInTurn(0)
+    assert.equal('turnId' in noTurn, false, 'without a projected turn the field is omitted')
+
+    // An older DSH has no turnBoundaryOf; editing still works and falls back to the command id.
+    const originalGet = host.get
+    host.get = name => name === 'agents'
+      ? { get: id => host.agents.get(id), list: () => [...host.agents.values()] }
+      : originalGet.call(host, name)
+    try {
+      const oldDsh = await editInTurn(5)
+      assert.equal('turnId' in oldDsh, false, 'an old DSH omits turnId instead of failing the edit')
+    } finally {
+      host.get = originalGet
+      host.turns.set('s1', 0)
+    }
+  }
+
   // The status route is GET-only. DSH rejects a GET whose route does not ask
   // for a buffered body, so the registration must match the other GET routes.
   {

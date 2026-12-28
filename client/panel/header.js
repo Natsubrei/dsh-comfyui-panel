@@ -75,8 +75,9 @@ export function createPanelHeader({ React, icon, PanelIcon, DOCK_ID }) {
   }
 
   /** @param {object} props - the current page, graph, run, and handlers. */
-  function TopBar({ stats, syncLabel, syncAt, syncAlert, settingsDirty, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, approvalPending, onPage, onCancel, onToggleAssistant, t }) {
-    const assistantLabel = approvalPending ? `${t('assistant')} · ${t('approvalOpen')}` : t('assistant')
+  function TopBar({ stats, syncLabel, syncAt, syncAlert, settingsDirty, runText, previewUrl, previewTitle, filesTitle, run, plan, page, canvasButton, assistantOpen, approvalPending, reviewPending, onPage, onCancel, onToggleAssistant, t }) {
+    const hint = approvalPending ? t('approvalOpen') : reviewPending && !assistantOpen ? t('reviewOpen') : ''
+    const assistantLabel = hint ? `${t('assistant')} · ${hint}` : t('assistant')
     const counts = graphCounts(t, stats)
     const name = typeof stats.name === 'string' ? stats.name : ''
     // Revision stays in the tooltip alongside the synced graph name.
@@ -159,6 +160,7 @@ export function createPanelHeader({ React, icon, PanelIcon, DOCK_ID }) {
         'aria-controls': DOCK_ID,
         'aria-expanded': assistantOpen,
         'data-approval': approvalPending && !assistantOpen ? 'pending' : undefined,
+        'data-review': reviewPending && !assistantOpen && !approvalPending ? 'pending' : undefined,
         'aria-label': assistantLabel,
         title: assistantLabel,
         onClick: onToggleAssistant,
