@@ -86,9 +86,9 @@ Once it syncs, click **Explain this workflow** in the empty Assistant conversati
 
 ### Change a prompt and run
 
-Next, ask it to change the gesture from an OK sign to a heart held in both hands, run the workflow once, and show the result. The assistant edits the prompt on node #5 and submits the job; the generated image comes back into the conversation with the tool row. In **Outputs** you can download the original or **Copy to inputs** for the next try.
+Next, ask it to change the gesture from an OK sign to a heart held in both hands, run the workflow once, and show the result. The assistant edits the prompt on node #5 and submits the job. Above the composer, the review lists the before and after values for this turn so you can keep the edits, undo the turn, or open the original copy. The generated image comes back into the conversation with the tool row. In **Outputs** you can download the original or **Copy to inputs** for the next try.
 
-![The Outputs page showing the new heart-gesture sticker, with the image and reply attached in the conversation](assets/readme/latest-run.png)
+![The Outputs page showing the new heart-gesture sticker, with the image and reply attached in the conversation and the assistant-edit review above the composer](assets/readme/latest-run.png)
 
 ### Find out why a run failed
 
