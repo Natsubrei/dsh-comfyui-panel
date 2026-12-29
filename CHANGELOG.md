@@ -11,6 +11,8 @@ the version bump.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-29
+
 ### Added
 
 - Review the latest assistant edits above the composer. Compare old and new values, see node, link, group and layout changes, and click a node to locate it on the canvas.
@@ -1069,7 +1071,8 @@ the version bump.
 - First working panel: `/comfyui` HTTP + WebSocket proxy, same-origin iframe,
   workflow and event bridges, run tools, and hashed asset caching.
 
-[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.22.1...HEAD
+[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.20.1...v0.21.0
