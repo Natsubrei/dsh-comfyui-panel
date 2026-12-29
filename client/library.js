@@ -1,10 +1,14 @@
 /** Host library requests and the dependency-check draft copy. */
 import { panelFetch } from './connection.js'
 
+export const LIBRARY_TIMEOUT_MS = 45_000
+/** Direct uploads and output reuse can transfer a large video in two directions. */
+export const UPLOAD_TIMEOUT_MS = 10 * 60_000
+
 /** @param {string} sessionId @param {Record<string, any>} args @param {AbortSignal} [signal] @param {File} [file] */
 export async function libraryRequest(sessionId, args, signal, file) {
   const query = file ? `?${new URLSearchParams({ file: file.name, action: args.action })}` : ''
-  const timeout = AbortSignal.timeout(45_000)
+  const timeout = AbortSignal.timeout(file || args.action === 'reuse' ? UPLOAD_TIMEOUT_MS : LIBRARY_TIMEOUT_MS)
   // Several callers (a confirmed delete, for one) have no caller signal;
   // `AbortSignal.any` rejects undefined, so fall back to the budget alone.
   const response = await panelFetch(`/api/comfyui/library${query}`, {

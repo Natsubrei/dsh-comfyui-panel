@@ -1,21 +1,22 @@
 /**
- * Output image collection, pagination, deletion marks, and media-type
+ * Output media collection, pagination, deletion marks, and media-type
  * resolution for settled ComfyUI runs. Pure helpers over history/run records.
  */
 import { extname } from 'node:path'
 import { listRunOutputs } from './outputs.js'
 import { historyError, historyStatus } from './run-tracker.js'
 
-/** @param {unknown} value */
-function isObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
+/** Most output media one run result carries; a longer list would bloat the message. */
+export const MAX_OUTPUT_MEDIA = 4
 
-/** Most output images one run result carries; a longer list would bloat the message. */
-export const MAX_OUTPUT_IMAGES = 4
+/** Backwards-compatible name for the same four-output cap (images only callers). */
+export const MAX_OUTPUT_IMAGES = MAX_OUTPUT_MEDIA
 
 /** Per-image byte cap for an output returned as an attachment. */
 export const MAX_OUTPUT_IMAGE_BYTES = 20 * 1024 * 1024
+
+/** Per-audio byte cap for a saved audio output. */
+export const MAX_OUTPUT_AUDIO_BYTES = 50 * 1024 * 1024
 
 /** Cap for one saved video. Image attachments keep the smaller limit. */
 export const MAX_OUTPUT_VIDEO_BYTES = 100 * 1024 * 1024
@@ -23,7 +24,7 @@ export const MAX_OUTPUT_VIDEO_BYTES = 100 * 1024 * 1024
 /** Saved outputs shown on one page of the run sheet or metadata result. */
 export const OUTPUT_PAGE_SIZE = 8
 
-/** How long one output image fetch may take. */
+/** How long one output fetch may take. */
 export const OUTPUT_IMAGE_TIMEOUT_MS = 20000
 
 /** Media types the attachment service accepts from a ComfyUI output. */
@@ -38,29 +39,24 @@ const OUTPUT_IMAGE_EXTENSIONS = new Map([
 ])
 
 /**
- * @param {any} history - a settled history entry or run record with its outputs.
- * @yields {{filename: string, subfolder: string}} saved image descriptors in report order.
+ * Collect up to four saved output media of any kind (image, video, audio) in
+ * history order, ignoring temporary previews.
+ * @param {any} history - one `/history/{id}` entry or a tracked run.
  */
-function* outputImageEntries(history) {
-  if (!isObject(history) || !isObject(history.outputs)) return
-  for (const output of Object.values(history.outputs)) {
-    if (!isObject(output) || !Array.isArray(output.images)) continue
-    for (const image of output.images) {
-      if (!isObject(image) || image.type !== 'output') continue
-      if (typeof image.filename !== 'string' || image.filename.length === 0) continue
-      yield {
-        filename: image.filename,
-        subfolder: typeof image.subfolder === 'string' ? image.subfolder : '',
-      }
-    }
-  }
+export function collectOutputMedia(history) {
+  return listRunOutputs(history).filter(item => item.type === 'output').slice(0, MAX_OUTPUT_MEDIA)
 }
 
-/** @param {any} history - one `/history/{id}` entry or a tracked run. */
+/**
+ * Collect up to four saved output images in history order. Kept for callers
+ * that only need images; video and audio outputs are excluded.
+ * @param {any} history - one `/history/{id}` entry or a tracked run.
+ */
 export function collectOutputImages(history) {
   const images = []
-  for (const image of outputImageEntries(history)) {
-    images.push(image)
+  for (const item of listRunOutputs(history)) {
+    if (item.type !== 'output' || item.kind !== 'image') continue
+    images.push({ filename: item.filename, subfolder: item.subfolder })
     if (images.length === MAX_OUTPUT_IMAGES) break
   }
   return images
@@ -71,16 +67,22 @@ export function collectOutputImages(history) {
  * entry carries the submitted prompt graph, including the whole canvas
  * workflow in extra_pnginfo, so it must never be handed to the model.
  * @param {any} entry - one `/history/{id}` value.
- * @returns {{status: string, node: string | null, error: string | null, images: string[]}}
+ * @returns {{status: string, node: string | null, error: string | null, images: string[], media: Array<{filename: string, kind: string, mediaType: string, subfolder: string}>, mediaTotal?: number}}
  */
 export function historyReport(entry) {
   const status = historyStatus(entry?.status)
   const failure = status === 'error' ? historyError(entry?.status) : { node: null, error: null }
+  const allMedia = listRunOutputs(entry).filter(item => item.type === 'output')
+  const media = allMedia.slice(0, OUTPUT_PAGE_SIZE).map(({ filename, kind, mediaType, subfolder }) => ({
+    filename, kind, mediaType, subfolder,
+  }))
   return {
     status,
     node: failure.node,
     error: failure.error,
     images: collectOutputImages(entry).map(image => image.filename),
+    media,
+    ...(allMedia.length > media.length ? { mediaTotal: allMedia.length } : {}),
   }
 }
 
@@ -91,9 +93,10 @@ export function clampOffset(value) {
 }
 
 /**
- * One page of saved images and videos. Temporary previews stay out of this list.
- * `isDeleted` filters files deleted from disk that history still reports, so
- * page offsets and boundaries are computed over the remaining items only.
+ * One page of saved outputs (images, videos, audio). Temporary previews stay
+ * out of this list. `isDeleted` filters files deleted from disk that history
+ * still reports, so page offsets and boundaries are computed over the
+ * remaining items only.
  * @param {any} run - a tracked run with history outputs.
  * @param {number} offset - zero-based start.
  * @param {(item: import('./outputs.js').RunOutput) => boolean} [isDeleted]

@@ -1,4 +1,6 @@
-import { deleteConfirmMessage, deletableMediaName } from '../media-rules.js'
+import {
+  deleteConfirmMessage, deletableMediaName, mediaAccept, resolveMediaKind,
+} from '../media-rules.js'
 
 /** Some IMEs end composition just before the confirming keydown.
  * @param {{isComposing?: boolean, keyCode?: number}} event @returns {boolean} */
@@ -12,8 +14,18 @@ export function graphCounts(t, { nodes, links }) {
     t(links === 1 ? 'oneLink' : 'linkCount').replace('{{n}}', String(links))].join(' · ')
 }
 
+/** Stop playback and drop the media source so a closed dialog releases decoders. */
+export function releaseMediaElement(node) {
+  if (node === null || node === undefined) return
+  try { node.pause?.() } catch {}
+  try {
+    node.removeAttribute?.('src')
+    node.load?.()
+  } catch {}
+}
+
 export function createPageControls({ React, icon }) {
-  const { createElement: h, useLayoutEffect, useRef, useState } = React
+  const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = React
 
   /** One request at a time per mounted browser. A newer query supersedes the previous response. */
   function useLibraryTask(t) {
@@ -41,7 +53,7 @@ export function createPageControls({ React, icon }) {
         const key = code === 'civitai_access' || /CIVITAI_API_KEY/.test(message) ? 'loginDownload'
           : /Workflow already exists/.test(message) ? 'duplicateWorkflow'
             : /^(Invalid workflow filename|name (must|is required))/.test(message) ? 'invalidName'
-              : /12 MB|20 MB/.test(message) ? 'fileLimit'
+                : /12 MB|20 MB|50 MB|100 MB/.test(message) ? 'fileLimit'
                 : /workflow JSON|end of central directory/i.test(message) ? 'invalidGraph'
                   : /fetch failed|Failed to fetch|timed out|^(?:ComfyUI )?HTTP 50[234]$/i.test(message) ? 'offlineLibrary' : null
         setErrorState(key ? t(key) : message)
@@ -109,27 +121,45 @@ export function createPageControls({ React, icon }) {
     }, icon('start', 15), t('serverStart'))
   }
 
-  function FilePicker({ label, images, onFile, busy, primary = true, inputRef = null }) {
+  function FilePicker({ label, accept, images, kind = 'image', title, onFile, busy, primary = true, inputRef = null }) {
     const localRef = useRef(null)
     const ref = inputRef ?? localRef
+    const resolvedAccept = accept ?? (images ? mediaAccept(kind) : '.json,.zip')
     return h(React.Fragment, null,
-      h('input', { type: 'file', hidden: true, ref, accept: images ? '.png,.jpg,.jpeg,.webp' : '.json,.zip',
+      h('input', { type: 'file', hidden: true, ref, accept: resolvedAccept,
         onChange: event => {
           const file = event.target.files?.[0]
           event.target.value = ''
           if (file) onFile(file)
         },
       }), h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-primary': primary ? 'true' : undefined,
+        title,
         onClick: () => ref.current?.click(), disabled: busy, 'aria-busy': busy ? 'true' : undefined }, icon('upload'), label),
     )
   }
 
-  /** @param {{src: string, name: string, onClose: () => void, t: (key: string) => string, run?: any, onReview?: () => void}} props */
-  function MediaPreview({ src, name, onClose, t, run, onReview }) {
+  /** @param {{src: string, name: string, kind?: 'image' | 'video' | 'audio', onClose: () => void, t: (key: string) => string, run?: any, onReview?: () => void}} props */
+  function MediaPreview({ src, name, kind, onClose, t, run, onReview }) {
     const ref = useRef(null)
+    const mediaRef = useRef(null)
+    const mediaSetter = useRef(null)
+    if (mediaSetter.current === null) {
+      mediaSetter.current = node => {
+        const previous = mediaRef.current
+        if (previous !== null && previous !== node) releaseMediaElement(previous)
+        mediaRef.current = node
+      }
+    }
     const [size, setSize] = useState('')
     const [failed, setFailed] = useState(false)
     const [actual, setActual] = useState(false)
+    const mediaKind = resolveMediaKind(kind, name)
+    const isImage = mediaKind === 'image'
+    const kindLabel = mediaKind === 'video' ? t('mediaVideo') : mediaKind === 'audio' ? t('mediaAudio') : ''
+    const close = () => {
+      releaseMediaElement(mediaRef.current)
+      onClose()
+    }
     useLayoutEffect(() => {
       const dialog = ref.current
       const trigger = document.activeElement
@@ -140,20 +170,48 @@ export function createPageControls({ React, icon }) {
         if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true })
       }
     }, [])
+    useEffect(() => {
+      setSize('')
+      setFailed(false)
+      setActual(false)
+    }, [src])
+    useEffect(() => () => releaseMediaElement(mediaRef.current), [])
+    const stage = mediaKind === 'video'
+      ? h('div', { className: 'dsh-comfyui-media-stage dsh-comfyui-media-video', tabIndex: -1 },
+        h('video', {
+          key: src, ref: mediaSetter.current, src, controls: true, playsInline: true, preload: 'metadata',
+          'aria-label': `${t('mediaPreview')} · ${name}`, onError: () => setFailed(true),
+        }))
+      : mediaKind === 'audio'
+        ? h('div', { className: 'dsh-comfyui-media-stage dsh-comfyui-media-audio', tabIndex: -1 },
+          h('div', { className: 'dsh-comfyui-audio-stage' },
+            h('span', { className: 'dsh-comfyui-audio-icon', 'aria-hidden': true }, icon('start', 30)),
+            h('strong', { title: name }, name),
+            h('span', { className: 'dsh-comfyui-sheet-hint' }, t('mediaAudioStage')),
+            h('audio', {
+              key: src, ref: mediaSetter.current, src, controls: true, preload: 'metadata',
+              'aria-label': `${t('mediaPreview')} · ${name}`, onError: () => setFailed(true),
+            })))
+        : h('div', { className: 'dsh-comfyui-media-stage', 'data-actual': actual, tabIndex: actual ? 0 : -1 },
+          h('img', {
+            src, alt: name, onError: () => setFailed(true),
+            onLoad: event => setSize(`${event.currentTarget.naturalWidth} × ${event.currentTarget.naturalHeight}`),
+          }))
     return h('dialog', {
       ref, className: 'dsh-comfyui-media-dialog', 'aria-label': `${t('mediaPreview')} · ${name}`,
-      onCancel: event => { event.preventDefault(); onClose() },
+      onCancel: event => { event.preventDefault(); close() },
       onKeyDown: event => { if (event.key === 'Escape') event.stopPropagation() },
-      onClick: event => { if (event.target === event.currentTarget) onClose() },
+      onClick: event => { if (event.target === event.currentTarget) close() },
     }, h('header', null,
-      h('strong', { title: name }, name), size && h('span', null, size),
-      size && libraryButton(t(actual ? 'mediaFit' : 'mediaActual'), () => setActual(!actual)),
-      h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-media-close': '', 'aria-label': t('mediaClose'), title: t('mediaClose'), onClick: onClose }, icon('clear'))),
-    failed ? h('p', { role: 'alert' }, t('mediaFailed')) : h('div', { className: 'dsh-comfyui-media-stage', 'data-actual': actual, tabIndex: actual ? 0 : -1 },
-      h('img', {
-        src, alt: name, onError: () => setFailed(true),
-        onLoad: event => setSize(`${event.currentTarget.naturalWidth} × ${event.currentTarget.naturalHeight}`),
-      })),
+      h('strong', { title: name }, name), isImage && size && h('span', null, size),
+      kindLabel && h('span', { className: 'dsh-comfyui-media-kind', 'data-kind': mediaKind }, kindLabel),
+      isImage && size && libraryButton(t(actual ? 'mediaFit' : 'mediaActual'), () => setActual(!actual)),
+      h('button', { type: 'button', className: 'dsh-comfyui-button', 'data-media-close': '', 'aria-label': t('mediaClose'), title: t('mediaClose'), onClick: close }, icon('clear'))),
+    failed
+      ? h('div', { className: 'dsh-comfyui-media-failure', role: 'alert' },
+        h('p', null, t(isImage ? 'mediaFailed' : 'mediaPlaybackFailed')),
+        h('a', { href: src, target: '_blank', rel: 'noreferrer', download: name, className: 'dsh-comfyui-button' }, t('mediaOpen')))
+      : stage,
     run ? h('footer', null,
       onReview && !failed ? libraryButton(t('runReview'), onReview) : null,
       h('span', null, `${t('mediaSource')} · ${run.promptId}`),
@@ -164,9 +222,12 @@ export function createPageControls({ React, icon }) {
   }
 
   /** One lazy thumbnail per asset. Only explicit preview loads the original. */
-  function mediaTile({ name, url, t, onPreview, kind = 'image', output = false }) {
-    const image = kind === 'image'
+  function mediaTile({ name, url, t, onPreview, kind, output = false }) {
+    const mediaKind = resolveMediaKind(kind, name)
+    const image = mediaKind === 'image'
+    const extension = name.includes('.') ? name.split('.').pop().toUpperCase() : ''
     const label = `${t('mediaPreview')} · ${name}`
+    const kindText = `${t(mediaKind === 'video' ? 'mediaVideo' : 'mediaAudio')}${extension ? ` · ${extension}` : ''}`
     const thumbnail = image ? h('img', { src: `${url}&preview=webp`, alt: '', loading: 'lazy', decoding: 'async',
       // Dimensions describe the decoded preview. Read the original only when opened.
       onLoad: event => {
@@ -174,18 +235,26 @@ export function createPageControls({ React, icon }) {
         const tile = img.closest('.dsh-comfyui-media-tile')
         if (tile) tile.dataset.size = `${img.naturalWidth} × ${img.naturalHeight}`
       },
-      onError: event => { event.currentTarget.hidden = true } }) : null
+      onError: event => { event.currentTarget.hidden = true } })
+      : mediaKind === 'video' ? h('span', { className: 'dsh-comfyui-media-thumb' },
+        h('span', { className: 'dsh-comfyui-media-thumb-icon', 'aria-hidden': true }, icon('start', 24)),
+        h('video', {
+          className: 'dsh-comfyui-media-video', src: url, muted: true, playsInline: true, preload: 'metadata',
+          tabIndex: -1, 'aria-hidden': 'true', onError: event => { event.currentTarget.hidden = true },
+        }),
+        h('span', { className: 'dsh-comfyui-media-badge', 'aria-hidden': true }, icon('start', 12), kindText))
+      : null
     const fallback = h('span', { className: 'dsh-comfyui-media-fallback' },
-      icon(image ? 'inputs' : kind === 'video' ? 'start' : 'library', 24),
-      image ? t('mediaFailed') : `${t(kind === 'video' ? 'mediaVideo' : 'mediaFile')} · ${name.split('.').pop().toUpperCase()}`)
-    const preview = { type: 'button', onClick: () => onPreview({ src: url, name }), 'aria-label': label, title: label, 'aria-haspopup': 'dialog' }
+      icon(image ? 'inputs' : mediaKind === 'video' ? 'start' : 'library', 24),
+      image ? t('mediaFailed') : kindText)
+    const preview = { type: 'button', onClick: () => onPreview?.({ src: url, name, kind: mediaKind }), 'aria-label': label, title: label, 'aria-haspopup': 'dialog' }
     return h('div', { key: url, className: 'dsh-comfyui-media-tile' },
       output ? h('a', { className: 'dsh-comfyui-media-link', href: url, download: name,
         'aria-label': t('runDownload').replace('{{filename}}', () => name) },
       thumbnail, fallback, h('span', { className: 'dsh-comfyui-run-file' },
         h('span', { title: name }, name), h('span', null, t('download'))))
         : h('button', { ...preview, className: 'dsh-comfyui-media-link' }, thumbnail, fallback, h('strong', { title: name }, name)),
-      output && image && onPreview ? h('button', { ...preview, className: 'dsh-comfyui-media-zoom' }, icon('search')) : null)
+      output && onPreview ? h('button', { ...preview, className: 'dsh-comfyui-media-zoom' }, icon('search')) : null)
   }
 
   /** @param {{ t: (key: string) => string, busy: boolean, name: string, scope: 'input' | 'output', onDelete: (name: string) => void }} props */

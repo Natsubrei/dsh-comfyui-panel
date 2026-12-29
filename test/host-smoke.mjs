@@ -12,6 +12,9 @@ import { runProxy } from './host/proxy.mjs'
 import { runRuns } from './host/runs.mjs'
 import { runCancel } from './host/cancel.mjs'
 import { runOutputs } from './host/outputs.mjs'
+import { runLibraryMedia } from './host/library-media.mjs'
+import { runMediaInspect } from './host/media-inspect.mjs'
+import { runMediaTool } from './host/media-tool.mjs'
 import { runRunTracking } from './host/run-tracking.mjs'
 import { runEdit } from './host/edit.mjs'
 import { runWorkflows } from './host/workflows.mjs'
@@ -33,6 +36,9 @@ await runGraphSync()
 await runRuns()
 await runCancel()
 await runOutputs()
+await runLibraryMedia()
+await runMediaInspect()
+await runMediaTool()
 await runRunTracking()
 await runEdit()
 await runWorkflows()

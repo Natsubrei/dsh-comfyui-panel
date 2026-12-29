@@ -11,6 +11,16 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- Support image, video and audio media across the Inputs, Outputs and Library tools: browse, upload, preview, delete, copy outputs into inputs and add the matching `LoadImage`, `LoadVideo` or `LoadAudio` node.
+- Add the `comfyui_media` assistant tool to inspect an owned run's output metadata or extract up to four JPEG frames from a video.
+
+### Changed
+
+- Run reports and `comfyui_outputs` now include images, videos and audio in a unified media list while keeping the existing `images` field as image filenames for compatibility.
+- `comfyui_outputs` saves images, videos and audio by default; `comfyui_run` and `mode=attach` continue to attach only PNG, JPEG and WebP images to the conversation.
+
 ## [0.23.0] - 2026-12-29
 
 ### Added

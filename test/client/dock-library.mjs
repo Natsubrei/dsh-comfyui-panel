@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { mod, en, zh } from './harness.mjs'
+import { LIBRARY_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from '../../client/library.js'
 
 const { dockWidthBounds } = mod.__ops
 
@@ -20,7 +21,10 @@ assert.deepEqual(dockWidthBounds(0), { min: 0, max: 0 })
   const original = globalThis.fetch
   const calls = []
   globalThis.fetch = async (url, init) => {
-    calls.push({ url: String(url), signal: init.signal, body: JSON.parse(init.body) })
+    calls.push({
+      url: String(url), signal: init.signal,
+      body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+    })
     return Response.json({ ok: true })
   }
   try {
@@ -31,6 +35,19 @@ assert.deepEqual(dockWidthBounds(0), { min: 0, max: 0 })
     const cancelled = new AbortController()
     cancelled.abort()
     await assert.rejects(mod.__ops.libraryRequest('s1', { action: 'inputs' }, cancelled.signal))
+    const originalTimeout = AbortSignal.timeout
+    const budgets = []
+    AbortSignal.timeout = milliseconds => {
+      budgets.push(milliseconds)
+      return originalTimeout(milliseconds)
+    }
+    try {
+      await mod.__ops.libraryRequest('s1', { action: 'inputs' })
+      await mod.__ops.libraryRequest('s1', { action: 'upload' }, undefined, { name: 'clip.mp4' })
+      await mod.__ops.libraryRequest('s1', { action: 'reuse', promptId: 'p1', outputId: 'o1' })
+      assert.deepEqual(budgets, [LIBRARY_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, UPLOAD_TIMEOUT_MS])
+      assert.ok(UPLOAD_TIMEOUT_MS > LIBRARY_TIMEOUT_MS)
+    } finally { AbortSignal.timeout = originalTimeout }
   } finally { globalThis.fetch = original }
 }
 
@@ -41,11 +58,15 @@ assert.deepEqual(dockWidthBounds(0), { min: 0, max: 0 })
     deletableMediaName, deleteConfirmMessage, deleteOutputArgs,
     outputRunAfterDelete, outputPageAfterEmpty, inputPageAfterDelete, shouldReloadAfterClear,
   } = mod.__ops
-  for (const name of ['a.png', 'B.JPG', 'c.jpeg', 'd.webp', 'e.gif', 'f.apng', 'g.avif', 'h.mp4', 'i.webm', 'j.mkv', 'k.mov', 'l.avi']) {
+  for (const name of [
+    'a.png', 'B.JPG', 'c.jpeg', 'd.webp', 'e.gif', 'f.apng', 'g.avif',
+    'h.mp4', 'i.webm', 'j.mkv', 'k.mov', 'l.avi',
+    'm.mp3', 'n.wav', 'o.ogg', 'p.flac', 'q.m4a', 'r.aac',
+  ]) {
     assert.equal(deletableMediaName(name, 'output'), true, `output accepts ${name}`)
+    assert.equal(deletableMediaName(name, 'input'), true, `input accepts ${name}`)
   }
-  for (const name of ['a.png', 'B.JPG', 'c.jpeg', 'd.webp']) assert.equal(deletableMediaName(name, 'input'), true, `input accepts ${name}`)
-  for (const name of ['a.gif', 'a.apng', 'a.avif', 'a.mp4', 'a.webm', 'a.mkv', 'a.mov', 'a.avi', 'a.bmp', 'a.svg']) {
+  for (const name of ['a.bmp', 'a.svg']) {
     assert.equal(deletableMediaName(name, 'input'), false, `input refuses ${name}`)
   }
   for (const name of ['.hidden.png', '..png', 'dir/a.png', 'dir\\a.png', 'a\u0001.png', `${'a'.repeat(252)}.png`, 'a.png ']) {

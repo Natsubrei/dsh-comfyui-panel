@@ -38,6 +38,23 @@ export const mediaStyles = `
 }
 .dsh-comfyui-gallery .dsh-comfyui-media-tile .dsh-comfyui-media-link img[hidden],
 .dsh-comfyui-gallery .dsh-comfyui-media-tile .dsh-comfyui-media-link img:not([hidden]) + .dsh-comfyui-media-fallback { display: none; }
+.dsh-comfyui-media-thumb {
+  position: relative; display: grid; place-content: center; justify-items: center; width: 100%;
+  aspect-ratio: 4 / 3; overflow: hidden; color: var(--ink2);
+  border-radius: max(3px, calc(var(--radius) - 3px)); background: var(--hover);
+}
+.dsh-comfyui-media-thumb > video {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  background: var(--hover); pointer-events: none;
+}
+.dsh-comfyui-media-thumb > video[hidden] { display: none; }
+.dsh-comfyui-media-thumb-icon { display: grid; place-items: center; color: var(--ink2); }
+.dsh-comfyui-media-badge {
+  position: absolute; inset: 6px auto auto 6px; display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 6px; border-radius: 4px; font-size: var(--small); line-height: 16px;
+  background: var(--surface); color: var(--ink); pointer-events: none;
+}
+.dsh-comfyui-media-badge svg { width: 12px; height: 12px; }
 .dsh-comfyui-media-link strong, .dsh-comfyui-media-dialog header strong, .dsh-comfyui-model-row :is(strong, span) {
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500;
 }
@@ -63,11 +80,34 @@ export const mediaStyles = `
 .dsh-comfyui-media-dialog > :is(header, footer) { display: flex; gap: 8px 16px; align-items: center; padding: 10px 14px; color: var(--ink2); }
 .dsh-comfyui-media-dialog header strong { margin-inline-end: auto; font-size: var(--body); color: var(--ink); }
 .dsh-comfyui-media-dialog header span { flex: none; font-variant-numeric: tabular-nums; }
+.dsh-comfyui-media-dialog header .dsh-comfyui-media-kind {
+  padding: 2px 7px; border-radius: 999px; background: var(--hover); color: var(--ink2); font-size: var(--small);
+}
 .dsh-comfyui-media-dialog > footer { flex-wrap: wrap; overflow: auto; max-height: 16dvh; overflow-wrap: anywhere; user-select: text; }
 .dsh-comfyui-media-dialog > footer > * { min-width: 0; }
-.dsh-comfyui-media-stage { display: flex; overflow: auto; overscroll-behavior: contain; background: var(--base); }
+.dsh-comfyui-media-stage { display: flex; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--base); }
 .dsh-comfyui-media-stage > img { flex: none; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; margin: auto; }
 .dsh-comfyui-media-stage[data-actual="true"] > img { width: auto; height: auto; }
+.dsh-comfyui-media-video { align-items: center; justify-content: center; }
+.dsh-comfyui-media-stage > video { max-width: 100%; max-height: 100%; margin: auto; background: var(--base); }
+.dsh-comfyui-media-audio { align-items: center; justify-content: center; padding: 20px; }
+.dsh-comfyui-audio-stage {
+  display: grid; justify-items: center; gap: 10px; width: min(100%, 560px); min-width: 0; text-align: center;
+  padding: 22px 18px; border: 1px solid var(--card-stroke); border-radius: var(--r-lg);
+  background: var(--elev); box-shadow: var(--card-shadow); color: var(--ink);
+}
+.dsh-comfyui-audio-icon {
+  display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%;
+  color: var(--focus); background: color-mix(in srgb, var(--focus) 10%, transparent);
+}
+.dsh-comfyui-audio-stage strong { max-width: 100%; overflow-wrap: anywhere; font-weight: 500; }
+.dsh-comfyui-audio-stage audio { width: 100%; max-width: 100%; }
+.dsh-comfyui-media-failure {
+  display: grid; justify-items: center; gap: 10px; place-self: center;
+  padding: 20px; text-align: center; color: var(--error);
+}
+.dsh-comfyui-media-failure p { margin: 0; }
+.dsh-comfyui-media-failure a { text-decoration: none; }
 .dsh-comfyui-media-dialog > p { place-self: center; color: var(--error); }
 .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px;

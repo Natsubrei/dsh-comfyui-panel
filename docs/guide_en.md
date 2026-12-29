@@ -96,7 +96,7 @@ Uploaded or downloaded files can be up to 12 MB each, and the extracted JSON mus
 
 ## Inputs and models
 
-- **Inputs** lists top-level PNG, JPEG, and WebP images available to `LoadImage`. Each upload is limited to 20 MiB. If a filter hides a new image, click **Show upload** to clear it. Click a thumbnail to zoom, or **Add to canvas** to add a `LoadImage` node and return to the canvas.
+- **Inputs** lists top-level images, videos or audio available through the matching ComfyUI loaders (`LoadImage`, `LoadVideo`, `LoadAudio`). Images support PNG, JPEG and WebP up to 20 MiB each; videos support MP4, WebM, MKV, MOV and AVI up to 100 MiB; audio supports MP3, WAV, OGG, FLAC, M4A and AAC up to 50 MiB. A category is unavailable when its loader node is absent. If a filter hides a new image, click **Show upload** to clear it. Click a preview to enlarge an image or play audio or video, or **Add to canvas** to add the matching loader node and return to the canvas.
 - **Models** browses installed models by category and filename. Hover a row and click the copy icon on the right to copy its relative path. If a category is empty, check `models/<category>` on the server machine.
 
 ## Runs and outputs
@@ -113,10 +113,10 @@ Stopping the assistant while it waits to submit or checks temporary settings pre
 
 Outputs checks about every 2 seconds while a job is queued or running and every 10 seconds when idle or results are ready. Checks pause while the browser tab is hidden and resume immediately when you return. Reopen Outputs or switch runs to recheck execution details.
 
-**Outputs** shows the ten most recent runs of the current session. Switch records with the dropdown, or click **Follow latest** to return to the newest result. Each page shows up to 8 files, and filename filtering searches only the current page. You can download original files or **Copy to inputs** for PNG, JPEG, and WebP images. Uploaded and copied images are written to the shared input directory on the connected server.
+**Outputs** shows the ten most recent runs of the current session. Switch records with the dropdown, or click **Follow latest** to return to the newest result. Each page shows up to 8 files, and filename filtering searches only the current page. You can download originals, enlarge images or play video and audio, or **Copy to inputs** to reuse this session's images, videos or audio. Uploaded and copied files are written to the shared input directory on the connected server.
 
 - On failure, click **Run failed** in the top bar to view that run, the failing node, and the reason, then click **Ask why this run failed**.
-- To discuss a result image, zoom a PNG, JPEG, or WebP image and click **Ask about this image**. Image analysis requires a vision-capable model.
+- To discuss a result image, zoom a PNG, JPEG, or WebP image and click **Ask about this image**. Image analysis requires a vision-capable model. Conversation attachments support static images only; play video and audio on the plugin page, and ask the assistant to use `comfyui_media` to extract video frames and attach them to the conversation.
 
 Both actions append the selected run or image identifier to the draft; after sending, the assistant can query details with them.
 

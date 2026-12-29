@@ -330,6 +330,7 @@ try {
     'comfyui_edit',
     'comfyui_graph_read',
     'comfyui_library',
+    'comfyui_media',
     'comfyui_node_info',
     'comfyui_outputs',
     'comfyui_progress',

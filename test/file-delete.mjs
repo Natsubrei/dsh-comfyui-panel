@@ -15,16 +15,20 @@ import { createLibrary } from '../server/library.js'
 import { listRunOutputs } from '../server/outputs.js'
 import { deleteLocalMedia, isDeletableMediaName, resolveDeleteRoots } from '../server/file-delete.js'
 
-// 1. Outputs follows server/outputs.js. Inputs only lists LoadImage's
-// formats. Paths, hidden names, code files and other media types are refused.
-const outputNames = ['a.png', 'Photo.JPG', 'a.jpeg', 'b.webp', 'c.gif', 'd.apng', 'e.avif', 'f.mp4', 'g.webm', 'h.mkv', 'i.mov', 'j.avi']
+// 1. Inputs and outputs share the supported image, video and audio
+// extensions. Paths, hidden names, code files and other media types are refused.
+const outputNames = [
+  'a.png', 'Photo.JPG', 'a.jpeg', 'b.webp', 'c.gif', 'd.apng', 'e.avif',
+  'f.mp4', 'g.webm', 'h.mkv', 'i.mov', 'j.avi',
+  'voice.WAV', 'a.mp3', 'a.ogg', 'a.flac', 'a.m4a', 'a.aac',
+]
 for (const good of outputNames) assert.equal(isDeletableMediaName(good), true, good)
 for (const good of outputNames) assert.equal(isDeletableMediaName(good, 'output'), true, good)
-for (const bad of ['../a.png', 'sub/a.png', 'a\\b.png', '.hidden.png', '..', 'main.py', 'workflow.json', 'a.png.exe', '', 'a\0.png', 'voice.WAV', 'a.mp3', 'a.bmp']) {
+for (const bad of ['../a.png', 'sub/a.png', 'a\\b.png', '.hidden.png', '..', 'main.py', 'workflow.json', 'a.png.exe', '', 'a\0.png', 'a.bmp', 'a.txt']) {
   assert.equal(isDeletableMediaName(bad), false, String(bad))
 }
-for (const good of ['a.png', 'Photo.JPG', 'a.jpeg', 'b.webp']) assert.equal(isDeletableMediaName(good, 'input'), true, good)
-for (const bad of ['c.gif', 'd.apng', 'e.avif', 'f.mp4', 'g.webm', 'h.mkv', 'i.mov', 'j.avi', 'a.mp3', 'a.bmp', '../a.png', '.hidden.png', 'a.png.exe']) {
+for (const good of outputNames) assert.equal(isDeletableMediaName(good, 'input'), true, good)
+for (const bad of ['a.bmp', 'a.txt', '../a.png', '.hidden.png', 'a.png.exe']) {
   assert.equal(isDeletableMediaName(bad, 'input'), false, String(bad))
 }
 assert.equal(isDeletableMediaName('a.png', /** @type {any} */ ('other')), false)
@@ -39,6 +43,9 @@ try {
   for (const dir of [inputDir, outputDir, outsideDir, linkedRoot]) mkdirSync(dir)
   writeFileSync(join(inputDir, 'keep.png'), 'png')
   writeFileSync(join(inputDir, 'drop.png'), 'png')
+  writeFileSync(join(inputDir, 'voice.WAV'), 'wav')
+  writeFileSync(join(inputDir, 'clip.mp4'), 'mp4')
+  writeFileSync(join(inputDir, 'gif.gif'), 'gif')
   writeFileSync(join(inputDir, 'notes.txt'), 'txt')
   writeFileSync(join(outputDir, 'result.png'), 'png')
   writeFileSync(join(outsideDir, 'secret.png'), 'secret')
@@ -199,8 +206,9 @@ try {
   assert.equal(existsSync(join(inputDir, 'drop.png')), false)
   assert.throws(() => deleteLocalMedia({ roots, scope: 'input', name: '../outside/secret.png' }))
   assert.throws(() => deleteLocalMedia({ roots, scope: 'input', name: 'notes.txt' }), /filename/)
-  assert.throws(() => deleteLocalMedia({ roots, scope: 'input', name: 'voice.WAV' }), /filename/, 'input accepts only PNG/JPG/JPEG/WEBP')
-  assert.throws(() => deleteLocalMedia({ roots, scope: 'input', name: 'gif.gif' }), /filename/, 'input accepts only PNG/JPG/JPEG/WEBP')
+  assert.deepEqual(deleteLocalMedia({ roots, scope: 'input', name: 'voice.WAV' }), { deleted: true, scope: 'input', name: 'voice.WAV' })
+  assert.deepEqual(deleteLocalMedia({ roots, scope: 'input', name: 'clip.mp4' }), { deleted: true, scope: 'input', name: 'clip.mp4' })
+  assert.deepEqual(deleteLocalMedia({ roots, scope: 'input', name: 'gif.gif' }), { deleted: true, scope: 'input', name: 'gif.gif' })
   assert.throws(() => deleteLocalMedia({ roots, scope: 'other', name: 'keep.png' }), /scope/)
   assert.throws(() => deleteLocalMedia({ roots: { ...roots, allowed: false }, scope: 'output', name: 'result.png' }), /only available on a local/i)
   assert.equal(existsSync(join(outputDir, 'result.png')), true)

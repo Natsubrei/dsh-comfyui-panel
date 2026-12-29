@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { mock } from 'node:test'
 import { pollOutputs } from '../client/output-poll.js'
 import { createExecution } from '../server/execution.js'
-import { listRunOutputs } from '../server/outputs.js'
+import { isOutputImage, listRunOutputs, outputMediaKind, outputMediaType } from '../server/outputs.js'
+import { collectOutputImages, collectOutputMedia, historyReport, outputPage } from '../server/execution-outputs.js'
 
 const savedImage = { filename: 'frame.PNG', subfolder: 'demo', type: 'output' }
 // SaveVideo returns images and animated, including metadata on current ComfyUI.
@@ -36,6 +37,10 @@ const history = {
     ], audio: [{ filename: 'audio.mp4', type: 'output' }] },
     7: { images: savedImage },
     8: null,
+    9: {
+      audios: [{ filename: 'voice_00001_.mp3', subfolder: '', type: 'output' }],
+      audio_files: [{ filename: 'song_00001_.wav', subfolder: 'audio', type: 'temp' }],
+    },
   },
 }
 
@@ -51,12 +56,50 @@ assert.deepEqual(items.map(({ id, ...item }) => item), [
   { filename: 'motion_00001.webm', subfolder: '', type: 'temp', kind: 'video', mediaType: 'video/webm' },
   { filename: 'animated.gif', subfolder: '', type: 'output', kind: 'image', mediaType: 'image/gif' },
   { filename: 'wide.mkv', subfolder: '', type: 'output', kind: 'video', mediaType: 'video/x-matroska' },
+  { filename: 'audio.mp4', subfolder: '', type: 'output', kind: 'video', mediaType: 'video/mp4' },
+  { filename: 'voice_00001_.mp3', subfolder: '', type: 'output', kind: 'audio', mediaType: 'audio/mpeg' },
+  { filename: 'song_00001_.wav', subfolder: 'audio', type: 'temp', kind: 'audio', mediaType: 'audio/wav' },
 ])
 assert.deepEqual(listRunOutputs(structuredClone(history)), items)
 assert.deepEqual(listRunOutputs({ outputs: { 9: { videos: [savedVideo] } } }), [items[3]])
 for (const empty of [null, undefined, {}, { outputs: null }, { outputs: [] }, { outputs: 12 }]) {
   assert.deepEqual(listRunOutputs(empty), [])
 }
+
+// Media helpers keep old image-type behavior while recognizing audio and video.
+assert.equal(outputMediaType('frame.PNG'), 'image/png')
+assert.equal(outputMediaType('clip.mp4'), 'video/mp4')
+assert.equal(outputMediaType('voice.mp3'), 'audio/mpeg')
+assert.equal(outputMediaType('notes.txt'), undefined)
+assert.equal(outputMediaKind('voice.flac'), 'audio')
+assert.equal(isOutputImage('frame.webp'), true)
+assert.equal(isOutputImage('clip.mp4'), false)
+
+// Output collection is capped at four across every media kind; images stay image-only.
+const mixedHistory = {
+  outputs: {
+    1: { images: [savedImage] },
+    2: { images: [{ filename: 'clip.mp4', subfolder: '', type: 'output' }] },
+    3: { audios: [{ filename: 'voice.mp3', subfolder: '', type: 'output' }] },
+    4: { images: [{ filename: 'last.png', subfolder: '', type: 'output' }] },
+  },
+}
+assert.deepEqual(collectOutputMedia(mixedHistory).map(item => item.filename), ['frame.PNG', 'clip.mp4', 'voice.mp3', 'last.png'])
+assert.deepEqual(collectOutputImages(mixedHistory), [
+  { filename: 'frame.PNG', subfolder: 'demo' },
+  { filename: 'last.png', subfolder: '' },
+])
+const mixedReport = historyReport(mixedHistory)
+assert.deepEqual(mixedReport.images, ['frame.PNG', 'last.png'])
+assert.deepEqual(mixedReport.media, [
+  { filename: 'frame.PNG', kind: 'image', mediaType: 'image/png', subfolder: 'demo' },
+  { filename: 'clip.mp4', kind: 'video', mediaType: 'video/mp4', subfolder: '' },
+  { filename: 'voice.mp3', kind: 'audio', mediaType: 'audio/mpeg', subfolder: '' },
+  { filename: 'last.png', kind: 'image', mediaType: 'image/png', subfolder: '' },
+])
+const mixedPage = outputPage(mixedHistory, 0)
+assert.equal(mixedPage.total, 4)
+assert.deepEqual(mixedPage.items.map(item => item.kind), ['image', 'video', 'audio', 'image'])
 
 // The caller can take overlapping pages without changing any output's ID.
 const manyImages = Array.from({ length: 80 }, (_, index) => ({ ...savedImage, filename: `frame-${index}.png` }))

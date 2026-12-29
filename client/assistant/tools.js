@@ -19,6 +19,7 @@ const actions = {
   comfyui_graph_read: ['readingGraph', 'readGraph'], comfyui_edit: ['editingGraph', 'editedGraph'],
   comfyui_run: ['generatingImage', 'runReturned'], comfyui_progress: ['checkingRun', 'checkedRun'],
   comfyui_outputs: ['readingOutputs', 'readOutputs'], comfyui_screenshot: ['takingShot', 'tookShot'],
+  comfyui_library: ['searchingLibrary', 'searchedLibrary'], comfyui_media: ['inspectingMedia', 'inspectedMedia'],
   comfyui_node_info: ['readingNodes', 'readNodes'], comfyui_cancel: ['cancellingRun', 'cancelReturned'],
   comfyui_workflow_save: ['savingGraph', 'savedGraph'], comfyui_workflow_load: ['openingGraph', 'openedGraph'],
   comfyui_workflow_list: ['listingGraphs', 'listedGraphs'], comfyui_workflow_check: ['checkingGraph', 'checkedGraph'],

@@ -2,9 +2,6 @@ import { lstatSync, realpathSync, statSync, unlinkSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path'
 import { outputMediaType } from './outputs.js'
 
-/** Inputs are listed by `LoadImage`; only these three image formats can appear. */
-const INPUT_MEDIA = /\.(?:png|jpe?g|webp)$/iu
-
 /** Python interpreter flags that neither take a value nor choose another script. */
 const SAFE_PYTHON_FLAGS = new Set([
   '-b', '-B', '-d', '-E', '-i', '-I', '-O', '-OO', '-P', '-q', '-s', '-S', '-u', '-v',
@@ -13,9 +10,9 @@ const SAFE_PYTHON_FLAGS = new Set([
 /**
  * A single top-level filename, never a path or hidden entry.
  *
- * Outputs follow the same media list as `outputs.js` (so every delete button
- * matches the files the Outputs page shows); Inputs are restricted to the
- * formats `LoadImage` lists.
+ * Both scopes follow the same image, video and audio media list as
+ * `outputs.js` (so every delete button matches the files the Inputs and
+ * Outputs pages show).
  * @param {unknown} name - requested filename.
  * @param {'input' | 'output'} [scope] - media scope; defaults to Outputs.
  * @returns {boolean} whether it is a plain media filename for that scope.
@@ -24,8 +21,7 @@ export function isDeletableMediaName(name, scope = 'output') {
   if (typeof name !== 'string' || name.length === 0 || name.length > 255) return false
   if (name === '.' || name === '..' || name.startsWith('.')) return false
   if (/[\\/\u0000-\u001f]/u.test(name)) return false
-  if (scope === 'input') return INPUT_MEDIA.test(name)
-  if (scope !== 'output') return false
+  if (scope !== 'input' && scope !== 'output') return false
   return outputMediaType(name) !== undefined
 }
 

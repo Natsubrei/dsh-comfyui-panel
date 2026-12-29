@@ -2,14 +2,28 @@ import { panelFetch as fetch, panelUrl as PANEL_URL } from '../connection.js'
 import { libraryRequest } from '../library.js'
 import { pollOutputs } from '../output-poll.js'
 import { runLabel } from '../editor/events.js'
-import { deletableMediaName, deleteOutputArgs, outputPageAfterEmpty, outputRunAfterDelete } from '../media-rules.js'
+import {
+  deletableMediaName, deleteOutputArgs, outputPageAfterEmpty, outputRunAfterDelete, resolveMediaKind,
+} from '../media-rules.js'
+
+const COPY_LABEL_KEYS = Object.freeze({
+  image: 'copyingImage',
+  video: 'copyingVideo',
+  audio: 'copyingAudio',
+})
+
+const MEDIA_LABEL_KEYS = Object.freeze({
+  image: 'mediaImage',
+  video: 'mediaVideo',
+  audio: 'mediaAudio',
+})
 
 export function createOutputsPage({ React, icon, controls, stateUrl }) {
   const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = React
   const { useLibraryTask, SearchField, libraryButton, libraryStateBanner, pageHeading, MediaPreview, mediaTile, MediaDeleteButton } = controls
 
   /**
-   * @param {{run: any, runs?: {promptId: string, submittedAt?: number}[], t: (key: string) => string, promptId?: string, query?: string, onQuery?: (value: string) => void, canDelete?: boolean, onDelete?: (item: any) => void, onSelect?: (id: string) => void, onMore?: (offset: number) => void, onReuse?: (id: string) => void, onPreview?: (preview: {src: string, name: string, reviewDraft?: string}) => void, onDraft?: (text: string) => void, busy?: boolean, readFailed?: boolean}} props - the selected run and its siblings.
+   * @param {{run: any, runs?: {promptId: string, submittedAt?: number}[], t: (key: string) => string, promptId?: string, query?: string, onQuery?: (value: string) => void, canDelete?: boolean, onDelete?: (item: any) => void, onSelect?: (id: string) => void, onMore?: (offset: number) => void, onReuse?: (item: any) => void, onPreview?: (preview: {src: string, name: string, kind?: string, reviewDraft?: string}) => void, onDraft?: (text: string) => void, busy?: boolean, readFailed?: boolean}} props - the selected run and its siblings.
    */
   function RunSummary(props) {
     const { run, t, onSelect = () => {}, onMore = () => {} } = props
@@ -98,13 +112,16 @@ export function createOutputsPage({ React, icon, controls, stateUrl }) {
           ? h('ul', { className: 'dsh-comfyui-run-images dsh-comfyui-gallery' },
             items.map(item => {
               const url = `${PANEL_URL}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: 'output' })}`
-              const supportedImage = item.kind === 'image' && /\.(png|jpe?g|webp)$/i.test(item.filename)
-              const reusable = props.onReuse && supportedImage
+              const kind = resolveMediaKind(item.kind, item.filename)
+              // Image attachments and review drafts only understand image
+              // outputs; every media kind can still preview and copy to inputs.
+              const supportedImage = kind === 'image' && /\.(png|jpe?g|webp)$/i.test(item.filename)
+              const reusable = Boolean(props.onReuse)
               // Delete resolves a filename at the output root only, so a
               // subfolder item with that same filename must not offer it.
               const deletable = props.canDelete && !item.subfolder && deletableMediaName(item.filename, 'output')
               return h('li', { key: item.id, className: 'dsh-comfyui-media-card' },
-                mediaTile({ name: item.filename, url, kind: item.kind, t, output: true,
+                mediaTile({ name: item.filename, url, kind, t, output: true,
                   onPreview: props.onPreview && (preview => {
                     // The gallery may follow a newer run while the dialog is open.
                     const target = { promptId: run.promptId, outputIds: [item.id], mode: 'attach' }
@@ -117,7 +134,7 @@ export function createOutputsPage({ React, icon, controls, stateUrl }) {
                   reusable ? h('button', {
                     className: 'dsh-comfyui-button dsh-comfyui-reuse', type: 'button', disabled: props.busy,
                     'aria-busy': props.busy ? 'true' : undefined,
-                    onClick: () => props.onReuse(item.id),
+                    onClick: () => props.onReuse(item),
                   }, t('copyInput')) : null,
                   deletable ? h(MediaDeleteButton, {
                     t, busy: props.busy, name: item.filename, scope: 'output',
@@ -193,7 +210,8 @@ export function createOutputsPage({ React, icon, controls, stateUrl }) {
     const activeCopy = copy?.promptId === body?.run?.promptId ? copy : null
     const content = h(React.Fragment, null,
       feedback,
-      activeCopy?.input ? h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' }, `${t('copiedInput')} · ${activeCopy.input}`) : null,
+      activeCopy?.input ? h('span', { className: 'dsh-comfyui-sheet-saved', role: 'status' },
+        `${t('copiedInput')} · ${t(MEDIA_LABEL_KEYS[activeCopy.kind] ?? 'mediaFile')} · ${activeCopy.input}`) : null,
       readFailed ? h('div', { className: 'dsh-comfyui-sheet-message', role: 'status' }, t('runReadFailed')) : null,
       body === undefined
         ? (readFailed ? null : h('div', { className: 'dsh-comfyui-sheet-hint', role: 'status' }, t('runLoading')))
@@ -217,11 +235,15 @@ export function createOutputsPage({ React, icon, controls, stateUrl }) {
           onPreview: item => setPreview({ ...item, run: body.run }),
           onSelect: id => { revalidate.current = true; setPromptId(id); setPage(null); setCopy(null); setError('') },
           onMore: offset => setPage(offset ? { promptId: body.run.promptId, offset } : null),
-          onReuse: outputId => run(async signal => {
-            setCopy({ promptId: body.run.promptId })
-            const result = await libraryRequest(sessionId, { action: 'reuse', promptId: body.run.promptId, outputId }, signal)
-            setCopy({ promptId: body.run.promptId, input: result.input })
-          }),
+          onReuse: item => {
+            const kind = resolveMediaKind(item.kind, item.filename)
+            return run(async signal => {
+              setCopy({ promptId: body.run.promptId, kind })
+              const result = await libraryRequest(sessionId, { action: 'reuse', promptId: body.run.promptId, outputId: item.id }, signal)
+              const storedKind = Object.hasOwn(MEDIA_LABEL_KEYS, result?.kind) ? result.kind : kind
+              setCopy({ promptId: body.run.promptId, input: result.input, kind: storedKind })
+            }, COPY_LABEL_KEYS[kind] ?? 'waitingLibrary')
+          },
         }),
     )
     return h('section', { className: 'dsh-comfyui-page dsh-comfyui-run-sheet', ref: sheet, 'aria-label': t('outputs') },

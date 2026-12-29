@@ -36,5 +36,6 @@ await import('./client/approvals.mjs')
 await import('./client/node-defs.mjs')
 await import('./client/blank-drafts.mjs')
 await import('./client/graph-ops.mjs')
+await import('./client/media.mjs')
 
 console.log('client ops test passed')

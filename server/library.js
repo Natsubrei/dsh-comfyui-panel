@@ -1,14 +1,69 @@
 import { downloadCivitai, searchCivitai } from './civitai.js'
 import { MAX_WORKFLOW_BYTES, readWorkflows, validateWorkflow } from './workflow-file.js'
 import { listRunOutputs } from './outputs.js'
+import { MEDIA_EXTENSIONS, isMediaKind, mediaFromFilename } from './media-types.js'
 
 // ComfyUI's /models lists every folder_paths key. These three are not model
 // categories. Names added by custom nodes stay available.
 const NON_MODEL_FOLDERS = new Set(['configs', 'custom_nodes', 'datasets'])
 
-/** @param {string} name */
-function inputName(name) {
-  return typeof name === 'string' && !/[\\/\u0000-\u001f]/u.test(name) && /\.(png|jpe?g|webp)$/iu.test(name)
+const UPLOAD_LIMITS = Object.freeze({
+  image: 20 * 1024 * 1024,
+  video: 100 * 1024 * 1024,
+  audio: 50 * 1024 * 1024,
+})
+
+const UPLOAD_LABELS = Object.freeze({
+  image: 'an image',
+  video: 'a video',
+  audio: 'an audio file',
+})
+
+/** Uploads can carry large files through a slow remote ComfyUI connection. */
+export const UPLOAD_TIMEOUT_MS = 10 * 60_000
+
+const INPUT_NODES = Object.freeze({
+  image: { node: 'LoadImage', keys: ['image'] },
+  video: { node: 'LoadVideo', keys: ['file', 'video'] },
+  audio: { node: 'LoadAudio', keys: ['audio', 'file'] },
+})
+
+/** @param {'image' | 'video' | 'audio'} [kind] */
+function uploadLimitMessage(kind) {
+  const kinds = kind === undefined ? ['image', 'video', 'audio'] : [kind]
+  const parts = kinds.map(entry => {
+    const extensions = MEDIA_EXTENSIONS[entry].map(extension => extension.toUpperCase()).join(', ')
+    return `${UPLOAD_LABELS[entry]} (${extensions}) up to ${UPLOAD_LIMITS[entry] / (1024 * 1024)} MB`
+  })
+  return `Choose ${parts.join(' or ')}`
+}
+
+/** @param {unknown} name @param {'image' | 'video' | 'audio'} [kind] */
+function inputName(name, kind) {
+  if (typeof name !== 'string' || /[\\/\u0000-\u001f]/u.test(name)) return false
+  const media = mediaFromFilename(name)
+  return media !== undefined && (kind === undefined || media.kind === kind)
+}
+
+/** Node-provided input lists decide which extensions their loader supports. */
+function safeInputFilename(name) {
+  return typeof name === 'string' && name.length > 0 && name !== '.' && name !== '..'
+    && !name.startsWith('.') && !/[\\/\u0000-\u001f]/u.test(name)
+}
+
+/** @param {any} spec @returns {any[] | undefined} */
+function comboOptions(spec) {
+  if (!Array.isArray(spec)) return undefined
+  if (spec[0] === 'COMBO') {
+    const extra = spec[1]?.options ?? spec[1]
+    return Array.isArray(extra) ? extra : undefined
+  }
+  return Array.isArray(spec[0]) ? spec[0] : undefined
+}
+
+/** @param {unknown} kind @returns {kind is 'image' | 'video' | 'audio'} */
+function mediaKind(kind) {
+  return isMediaKind(kind)
 }
 
 /** @param {string[]} names @param {{query?: string, offset?: number}} options */
@@ -29,27 +84,32 @@ function page(names, { query = '', offset = 0 }) {
  *   localGraph: (name: string) => Promise<any>,
  *   save: (name: string, workflow: any, signal: AbortSignal) => Promise<{name: string}>,
  *   ownedRun: (sessionId: string, promptId: string) => Promise<{outputs?: unknown} | null>,
- *   downloadOutputImage: (item: import('./outputs.js').RunOutput, signal: AbortSignal) => Promise<{reason: string} | {bytes: Uint8Array, mediaType: string}>,
+ *   downloadOutput?: (item: import('./outputs.js').RunOutput, signal: AbortSignal) => Promise<{reason: string} | {bytes: Uint8Array, mediaType: string, kind?: string}>,
+ *   downloadOutputImage?: (item: import('./outputs.js').RunOutput, signal: AbortSignal) => Promise<{reason: string} | {bytes: Uint8Array, mediaType: string}>,
  *   deleteMedia?: (scope: unknown, name: unknown) => { deleted: true, scope: string, name: string }
  * }} services */
-export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLocal, localGraph, save, ownedRun, downloadOutputImage, deleteMedia }) {
-  /** @param {string} path @param {AbortSignal} signal @param {RequestInit} [init] */
-  async function upstream(path, signal, init = {}) {
-    const response = await fetchJson(path, 15_000, { ...init, signal })
+export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLocal, localGraph, save, ownedRun, downloadOutput, downloadOutputImage, deleteMedia }) {
+  /** @param {string} path @param {AbortSignal} signal @param {RequestInit} [init] @param {number} [timeoutMs] */
+  async function upstream(path, signal, init = {}, timeoutMs = 15_000) {
+    const response = await fetchJson(path, timeoutMs, { ...init, signal })
     if (!response.ok) throw new Error(`ComfyUI HTTP ${response.status}`)
     return response.data
   }
 
   /** @param {string} name @param {Blob} file @param {AbortSignal} signal */
   async function upload(name, file, signal) {
-    if (!inputName(name) || file.size > 20 * 1024 * 1024) throw new Error('Choose a PNG, JPEG or WebP up to 20 MB')
+    const media = inputName(name) ? mediaFromFilename(name) : undefined
+    if (media === undefined || !mediaKind(media.kind)) throw new Error(uploadLimitMessage())
+    if (!(file.size <= UPLOAD_LIMITS[media.kind])) throw new Error(uploadLimitMessage(media.kind))
     const form = new FormData()
     form.set('image', file, name)
     form.set('type', 'input')
     form.set('overwrite', 'false')
-    const result = await upstream('/upload/image', signal, { method: 'POST', body: form })
+    const result = await upstream('/upload/image', signal, { method: 'POST', body: form }, UPLOAD_TIMEOUT_MS)
     if (result?.type !== 'input' || !inputName(result.name) || result.subfolder) throw new Error('Unexpected ComfyUI upload result')
-    return { input: result.name }
+    const uploaded = mediaFromFilename(result.name)
+    if (uploaded === undefined || !mediaKind(uploaded.kind) || uploaded.kind !== media.kind) throw new Error('Unexpected ComfyUI upload result')
+    return { input: result.name, kind: uploaded.kind, mediaType: uploaded.mediaType }
   }
 
   /** @param {string} sessionId @param {Record<string, any>} args @param {AbortSignal} signal */
@@ -57,11 +117,21 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
     switch (args.action) {
       case 'search': return searchCivitai(args, signal)
       case 'inputs': {
-        const data = await upstream('/object_info/LoadImage', signal)
-        const spec = data?.LoadImage?.input?.required?.image
-        const names = spec?.[0] === 'COMBO' ? spec[1]?.options : spec?.[0]
-        if (!Array.isArray(names)) throw new Error('LoadImage input list unavailable')
-        return page(names.filter(inputName), args)
+        const kind = args.kind === undefined ? 'image' : args.kind
+        if (!isMediaKind(kind)) throw new Error('Invalid input kind: expected image, video or audio')
+        const { node, keys } = INPUT_NODES[kind]
+        const response = await fetchJson(`/object_info/${node}`, 15_000, { signal })
+        if (!response.ok && response.status !== 404) throw new Error(`ComfyUI HTTP ${response.status}`)
+        const data = response.data
+        const required = data?.[node]?.input?.required
+        /** @type {any[] | undefined} */
+        let names
+        for (const key of keys) {
+          names = comboOptions(required?.[key])
+          if (names !== undefined) break
+        }
+        if (!Array.isArray(names)) throw new Error(`ComfyUI ${node} node or input list unavailable`)
+        return { kind, ...page(names.filter(safeInputFilename), args) }
       }
       case 'models': {
         const folders = await upstream('/models', signal)
@@ -75,11 +145,26 @@ export function createLibrary({ fetchJson, resolveKey, checkDependencies, listLo
       }
       case 'reuse': {
         const run = typeof args.promptId === 'string' && await ownedRun(sessionId, args.promptId)
-        const item = listRunOutputs(run).find(file => file.id === args.outputId && file.type === 'output' && inputName(file.filename))
-        if (!item) throw new Error('Select a saved PNG, JPEG or WebP from this session')
-        const image = await downloadOutputImage(item, signal)
-        if ('reason' in image) throw new Error(image.reason)
-        return upload(item.filename, new Blob([Uint8Array.from(image.bytes)], { type: image.mediaType }), signal)
+        const item = listRunOutputs(run).find(file =>
+          file.id === args.outputId && file.type === 'output' && inputName(file.filename))
+        const media = item === undefined ? undefined : mediaFromFilename(item.filename)
+        if (item === undefined || media === undefined) throw new Error('Select a saved output image, video or audio from this session')
+        /** @type {{reason: string} | {bytes: Uint8Array, mediaType: string, kind?: string}} */
+        let downloaded
+        if (typeof downloadOutput === 'function') {
+          downloaded = await downloadOutput(item, signal)
+        } else if (typeof downloadOutputImage !== 'function') {
+          throw new Error('Downloading saved outputs is unavailable on this server')
+        } else if (media.kind === 'image') {
+          downloaded = await downloadOutputImage(item, signal)
+        } else {
+          throw new Error(`Downloading ${media.kind} outputs is unavailable on this server`)
+        }
+        if ('reason' in downloaded) throw new Error(downloaded.reason)
+        const mediaType = typeof downloaded.mediaType === 'string' && downloaded.mediaType.length > 0
+          ? downloaded.mediaType
+          : media.mediaType
+        return upload(item.filename, new Blob([Uint8Array.from(downloaded.bytes)], { type: mediaType }), signal)
       }
       case 'inspect': {
         const { bytes, name } = await downloadCivitai(args.versionId, resolveKey, signal)

@@ -13,6 +13,7 @@ import { panelFetch as fetch, panelUrl as PANEL_URL } from '../connection.js'
 import { probeMissed, shouldReloadEditor } from '../service-model.js'
 import { openCheckedWorkflow } from '../workflow-open.js'
 import { isComposingKey } from '../pages/controls.js'
+import { mediaNodeTarget } from '../media-rules.js'
 
 
 /** How long a "file missing" answer is reused before checking userdata again. */
@@ -512,23 +513,33 @@ export function createComfyPanel({ React, icon, controls, copyText, TopBar, Stag
             if (opened.preserved) setNotice({ text: t('draftKept') })
             setPage(current => current === page ? 'canvas' : current)
           },
-          addImage: async name => {
+          addMedia: async (/** @type {{name: string, kind?: string}} */ { name, kind = 'image' }) => {
+            const target = mediaNodeTarget(kind)
             const app = readApp()
             if (!app) throw new Error(t('editorNeeded'))
             await refreshNodeDefs(app)
             const bounds = nodeBounds(app.rootGraph ?? app.graph)
             const pos = bounds ? [bounds.maxX + 80, bounds.minY] : [0, 0]
-            await applyEdits(app, [{ op: 'add_node', type: 'LoadImage', widgets: { image: name }, pos }], {
-              liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
-              sync: async () => (await pushNow(true)).hostRevision ?? null,
-              onApplied: (_, ids) => {
-                // The editor cached its combo choices before this upload.
-                const node = findNode(app.rootGraph ?? app.graph, ids.values().next().value)
-                const values = node?.widgets?.find(widget => widget.name === 'image')?.options?.values
-                if (Array.isArray(values) && !values.includes(name)) values.push(name)
-                flashNodes(app, ids)
-              },
-            })
+            try {
+              await applyEdits(app, [{ op: 'add_node', type: target.type, widgets: { [target.widget]: name }, pos }], {
+                liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
+                sync: async () => (await pushNow(true)).hostRevision ?? null,
+                onApplied: (_, ids) => {
+                  // The editor cached its combo choices before this upload.
+                  const node = findNode(app.rootGraph ?? app.graph, ids.values().next().value)
+                  const values = node?.widgets?.find(widget => widget.name === target.widget)?.options?.values
+                  if (Array.isArray(values) && !values.includes(name)) values.push(name)
+                  flashNodes(app, ids)
+                },
+              })
+            } catch (failure) {
+              const message = failure instanceof Error ? failure.message : String(failure)
+              if (/Unknown node type/i.test(message)) {
+                throw new Error(t('mediaNodeMissing').replace('{{type}}', () => target.type))
+              }
+              if (/graph is not ready/i.test(message)) throw new Error(t('editorNeeded'))
+              throw failure
+            }
             await frameLoadedGraph(app).catch(() => {})
             setPage(current => current === page ? 'canvas' : current)
           },

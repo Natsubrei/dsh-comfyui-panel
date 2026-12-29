@@ -78,6 +78,21 @@ form.dsh-comfyui-library-row { padding-block: 0 4px; }
   width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent; color: var(--ink2); cursor: pointer;
 }
 .dsh-comfyui-filter button:hover { background: var(--hover); color: var(--ink); }
+.dsh-comfyui-kind-switch {
+  display: inline-flex; flex-wrap: wrap; gap: 3px; align-self: flex-start; max-width: 100%;
+  padding: 3px; border: 1px solid var(--field-border); border-radius: var(--radius); background: var(--field-background);
+}
+.dsh-comfyui-kind-switch button {
+  box-sizing: border-box; min-height: calc(var(--control) - 6px); padding: 0 12px;
+  border: 1px solid transparent; border-radius: calc(var(--radius) - 2px);
+  background: transparent; color: var(--ink2);
+  font: inherit; font-size: var(--small); font-weight: 500; line-height: 20px; white-space: nowrap; cursor: pointer;
+}
+.dsh-comfyui-kind-switch button:hover { color: var(--ink); background: var(--hover); }
+.dsh-comfyui-kind-switch button[aria-pressed="true"] {
+  background: var(--elev); color: var(--ink); border-color: var(--card-stroke); box-shadow: var(--card-shadow);
+}
+.dsh-comfyui-kind-switch button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .dsh-comfyui-library input[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); }
 .dsh-comfyui-library-row > .dsh-comfyui-sheet-message { flex-basis: 100%; }
 form.dsh-comfyui-callout { padding-block: 12px; border: none; }

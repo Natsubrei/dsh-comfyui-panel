@@ -1,8 +1,70 @@
 // @ts-nocheck
 (() => {
   // client/media-rules.js
-  var OUTPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|apng|avif|mp4|webm|mkv|mov|avi)$/iu;
-  var INPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp)$/iu;
+  var MEDIA_EXTENSIONS = Object.freeze({
+    image: Object.freeze(["png", "jpg", "jpeg", "webp", "gif", "apng", "avif"]),
+    video: Object.freeze(["mp4", "webm", "mkv", "mov", "avi"]),
+    audio: Object.freeze(["mp3", "wav", "ogg", "flac", "m4a", "aac"])
+  });
+  var MEDIA_KINDS = Object.freeze(["image", "video", "audio"]);
+  var UPLOAD_EXTENSIONS = Object.freeze({
+    image: Object.freeze(["png", "jpg", "jpeg", "webp"]),
+    video: Object.freeze(["mp4", "webm", "mkv", "mov", "avi"]),
+    audio: Object.freeze(["mp3", "wav", "ogg", "flac", "m4a", "aac"])
+  });
+  var MEDIA_LIMITS = Object.freeze({
+    image: 20 * 1024 * 1024,
+    video: 100 * 1024 * 1024,
+    audio: 50 * 1024 * 1024
+  });
+  var ACCEPT_BY_KIND = Object.freeze({
+    image: ".png,.jpg,.jpeg,.webp",
+    video: ".mp4,.webm,.mkv,.mov,.avi",
+    audio: ".mp3,.wav,.ogg,.flac,.m4a,.aac"
+  });
+  var MEDIA_NODE_TARGETS = Object.freeze({
+    image: Object.freeze({ type: "LoadImage", widget: "image" }),
+    video: Object.freeze({ type: "LoadVideo", widget: "file" }),
+    audio: Object.freeze({ type: "LoadAudio", widget: "audio" })
+  });
+  var OUTPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|apng|avif|mp4|webm|mkv|mov|avi|mp3|wav|ogg|flac|m4a|aac)$/iu;
+  var INPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|apng|avif|mp4|webm|mkv|mov|avi|mp3|wav|ogg|flac|m4a|aac)$/iu;
+  var EXTENSION_BY_KIND = /* @__PURE__ */ new Map();
+  for (const [kind, extensions] of Object.entries(MEDIA_EXTENSIONS)) {
+    for (const extension of extensions) EXTENSION_BY_KIND.set(extension, kind);
+  }
+  var UPLOAD_EXTENSION_SETS = new Map(
+    Object.entries(UPLOAD_EXTENSIONS).map(([kind, extensions]) => [kind, new Set(extensions)])
+  );
+  function extensionOf(name) {
+    if (typeof name !== "string") return void 0;
+    const match = /\.([a-z0-9]+)$/iu.exec(name);
+    return match ? match[1].toLowerCase() : void 0;
+  }
+  function mediaKindFromName(name) {
+    const extension = extensionOf(name);
+    return extension === void 0 ? void 0 : EXTENSION_BY_KIND.get(extension);
+  }
+  function resolveMediaKind(kind, name) {
+    if (kind === "image" || kind === "video" || kind === "audio") return kind;
+    return mediaKindFromName(name) ?? "image";
+  }
+  function mediaAccept(kind) {
+    return typeof kind === "string" ? ACCEPT_BY_KIND[kind] ?? ACCEPT_BY_KIND.image : ACCEPT_BY_KIND.image;
+  }
+  function mediaLimit(kind) {
+    return typeof kind === "string" ? MEDIA_LIMITS[kind] ?? MEDIA_LIMITS.image : MEDIA_LIMITS.image;
+  }
+  function uploadKindMatches(name, kind) {
+    const allowed = typeof kind === "string" ? UPLOAD_EXTENSION_SETS.get(kind) : void 0;
+    const extension = extensionOf(name);
+    return allowed !== void 0 && extension !== void 0 && allowed.has(extension);
+  }
+  function mediaNodeTarget(kind) {
+    const target = typeof kind === "string" ? MEDIA_NODE_TARGETS[kind] : void 0;
+    if (target === void 0) throw new Error(`Unsupported media kind "${String(kind)}"`);
+    return target;
+  }
   function deletableMediaName(name, scope) {
     return typeof name === "string" && name.length > 0 && name.length <= 255 && !name.startsWith(".") && !/[\\/\u0000-\u001f]/u.test(name) && (scope === "output" ? OUTPUT_DELETE_EXTENSIONS : INPUT_DELETE_EXTENSIONS).test(name);
   }
@@ -44,8 +106,20 @@
       t(links === 1 ? "oneLink" : "linkCount").replace("{{n}}", String(links))
     ].join(" \xB7 ");
   }
+  function releaseMediaElement(node) {
+    if (node === null || node === void 0) return;
+    try {
+      node.pause?.();
+    } catch {
+    }
+    try {
+      node.removeAttribute?.("src");
+      node.load?.();
+    } catch {
+    }
+  }
   function createPageControls({ React, icon }) {
-    const { createElement: h, useLayoutEffect, useRef, useState } = React;
+    const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = React;
     function useLibraryTask(t) {
       const pending = useRef(null);
       const [busy, setBusy] = useState("");
@@ -70,7 +144,7 @@
           const code = typeof failure?.code === "string" ? failure.code : "";
           setErrorCode(code);
           const message = failure instanceof Error ? failure.message : String(failure);
-          const key = code === "civitai_access" || /CIVITAI_API_KEY/.test(message) ? "loginDownload" : /Workflow already exists/.test(message) ? "duplicateWorkflow" : /^(Invalid workflow filename|name (must|is required))/.test(message) ? "invalidName" : /12 MB|20 MB/.test(message) ? "fileLimit" : /workflow JSON|end of central directory/i.test(message) ? "invalidGraph" : /fetch failed|Failed to fetch|timed out|^(?:ComfyUI )?HTTP 50[234]$/i.test(message) ? "offlineLibrary" : null;
+          const key = code === "civitai_access" || /CIVITAI_API_KEY/.test(message) ? "loginDownload" : /Workflow already exists/.test(message) ? "duplicateWorkflow" : /^(Invalid workflow filename|name (must|is required))/.test(message) ? "invalidName" : /12 MB|20 MB|50 MB|100 MB/.test(message) ? "fileLimit" : /workflow JSON|end of central directory/i.test(message) ? "invalidGraph" : /fetch failed|Failed to fetch|timed out|^(?:ComfyUI )?HTTP 50[234]$/i.test(message) ? "offlineLibrary" : null;
           setErrorState(key ? t(key) : message);
         } finally {
           if (!controller.signal.aborted) setBusy("");
@@ -136,9 +210,10 @@
         onClick: start.onClick
       }, icon("start", 15), t("serverStart"));
     }
-    function FilePicker({ label, images, onFile, busy, primary = true, inputRef = null }) {
+    function FilePicker({ label, accept, images, kind = "image", title, onFile, busy, primary = true, inputRef = null }) {
       const localRef = useRef(null);
       const ref = inputRef ?? localRef;
+      const resolvedAccept = accept ?? (images ? mediaAccept(kind) : ".json,.zip");
       return h(
         React.Fragment,
         null,
@@ -146,7 +221,7 @@
           type: "file",
           hidden: true,
           ref,
-          accept: images ? ".png,.jpg,.jpeg,.webp" : ".json,.zip",
+          accept: resolvedAccept,
           onChange: (event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
@@ -157,17 +232,34 @@
           type: "button",
           className: "dsh-comfyui-button",
           "data-primary": primary ? "true" : void 0,
+          title,
           onClick: () => ref.current?.click(),
           disabled: busy,
           "aria-busy": busy ? "true" : void 0
         }, icon("upload"), label)
       );
     }
-    function MediaPreview({ src, name, onClose, t, run, onReview }) {
+    function MediaPreview({ src, name, kind, onClose, t, run, onReview }) {
       const ref = useRef(null);
+      const mediaRef = useRef(null);
+      const mediaSetter = useRef(null);
+      if (mediaSetter.current === null) {
+        mediaSetter.current = (node) => {
+          const previous = mediaRef.current;
+          if (previous !== null && previous !== node) releaseMediaElement(previous);
+          mediaRef.current = node;
+        };
+      }
       const [size, setSize] = useState("");
       const [failed, setFailed] = useState(false);
       const [actual, setActual] = useState(false);
+      const mediaKind = resolveMediaKind(kind, name);
+      const isImage = mediaKind === "image";
+      const kindLabel = mediaKind === "video" ? t("mediaVideo") : mediaKind === "audio" ? t("mediaAudio") : "";
+      const close = () => {
+        releaseMediaElement(mediaRef.current);
+        onClose();
+      };
       useLayoutEffect(() => {
         const dialog = ref.current;
         const trigger = document.activeElement;
@@ -178,6 +270,54 @@
           if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
         };
       }, []);
+      useEffect(() => {
+        setSize("");
+        setFailed(false);
+        setActual(false);
+      }, [src]);
+      useEffect(() => () => releaseMediaElement(mediaRef.current), []);
+      const stage = mediaKind === "video" ? h(
+        "div",
+        { className: "dsh-comfyui-media-stage dsh-comfyui-media-video", tabIndex: -1 },
+        h("video", {
+          key: src,
+          ref: mediaSetter.current,
+          src,
+          controls: true,
+          playsInline: true,
+          preload: "metadata",
+          "aria-label": `${t("mediaPreview")} \xB7 ${name}`,
+          onError: () => setFailed(true)
+        })
+      ) : mediaKind === "audio" ? h(
+        "div",
+        { className: "dsh-comfyui-media-stage dsh-comfyui-media-audio", tabIndex: -1 },
+        h(
+          "div",
+          { className: "dsh-comfyui-audio-stage" },
+          h("span", { className: "dsh-comfyui-audio-icon", "aria-hidden": true }, icon("start", 30)),
+          h("strong", { title: name }, name),
+          h("span", { className: "dsh-comfyui-sheet-hint" }, t("mediaAudioStage")),
+          h("audio", {
+            key: src,
+            ref: mediaSetter.current,
+            src,
+            controls: true,
+            preload: "metadata",
+            "aria-label": `${t("mediaPreview")} \xB7 ${name}`,
+            onError: () => setFailed(true)
+          })
+        )
+      ) : h(
+        "div",
+        { className: "dsh-comfyui-media-stage", "data-actual": actual, tabIndex: actual ? 0 : -1 },
+        h("img", {
+          src,
+          alt: name,
+          onError: () => setFailed(true),
+          onLoad: (event) => setSize(`${event.currentTarget.naturalWidth} \xD7 ${event.currentTarget.naturalHeight}`)
+        })
+      );
       return h(
         "dialog",
         {
@@ -186,33 +326,30 @@
           "aria-label": `${t("mediaPreview")} \xB7 ${name}`,
           onCancel: (event) => {
             event.preventDefault();
-            onClose();
+            close();
           },
           onKeyDown: (event) => {
             if (event.key === "Escape") event.stopPropagation();
           },
           onClick: (event) => {
-            if (event.target === event.currentTarget) onClose();
+            if (event.target === event.currentTarget) close();
           }
         },
         h(
           "header",
           null,
           h("strong", { title: name }, name),
-          size && h("span", null, size),
-          size && libraryButton(t(actual ? "mediaFit" : "mediaActual"), () => setActual(!actual)),
-          h("button", { type: "button", className: "dsh-comfyui-button", "data-media-close": "", "aria-label": t("mediaClose"), title: t("mediaClose"), onClick: onClose }, icon("clear"))
+          isImage && size && h("span", null, size),
+          kindLabel && h("span", { className: "dsh-comfyui-media-kind", "data-kind": mediaKind }, kindLabel),
+          isImage && size && libraryButton(t(actual ? "mediaFit" : "mediaActual"), () => setActual(!actual)),
+          h("button", { type: "button", className: "dsh-comfyui-button", "data-media-close": "", "aria-label": t("mediaClose"), title: t("mediaClose"), onClick: close }, icon("clear"))
         ),
-        failed ? h("p", { role: "alert" }, t("mediaFailed")) : h(
+        failed ? h(
           "div",
-          { className: "dsh-comfyui-media-stage", "data-actual": actual, tabIndex: actual ? 0 : -1 },
-          h("img", {
-            src,
-            alt: name,
-            onError: () => setFailed(true),
-            onLoad: (event) => setSize(`${event.currentTarget.naturalWidth} \xD7 ${event.currentTarget.naturalHeight}`)
-          })
-        ),
+          { className: "dsh-comfyui-media-failure", role: "alert" },
+          h("p", null, t(isImage ? "mediaFailed" : "mediaPlaybackFailed")),
+          h("a", { href: src, target: "_blank", rel: "noreferrer", download: name, className: "dsh-comfyui-button" }, t("mediaOpen"))
+        ) : stage,
         run ? h(
           "footer",
           null,
@@ -224,9 +361,12 @@
         ) : null
       );
     }
-    function mediaTile({ name, url, t, onPreview, kind = "image", output = false }) {
-      const image = kind === "image";
+    function mediaTile({ name, url, t, onPreview, kind, output = false }) {
+      const mediaKind = resolveMediaKind(kind, name);
+      const image = mediaKind === "image";
+      const extension = name.includes(".") ? name.split(".").pop().toUpperCase() : "";
       const label = `${t("mediaPreview")} \xB7 ${name}`;
+      const kindText = `${t(mediaKind === "video" ? "mediaVideo" : "mediaAudio")}${extension ? ` \xB7 ${extension}` : ""}`;
       const thumbnail = image ? h("img", {
         src: `${url}&preview=webp`,
         alt: "",
@@ -241,14 +381,31 @@
         onError: (event) => {
           event.currentTarget.hidden = true;
         }
-      }) : null;
+      }) : mediaKind === "video" ? h(
+        "span",
+        { className: "dsh-comfyui-media-thumb" },
+        h("span", { className: "dsh-comfyui-media-thumb-icon", "aria-hidden": true }, icon("start", 24)),
+        h("video", {
+          className: "dsh-comfyui-media-video",
+          src: url,
+          muted: true,
+          playsInline: true,
+          preload: "metadata",
+          tabIndex: -1,
+          "aria-hidden": "true",
+          onError: (event) => {
+            event.currentTarget.hidden = true;
+          }
+        }),
+        h("span", { className: "dsh-comfyui-media-badge", "aria-hidden": true }, icon("start", 12), kindText)
+      ) : null;
       const fallback = h(
         "span",
         { className: "dsh-comfyui-media-fallback" },
-        icon(image ? "inputs" : kind === "video" ? "start" : "library", 24),
-        image ? t("mediaFailed") : `${t(kind === "video" ? "mediaVideo" : "mediaFile")} \xB7 ${name.split(".").pop().toUpperCase()}`
+        icon(image ? "inputs" : mediaKind === "video" ? "start" : "library", 24),
+        image ? t("mediaFailed") : kindText
       );
-      const preview = { type: "button", onClick: () => onPreview({ src: url, name }), "aria-label": label, title: label, "aria-haspopup": "dialog" };
+      const preview = { type: "button", onClick: () => onPreview?.({ src: url, name, kind: mediaKind }), "aria-label": label, title: label, "aria-haspopup": "dialog" };
       return h(
         "div",
         { key: url, className: "dsh-comfyui-media-tile" },
@@ -269,7 +426,7 @@
             h("span", null, t("download"))
           )
         ) : h("button", { ...preview, className: "dsh-comfyui-media-link" }, thumbnail, fallback, h("strong", { title: name }, name)),
-        output && image && onPreview ? h("button", { ...preview, className: "dsh-comfyui-media-zoom" }, icon("search")) : null
+        output && onPreview ? h("button", { ...preview, className: "dsh-comfyui-media-zoom" }, icon("search")) : null
       );
     }
     function MediaDeleteButton({ t, busy, name, scope, onDelete }) {
@@ -4728,22 +4885,32 @@
               if (opened.preserved) setNotice({ text: t("draftKept") });
               setPage((current) => current === page ? "canvas" : current);
             },
-            addImage: async (name) => {
+            addMedia: async ({ name, kind = "image" }) => {
+              const target = mediaNodeTarget(kind);
               const app = readApp();
               if (!app) throw new Error(t("editorNeeded"));
               await refreshNodeDefs(app);
               const bounds = nodeBounds(app.rootGraph ?? app.graph);
               const pos = bounds ? [bounds.maxX + 80, bounds.minY] : [0, 0];
-              await applyEdits(app, [{ op: "add_node", type: "LoadImage", widgets: { image: name }, pos }], {
-                liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
-                sync: async () => (await pushNow(true)).hostRevision ?? null,
-                onApplied: (_, ids) => {
-                  const node = findNode(app.rootGraph ?? app.graph, ids.values().next().value);
-                  const values = node?.widgets?.find((widget) => widget.name === "image")?.options?.values;
-                  if (Array.isArray(values) && !values.includes(name)) values.push(name);
-                  flashNodes(app, ids);
+              try {
+                await applyEdits(app, [{ op: "add_node", type: target.type, widgets: { [target.widget]: name }, pos }], {
+                  liteGraph: iframeRef.current?.contentWindow?.LiteGraph,
+                  sync: async () => (await pushNow(true)).hostRevision ?? null,
+                  onApplied: (_, ids) => {
+                    const node = findNode(app.rootGraph ?? app.graph, ids.values().next().value);
+                    const values = node?.widgets?.find((widget) => widget.name === target.widget)?.options?.values;
+                    if (Array.isArray(values) && !values.includes(name)) values.push(name);
+                    flashNodes(app, ids);
+                  }
+                });
+              } catch (failure) {
+                const message2 = failure instanceof Error ? failure.message : String(failure);
+                if (/Unknown node type/i.test(message2)) {
+                  throw new Error(t("mediaNodeMissing").replace("{{type}}", () => target.type));
                 }
-              });
+                if (/graph is not ready/i.test(message2)) throw new Error(t("editorNeeded"));
+                throw failure;
+              }
               await frameLoadedGraph(app).catch(() => {
               });
               setPage((current) => current === page ? "canvas" : current);
@@ -4845,12 +5012,12 @@
     flowDraft: "Open as draft",
     flowCopyHint: "Open a copy to edit in a separate tab without changing the saved file.",
     flowNodeTypes: "Node types",
-    inputTitle: "Input images",
+    inputTitle: "Input media",
     outputTitle: "Run outputs",
     modelTitle: "Installed models",
     serverTitle: "Server settings",
     serverIntro: "Connection, startup, and asset folders for the ComfyUI server.",
-    outputIntro: "Preview and download results, or copy images to Inputs.",
+    outputIntro: "Preview and download results, or copy any media to Inputs.",
     directories: "Startup settings",
     serverControls: "Connection",
     graphDetails: "Workflow details",
@@ -4901,17 +5068,33 @@
     filterFiles: "Filter filenames",
     filterPage: "Filter files on this page",
     selectFile: "Import JSON / ZIP",
-    uploadInput: "Upload image",
     checkCanvas: "Check current canvas",
-    fileLimit: "Choose a workflow up to 12 MB or an input image up to 20 MB.",
+    inputKindLabel: "Input media type",
+    inputKindImage: "Images",
+    inputKindVideo: "Videos",
+    inputKindAudio: "Audio",
+    uploadImage: "Upload image",
+    uploadVideo: "Upload video",
+    uploadAudio: "Upload audio",
+    uploadHintImage: "PNG, JPEG or WebP \xB7 up to 20 MB",
+    uploadHintVideo: "MP4, WebM, MKV, MOV or AVI \xB7 up to 100 MB",
+    uploadHintAudio: "MP3, WAV, OGG, FLAC, M4A or AAC \xB7 up to 50 MB",
+    fileLimit: "Choose a workflow up to 12 MB, an image up to 20 MB, a video up to 100 MB, or audio up to 50 MB.",
     workflowChanged: "The file changed after preview. Review the updated workflow before opening it.",
     imageFormat: "Choose a PNG, JPEG or WebP image.",
+    videoFormat: "Choose an MP4, WebM, MKV, MOV or AVI video.",
+    audioFormat: "Choose an MP3, WAV, OGG, FLAC, M4A or AAC audio file.",
     mediaPreview: "Preview",
     mediaClose: "Close preview",
     mediaFailed: "Preview unavailable",
+    mediaPlaybackFailed: "Could not play this file. Open the original instead.",
+    mediaOpen: "Open original",
+    mediaImage: "Image",
     mediaVideo: "Video",
+    mediaAudio: "Audio",
     mediaFile: "File",
-    mediaUploading: "Uploading image\u2026",
+    mediaAudioStage: "Audio has no image. Use the player to listen.",
+    mediaUploading: "Uploading file\u2026",
     mediaDetails: "Run details",
     mediaSource: "Run",
     mediaInstalled: "Installed",
@@ -4923,12 +5106,16 @@
     saveCanvas: "Save current canvas",
     clearFilter: "Clear filter",
     uploaded: "Uploaded",
-    uploadKept: "Existing image kept",
+    uploadKept: "Existing file kept",
     uploadCopy: "Saved as a copy",
     showInput: "Show upload",
     localFolder: "Files in the connected ComfyUI workflows/ folder",
-    emptyInputs: "Upload a PNG, JPEG or WebP, or copy an image from Outputs.",
-    emptyInputsTitle: "No input images yet",
+    emptyInputImage: "Upload a PNG, JPEG or WebP image, or copy a result from Outputs.",
+    emptyInputVideo: "Upload an MP4, WebM, MKV, MOV or AVI video, or copy a result from Outputs.",
+    emptyInputAudio: "Upload an MP3, WAV, OGG, FLAC, M4A or AAC audio file, or copy a result from Outputs.",
+    emptyInputImageTitle: "No input images yet",
+    emptyInputVideoTitle: "No input videos yet",
+    emptyInputAudioTitle: "No input audio files yet",
     emptyModelsTitle: "No models installed",
     noMatches: "No matches. Try a different search.",
     noMatchesTitle: "No matches found",
@@ -4972,15 +5159,19 @@
     localWarning: "Could not read the workflow directory. Check the ComfyUI connection.",
     copyInput: "Copy to inputs",
     copiedInput: "Available in Inputs",
-    addImage: "Add to canvas",
+    copyingImage: "Copying image to Inputs\u2026",
+    copyingVideo: "Copying video to Inputs\u2026",
+    copyingAudio: "Copying audio to Inputs\u2026",
+    addMedia: "Add to canvas",
     copyName: "Copy name",
     copiedName: "Copied",
     modelRefresh: "Refresh models",
     pickFolder: "Model category",
     deleteFile: "Delete file",
     confirmDeleteFile: 'Permanently delete "{{name}}" from disk? This cannot be undone.',
-    inputHint: "Add a LoadImage node to the canvas with the selected image.",
+    inputHint: "Choose an image, video or audio file and add it to the canvas, or copy a result from Outputs.",
     modelHint: "Installed on the connected ComfyUI server.",
+    mediaNodeMissing: "The ComfyUI node {{type}} is not available. Install the node pack or refresh node definitions, then retry.",
     copyFailed: "Could not copy. Select the filename to copy it manually.",
     editorNeeded: "Wait for the ComfyUI editor to connect.",
     tabFailed: "Could not verify the new tab. Check the canvas before retrying.",
@@ -5192,6 +5383,10 @@
     readGraph: "Read workflow",
     editingGraph: "Editing workflow",
     editedGraph: "Updated workflow",
+    searchingLibrary: "Searching inputs and models",
+    searchedLibrary: "Searched inputs and models",
+    inspectingMedia: "Inspecting media",
+    inspectedMedia: "Inspected media",
     editedNodes: "Edited nodes \xB7 {{n}}",
     appliedChanges: "Applied changes \xB7 {{n}}",
     editFailed: "Edit failed",
@@ -5380,12 +5575,12 @@
     flowDraft: "\u4F5C\u4E3A\u8349\u7A3F\u6253\u5F00",
     flowCopyHint: "\u6253\u5F00\u526F\u672C\u53EF\u5728\u65B0\u6807\u7B7E\u4E2D\u7F16\u8F91\uFF0C\u539F\u6587\u4EF6\u4FDD\u6301\u4E0D\u53D8\u3002",
     flowNodeTypes: "\u8282\u70B9\u7C7B\u578B",
-    inputTitle: "\u8F93\u5165\u56FE\u7247",
+    inputTitle: "\u8F93\u5165\u7D20\u6750",
     outputTitle: "\u8FD0\u884C\u8F93\u51FA",
     modelTitle: "\u5DF2\u5B89\u88C5\u6A21\u578B",
     serverTitle: "\u670D\u52A1\u8BBE\u7F6E",
     serverIntro: "\u7BA1\u7406 ComfyUI \u7684\u8FDE\u63A5\u72B6\u6001\u3001\u542F\u52A8\u65B9\u5F0F\u548C\u7D20\u6750\u76EE\u5F55\u3002",
-    outputIntro: "\u9884\u89C8\u548C\u4E0B\u8F7D\u8FD0\u884C\u7ED3\u679C\uFF0C\u6216\u5C06\u56FE\u7247\u590D\u5236\u5230\u8F93\u5165\u76EE\u5F55\u3002",
+    outputIntro: "\u9884\u89C8\u548C\u4E0B\u8F7D\u8FD0\u884C\u7ED3\u679C\uFF0C\u6216\u5C06\u4EFB\u610F\u7D20\u6750\u590D\u5236\u5230\u8F93\u5165\u76EE\u5F55\u3002",
     directories: "\u542F\u52A8\u914D\u7F6E",
     serverControls: "\u5F53\u524D\u8FDE\u63A5",
     graphDetails: "\u5DE5\u4F5C\u6D41\u8BE6\u60C5",
@@ -5436,17 +5631,33 @@
     filterFiles: "\u6309\u6587\u4EF6\u540D\u7B5B\u9009",
     filterPage: "\u7B5B\u9009\u5F53\u524D\u9875\u6587\u4EF6",
     selectFile: "\u5BFC\u5165 JSON / ZIP",
-    uploadInput: "\u4E0A\u4F20\u56FE\u7247",
     checkCanvas: "\u68C0\u67E5\u5F53\u524D\u753B\u5E03",
-    fileLimit: "\u5DE5\u4F5C\u6D41\u6700\u5927 12 MB\uFF0C\u8F93\u5165\u56FE\u7247\u6700\u5927 20 MB\u3002",
+    inputKindLabel: "\u8F93\u5165\u7D20\u6750\u7C7B\u578B",
+    inputKindImage: "\u56FE\u7247",
+    inputKindVideo: "\u89C6\u9891",
+    inputKindAudio: "\u97F3\u9891",
+    uploadImage: "\u4E0A\u4F20\u56FE\u7247",
+    uploadVideo: "\u4E0A\u4F20\u89C6\u9891",
+    uploadAudio: "\u4E0A\u4F20\u97F3\u9891",
+    uploadHintImage: "PNG\u3001JPEG \u6216 WebP \xB7 \u6700\u5927 20 MB",
+    uploadHintVideo: "MP4\u3001WebM\u3001MKV\u3001MOV \u6216 AVI \xB7 \u6700\u5927 100 MB",
+    uploadHintAudio: "MP3\u3001WAV\u3001OGG\u3001FLAC\u3001M4A \u6216 AAC \xB7 \u6700\u5927 50 MB",
+    fileLimit: "\u5DE5\u4F5C\u6D41\u6700\u5927 12 MB\uFF0C\u56FE\u7247\u6700\u5927 20 MB\uFF0C\u89C6\u9891\u6700\u5927 100 MB\uFF0C\u97F3\u9891\u6700\u5927 50 MB\u3002",
     workflowChanged: "\u6587\u4EF6\u5728\u9884\u68C0\u540E\u6709\u53D8\u66F4\uFF0C\u5DF2\u66F4\u65B0\u9884\u68C0\u7ED3\u679C\u3002\u8BF7\u786E\u8BA4\u540E\u518D\u6B21\u6253\u5F00\u3002",
     imageFormat: "\u8BF7\u9009\u62E9 PNG\u3001JPEG \u6216 WebP \u56FE\u7247\u3002",
+    videoFormat: "\u8BF7\u9009\u62E9 MP4\u3001WebM\u3001MKV\u3001MOV \u6216 AVI \u89C6\u9891\u3002",
+    audioFormat: "\u8BF7\u9009\u62E9 MP3\u3001WAV\u3001OGG\u3001FLAC\u3001M4A \u6216 AAC \u97F3\u9891\u3002",
     mediaPreview: "\u9884\u89C8",
     mediaClose: "\u5173\u95ED\u9884\u89C8",
     mediaFailed: "\u65E0\u6CD5\u9884\u89C8",
+    mediaPlaybackFailed: "\u65E0\u6CD5\u64AD\u653E\u8FD9\u4E2A\u6587\u4EF6\uFF0C\u8BF7\u6253\u5F00\u539F\u6587\u4EF6\u3002",
+    mediaOpen: "\u6253\u5F00\u539F\u6587\u4EF6",
+    mediaImage: "\u56FE\u7247",
     mediaVideo: "\u89C6\u9891",
+    mediaAudio: "\u97F3\u9891",
     mediaFile: "\u6587\u4EF6",
-    mediaUploading: "\u6B63\u5728\u4E0A\u4F20\u56FE\u7247\u2026",
+    mediaAudioStage: "\u97F3\u9891\u6CA1\u6709\u753B\u9762\uFF0C\u8BF7\u4F7F\u7528\u64AD\u653E\u5668\u6536\u542C\u3002",
+    mediaUploading: "\u6B63\u5728\u4E0A\u4F20\u6587\u4EF6\u2026",
     mediaDetails: "\u8FD0\u884C\u8BE6\u60C5",
     mediaSource: "\u6765\u6E90\u4EFB\u52A1",
     mediaInstalled: "\u5DF2\u5B89\u88C5",
@@ -5458,12 +5669,16 @@
     saveCanvas: "\u4FDD\u5B58\u5F53\u524D\u753B\u5E03",
     clearFilter: "\u6E05\u9664\u7B5B\u9009",
     uploaded: "\u5DF2\u4E0A\u4F20",
-    uploadKept: "\u672A\u91CD\u590D\u4FDD\u5B58\uFF0C\u6CBF\u7528\u5DF2\u6709\u56FE\u7247",
+    uploadKept: "\u672A\u91CD\u590D\u4FDD\u5B58\uFF0C\u6CBF\u7528\u5DF2\u6709\u6587\u4EF6",
     uploadCopy: "\u5DF2\u53E6\u5B58\u4E3A\u526F\u672C",
-    showInput: "\u67E5\u770B\u65B0\u56FE",
+    showInput: "\u67E5\u770B\u4E0A\u4F20",
     localFolder: "\u5F53\u524D ComfyUI \u8FDE\u63A5\u4E0B\u7684 workflows/ \u76EE\u5F55",
-    emptyInputs: "\u4E0A\u4F20 PNG\u3001JPEG \u6216 WebP\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u300C\u8F93\u51FA\u300D\u590D\u5236\u56FE\u7247\u5230\u8FD9\u91CC\u3002",
-    emptyInputsTitle: "\u8FD8\u6CA1\u6709\u8F93\u5165\u56FE\u7247",
+    emptyInputImage: "\u4E0A\u4F20 PNG\u3001JPEG \u6216 WebP \u56FE\u7247\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u300C\u8F93\u51FA\u300D\u590D\u5236\u7ED3\u679C\u3002",
+    emptyInputVideo: "\u4E0A\u4F20 MP4\u3001WebM\u3001MKV\u3001MOV \u6216 AVI \u89C6\u9891\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u300C\u8F93\u51FA\u300D\u590D\u5236\u7ED3\u679C\u3002",
+    emptyInputAudio: "\u4E0A\u4F20 MP3\u3001WAV\u3001OGG\u3001FLAC\u3001M4A \u6216 AAC \u97F3\u9891\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u300C\u8F93\u51FA\u300D\u590D\u5236\u7ED3\u679C\u3002",
+    emptyInputImageTitle: "\u8FD8\u6CA1\u6709\u8F93\u5165\u56FE\u7247",
+    emptyInputVideoTitle: "\u8FD8\u6CA1\u6709\u8F93\u5165\u89C6\u9891",
+    emptyInputAudioTitle: "\u8FD8\u6CA1\u6709\u8F93\u5165\u97F3\u9891",
     emptyModelsTitle: "\u6B64\u5206\u7C7B\u4E0B\u6682\u65E0\u6A21\u578B",
     noMatches: "\u6CA1\u6709\u5339\u914D\u7ED3\u679C\uFF0C\u8BD5\u8BD5\u5176\u4ED6\u5173\u952E\u8BCD\u3002",
     noMatchesTitle: "\u6CA1\u6709\u627E\u5230\u5339\u914D\u7ED3\u679C",
@@ -5495,7 +5710,7 @@
     chooseEntry: "\u538B\u7F29\u5305\u4E2D\u7684\u5DE5\u4F5C\u6D41",
     openWorkflow: "\u6253\u5F00\u5DE5\u4F5C\u6D41",
     copyLabel: "\u526F\u672C",
-    hiddenInput: "\u5F53\u524D\u7B5B\u9009\u5DF2\u9690\u85CF\u8FD9\u5F20\u56FE",
+    hiddenInput: "\u5F53\u524D\u7B5B\u9009\u5DF2\u9690\u85CF\u8FD9\u4E2A\u6587\u4EF6",
     draftKept: "\u5DF2\u5207\u56DE\u6253\u5F00\u7684\u6807\u7B7E\uFF0C\u4FDD\u7559\u4E86\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u3002",
     savedWorkflow: "\u5DF2\u4FDD\u5B58",
     savingWorkflow: "\u6B63\u5728\u4FDD\u5B58\u2026",
@@ -5507,15 +5722,19 @@
     localWarning: "\u65E0\u6CD5\u8BFB\u53D6\u5DE5\u4F5C\u6D41\u76EE\u5F55\uFF0C\u8BF7\u68C0\u67E5 ComfyUI \u8FDE\u63A5\u3002",
     copyInput: "\u590D\u5236\u5230\u8F93\u5165",
     copiedInput: "\u5DF2\u52A0\u5165\u8F93\u5165",
-    addImage: "\u6DFB\u52A0\u5230\u753B\u5E03",
+    copyingImage: "\u6B63\u5728\u590D\u5236\u56FE\u7247\u5230\u8F93\u5165\u2026",
+    copyingVideo: "\u6B63\u5728\u590D\u5236\u89C6\u9891\u5230\u8F93\u5165\u2026",
+    copyingAudio: "\u6B63\u5728\u590D\u5236\u97F3\u9891\u5230\u8F93\u5165\u2026",
+    addMedia: "\u6DFB\u52A0\u5230\u753B\u5E03",
     copyName: "\u590D\u5236\u540D\u79F0",
     copiedName: "\u5DF2\u590D\u5236",
     modelRefresh: "\u5237\u65B0\u6A21\u578B",
     pickFolder: "\u6A21\u578B\u5206\u7C7B",
     deleteFile: "\u5220\u9664\u6587\u4EF6",
     confirmDeleteFile: "\u786E\u5B9A\u4ECE\u78C1\u76D8\u6C38\u4E45\u5220\u9664\u300C{{name}}\u300D\u5417\uFF1F\u5220\u9664\u540E\u65E0\u6CD5\u6062\u590D\u3002",
-    inputHint: "\u9009\u62E9\u56FE\u7247\uFF0C\u4E3A\u5F53\u524D\u753B\u5E03\u6DFB\u52A0\u4E00\u4E2A LoadImage \u8282\u70B9\u3002",
+    inputHint: "\u9009\u62E9\u56FE\u7247\u3001\u89C6\u9891\u6216\u97F3\u9891\u6DFB\u52A0\u5230\u753B\u5E03\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u300C\u8F93\u51FA\u300D\u590D\u5236\u7ED3\u679C\u3002",
     modelHint: "\u8FD9\u91CC\u663E\u793A\u5DF2\u8FDE\u63A5\u7684 ComfyUI \u4E0A\u5B89\u88C5\u7684\u6A21\u578B\u3002",
+    mediaNodeMissing: "\u5F53\u524D ComfyUI \u7F3A\u5C11 {{type}} \u8282\u70B9\u3002\u8BF7\u5B89\u88C5\u5BF9\u5E94\u8282\u70B9\u6269\u5C55\u6216\u5237\u65B0\u8282\u70B9\u5B9A\u4E49\u540E\u91CD\u8BD5\u3002",
     copyFailed: "\u672A\u80FD\u590D\u5236\uFF0C\u8BF7\u9009\u4E2D\u6587\u4EF6\u540D\u624B\u52A8\u590D\u5236\u3002",
     editorNeeded: "\u8BF7\u7B49\u5F85 ComfyUI \u7F16\u8F91\u5668\u8FDE\u63A5\u3002",
     tabFailed: "\u65E0\u6CD5\u786E\u8BA4\u65B0\u6807\u7B7E\u662F\u5426\u6253\u5F00\uFF0C\u8BF7\u68C0\u67E5\u753B\u5E03\u540E\u518D\u8BD5\u3002",
@@ -5725,6 +5944,10 @@
     readGraph: "\u5DF2\u8BFB\u53D6\u5DE5\u4F5C\u6D41",
     editingGraph: "\u6B63\u5728\u7F16\u8F91\u5DE5\u4F5C\u6D41",
     editedGraph: "\u5DF2\u66F4\u65B0\u5DE5\u4F5C\u6D41",
+    searchingLibrary: "\u6B63\u5728\u67E5\u627E\u7D20\u6750\u548C\u6A21\u578B",
+    searchedLibrary: "\u5DF2\u67E5\u627E\u7D20\u6750\u548C\u6A21\u578B",
+    inspectingMedia: "\u6B63\u5728\u68C0\u67E5\u5A92\u4F53",
+    inspectedMedia: "\u5DF2\u68C0\u67E5\u5A92\u4F53",
     editedNodes: "\u5DF2\u4FEE\u6539 {{n}} \u4E2A\u8282\u70B9",
     appliedChanges: "\u5DF2\u5E94\u7528 {{n}} \u9879\u64CD\u4F5C",
     editFailed: "\u7F16\u8F91\u5931\u8D25",
@@ -5884,9 +6107,11 @@
   };
 
   // client/library.js
+  var LIBRARY_TIMEOUT_MS = 45e3;
+  var UPLOAD_TIMEOUT_MS = 10 * 6e4;
   async function libraryRequest(sessionId, args, signal, file) {
     const query = file ? `?${new URLSearchParams({ file: file.name, action: args.action })}` : "";
-    const timeout = AbortSignal.timeout(45e3);
+    const timeout = AbortSignal.timeout(file || args.action === "reuse" ? UPLOAD_TIMEOUT_MS : LIBRARY_TIMEOUT_MS);
     const response = await panelFetch(`/api/comfyui/library${query}`, {
       method: "POST",
       signal: signal === void 0 ? timeout : AbortSignal.any([signal, timeout]),
@@ -6439,6 +6664,8 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
     comfyui_progress: ["checkingRun", "checkedRun"],
     comfyui_outputs: ["readingOutputs", "readOutputs"],
     comfyui_screenshot: ["takingShot", "tookShot"],
+    comfyui_library: ["searchingLibrary", "searchedLibrary"],
+    comfyui_media: ["inspectingMedia", "inspectedMedia"],
     comfyui_node_info: ["readingNodes", "readNodes"],
     comfyui_cancel: ["cancellingRun", "cancelReturned"],
     comfyui_workflow_save: ["savingGraph", "savedGraph"],
@@ -7771,28 +7998,65 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
   }
 
   // client/pages/library.js
+  var KIND_KEYS = Object.freeze({
+    image: {
+      label: "inputKindImage",
+      upload: "uploadImage",
+      hint: "uploadHintImage",
+      format: "imageFormat",
+      empty: "emptyInputImage",
+      emptyTitle: "emptyInputImageTitle"
+    },
+    video: {
+      label: "inputKindVideo",
+      upload: "uploadVideo",
+      hint: "uploadHintVideo",
+      format: "videoFormat",
+      empty: "emptyInputVideo",
+      emptyTitle: "emptyInputVideoTitle"
+    },
+    audio: {
+      label: "inputKindAudio",
+      upload: "uploadAudio",
+      hint: "uploadHintAudio",
+      format: "audioFormat",
+      empty: "emptyInputAudio",
+      emptyTitle: "emptyInputAudioTitle"
+    }
+  });
+  function kindKeys(kind) {
+    if (kind === "video") return KIND_KEYS.video;
+    if (kind === "audio") return KIND_KEYS.audio;
+    return KIND_KEYS.image;
+  }
+  function canSwitchInputKind(nextKind, currentKind, uploading) {
+    return nextKind !== currentKind && !uploading;
+  }
   function createLibraryPage({ React, icon, controls, copyText }) {
     const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = React;
     const { useLibraryTask, SearchField, libraryButton, libraryStateBanner, libraryStartButton, pageHeading, FilePicker, MediaPreview, mediaTile, MediaDeleteButton } = controls;
     const { WorkflowBrowser } = createWorkflowBrowser({ React, icon, controls });
-    function ResourceBrowser({ t, sessionId, images, start, serverReady, addImage, onDraft, canDelete = false }) {
+    function ResourceBrowser({ t, sessionId, images, start, serverReady, addMedia, onDraft, canDelete = false }) {
       const { run, busy, feedback, error, setError } = useLibraryTask(t);
+      const [kind, setKind] = useState("image");
       const [query, setQuery] = useState("");
       const [folder, setFolder] = useState(void 0);
       const [categories, setCategories] = useState(null);
       const [data, setData] = useState(null);
       const [notice, setNotice] = useState("");
       const [copied, setCopied] = useState("");
-      const [uploads, setUploads] = useState([]);
+      const [uploads, setUploads] = useState({});
       const [preview, setPreview] = useState(null);
       const [uploading, setUploading] = useState("");
-      const uploaded = uploads[0];
+      const currentUploads = uploads[kind] ?? [];
+      const uploaded = currentUploads[0];
+      const keys = kindKeys(kind);
       const results = useRef(null);
       const pendingClear = useRef(false);
       useLayoutEffect(() => {
         if (results.current) results.current.scrollTop = 0;
-      }, [uploads, data?.query]);
-      const search = (target = folder, next = false, term = next ? data.query : query, keepNotice = false) => {
+      }, [kind, uploaded, data?.query]);
+      const search = (target = folder, next = false, term = next ? data.query : query, keepNotice = false, nextKind = images ? kind : void 0) => {
         if (!next) pendingClear.current = false;
         return run(async (signal) => {
           if (!next) {
@@ -7800,17 +8064,30 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             setFolder(target);
             setData(null);
           }
-          const page = await libraryRequest(sessionId, { action: images ? "inputs" : "models", folder: target, query: term, offset: next ? data.nextOffset : 0 }, signal);
+          const args = images ? { action: "inputs", kind: nextKind, folder: target, query: term, offset: next ? data.nextOffset : 0 } : { action: "models", folder: target, query: term, offset: next ? data.nextOffset : 0 };
+          const page = await libraryRequest(sessionId, args, signal);
           if (!images) {
             setCategories(page.categories);
             setFolder(page.folder);
           }
-          setData({ ...page, query: term, items: next ? [.../* @__PURE__ */ new Set([...data.items, ...page.items])] : page.items });
+          setData({
+            ...page,
+            query: term,
+            kind: images ? page.kind ?? nextKind : void 0,
+            items: next ? [.../* @__PURE__ */ new Set([...data.items, ...page.items])] : page.items
+          });
         });
       };
       useEffect(() => {
-        void search();
-      }, []);
+        void search(folder, false, query, false, kind);
+      }, [kind]);
+      const selectKind = (nextKind) => {
+        if (!canSwitchInputKind(nextKind, kind, uploading)) return;
+        pendingClear.current = false;
+        setPreview(null);
+        setData(null);
+        setKind(nextKind);
+      };
       const clear = () => {
         setQuery("");
         void search(folder, false, "", !!uploaded);
@@ -7825,7 +8102,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         pendingClear.current = false;
         if (!error && query === "" && data?.query) clear();
       }, [busy, uploading, error, query, data?.query, folder, uploaded]);
-      const pinned = data ? uploads.filter((name) => name.toLowerCase().includes(data.query.trim().toLowerCase())) : [];
+      const pinned = data ? currentUploads.filter((name) => name.toLowerCase().includes(data.query.trim().toLowerCase())) : [];
       const rows = pinned.length ? [.../* @__PURE__ */ new Set([...pinned, ...data.items])] : data?.items;
       const initialError = !data && error && !busy ? error : "";
       const wasReady = useRef(serverReady);
@@ -7836,22 +8113,45 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       }, [serverReady]);
       const upload = (file) => {
         setNotice("");
-        if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return setError(t("imageFormat"));
-        if (file.size > 20 * 1024 * 1024) return setError(t("fileLimit"));
+        const uploadKind = kind;
+        const uploadKeys = kindKeys(uploadKind);
+        if (!uploadKindMatches(file.name, uploadKind)) return setError(t(uploadKeys.format));
+        if (file.size > mediaLimit(uploadKind)) return setError(t("fileLimit"));
         setUploading(file.name);
         void run(async (signal) => {
           const requested = file.name.split(/[\\/]/).pop();
-          const known = /* @__PURE__ */ new Set([...data?.items ?? [], ...uploads]);
-          const { input } = await libraryRequest(sessionId, { action: "upload" }, signal, file);
-          setUploads((previous) => [input, ...previous.filter((name) => name !== input)]);
+          const known = /* @__PURE__ */ new Set([...data?.items ?? [], ...uploads[uploadKind] ?? []]);
+          const result = await libraryRequest(sessionId, { action: "upload" }, signal, file);
+          const input = result?.input;
+          if (typeof input !== "string" || input.length === 0) throw new Error("Unexpected upload response");
+          const storedKind = MEDIA_KINDS.includes(result.kind) ? result.kind : uploadKind;
+          setUploads((previous) => ({
+            ...previous,
+            [storedKind]: [input, ...(previous[storedKind] ?? []).filter((name) => name !== input)]
+          }));
           const label = input !== requested ? t("uploadCopy") : known.has(requested) ? t("uploadKept") : t("uploaded");
           setNotice(`${label} \xB7 ${input !== requested ? `${requested} \u2192 ` : ""}${input}`);
-          if (!data) setData({ query, items: [], nextOffset: null });
-        }, "mediaUploading").finally(() => setUploading(""));
+          setData((current) => current ?? { kind: uploadKind, query, items: [], total: 0, nextOffset: null });
+        }, "mediaUploading").finally(() => {
+          setUploading((current) => current === file.name ? "" : current);
+        });
       };
+      const tileKind = images ? data?.kind ?? kind : void 0;
       return h(
         React.Fragment,
         null,
+        images ? h(
+          "div",
+          { className: "dsh-comfyui-kind-switch", role: "group", "aria-label": t("inputKindLabel") },
+          MEDIA_KINDS.map((entry) => h("button", {
+            key: entry,
+            type: "button",
+            "data-kind": entry,
+            "aria-pressed": kind === entry ? "true" : "false",
+            disabled: !!uploading,
+            onClick: () => selectKind(entry)
+          }, t(kindKeys(entry).label)))
+        ) : null,
         h(
           "form",
           { className: "dsh-comfyui-library-row dsh-comfyui-media-tools", onSubmit: (event) => {
@@ -7882,7 +8182,15 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
               void search(folder);
             }
           }, icon("refresh")) : null,
-          images ? h(FilePicker, { images, busy, label: t("uploadInput"), onFile: upload }) : null
+          images ? h(FilePicker, {
+            images,
+            kind,
+            busy,
+            label: t(keys.upload),
+            title: t(keys.hint),
+            accept: mediaAccept(kind),
+            onFile: upload
+          }) : null
         ),
         uploading ? h(
           "div",
@@ -7910,12 +8218,12 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
           h(
             "p",
             { className: "dsh-comfyui-empty-title" },
-            data.query.trim() ? t("noMatchesTitle") : images ? t("emptyInputsTitle") : t("emptyModelsTitle")
+            data.query.trim() ? t("noMatchesTitle") : images ? t(keys.emptyTitle) : t("emptyModelsTitle")
           ),
           h(
             "p",
             { className: "dsh-comfyui-sheet-hint" },
-            data.query.trim() ? t("noMatches") : images ? t("emptyInputs") : folder ? t("emptyModelsPath").replace("{{folder}}", folder) : t("emptyModels")
+            data.query.trim() ? t("noMatches") : images ? t(keys.empty) : folder ? t("emptyModelsPath").replace("{{folder}}", folder) : t("emptyModels")
           )
         ) : null,
         !images && rows?.length ? h(
@@ -7930,22 +8238,26 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             if (images) return h(
               "article",
               { className: "dsh-comfyui-media-card", key: name, "data-recent": notice && name === uploaded ? "" : void 0 },
-              mediaTile({ name, url: `${panelUrl}view?${new URLSearchParams({ type: "input", filename: name })}`, t, onPreview: setPreview }),
+              mediaTile({ name, url: `${panelUrl}view?${new URLSearchParams({ type: "input", filename: name })}`, kind: tileKind, t, onPreview: setPreview }),
               h(
                 "div",
                 { className: "dsh-comfyui-media-card-actions" },
-                libraryButton(t("addImage"), () => run(() => addImage(name)), busy),
+                libraryButton(t("addMedia"), () => run(() => addMedia({ name, kind: tileKind })), busy),
                 canDelete && deletableMediaName(name, "input") ? h(MediaDeleteButton, {
                   t,
                   busy,
                   name,
                   scope: "input",
                   onDelete: (fileName) => {
-                    const shownUploads = uploads;
+                    const shownUploads = currentUploads;
+                    const deleteKind = tileKind;
                     void run(async (signal) => {
                       await libraryRequest(sessionId, { action: "delete-input", name: fileName }, signal);
-                      setUploads((previous) => previous.filter((item) => item !== fileName));
-                      setData((current) => inputPageAfterDelete(current, shownUploads, fileName));
+                      setUploads((previous) => ({
+                        ...previous,
+                        [deleteKind]: (previous[deleteKind] ?? []).filter((item) => item !== fileName)
+                      }));
+                      setData((current) => current && (current.kind ?? deleteKind) === deleteKind ? inputPageAfterDelete(current, shownUploads, fileName) : current);
                       setNotice("");
                     });
                   }
@@ -7980,7 +8292,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         preview && h(MediaPreview, { ...preview, onClose: () => setPreview(null), t })
       );
     }
-    function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addImage, canvasName, onDraft, discovery, canDelete }) {
+    function LibraryPage({ page, t, sessionId, start, serverReady, onOpen, onSaved, readCanvas, addMedia, canvasName, onDraft, discovery, canDelete }) {
       const [title, hint] = {
         inputs: ["inputTitle", "inputHint"],
         models: ["modelTitle", "modelHint"],
@@ -7991,7 +8303,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       return h(
         "section",
         { className: "dsh-comfyui-page dsh-comfyui-library", "aria-label": t(title) },
-        ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addImage, onDraft, canDelete })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading })
+        ["inputs", "models"].includes(page) ? h(React.Fragment, null, heading, h(ResourceBrowser, { t, sessionId, images: page === "inputs", start, serverReady, addMedia, onDraft, canDelete })) : h(WorkflowBrowser, { t, sessionId, online: page === "civitai", start, serverReady, readCanvas, onOpen, onSaved, canvasName, onDraft, discovery, heading })
       );
     }
     return { LibraryPage };
@@ -8027,6 +8339,16 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
   }
 
   // client/pages/outputs.js
+  var COPY_LABEL_KEYS = Object.freeze({
+    image: "copyingImage",
+    video: "copyingVideo",
+    audio: "copyingAudio"
+  });
+  var MEDIA_LABEL_KEYS = Object.freeze({
+    image: "mediaImage",
+    video: "mediaVideo",
+    audio: "mediaAudio"
+  });
   function createOutputsPage({ React, icon, controls, stateUrl }) {
     const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = React;
     const { useLibraryTask, SearchField, libraryButton, libraryStateBanner, pageHeading, MediaPreview, mediaTile, MediaDeleteButton } = controls;
@@ -8143,8 +8465,9 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
             { className: "dsh-comfyui-run-images dsh-comfyui-gallery" },
             items.map((item) => {
               const url = `${panelUrl}view?${new URLSearchParams({ filename: item.filename, subfolder: item.subfolder, type: "output" })}`;
-              const supportedImage = item.kind === "image" && /\.(png|jpe?g|webp)$/i.test(item.filename);
-              const reusable = props.onReuse && supportedImage;
+              const kind = resolveMediaKind(item.kind, item.filename);
+              const supportedImage = kind === "image" && /\.(png|jpe?g|webp)$/i.test(item.filename);
+              const reusable = Boolean(props.onReuse);
               const deletable = props.canDelete && !item.subfolder && deletableMediaName(item.filename, "output");
               return h(
                 "li",
@@ -8152,7 +8475,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
                 mediaTile({
                   name: item.filename,
                   url,
-                  kind: item.kind,
+                  kind,
                   t,
                   output: true,
                   onPreview: props.onPreview && ((preview) => {
@@ -8170,7 +8493,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
                     type: "button",
                     disabled: props.busy,
                     "aria-busy": props.busy ? "true" : void 0,
-                    onClick: () => props.onReuse(item.id)
+                    onClick: () => props.onReuse(item)
                   }, t("copyInput")) : null,
                   deletable ? h(MediaDeleteButton, {
                     t,
@@ -8254,7 +8577,11 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
         React.Fragment,
         null,
         feedback,
-        activeCopy?.input ? h("span", { className: "dsh-comfyui-sheet-saved", role: "status" }, `${t("copiedInput")} \xB7 ${activeCopy.input}`) : null,
+        activeCopy?.input ? h(
+          "span",
+          { className: "dsh-comfyui-sheet-saved", role: "status" },
+          `${t("copiedInput")} \xB7 ${t(MEDIA_LABEL_KEYS[activeCopy.kind] ?? "mediaFile")} \xB7 ${activeCopy.input}`
+        ) : null,
         readFailed ? h("div", { className: "dsh-comfyui-sheet-message", role: "status" }, t("runReadFailed")) : null,
         body === void 0 ? readFailed ? null : h("div", { className: "dsh-comfyui-sheet-hint", role: "status" }, t("runLoading")) : h(RunSummary, {
           run: body.run,
@@ -8289,11 +8616,15 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
             setError("");
           },
           onMore: (offset) => setPage(offset ? { promptId: body.run.promptId, offset } : null),
-          onReuse: (outputId) => run(async (signal) => {
-            setCopy({ promptId: body.run.promptId });
-            const result = await libraryRequest(sessionId, { action: "reuse", promptId: body.run.promptId, outputId }, signal);
-            setCopy({ promptId: body.run.promptId, input: result.input });
-          })
+          onReuse: (item) => {
+            const kind = resolveMediaKind(item.kind, item.filename);
+            return run(async (signal) => {
+              setCopy({ promptId: body.run.promptId, kind });
+              const result = await libraryRequest(sessionId, { action: "reuse", promptId: body.run.promptId, outputId: item.id }, signal);
+              const storedKind = Object.hasOwn(MEDIA_LABEL_KEYS, result?.kind) ? result.kind : kind;
+              setCopy({ promptId: body.run.promptId, input: result.input, kind: storedKind });
+            }, COPY_LABEL_KEYS[kind] ?? "waitingLibrary");
+          }
         })
       );
       return h(
@@ -11005,6 +11336,21 @@ form.dsh-comfyui-library-row { padding-block: 0 4px; }
   width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent; color: var(--ink2); cursor: pointer;
 }
 .dsh-comfyui-filter button:hover { background: var(--hover); color: var(--ink); }
+.dsh-comfyui-kind-switch {
+  display: inline-flex; flex-wrap: wrap; gap: 3px; align-self: flex-start; max-width: 100%;
+  padding: 3px; border: 1px solid var(--field-border); border-radius: var(--radius); background: var(--field-background);
+}
+.dsh-comfyui-kind-switch button {
+  box-sizing: border-box; min-height: calc(var(--control) - 6px); padding: 0 12px;
+  border: 1px solid transparent; border-radius: calc(var(--radius) - 2px);
+  background: transparent; color: var(--ink2);
+  font: inherit; font-size: var(--small); font-weight: 500; line-height: 20px; white-space: nowrap; cursor: pointer;
+}
+.dsh-comfyui-kind-switch button:hover { color: var(--ink); background: var(--hover); }
+.dsh-comfyui-kind-switch button[aria-pressed="true"] {
+  background: var(--elev); color: var(--ink); border-color: var(--card-stroke); box-shadow: var(--card-shadow);
+}
+.dsh-comfyui-kind-switch button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .dsh-comfyui-library input[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); }
 .dsh-comfyui-library-row > .dsh-comfyui-sheet-message { flex-basis: 100%; }
 form.dsh-comfyui-callout { padding-block: 12px; border: none; }
@@ -12019,6 +12365,23 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 }
 .dsh-comfyui-gallery .dsh-comfyui-media-tile .dsh-comfyui-media-link img[hidden],
 .dsh-comfyui-gallery .dsh-comfyui-media-tile .dsh-comfyui-media-link img:not([hidden]) + .dsh-comfyui-media-fallback { display: none; }
+.dsh-comfyui-media-thumb {
+  position: relative; display: grid; place-content: center; justify-items: center; width: 100%;
+  aspect-ratio: 4 / 3; overflow: hidden; color: var(--ink2);
+  border-radius: max(3px, calc(var(--radius) - 3px)); background: var(--hover);
+}
+.dsh-comfyui-media-thumb > video {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  background: var(--hover); pointer-events: none;
+}
+.dsh-comfyui-media-thumb > video[hidden] { display: none; }
+.dsh-comfyui-media-thumb-icon { display: grid; place-items: center; color: var(--ink2); }
+.dsh-comfyui-media-badge {
+  position: absolute; inset: 6px auto auto 6px; display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 6px; border-radius: 4px; font-size: var(--small); line-height: 16px;
+  background: var(--surface); color: var(--ink); pointer-events: none;
+}
+.dsh-comfyui-media-badge svg { width: 12px; height: 12px; }
 .dsh-comfyui-media-link strong, .dsh-comfyui-media-dialog header strong, .dsh-comfyui-model-row :is(strong, span) {
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500;
 }
@@ -12044,11 +12407,34 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
 .dsh-comfyui-media-dialog > :is(header, footer) { display: flex; gap: 8px 16px; align-items: center; padding: 10px 14px; color: var(--ink2); }
 .dsh-comfyui-media-dialog header strong { margin-inline-end: auto; font-size: var(--body); color: var(--ink); }
 .dsh-comfyui-media-dialog header span { flex: none; font-variant-numeric: tabular-nums; }
+.dsh-comfyui-media-dialog header .dsh-comfyui-media-kind {
+  padding: 2px 7px; border-radius: 999px; background: var(--hover); color: var(--ink2); font-size: var(--small);
+}
 .dsh-comfyui-media-dialog > footer { flex-wrap: wrap; overflow: auto; max-height: 16dvh; overflow-wrap: anywhere; user-select: text; }
 .dsh-comfyui-media-dialog > footer > * { min-width: 0; }
-.dsh-comfyui-media-stage { display: flex; overflow: auto; overscroll-behavior: contain; background: var(--base); }
+.dsh-comfyui-media-stage { display: flex; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--base); }
 .dsh-comfyui-media-stage > img { flex: none; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; margin: auto; }
 .dsh-comfyui-media-stage[data-actual="true"] > img { width: auto; height: auto; }
+.dsh-comfyui-media-video { align-items: center; justify-content: center; }
+.dsh-comfyui-media-stage > video { max-width: 100%; max-height: 100%; margin: auto; background: var(--base); }
+.dsh-comfyui-media-audio { align-items: center; justify-content: center; padding: 20px; }
+.dsh-comfyui-audio-stage {
+  display: grid; justify-items: center; gap: 10px; width: min(100%, 560px); min-width: 0; text-align: center;
+  padding: 22px 18px; border: 1px solid var(--card-stroke); border-radius: var(--r-lg);
+  background: var(--elev); box-shadow: var(--card-shadow); color: var(--ink);
+}
+.dsh-comfyui-audio-icon {
+  display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%;
+  color: var(--focus); background: color-mix(in srgb, var(--focus) 10%, transparent);
+}
+.dsh-comfyui-audio-stage strong { max-width: 100%; overflow-wrap: anywhere; font-weight: 500; }
+.dsh-comfyui-audio-stage audio { width: 100%; max-width: 100%; }
+.dsh-comfyui-media-failure {
+  display: grid; justify-items: center; gap: 10px; place-self: center;
+  padding: 20px; text-align: center; color: var(--error);
+}
+.dsh-comfyui-media-failure p { margin: 0; }
+.dsh-comfyui-media-failure a { text-decoration: none; }
 .dsh-comfyui-media-dialog > p { place-self: center; color: var(--error); }
 .dsh-comfyui-models[data-kind="models"] article.dsh-comfyui-model-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px;

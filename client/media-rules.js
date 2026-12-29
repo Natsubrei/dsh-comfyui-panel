@@ -1,8 +1,118 @@
-/** Delete eligibility and page reconciliation rules for inputs and outputs. */
+/** Media type, delete eligibility, and page reconciliation rules for inputs and outputs. */
 
-/** Keep output deletion in sync with the media types listed in server/outputs.js. */
-const OUTPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|apng|avif|mp4|webm|mkv|mov|avi)$/iu
-const INPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp)$/iu
+/** Mirror server/media-types.js so the panel and Host agree on every media extension. */
+export const MEDIA_EXTENSIONS = Object.freeze({
+  image: Object.freeze(['png', 'jpg', 'jpeg', 'webp', 'gif', 'apng', 'avif']),
+  video: Object.freeze(['mp4', 'webm', 'mkv', 'mov', 'avi']),
+  audio: Object.freeze(['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac']),
+})
+
+export const MEDIA_KINDS = Object.freeze(['image', 'video', 'audio'])
+
+/** Extensions the panel accepts when uploading one media kind. */
+export const UPLOAD_EXTENSIONS = Object.freeze({
+  image: Object.freeze(['png', 'jpg', 'jpeg', 'webp']),
+  video: Object.freeze(['mp4', 'webm', 'mkv', 'mov', 'avi']),
+  audio: Object.freeze(['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac']),
+})
+
+/** @type {Readonly<Record<string, number>>} */
+export const MEDIA_LIMITS = Object.freeze({
+  image: 20 * 1024 * 1024,
+  video: 100 * 1024 * 1024,
+  audio: 50 * 1024 * 1024,
+})
+
+/** @type {Readonly<Record<string, string>>} */
+const ACCEPT_BY_KIND = Object.freeze({
+  image: '.png,.jpg,.jpeg,.webp',
+  video: '.mp4,.webm,.mkv,.mov,.avi',
+  audio: '.mp3,.wav,.ogg,.flac,.m4a,.aac',
+})
+
+/** @type {Readonly<Record<string, {type: string, widget: string}>>} */
+const MEDIA_NODE_TARGETS = Object.freeze({
+  image: Object.freeze({ type: 'LoadImage', widget: 'image' }),
+  video: Object.freeze({ type: 'LoadVideo', widget: 'file' }),
+  audio: Object.freeze({ type: 'LoadAudio', widget: 'audio' }),
+})
+
+/** Keep output deletion in sync with server/media-types.js. */
+const OUTPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|apng|avif|mp4|webm|mkv|mov|avi|mp3|wav|ogg|flac|m4a|aac)$/iu
+const INPUT_DELETE_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|apng|avif|mp4|webm|mkv|mov|avi|mp3|wav|ogg|flac|m4a|aac)$/iu
+
+const EXTENSION_BY_KIND = new Map()
+for (const [kind, extensions] of Object.entries(MEDIA_EXTENSIONS)) {
+  for (const extension of extensions) EXTENSION_BY_KIND.set(extension, kind)
+}
+/** @type {Map<string, Set<string>>} */
+const UPLOAD_EXTENSION_SETS = new Map(
+  Object.entries(UPLOAD_EXTENSIONS).map(([kind, extensions]) => [kind, new Set(extensions)]),
+)
+
+/** @param {unknown} name */
+function extensionOf(name) {
+  if (typeof name !== 'string') return undefined
+  const match = /\.([a-z0-9]+)$/iu.exec(name)
+  return match ? match[1].toLowerCase() : undefined
+}
+
+/**
+ * Media kind from a filename extension, matching server/media-types.js.
+ * @param {unknown} name
+ * @returns {'image' | 'video' | 'audio' | undefined}
+ */
+export function mediaKindFromName(name) {
+  const extension = extensionOf(name)
+  return extension === undefined ? undefined : EXTENSION_BY_KIND.get(extension)
+}
+
+/**
+ * Resolve a caller-supplied kind, falling back to the filename and then image
+ * so existing image-only callers keep working.
+ * @param {unknown} kind
+ * @param {unknown} name
+ * @returns {'image' | 'video' | 'audio'}
+ */
+export function resolveMediaKind(kind, name) {
+  if (kind === 'image' || kind === 'video' || kind === 'audio') return kind
+  return mediaKindFromName(name) ?? 'image'
+}
+
+/** @param {unknown} kind @returns {string} the file picker accept list. */
+export function mediaAccept(kind) {
+  return typeof kind === 'string' ? ACCEPT_BY_KIND[kind] ?? ACCEPT_BY_KIND.image : ACCEPT_BY_KIND.image
+}
+
+/** @param {unknown} kind @returns {number} the upload byte limit for one kind. */
+export function mediaLimit(kind) {
+  return typeof kind === 'string' ? MEDIA_LIMITS[kind] ?? MEDIA_LIMITS.image : MEDIA_LIMITS.image
+}
+
+/**
+ * Whether an uploaded filename is allowed for the selected kind.
+ * @param {unknown} name
+ * @param {unknown} kind
+ * @returns {boolean}
+ */
+export function uploadKindMatches(name, kind) {
+  const allowed = typeof kind === 'string' ? UPLOAD_EXTENSION_SETS.get(kind) : undefined
+  const extension = extensionOf(name)
+  return allowed !== undefined && extension !== undefined && allowed.has(extension)
+}
+
+/**
+ * The ComfyUI node type and widget key that accept one media kind. Node
+ * definitions may use another display title, but the LiteGraph type stays
+ * LoadImage, LoadVideo or LoadAudio.
+ * @param {unknown} kind
+ * @returns {{type: string, widget: string}}
+ */
+export function mediaNodeTarget(kind) {
+  const target = typeof kind === 'string' ? MEDIA_NODE_TARGETS[kind] : undefined
+  if (target === undefined) throw new Error(`Unsupported media kind "${String(kind)}"`)
+  return target
+}
 
 /**
  * Whether a listed name can be deleted. The Host unlinks one plain,

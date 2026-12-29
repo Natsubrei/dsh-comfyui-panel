@@ -5,6 +5,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { listRunOutputs } from './outputs.js'
+import { mediaFromFilename } from './media-types.js'
 import { RunOwnerNotDurable } from './storage.js'
 import { submissionOrder } from './session-store.js'
 import { isQueue, queueHas, SETTLED_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './run-tracker.js'
@@ -16,8 +17,8 @@ import {
   getPendingSubmission, promptExtraData, putPendingSubmission, submissionUnknownBody,
 } from './submission-helpers.js'
 import {
-  MAX_OUTPUT_IMAGE_BYTES, MAX_OUTPUT_VIDEO_BYTES, clampOffset, collectOutputImages, historyReport, outputImageMediaType,
-  outputPage,
+  MAX_OUTPUT_AUDIO_BYTES, MAX_OUTPUT_IMAGE_BYTES, MAX_OUTPUT_VIDEO_BYTES, clampOffset, collectOutputImages,
+  collectOutputMedia, historyReport, outputImageMediaType, outputPage,
 } from './execution-outputs.js'
 
 export { applySeedControls }
@@ -30,8 +31,9 @@ export {
   putPendingSubmission, submissionUnknownBody,
 } from './submission-helpers.js'
 export {
-  MAX_OUTPUT_IMAGE_BYTES, MAX_OUTPUT_IMAGES, MAX_OUTPUT_VIDEO_BYTES, OUTPUT_IMAGE_TIMEOUT_MS, OUTPUT_PAGE_SIZE,
-  clampOffset, collectOutputImages, createDeletedOutputTracker, historyReport, outputImageMediaType, outputPage,
+  MAX_OUTPUT_AUDIO_BYTES, MAX_OUTPUT_IMAGE_BYTES, MAX_OUTPUT_IMAGES, MAX_OUTPUT_MEDIA, MAX_OUTPUT_VIDEO_BYTES,
+  OUTPUT_IMAGE_TIMEOUT_MS, OUTPUT_PAGE_SIZE, clampOffset, collectOutputImages, collectOutputMedia,
+  createDeletedOutputTracker, historyReport, outputImageMediaType, outputPage,
 } from './execution-outputs.js'
 
 /** @param {unknown} value */
@@ -507,18 +509,40 @@ export function createExecution(deps) {
               if (history?.ok === true && isObject(history.data) && isObject(history.data[promptId])) {
                 const settled = history.data[promptId]
                 const report = historyReport(settled)
-                const collected = collectOutputImages(settled)
-                const attached = await attachOutputImages(collected, exec)
+                const collected = collectOutputMedia(settled)
+                const media = collected.map(({ id, filename, kind, mediaType, subfolder }) => ({
+                  id, filename, kind, mediaType, subfolder,
+                }))
+                // Attachments keep their image-only contract. Mixing media kinds
+                // must not let a video or audio entry consume one of the four
+                // image slots that older runs attached.
+                const images = collectOutputImages(settled)
+                const attached = images.length > 0
+                  ? await attachOutputImages(images, exec)
+                  : { images: [], skipped: [], note: null }
+                const nonImageMedia = collected.filter(item => item.kind !== 'image')
+                const attachments = attached.images.length > 0
+                  ? 'inline'
+                  : images.length === 0 ? 'none' : 'unavailable'
+                const mediaNote = images.length === 0
+                  ? collected.length > 0
+                    ? 'This run produced only video or audio outputs; they are not attached. Preview them in the plugin web page or save them with comfyui_outputs mode=save.'
+                    : 'This run produced no output media.'
+                  : nonImageMedia.length > 0
+                    ? `${nonImageMedia.length} video or audio output(s) are not attached. Preview them in the plugin web page or save them with comfyui_outputs mode=save.`
+                    : null
                 const text = JSON.stringify({
                   prompt_id: promptId,
                   seeds,
                   status: report.status,
                   ...report.node === null ? {} : { node: report.node },
                   ...report.error === null ? {} : { error: report.error },
-                  images: collected.map(image => image.filename),
+                  images: images.map(image => image.filename),
+                  media,
                   ...submissionNotes,
-                  attachments: attached.images.length > 0 ? 'inline' : 'unavailable',
+                  attachments,
                   ...attached.note === null ? {} : { imageNote: attached.note },
+                  ...mediaNote === null ? {} : { mediaNote },
                   ...attached.skipped.length > 0 ? { skippedImages: attached.skipped } : {},
                 }, null, 2)
                 return {
@@ -963,13 +987,13 @@ export function createExecution(deps) {
   function outputsTool(sessionId) {
     return {
       name: 'comfyui_outputs',
-      description: 'List this session’s recent ComfyUI runs, inspect a run’s output IDs, or retrieve selected files without running it again. mode=attach shows images in the panel. mode=save writes files the column cannot display; do not embed that path as a markdown image.',
+      description: 'List this session’s recent ComfyUI runs, inspect a run’s output IDs, or retrieve selected files without running it again. ComfyUI outputs include images, video, and audio. mode=metadata lists all output media and their IDs. mode=attach attaches only static PNG, JPEG, or WebP images to the panel. mode=save writes images, videos, or audio originals to the session workspace; do not embed that path as a markdown image.',
       parameters: {
         type: 'object',
         properties: {
           promptId: { type: 'string', minLength: 1, maxLength: 128, description: 'Omit to list up to ten recent runs in this session.' },
-          mode: { type: 'string', enum: ['metadata', 'attach', 'save'], description: 'List outputs and their IDs, attach PNG/JPEG/WebP images (default), or save originals to the session workspace.' },
-          outputIds: { type: 'array', minItems: 1, maxItems: 4, uniqueItems: true, items: { type: 'string' }, description: 'Exact output IDs from metadata for this prompt. With no IDs, attach and save use the first four saved images as before.' },
+          mode: { type: 'string', enum: ['metadata', 'attach', 'save'], description: 'List all output media and their IDs, attach static PNG/JPEG/WebP images (default), or save image, video, and audio originals to the session workspace.' },
+          outputIds: { type: 'array', minItems: 1, maxItems: 4, uniqueItems: true, items: { type: 'string' }, description: 'Exact output IDs from metadata for this prompt. With no IDs, save uses the first four saved output media (image, video, or audio) and attach uses the first four attachable PNG/JPEG/WebP images.' },
           offset: { type: 'integer', minimum: 0, description: 'Start index for the metadata page. Pass nextOffset from the previous result.' },
           includeRaw: { type: 'boolean', description: 'Include the full unpaginated ComfyUI outputs field for this prompt. Defaults to false. Prefer metadata items, total and nextOffset for large runs.' },
         },
@@ -1013,10 +1037,14 @@ export function createExecution(deps) {
           if (args.mode === 'metadata') return { text: JSON.stringify(selectedReport, null, 2) }
           if (args.mode === 'save') {
             const result = await saveOutputFiles(files, exec)
-            return { text: JSON.stringify({ ...selectedReport, saved: result.saved, skippedOutputs: result.skipped }, null, 2) }
+            return {
+              text: JSON.stringify({
+                ...selectedReport, saved: result.saved, skippedImages: result.skipped, skippedOutputs: result.skipped,
+              }, null, 2),
+            }
           }
           if (files.some(item => outputImageMediaType(item.filename) === undefined)) {
-            throw new Error('Attach supports PNG, JPEG, and WebP. Use mode=save for other outputs.')
+            throw new Error('Attach supports PNG, JPEG, and WebP images only. Use mode=save for videos, audio, or other outputs.')
           }
           const { images, skipped, note } = await attachOutputImages(files, exec)
           return {
@@ -1024,15 +1052,44 @@ export function createExecution(deps) {
             ...(images.length > 0 ? { images } : {}),
           }
         }
-        const collected = args?.mode === 'metadata' ? [] : collectOutputImages(run)
-        if (collected.length === 0) {
-          const page = outputPage(run, clampOffset(args?.offset))
-          return { text: JSON.stringify({ ...report, ...page }, null, 2) }
-        }
-        if (args?.mode === 'save') {
+        const mode = args?.mode ?? 'attach'
+        if (mode === 'save') {
+          const collected = collectOutputMedia(run)
+          if (collected.length === 0) {
+            const page = outputPage(run, clampOffset(args?.offset))
+            return { text: JSON.stringify({ ...report, ...page }, null, 2) }
+          }
           const result = await saveOutputFiles(collected, exec)
-          return { text: JSON.stringify({ ...report, saved: result.saved, skippedImages: result.skipped }, null, 2) }
+          return {
+            text: JSON.stringify({
+              ...report, saved: result.saved, skippedImages: result.skipped, skippedOutputs: result.skipped,
+            }, null, 2),
+          }
         }
+        const attachable = mode === 'attach'
+          ? listRunOutputs(run)
+            .filter(item => item.type === 'output' && item.kind === 'image' && outputImageMediaType(item.filename) !== undefined)
+            .slice(0, 4)
+          : []
+        if (attachable.length === 0) {
+          const page = outputPage(run, clampOffset(args?.offset))
+          return {
+            text: JSON.stringify({
+              ...report,
+              ...page,
+              ...(page.total > 0 && mode === 'attach'
+                ? {
+                    attached: 0,
+                    skippedImages: [],
+                    mediaNote: 'Attach supports only static PNG, JPEG, and WebP images. Use mode=save for videos, audio, or other outputs.',
+                  }
+                : {}),
+            }, null, 2),
+          }
+        }
+        const collected = attachable.map(({ filename, subfolder, kind, mediaType }) => ({
+          filename, subfolder, kind, mediaType,
+        }))
         const { images, skipped, note } = await attachOutputImages(collected, exec)
         return {
           text: JSON.stringify({ ...report, attached: images.length, skippedImages: skipped, imageNote: note }, null, 2),
@@ -1145,6 +1202,7 @@ export function createExecution(deps) {
     const saved = []
     const skipped = []
     for (const [index, file] of files.entries()) {
+      const media = mediaFromFilename(file.filename)
       const result = file.mediaType === undefined
         ? await downloadOutputImage(file, exec?.signal)
         : await downloadOutput(file, exec?.signal)
@@ -1157,7 +1215,13 @@ export function createExecution(deps) {
         const name = basename(file.filename).replace(/[^\p{L}\p{N}._-]/gu, '_').slice(-120)
         const path = join(directory, `${index + 1}-${name || 'output'}`)
         await writeFile(path, result.bytes, { flag: 'wx' })
-        saved.push({ filename: file.filename, path, bytes: result.bytes.byteLength })
+        saved.push({
+          filename: file.filename,
+          path,
+          bytes: result.bytes.byteLength,
+          kind: file.kind ?? media?.kind ?? result.mediaType?.split('/')[0],
+          mediaType: file.mediaType ?? media?.mediaType ?? result.mediaType,
+        })
       } catch (error) {
         skipped.push({ filename: file.filename, reason: error instanceof Error ? error.message : String(error) })
       }
@@ -1174,7 +1238,10 @@ export function createExecution(deps) {
     signal?.throwIfAborted()
     const query = new URLSearchParams({ filename: file.filename, subfolder: file.subfolder, type: file.type ?? 'output' })
     try {
-      const cap = file.kind === 'video' ? MAX_OUTPUT_VIDEO_BYTES : MAX_OUTPUT_IMAGE_BYTES
+      const kind = file.kind ?? mediaFromFilename(file.filename)?.kind
+      const cap = kind === 'video'
+        ? MAX_OUTPUT_VIDEO_BYTES
+        : kind === 'audio' ? MAX_OUTPUT_AUDIO_BYTES : MAX_OUTPUT_IMAGE_BYTES
       const fetched = await fetchBytes(`/view?${query}`, signal, cap)
       signal?.throwIfAborted()
       if (!fetched.ok || fetched.bytes === undefined) return { reason: fetched.error ?? `HTTP ${fetched.status}` }

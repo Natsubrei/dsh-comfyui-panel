@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** Host modules that define `name: 'comfyui_…'` tool registrations. */
-const HOST_TOOL_SOURCES = ['index.js', 'server/execution.js', 'server/workflow-tools.js']
+const HOST_TOOL_SOURCES = ['index.js', 'server/execution.js', 'server/workflow-tools.js', 'server/media-tools.js']
 /** Each language's documents that together have to cover every tool. */
 const LANGUAGE_DOCS = [
   ['Chinese', ['README.md', 'docs/tools.md']],

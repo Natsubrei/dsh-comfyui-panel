@@ -32,7 +32,7 @@ The plugin fits into existing DSH surfaces instead of adding a separate manageme
 | Workflow name in the top bar | Node count, workflow revision and last sync time; return to the canvas or open the workflow page. |
 | **Assistant** on the right | Chat tied to the current canvas, workflow suggestions, tool calls, model and permission controls, run progress and Cancel. |
 | **Settings** in the main panel | Current connection, server address, startup directory, input and output directories, CPU mode, start with DSH and diagnostics. |
-| Assistant tools | 18 `comfyui_*` tools for reading, editing, checking, running and exporting workflows. |
+| Assistant tools | 19 `comfyui_*` tools to read, edit, check, run and export workflows, and inspect or extract frames from generated media. |
 | Slash command menu | Press `/` in the assistant composer to use commands available in the current DSH session. |
 
 ## Install
@@ -133,29 +133,29 @@ These actions work on the current canvas and one run at a time. The assistant do
 
 ### Inputs and models
 
-- **Inputs** lists top-level PNG, JPEG and WebP images available to `LoadImage`, with a 20 MiB upload limit per image. Click a thumbnail to enlarge it, or **Add to canvas** to add a `LoadImage` node.
+- **Inputs** shows top-level images, videos or audio available to the matching ComfyUI loaders. Images support PNG, JPEG and WebP up to 20 MiB each; videos support MP4, WebM, MKV, MOV and AVI up to 100 MiB; audio supports MP3, WAV, OGG, FLAC, M4A and AAC up to 50 MiB. Video and audio availability depends on the server providing `LoadVideo` or `LoadAudio`. Click a preview to enlarge an image or play audio or video, or **Add to canvas** to add the matching loader node.
 - **Models** searches installed models by category and filename; hover a row to copy its relative path. If a category is empty, check the `models/<category>` directory on the ComfyUI machine.
 
 ### Runs and outputs
 
 - The top-bar progress indicator only shows work from the current conversation. After **Cancel**, the Host checks ownership before touching ComfyUI, so it never interrupts another session's run. When needed, it can also stop the assistant's current operation.
-- **Outputs** shows the current conversation's last 10 runs, with up to eight files per page. Download the original or **Copy to inputs** for PNG, JPEG or WebP images. Failed runs show the failing node and reason.
+- **Outputs** shows the current conversation's last 10 runs, with up to eight files per page. Download the original, preview an image or play video or audio, or **Copy to inputs** to reuse this session's images, videos or audio. Failed runs show the failing node and reason.
 - Enlarge an output image and choose **Ask about this image** to add its identifier to the draft; image analysis requires a model that can see images.
 - **Delete files** is available under **Inputs** and **Outputs** only when the panel started the local ComfyUI, the directories can be confirmed and the configuration is active. Assistant tools cannot delete media. Deletion is permanent once confirmed.
 
 ## Assistant tools
 
-The assistant calls these 18 tools in conversation. See the [assistant tools documentation](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools_en.md) for parameters and caveats.
+The assistant calls these 19 tools in conversation. See the [assistant tools documentation](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools_en.md) for parameters and caveats.
 
 | Category | Tools |
 | --- | --- |
 | Server and canvas | `comfyui_status`, `comfyui_node_info`, `comfyui_graph_read`, `comfyui_screenshot` |
 | Editing and checks | `comfyui_edit`, `comfyui_workflow_check`, `comfyui_workflow_list` |
 | Workflows and tabs | `comfyui_workflow_save`, `comfyui_workflow_load`, `comfyui_workflow_switch`, `comfyui_workflow_close`, `comfyui_workflow_export`, `comfyui_workflow_import` |
-| Runs and outputs | `comfyui_run`, `comfyui_progress`, `comfyui_cancel`, `comfyui_outputs` |
+| Runs and outputs | `comfyui_run`, `comfyui_progress`, `comfyui_cancel`, `comfyui_outputs`, `comfyui_media` |
 | Assets and discovery | `comfyui_library` |
 
-Before editing or running, the assistant passes the revision it read as `expectedRevision` so it cannot overwrite edits you just made. `overrides` applies temporary parameters to one run only. `comfyui_run` with `wait=true` or `comfyui_outputs` with `mode=attach` can attach images to the conversation. After the panel closes, the Host still tracks the session's jobs, but per-node progress and live previews stop.
+Before editing or running, the assistant passes the revision it read as `expectedRevision` so it cannot overwrite edits you just made. `overrides` applies temporary parameters to one run only. `comfyui_run` with `wait=true` or `comfyui_outputs` with `mode=attach` can attach images to the conversation. Preview video and audio on the plugin page, or use `comfyui_media` to extract video frames for a model that accepts images. After the panel closes, the Host still tracks the session's jobs, but per-node progress and live previews stop.
 
 ## Settings and connections
 
@@ -201,7 +201,7 @@ If DSH provides no configuration editor, `supervise.enabled` or `forwardAuthoriz
 
 - [User guide](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/guide_en.md): messages and attachments, slash commands, models and permissions, workflow preflight, Civitai discovery and imports, inputs and models, runs and outputs.
 - [Configuration and troubleshooting](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration_en.md): start a local server, change the connection address, manage the server from a profile, startup failures and CUDA errors, compatibility and security.
-- [Assistant tools](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools_en.md): parameters and purpose of the 18 assistant tools, plus caveats when editing and running workflows.
+- [Assistant tools](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools_en.md): parameters and purpose of the 19 assistant tools, plus caveats when editing and running workflows.
 - [Supervise configuration](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md): custom start commands, environment variables, health checks and restart policies.
 - [Security](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/SECURITY.md): credentials, access controls, proxy and file deletion boundaries.
 

@@ -54,7 +54,9 @@ export async function runRestoredHost() {
     }))
     const tool = s1Again.tools.get('comfyui_library')
     const inputs = parse(await tool.execute({ action: 'inputs' }, exec))
-    assert.deepEqual(inputs.items, ['one.png', 'two.jpg'])
+    // The loader's own list decides which extensions it can open; the Host
+    // only rejects unsafe path-like names.
+    assert.deepEqual(inputs.items, ['one.png', 'two.jpg', 'three.txt'])
     assert.deepEqual(await (await request({ action: 'inputs' })).json(), inputs)
     const models = await (await request({ action: 'models', query: 'MODEL' })).json()
     assert.deepEqual(models.categories, ['ipadapter', 'checkpoints'])
@@ -147,6 +149,61 @@ export async function runRestoredHost() {
     }
   } finally {
     rmSync(outputWorkspace, { recursive: true, force: true })
+  }
+  {
+    // A separate prompt lets the restored Host fetch a fresh history entry;
+    // the tool lists, saves, and refuses non-image attachment for the unified
+    // image/video/audio output set.
+    storage.state.run_owners.set('p-media', { sessionId: 's1' })
+    mock.history['p-media'] = {
+      status: { status_str: 'success', completed: true, messages: [] },
+      outputs: {
+        7: {
+          images: [{ filename: 'frame_0001.png', subfolder: '', type: 'output' }],
+          videos: [{ filename: 'clip_0001.mp4', subfolder: '', type: 'output' }],
+          audios: [{ filename: 'voice_0001.mp3', subfolder: '', type: 'output' }],
+        },
+      },
+    }
+    const viewsBefore = mock.viewRequests.length
+    const mixedMeta = parse(await outputs.execute({ promptId: 'p-media', mode: 'metadata' }, exec))
+    assert.deepEqual(mixedMeta.items.map(item => [item.filename, item.kind, item.mediaType]), [
+      ['frame_0001.png', 'image', 'image/png'],
+      ['clip_0001.mp4', 'video', 'video/mp4'],
+      ['voice_0001.mp3', 'audio', 'audio/mpeg'],
+    ])
+    assert.equal(mock.viewRequests.length, viewsBefore)
+    const frame = mixedMeta.items.find(item => item.kind === 'image')
+    const inspected = parse(await s1Again.tools.get('comfyui_media').execute({
+      action: 'inspect', promptId: 'p-media', outputId: frame.id,
+    }, exec))
+    assert.equal(inspected.kind, 'image')
+    assert.equal(inspected.mediaType, 'image/png')
+    const mediaWorkspace = mkdtempSync(join(tmpdir(), 'dsh-comfyui-output-media-test-'))
+    try {
+      const mediaExec = { ...exec, agent: { ...exec.agent, session: { ...exec.agent.session, header: { cwd: mediaWorkspace } } } }
+      const savedMedia = parse(await outputs.execute({ promptId: 'p-media', mode: 'save' }, mediaExec))
+      assert.equal('outputs' in savedMedia, false)
+      assert.deepEqual(savedMedia.saved.map(file => [file.filename, file.kind, file.mediaType]), [
+        ['frame_0001.png', 'image', 'image/png'],
+        ['clip_0001.mp4', 'video', 'video/mp4'],
+        ['voice_0001.mp3', 'audio', 'audio/mpeg'],
+      ])
+      for (const file of savedMedia.saved) {
+        assert.ok(file.path.startsWith(join(mediaWorkspace, 'comfyui-')))
+        assert.deepEqual(readFileSync(file.path), PNG_BYTES)
+      }
+      assert.ok(savedMedia.saved.some(file => file.filename === 'clip_0001.mp4' && file.path.endsWith('.mp4')))
+      assert.deepEqual(savedMedia.skippedImages, [])
+      assert.deepEqual(savedMedia.skippedOutputs, [])
+    } finally {
+      rmSync(mediaWorkspace, { recursive: true, force: true })
+    }
+    const clipId = mixedMeta.items.find(item => item.kind === 'video').id
+    await assert.rejects(
+      outputs.execute({ promptId: 'p-media', mode: 'attach', outputIds: [clipId] }, exec),
+      /Attach supports PNG, JPEG, and WebP/u,
+    )
   }
   assert.equal(mock.queuedBodies.length, earlierSubmissions)
 

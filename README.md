@@ -32,7 +32,7 @@
 | 顶栏工作流名称 | 查看节点数、工作流版本和上次同步时间，也可返回画布或打开工作流页。 |
 | 右侧 **助手** | 和当前画布相关的对话、工作流建议、工具调用、模型和权限选择，以及运行进度和取消。 |
 | 主面板 **设置** | 当前连接、服务地址、启动目录、输入输出目录、CPU 模式、随 DSH 启动和诊断信息。 |
-| 助手工具 | 18 个 `comfyui_*` 工具，让模型读取、编辑、检查、运行和导出工作流。 |
+| 助手工具 | 19 个 `comfyui_*` 工具，让模型读取、编辑、检查、运行和导出工作流，并查询或抽取媒体结果。 |
 | 斜杠命令菜单 | 在助手输入框键入 `/`，使用当前 DSH 会话提供的命令。 |
 
 ## 安装
@@ -133,29 +133,29 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 
 ### 输入与模型
 
-- **输入** 页列出 `LoadImage` 可用的顶层 PNG、JPEG 和 WebP 图片，单张上传上限为 20 MiB；点缩略图可放大，点 **添加到画布** 会新增一个 `LoadImage` 节点。
+- **输入** 页可按图片、视频或音频查看 ComfyUI 对应加载器可用的顶层文件。图片支持 PNG、JPEG、WebP，单张上限 20 MiB；视频支持 MP4、WebM、MKV、MOV、AVI，上限 100 MiB；音频支持 MP3、WAV、OGG、FLAC、M4A、AAC，上限 50 MiB。音视频能否加载取决于服务端是否提供 `LoadVideo` 或 `LoadAudio` 节点。点预览可放大图片或播放音视频，点 **添加到画布** 会新增对应的加载节点。
 - **模型** 页可按分类和文件名查找已安装的模型，悬停后可复制相对路径。分类为空时，检查服务所在机器的 `models/<分类>` 目录。
 
 ### 运行与输出
 
 - 顶栏进度条只显示当前对话的任务。点 **取消** 后，Host 会先核对任务归属，不会中断其他会话的任务；需要时还可以同时停止正在执行的助手操作。
-- **输出** 页显示当前会话最近 10 次运行，每页最多显示 8 个文件，可下载原文件，或把 PNG、JPEG、WebP 图片 **复制到输入**。运行失败时会显示出错节点和原因。
+- **输出** 页显示当前会话最近 10 次运行，每页最多显示 8 个文件，可下载原文件，预览图片或播放音视频，也可以把本会话的图片、视频或音频 **复制到输入**。运行失败时会显示出错节点和原因。
 - 放大结果图后可以点 **询问这张图**，把图片标识追加到草稿；图片分析需要支持看图的模型。
 - 只有面板启动了本机 ComfyUI、目录可确认且配置已生效时，才能在 **输入** 或 **输出** 页使用 **删除文件**。助手工具不能删除媒体，确认后文件将永久删除，无法撤销。
 
 ## 助手工具
 
-助手在对话中调用以下 18 个工具；完整参数和注意事项见[助手工具文档](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools.md)。
+助手在对话中调用以下 19 个工具；完整参数和注意事项见[助手工具文档](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools.md)。
 
 | 类别 | 工具 |
 | --- | --- |
 | 服务与画布 | `comfyui_status`、`comfyui_node_info`、`comfyui_graph_read`、`comfyui_screenshot` |
 | 编辑与检查 | `comfyui_edit`、`comfyui_workflow_check`、`comfyui_workflow_list` |
 | 工作流与标签 | `comfyui_workflow_save`、`comfyui_workflow_load`、`comfyui_workflow_switch`、`comfyui_workflow_close`、`comfyui_workflow_export`、`comfyui_workflow_import` |
-| 运行与输出 | `comfyui_run`、`comfyui_progress`、`comfyui_cancel`、`comfyui_outputs` |
+| 运行与输出 | `comfyui_run`、`comfyui_progress`、`comfyui_cancel`、`comfyui_outputs`、`comfyui_media` |
 | 素材与发现 | `comfyui_library` |
 
-编辑或运行前，助手会带上读取到的 `revision` 作为 `expectedRevision`，避免覆盖你刚做的修改。临时参数可通过 `overrides` 只对本次运行生效；`comfyui_run` 的 `wait=true` 或 `comfyui_outputs` 的 `mode=attach` 可以把图片附到对话里。关闭面板后 Host 仍会跟踪本会话的任务，但逐节点进度和实时预览会停止。
+编辑或运行前，助手会带上读取到的 `revision` 作为 `expectedRevision`，避免覆盖你刚做的修改。临时参数可通过 `overrides` 只对本次运行生效；`comfyui_run` 的 `wait=true` 或 `comfyui_outputs` 的 `mode=attach` 可以把图片附到对话里，视频和音频则在插件页面预览，或由 `comfyui_media` 抽取视频帧供支持看图的模型分析。关闭面板后 Host 仍会跟踪本会话的任务，但逐节点进度和实时预览会停止。
 
 ## 设置与连接
 
@@ -201,7 +201,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 
 - [使用指南](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/guide.md)：助手、发送消息与附件、斜杠命令、模型与权限、工作流预检、Civitai 发现与导入、输入与模型、运行与输出。
 - [配置与排障](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration.md)：启动本机服务、更改连接地址、用 profile 管理服务、启动失败与 CUDA 报错、兼容性与安全。
-- [助手工具](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools.md)：18 个助手工具的参数与用途，编辑和运行工作流时的注意事项。
+- [助手工具](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools.md)：19 个助手工具的参数与用途，编辑和运行工作流时的注意事项。
 - [supervise 配置](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md)：自定义启动命令、环境变量、健康检查和重启策略。
 - [安全说明](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/SECURITY.md)：凭据、访问权限、代理和文件删除边界。
 
