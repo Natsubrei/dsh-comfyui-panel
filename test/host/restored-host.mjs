@@ -174,11 +174,14 @@ export async function runRestoredHost() {
     ])
     assert.equal(mock.viewRequests.length, viewsBefore)
     const frame = mixedMeta.items.find(item => item.kind === 'image')
-    const inspected = parse(await s1Again.tools.get('comfyui_media').execute({
-      action: 'inspect', promptId: 'p-media', outputId: frame.id,
-    }, exec))
-    assert.equal(inspected.kind, 'image')
-    assert.equal(inspected.mediaType, 'image/png')
+    // Exercise the registered tool without requiring optional host binaries:
+    // requesting frames for an image is rejected before any download or ffmpeg call.
+    await assert.rejects(
+      () => s1Again.tools.get('comfyui_media').execute({
+        action: 'frames', promptId: 'p-media', outputId: frame.id,
+      }, exec),
+      /Frame extraction is only available for video outputs, not image\./,
+    )
     const mediaWorkspace = mkdtempSync(join(tmpdir(), 'dsh-comfyui-output-media-test-'))
     try {
       const mediaExec = { ...exec, agent: { ...exec.agent, session: { ...exec.agent.session, header: { cwd: mediaWorkspace } } } }

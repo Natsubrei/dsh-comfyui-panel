@@ -91,6 +91,43 @@ async function rejectsWith(run, code) {
   return caught
 }
 
+/** Short single-line label for optional binary failures in test logs. */
+function availabilityReason(error) {
+  const text = error instanceof Error ? error.message : String(error)
+  return text.split(/\r?\n/u)[0].slice(0, 200)
+}
+
+/**
+ * Exercise the behavior that does not require optional host binaries. The
+ * product reports a stable missing-tool error before trying to decode media,
+ * so placeholder bytes are enough to cover that path.
+ * @param {string} scratch
+ */
+async function runWithoutMediaTools(scratch) {
+  const bytes = new Uint8Array([1, 2, 3, 4])
+  const expectClean = async context => {
+    const leftovers = (await readdir(scratch)).filter(name => name.startsWith('dsh-comfyui-media-'))
+    assert.deepEqual(leftovers, [], `temp media directory leaked after ${context}`)
+  }
+
+  await rejectsWith(() => probeMedia(/** @type {any} */ (null), 'x.png'), 'ERR_MEDIA_INPUT')
+  await rejectsWith(() => probeMedia(new Uint8Array(0), 'x.png'), 'ERR_MEDIA_INPUT')
+  await rejectsWith(() => probeMedia(bytes, 'clip.mp4', { timeoutMs: 0 }), 'ERR_MEDIA_OPTIONS')
+  await rejectsWith(() => probeMedia(bytes, 'clip.mp4', { ffprobePath: '' }), 'ERR_MEDIA_OPTIONS')
+  await rejectsWith(() => extractVideoFrames(bytes, 'clip.mp4', { count: 1.5 }), 'ERR_MEDIA_OPTIONS')
+  await rejectsWith(() => extractVideoFrames(bytes, 'clip.mp4', { times: [] }), 'ERR_MEDIA_OPTIONS')
+
+  const missingProbe = await rejectsWith(
+    () => probeMedia(bytes, 'clip.mp4', { ffprobePath: '/nonexistent/ffprobe' }),
+    'ERR_MEDIA_TOOL_MISSING',
+  )
+  assert.ok(missingProbe.message.includes('ComfyUI'))
+  assert.ok(missingProbe.message.includes('ffprobe'))
+  assert.ok(missingProbe.message.includes('ffmpeg'))
+  assert.ok(missingProbe.message.startsWith('ffprobe is not available on the ComfyUI host'))
+  await expectClean('missing ffprobe without media tools')
+}
+
 export async function runMediaInspect() {
   // Keep all temporary directories for this test under one private parent so
   // leftover `dsh-comfyui-media-*` directories are easy to detect.
@@ -99,7 +136,15 @@ export async function runMediaInspect() {
   const previousTmp = process.env.TMPDIR
   process.env.TMPDIR = scratch
   try {
-    const codecs = await pickEncoders()
+    let codecs
+    try {
+      codecs = await pickEncoders()
+      await execFileAsync(FFPROBE, ['-version'], { timeout: 10_000 })
+    } catch (error) {
+      console.log(`media inspect: ffmpeg/ffprobe unavailable, skipping integration checks (${availabilityReason(error)})`)
+      await runWithoutMediaTools(scratch)
+      return
+    }
     const mp4Path = join(fixtures, 'clip.mp4')
     const widePath = join(fixtures, 'wide.mp4')
     const pngPath = join(fixtures, 'still.png')
