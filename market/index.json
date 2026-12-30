@@ -70,6 +70,18 @@
       },
       "versions": [
         {
+          "version": "0.24.0",
+          "publishTimestamp": 1798600754,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Natsubrei/dsh-comfyui-panel",
+            "commit": "cb94f60e46d617382f67be71ac6a20ce946c49ac"
+          },
+          "engines": {
+            "dsh": ">=0.1.2-alpha.4 <0.4.0-0 || 0.4.0-rc.1"
+          }
+        },
+        {
           "version": "0.23.0",
           "publishTimestamp": 1798520671,
           "source": {
