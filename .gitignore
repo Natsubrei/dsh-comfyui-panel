@@ -1,11 +1,6 @@
 node_modules
-.dl_parts/
-.worktrees/
 *.log
 .DS_Store
 # Screenshots and the report written by `npm run ui`.
 .ui-out/
-
-# Local research notes; kept out of the published tree.
-.notes/
 client/.bundle-id
