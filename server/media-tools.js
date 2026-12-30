@@ -21,7 +21,7 @@ export function mediaTool(sessionId, deps) {
   } = deps
   return {
     name: 'comfyui_media',
-    description: 'Inspect the size, format, duration, codecs, or audio and video streams of one output from this session, or extract up to four JPEG frames from its video for an image-capable model. This Host needs ffmpeg and ffprobe. Other media types can be previewed on the plugin Outputs page.',
+    description: 'Inspect the size, format, duration, codecs, or audio and video streams of one output from this session, or extract up to four JPEG frames from its video for an image-capable model. Inspection requires ffprobe on the DSH host. Frame extraction also requires ffmpeg there. Other media types can be previewed on the plugin Outputs page.',
     parameters: {
       type: 'object',
       required: ['action', 'promptId', 'outputId'],

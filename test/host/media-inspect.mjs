@@ -121,10 +121,8 @@ async function runWithoutMediaTools(scratch) {
     () => probeMedia(bytes, 'clip.mp4', { ffprobePath: '/nonexistent/ffprobe' }),
     'ERR_MEDIA_TOOL_MISSING',
   )
-  assert.ok(missingProbe.message.includes('ComfyUI'))
-  assert.ok(missingProbe.message.includes('ffprobe'))
-  assert.ok(missingProbe.message.includes('ffmpeg'))
-  assert.ok(missingProbe.message.startsWith('ffprobe is not available on the ComfyUI host'))
+  assert.match(missingProbe.message, /^ffprobe is not available on the DSH host/)
+  assert.match(missingProbe.message, /Install FFmpeg on the DSH host/)
   await expectClean('missing ffprobe without media tools')
 }
 
@@ -236,9 +234,8 @@ export async function runMediaInspect() {
         () => probeMedia(mp4, 'clip.mp4', { ffprobePath: '/nonexistent/ffprobe' }),
         'ERR_MEDIA_TOOL_MISSING',
       )
-      assert.ok(missingProbe.message.includes('ComfyUI'))
-      assert.ok(missingProbe.message.includes('ffprobe'))
-      assert.ok(missingProbe.message.includes('ffmpeg'))
+      assert.match(missingProbe.message, /^ffprobe is not available on the DSH host/)
+      assert.match(missingProbe.message, /Install FFmpeg on the DSH host/)
       assert.ok(!missingProbe.message.includes(scratch))
       await expectClean('missing ffprobe')
 
@@ -246,8 +243,8 @@ export async function runMediaInspect() {
         () => extractVideoFrames(mp4, 'clip.mp4', { ffmpegPath: '/nonexistent/ffmpeg', times: [0.5] }),
         'ERR_MEDIA_TOOL_MISSING',
       )
-      assert.ok(missingFrame.message.includes('ffmpeg'))
-      assert.ok(missingFrame.message.includes('ComfyUI'))
+      assert.match(missingFrame.message, /^ffmpeg is not available on the DSH host/)
+      assert.match(missingFrame.message, /Install FFmpeg on the DSH host/)
       await expectClean('missing ffmpeg')
 
       // A timeout is surfaced as its own error code and leaves no process or

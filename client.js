@@ -399,10 +399,10 @@
         }),
         h("span", { className: "dsh-comfyui-media-badge", "aria-hidden": true }, icon("start", 12), kindText)
       ) : null;
-      const fallback = h(
+      const fallback = mediaKind === "video" ? null : h(
         "span",
         { className: "dsh-comfyui-media-fallback" },
-        icon(image ? "inputs" : mediaKind === "video" ? "start" : "library", 24),
+        icon(image ? "inputs" : "library", 24),
         image ? t("mediaFailed") : kindText
       );
       const preview = { type: "button", onClick: () => onPreview?.({ src: url, name, kind: mediaKind }), "aria-label": label, title: label, "aria-haspopup": "dialog" };

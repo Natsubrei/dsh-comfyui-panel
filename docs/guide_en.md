@@ -96,7 +96,7 @@ Uploaded or downloaded files can be up to 12 MB each, and the extracted JSON mus
 
 ## Inputs and models
 
-- **Inputs** lists top-level images, videos or audio available through the matching ComfyUI loaders (`LoadImage`, `LoadVideo`, `LoadAudio`). Images support PNG, JPEG and WebP up to 20 MiB each; videos support MP4, WebM, MKV, MOV and AVI up to 100 MiB; audio supports MP3, WAV, OGG, FLAC, M4A and AAC up to 50 MiB. A category is unavailable when its loader node is absent. If a filter hides a new image, click **Show upload** to clear it. Click a preview to enlarge an image or play audio or video, or **Add to canvas** to add the matching loader node and return to the canvas.
+- **Inputs** lists top-level images, videos or audio available through the matching ComfyUI loaders (`LoadImage`, `LoadVideo`, `LoadAudio`). Images support PNG, JPEG and WebP up to 20 MiB each; videos support MP4, WebM, MKV, MOV and AVI up to 100 MiB; audio supports MP3, WAV, OGG, FLAC, M4A and AAC up to 50 MiB. A category is unavailable when its loader node is absent. If a filter hides a newly uploaded file, click **Show upload** to clear the filter. Click a preview to enlarge an image or play audio or video, or **Add to canvas** to add the matching loader node and return to the canvas.
 - **Models** browses installed models by category and filename. Hover a row and click the copy icon on the right to copy its relative path. If a category is empty, check `models/<category>` on the server machine.
 
 ## Runs and outputs

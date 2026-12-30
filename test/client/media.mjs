@@ -129,7 +129,10 @@ assert.equal(thumbnail.props.autoPlay, undefined)
 assert.equal(thumbnail.props.tabIndex, -1)
 assert.equal(videoNodes.some(node => node.type === 'audio'), false)
 assert.ok(nodeText(video).includes('clip.mp4'))
-assert.ok(nodeText(video).includes('Video'))
+for (const card of [video, tile({ name: 'clip.mp4', url: '/output', output: true })]) {
+  assert.equal(nodeText(card).match(/Video · MP4/g)?.length, 1, 'the video thumbnail already includes its fallback badge')
+  assert.ok(elementNodes(card).some(node => node.props.className === 'dsh-comfyui-media-thumb-icon'))
+}
 const videoButton = videoNodes.find(node => node.type === 'button')
 assert.equal(videoButton.props['aria-haspopup'], 'dialog')
 assert.equal(videoButton.props.disabled, undefined)

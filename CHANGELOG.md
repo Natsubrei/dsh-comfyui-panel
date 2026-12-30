@@ -19,7 +19,12 @@ the version bump.
 ### Changed
 
 - Run reports and `comfyui_outputs` now include images, videos and audio in a unified media list while keeping the existing `images` field as image filenames for compatibility.
-- `comfyui_outputs` saves images, videos and audio by default; `comfyui_run` and `mode=attach` continue to attach only PNG, JPEG and WebP images to the conversation.
+- With `mode=save` and no `outputIds`, `comfyui_outputs` saves up to four media files, including video and audio. `comfyui_run` and `mode=attach` continue to attach only PNG, JPEG and WebP images to the conversation.
+
+### Fixed
+
+- Video cards no longer show a duplicate placeholder below the thumbnail. The video icon still appears if the browser cannot load the preview.
+- Missing `ffprobe` or `ffmpeg` errors now direct users to install FFmpeg on the machine running DSH, including when ComfyUI runs remotely.
 
 ## [0.23.0] - 2026-12-29
 

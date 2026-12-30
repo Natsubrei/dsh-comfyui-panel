@@ -1,6 +1,6 @@
 /**
  * Media inspection and video frame extraction backed by the ffprobe/ffmpeg
- * binaries installed on the ComfyUI host. No ComfyUI, browser, or DSH runtime
+ * binaries installed on the DSH host. No ComfyUI, browser, or DSH runtime
  * is involved: callers hand in raw bytes and get back stable JSON metadata and
  * JPEG frames.
  */
@@ -271,9 +271,8 @@ function toolStartError(error, tool, label, command) {
   if (code === 'ENOENT' || code === 'EACCES' || code === 'EPERM' || code === 'ENOTDIR') {
     return new MediaInspectError(
       'ERR_MEDIA_TOOL_MISSING',
-      `${tool} is not available on the ComfyUI host (${code} while running "${command}"). `
-        + 'Install ffmpeg, which provides ffmpeg and ffprobe, on the ComfyUI host; '
-        + 'media inspection cannot be replaced with browser metadata.',
+      `${tool} is not available on the DSH host (${code} while running "${command}"). `
+        + 'Install FFmpeg on the DSH host and check that DSH can run ffprobe and ffmpeg from its PATH.',
       cause,
     )
   }

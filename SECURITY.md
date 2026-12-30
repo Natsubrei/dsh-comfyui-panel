@@ -37,6 +37,8 @@ The Host measures JSON text with JavaScript’s `String.length` and binary uploa
 | Workflow sync (`POST /api/comfyui/state`) | 12,000,000 UTF-16 code units |
 | Command results (including screenshots) | 1,000,000 UTF-16 code units |
 | Input image upload | 20 MiB |
+| Input video upload | 100 MiB |
+| Input audio upload | 50 MiB |
 | Workflow file save, import, or Civitai download | 12,000,000 bytes (`MAX_WORKFLOW_BYTES`) |
 | Panel event relay (`POST /api/comfyui/events`) | 200,000 UTF-16 code units |
 

@@ -18,7 +18,7 @@
 | `comfyui_cancel` | 删除排队任务或请求中断正在执行的任务。 | 否 |
 | `comfyui_outputs` | 列出最近十次运行。指定 `promptId` 后，`mode` 可选 `metadata`（查询图片、视频和音频的文件 ID）、`attach`（附上最多四张 PNG、JPEG 或 WebP 图片）或 `save`（保存最多四个所选媒体文件）。 | 否 |
 | `comfyui_library` | 搜索和检查 Civitai 工作流、另存新文件、按 `kind` 查询图片、视频或音频输入和模型，或把本会话的输出媒体复制到输入目录。 | 否 |
-| `comfyui_media` | 查询本会话某个输出的大小、格式、时长、编码和音视频流信息，或从视频输出均匀或按指定时间抽取最多四张 JPEG 帧。需要本机 `ffmpeg` 和 `ffprobe`。 | 否 |
+| `comfyui_media` | 查询本会话某个输出的大小、格式、时长、编码和音视频流信息，或从视频输出均匀或按指定时间抽取最多四张 JPEG 帧。查询需要在运行 DSH 的机器上安装 `ffprobe`，抽帧还需要在同一台机器上安装 `ffmpeg`。 | 否 |
 | `comfyui_workflow_check` | 检查当前画布或已保存工作流的节点、模型和输入图片。 | 否 |
 | `comfyui_workflow_list` | 列出最近修改的最多 100 个工作流文件，标出当前工作流。 | 否 |
 | `comfyui_workflow_save` | 将当前画布保存到 ComfyUI。覆盖已有文件需指定 `overwrite: true`。 | 否 |

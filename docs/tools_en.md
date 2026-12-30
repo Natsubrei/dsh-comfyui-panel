@@ -18,7 +18,7 @@ The assistant calls these 19 tools to edit the canvas, check dependencies, and r
 | `comfyui_cancel` | Removes a queued job or requests an interruption for a running job. | No |
 | `comfyui_outputs` | Lists the ten most recent runs. With `promptId`, set `mode` to `metadata` for image, video, and audio file IDs, `attach` for up to four PNG, JPEG, or WebP images, or `save` to save up to four selected media files. | No |
 | `comfyui_library` | Searches and checks Civitai workflows, saves a new file, lists inputs and models by `kind`, or copies this session's output media to inputs. | No |
-| `comfyui_media` | Reads size, format, duration, codecs, and stream information for one output from this session, or extracts up to four JPEG frames from a video output evenly or at chosen times. Requires local `ffmpeg` and `ffprobe`. | No |
+| `comfyui_media` | Reads size, format, duration, codecs, and stream information for one output from this session, or extracts up to four JPEG frames from a video output evenly or at chosen times. Inspection requires `ffprobe` on the machine running DSH. Frame extraction also requires `ffmpeg` on that machine. | No |
 | `comfyui_workflow_check` | Checks the nodes, models, and input images for the current canvas or a saved workflow. | No |
 | `comfyui_workflow_list` | Lists up to 100 recently modified workflow files and marks the current workflow. | No |
 | `comfyui_workflow_save` | Saves the canvas to ComfyUI. Replacing a file requires `overwrite: true`. | No |

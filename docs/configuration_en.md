@@ -11,6 +11,7 @@ Open **Settings** and check **Connection** to see the ComfyUI address and who ma
 | See **Connection only** or **External** | [Where to start and stop ComfyUI](#where-to-start-and-stop-comfyui) |
 | Need a custom command, health checks, or a restart policy | [Manage ComfyUI from the profile](#manage-comfyui-from-the-profile) |
 | See a startup error, timeout, or CUDA error | [Troubleshoot startup](#troubleshoot-startup) |
+| Have trouble loading or playing media or extracting frames | [Troubleshoot audio and video](#troubleshoot-audio-and-video) |
 | Care about version support, data sharing, or iframe permissions | [Compatibility and security](#compatibility-and-security) |
 
 ## Start a local server
@@ -76,6 +77,13 @@ Check the error and log path on the canvas or in Settings. If startup times out 
 ### `Torch not compiled with CUDA enabled`
 
 Enable **Run on CPU** (`--cpu`) as a temporary measure. Image generation will be much slower. For GPU acceleration, install a compatible PyTorch build in the Python environment ComfyUI uses, then turn off **Run on CPU**. Use a CUDA build for NVIDIA or a ROCm build for supported AMD cards.
+
+## Troubleshoot audio and video
+
+- **A file is missing from Inputs.** Check that the connected ComfyUI server provides `LoadVideo` or `LoadAudio` and that the file appears in the corresponding node's list. The panel only shows top-level input files. Workflow preflight checks input images only, so verify audio and video files separately.
+- **Audio or video fails to play in the panel.** The browser must support the container format and the audio and video codecs. Try the original file in a local player. For a run result, download it from **Outputs** first. Browser playback does not require FFmpeg on the DSH host.
+- **The assistant cannot inspect media or extract frames.** Install FFmpeg on the machine running DSH, even when ComfyUI runs remotely. Run `ffprobe -version` in the environment that starts DSH. For frame extraction, also check `ffmpeg -version`. Restart DSH after changing `PATH`. Frame extraction requires a video output from the current session with a readable duration.
+- **No frames appear in the conversation.** Check `framesNote` and `skippedFrames` in the `comfyui_media` result. Verify that the DSH attachment service is available and select a model that accepts images. Each call can attach up to four JPEG images.
 
 ## Compatibility and security
 

@@ -244,8 +244,9 @@ export function createPageControls({ React, icon }) {
         }),
         h('span', { className: 'dsh-comfyui-media-badge', 'aria-hidden': true }, icon('start', 12), kindText))
       : null
-    const fallback = h('span', { className: 'dsh-comfyui-media-fallback' },
-      icon(image ? 'inputs' : mediaKind === 'video' ? 'start' : 'library', 24),
+    // Video already has a play icon behind the preview if decoding fails.
+    const fallback = mediaKind === 'video' ? null : h('span', { className: 'dsh-comfyui-media-fallback' },
+      icon(image ? 'inputs' : 'library', 24),
       image ? t('mediaFailed') : kindText)
     const preview = { type: 'button', onClick: () => onPreview?.({ src: url, name, kind: mediaKind }), 'aria-label': label, title: label, 'aria-haspopup': 'dialog' }
     return h('div', { key: url, className: 'dsh-comfyui-media-tile' },
