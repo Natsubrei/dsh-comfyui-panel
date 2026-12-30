@@ -11,6 +11,10 @@ the version bump.
 
 ## [Unreleased]
 
+### Changed
+
+- Relax the `engines.dsh` range to `>=0.1.2-alpha.4 <0.5.0-0`, capping at the 0.5.0 minor version so 0.4 prerelease and patch updates are no longer blocked; add DSH `0.4.0-rc.2` to the contract test matrix and document verified support.
+
 ## [0.24.0] - 2026-12-30
 
 ### Added

@@ -39,7 +39,7 @@ The plugin fits into existing DSH surfaces instead of adding a separate manageme
 
 The plugin connects to an existing ComfyUI server. If you need to set one up, follow the [ComfyUI installation guide](https://docs.comfy.org/installation).
 
-This version of the plugin supports DSH `>=0.1.2-alpha.4 <0.4.0-0 || 0.4.0-rc.1` and has runtime contracts verified against DSH `0.1.2-alpha.4`, `0.2.2-rc.5`, `0.3.0-rc.5` and `0.4.0-rc.1`. To install DSH with npm, use a Node.js version in the `engines.node` range for your DSH release and run `npm i -g @deepseek-ai/dsh`.
+This version of the plugin supports DSH `>=0.1.2-alpha.4 <0.5.0-0`, capped at the 0.5.0 minor version so the current 0.4 series and earlier remain supported, and has runtime contracts verified against DSH `0.1.2-alpha.4`, `0.2.2-rc.5`, `0.3.0-rc.5`, `0.4.0-rc.1` and `0.4.0-rc.2`. To install DSH with npm, use a Node.js version in the `engines.node` range for your DSH release and run `npm i -g @deepseek-ai/dsh`.
 
 ### Install inside DSH
 
