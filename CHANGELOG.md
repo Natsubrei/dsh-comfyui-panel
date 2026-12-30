@@ -11,6 +11,8 @@ the version bump.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-30
+
 ### Added
 
 - Support image, video and audio media across the Inputs, Outputs and Library tools: browse, upload, preview, delete, copy outputs into inputs and add the matching `LoadImage`, `LoadVideo` or `LoadAudio` node.
@@ -1086,7 +1088,8 @@ the version bump.
 - First working panel: `/comfyui` HTTP + WebSocket proxy, same-origin iframe,
   workflow and event bridges, run tools, and hashed asset caching.
 
-[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.21.0...v0.22.0
