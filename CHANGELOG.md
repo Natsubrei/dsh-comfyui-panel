@@ -11,6 +11,8 @@ the version bump.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-30
+
 ### Added
 
 - Show local DSH skills in the assistant composer's `/` menu, grouped under **Skills** with DSH-style ranking and keyboard navigation. Selecting a skill fills `/skill-name ` into the draft without sending it, and skills limited to user invocation are labeled **user-only**.
@@ -1101,7 +1103,8 @@ the version bump.
 - First working panel: `/comfyui` HTTP + WebSocket proxy, same-origin iframe,
   workflow and event bridges, run tools, and hashed asset caching.
 
-[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/Natsubrei/dsh-comfyui-panel/compare/v0.22.0...v0.22.1
