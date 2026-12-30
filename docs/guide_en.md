@@ -42,11 +42,11 @@ The window keeps one restore point in memory for the latest assistant edits. Con
 
 The send button states the current action: **Send message**, **Queue message**, or **Steer message**. You can paste a UTF-8 `.txt`, `.md`, or `.json` file. Message plus attachments are limited to 4,000 characters in total. Upload images from the **Inputs** page.
 
-### Slash commands
+### Slash commands and skills
 
-Type `/` in the composer to see commands available in this session. Use Up/Down to choose, Enter to confirm, and Esc to close the menu. Commands that take arguments are placed in the composer first; others run immediately.
+Type `/` in the composer to see commands and local skills available in this session. Use Up/Down to choose, Enter to confirm, and Esc to close the menu. The menu groups entries into **Add**, **Commands** and **Skills**, and typing a name filters the list. Commands that take arguments are placed in the composer first, and other commands run immediately; selecting a skill fills `/skill-name ` into the composer so you can add its instructions and send. Skills marked **user-only** can only be called by you from the menu and are not available to the assistant.
 
-![Command menu shown after typing a slash in the assistant composer](../assets/readme/commands.png)
+![Command and skill menu shown after typing a slash in the assistant composer](../assets/readme/commands.png)
 
 ### Models, permissions, and approvals
 

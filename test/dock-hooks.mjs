@@ -102,6 +102,8 @@ function fakeContext(overrides = {}) {
     get(name) {
       if (name === 'remote.session') return session
       if (name === 'remote.models') return { catalog: async () => ({ ok: true, value: catalog }) }
+      if (name === 'remote.commands') return overrides.commands ?? null
+      if (name === 'remote.skills') return overrides.skills ?? null
       if (name === 'sessions') return overrides.sessions ?? null
       if (name === 'conversation') return overrides.conversation ?? null
       if (name === 'slots') return overrides.slots ?? ctx.slots
@@ -704,6 +706,168 @@ try {
       assert.equal(native.shell.draft, spawn.draft ?? '', 'shell draft stays untouched')
       hookRunner.unmount()
     }
+  }
+
+  // 7. `/` catalog: a catalog command runs through commands.execute, any other
+  //    `/name` line stays a prompt (the Host expands a skill), and a second
+  //    Enter while the lazy catalog read is in flight never submits twice.
+  {
+    hookRunner.unmount()
+    const native = fakeNative()
+    const executed = []
+    const skillsListed = []
+    const commands = {
+      list: async () => ({
+        ok: true,
+        value: [
+          { name: 'compact', description: 'Compact history' },
+          { name: 'goal', description: 'Set the goal', input: { hint: 'text' } },
+        ],
+      }),
+      execute: async (sessionId, command, args) => {
+        executed.push({ sessionId, command, args })
+        return { ok: true, value: { result: { kind: 'ok', text: 'compacted' } } }
+      },
+    }
+    const skills = {
+      list: async payload => {
+        skillsListed.push(payload)
+        return {
+          ok: true,
+          value: { skills: [{ name: 'comfyui-panel', description: 'Work with the panel', modelInvocable: true }] },
+        }
+      },
+    }
+    const { ctx } = fakeContext({ sessions: native.sessions, conversation: native.conversation, commands, skills })
+    mod.apply({ ...ctx })
+    transcript = { ok: true, sessionId: 'desk-s1', rows: [], cursor: 0, state: { running: false } }
+    fetchLog.length = 0
+    const props = makeProps()
+    let tree = hookRunner.render(mod.__ops.AssistantDock, props)
+    await hookRunner.flush()
+    assert.ok(skillsListed.some(call => call?.sessionId === 'desk-s1'), 'the dock reads the skills with the session id')
+
+    // A known catalog command is claimed and executed, not sent as a prompt.
+    findNode(tree, node => node.type === 'textarea').props.onChange({ target: { value: '/compact' } })
+    await hookRunner.flush()
+    tree = hookRunner.render(mod.__ops.AssistantDock, props)
+    findNode(tree, node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+    await hookRunner.flush()
+    assert.deepEqual(executed, [{ sessionId: 'desk-s1', command: '/compact', args: [] }], 'a catalog command runs through commands.execute')
+    assert.deepEqual(native.calls.submit, [], 'a catalog command is not sent as a prompt')
+    assert.equal(findNode(hookRunner.render(mod.__ops.AssistantDock, props), node => node.type === 'textarea').props.value, '', 'the command draft clears after it runs')
+
+    // A skill name is not a command: the line stays a prompt for the Host.
+    tree = hookRunner.render(mod.__ops.AssistantDock, props)
+    findNode(tree, node => node.type === 'textarea').props.onChange({ target: { value: '/comfyui-panel do it' } })
+    await hookRunner.flush()
+    tree = hookRunner.render(mod.__ops.AssistantDock, props)
+    findNode(tree, node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+    await hookRunner.flush()
+    assert.deepEqual(native.calls.setDraft, ['/comfyui-panel do it'], 'a skill line is handed to the prompt input')
+    assert.deepEqual(native.calls.submit, [{ mode: 'queue', source: 'enter' }], 'a skill line goes through the prompt path')
+    assert.equal(executed.length, 1, 'a skill line never calls commands.execute')
+    assert.deepEqual(fetchLog.filter(entry => entry.url === '/api/comfyui/desk/chat'), [], 'the native path does not post to the HTTP bridge')
+
+    // `/` lists the session's skills with their descriptions.
+    findNode(tree, node => node.type === 'textarea').props.onChange({ target: { value: '/' } })
+    await hookRunner.flush()
+    tree = hookRunner.render(mod.__ops.AssistantDock, props)
+    const rows = elementNodes(tree).filter(node => node.props?.className === 'dsh-comfyui-dock-menu-item')
+    const skillRow = rows.find(row => nodeText(row).includes('comfyui-panel'))
+    assert.ok(skillRow, 'the `/` menu lists the session skill')
+    assert.ok(nodeText(skillRow).includes('Work with the panel'), 'the skill row shows its description')
+    const skillDetail = elementNodes(skillRow).find(node => node.props?.className === 'dsh-comfyui-dock-menu-detail')
+    assert.equal(skillDetail?.props?.title, 'Work with the panel', 'the full description stays in the title')
+
+    // A /name Enter while the catalog has not answered yet must not submit
+    // twice: the second line waits for the same catalog read.
+    hookRunner.unmount()
+    const slowNative = fakeNative()
+    const executedSlow = []
+    const pending = []
+    const slowCommands = {
+      list: () => new Promise(resolve => {
+        pending.push(() => resolve({ ok: true, value: [{ name: 'compact', description: 'Compact history' }] }))
+      }),
+      execute: async (sessionId, command, args) => {
+        executedSlow.push({ sessionId, command, args })
+        return { ok: true, value: { result: { kind: 'ok', text: 'compacted' } } }
+      },
+    }
+    const { ctx: slowCtx } = fakeContext({ sessions: slowNative.sessions, conversation: slowNative.conversation, commands: slowCommands, skills: null })
+    mod.apply({ ...slowCtx })
+    transcript = { ok: true, sessionId: 'desk-s1', rows: [], cursor: 0, state: { running: false } }
+    const slowProps = makeProps()
+    let slowTree = hookRunner.render(mod.__ops.AssistantDock, slowProps)
+    await hookRunner.flush()
+    findNode(slowTree, node => node.type === 'textarea').props.onChange({ target: { value: '/compact' } })
+    await hookRunner.flush()
+    slowTree = hookRunner.render(mod.__ops.AssistantDock, slowProps)
+    assert.equal(nodeText(byClass(slowTree, 'dsh-comfyui-dock-menu-empty')), t('slashLoading'), 'the menu shows loading while the first catalog read is pending')
+    findNode(slowTree, node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+    findNode(slowTree, node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+    for (const release of pending.splice(0)) release()
+    await hookRunner.flush()
+    assert.deepEqual(executedSlow, [{ sessionId: 'desk-s1', command: '/compact', args: [] }], 'a second Enter during the catalog wait does not execute twice')
+    hookRunner.unmount()
+  }
+
+  // 8. Arrow keys keep the highlighted `/` row inside the menu's own viewport:
+  //    focus stays in the textarea, so the browser never scrolls it for us.
+  {
+    hookRunner.unmount()
+    const native = fakeNative()
+    const commands = {
+      list: async () => ({
+        ok: true,
+        value: [
+          { name: 'compact', description: 'Compact history' },
+          { name: 'goal', description: 'Set the goal' },
+          { name: 'help', description: 'Show help' },
+        ],
+      }),
+      execute: async () => ({ ok: true, value: { result: { kind: 'ok', text: '' } } }),
+    }
+    const skills = { list: async () => ({ ok: true, value: { skills: [] } }) }
+    const { ctx } = fakeContext({ sessions: native.sessions, conversation: native.conversation, commands, skills })
+    mod.apply({ ...ctx })
+    transcript = { ok: true, sessionId: 'desk-s1', rows: [], cursor: 0, state: { running: false } }
+    const props = makeProps()
+    let tree = hookRunner.render(mod.__ops.AssistantDock, props)
+    await hookRunner.flush()
+    findNode(tree, node => node.type === 'textarea').props.onChange({ target: { value: '/' } })
+    await hookRunner.flush()
+    tree = hookRunner.render(mod.__ops.AssistantDock, props)
+    const menuNode = findNode(tree, node => node.props?.className === 'dsh-comfyui-dock-menu')
+    assert.ok(menuNode, 'the `/` menu renders')
+
+    // Viewport 100..200; the active row is placed below it, then above it.
+    const rowRect = { top: 0, bottom: 0 }
+    const menu = {
+      scrollTop: 0,
+      querySelector: selector => (selector === '[data-selected="true"]' ? { getBoundingClientRect: () => rowRect } : null),
+      getBoundingClientRect: () => ({ top: 100, bottom: 200 }),
+    }
+    menuNode.props.ref.current = menu
+    const pressArrow = async key => {
+      const current = hookRunner.render(mod.__ops.AssistantDock, props)
+      findNode(current, node => node.type === 'textarea').props.onKeyDown({
+        key, shiftKey: false, nativeEvent: {}, preventDefault() {}, stopPropagation() {},
+      })
+      await hookRunner.flush()
+    }
+
+    Object.assign(rowRect, { top: 220, bottom: 246 })
+    await pressArrow('ArrowDown')
+    assert.equal(menu.scrollTop, 46, 'a row below the menu scrolls it down by the overflow')
+    Object.assign(rowRect, { top: 60, bottom: 86 })
+    await pressArrow('ArrowDown')
+    assert.equal(menu.scrollTop, 6, 'a row above the menu scrolls it up by the overflow')
+    Object.assign(rowRect, { top: 120, bottom: 146 })
+    await pressArrow('ArrowDown')
+    assert.equal(menu.scrollTop, 6, 'an already visible row leaves the scroll offset alone')
+    hookRunner.unmount()
   }
 } finally {
   hookRunner.unmount()

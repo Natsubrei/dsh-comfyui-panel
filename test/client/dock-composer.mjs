@@ -189,8 +189,8 @@ import { conversationStyles } from '../../client/styles/conversation.js'
 }
 
 // Typing a slash opens the menu the way the native composer opens it: an
-// empty query is the whole catalog in two sections, and a typed one is the
-// ranked matches instead of a second heading over three rows.
+// empty query is the whole catalog in sections, and a typed one ranks the
+// matches of each source under its own heading.
 {
   const { slashMenu } = mod.__ops
   const catalog = [
@@ -200,23 +200,67 @@ import { conversationStyles } from '../../client/styles/conversation.js'
     { name: 'goal', description: 'Set the goal', input: { hint: 'text' } },
     { name: 'plan', description: 'Plan mode', input: { hint: 'text' } },
   ]
+  const skills = [
+    { name: 'canvas-check', description: 'Check the canvas', modelInvocable: true },
+    { name: 'comfyui-panel', description: 'Work with the panel', modelInvocable: false },
+    { name: 'alpha', description: 'lorem ipsum' },
+    { name: '', description: 'nameless skills are dropped' },
+  ]
   const t = key => en[key] ?? key
-  const all = slashMenu(catalog, '', t)
-  assert.deepEqual(all.map(section => section.title), [en.sectionAdd, en.sectionCommands])
+  const all = slashMenu(catalog, '', t, skills)
+  assert.deepEqual(all.map(section => section.title), [en.sectionAdd, en.sectionCommands, en.sectionSkills])
+  const skillSection = all.find(section => section.title === en.sectionSkills)
+  assert.deepEqual(skillSection.rows.map(row => row.name), ['canvas-check', 'comfyui-panel', 'alpha'])
+  assert.equal(skillSection.rows[0].label, 'canvas-check')
+  assert.equal(skillSection.rows[0].kind, 'skill')
+  assert.equal(skillSection.rows[0].action, 'claim', 'a skill inserts /name, it never runs here')
+  assert.equal(skillSection.rows[0].more, false)
+  assert.equal(skillSection.rows[0].glyph, null)
+  assert.equal(skillSection.rows[1].detail, `${en.menuUserOnly} · Work with the panel`)
 
-  const named = slashMenu(catalog, 'co', t)
-  assert.equal(named.length, 1)
-  assert.equal(named[0].title, null, 'a filtered list does not keep the headings')
+  // A typed query keeps the source headings instead of flattening both
+  // sources under one anonymous list.
+  const named = slashMenu(catalog, 'co', t, skills)
+  assert.deepEqual(named.map(section => section.title), [en.sectionCommands, en.sectionSkills])
   assert.deepEqual(named[0].rows.map(row => row.name), ['compact'], 'a name prefix matches')
+  assert.deepEqual(named[1].rows.map(row => row.name), ['comfyui-panel'])
 
   // The label counts too: in Chinese the row says 目标, so 目 has to find it.
-  const byLabel = slashMenu(catalog, '目', key => zh[key] ?? key)
+  const byLabel = slashMenu(catalog, '目', key => zh[key] ?? key, skills)
   assert.deepEqual(byLabel[0].rows.map(row => row.name), ['goal'])
 
   // Ranked, not alphabetical: a name prefix comes before a name-contains hit.
-  const ranked = slashMenu([...catalog, { name: 'planning-notes', description: '' }], 'plan', t)
+  const ranked = slashMenu([...catalog, { name: 'planning-notes', description: '' }], 'plan', t, skills)
   assert.deepEqual(ranked[0].rows.map(row => row.name), ['plan', 'planning-notes'])
 
-  assert.deepEqual(slashMenu(catalog, 'zzz', t), [], 'no match is no menu')
+  // Skills match on their name only; a word in the description is not a hit.
+  assert.deepEqual(slashMenu(catalog, 'canvas', t, skills).map(section => [section.title, section.rows.length]), [
+    [en.sectionSkills, 1],
+  ])
+  assert.deepEqual(slashMenu(catalog, 'lorem', t, skills), [], 'the description is not searched')
+
+  // Every term has to match, a word-start subsequence matches like DSH's own
+  // index, and width/case differences fold away.
+  assert.deepEqual(slashMenu(catalog, 'com pa', t, skills)[0].rows.map(row => row.name), ['compact'])
+  assert.deepEqual(slashMenu(catalog, 'cp', t, skills)[0].rows.map(row => row.name), ['compact'])
+  assert.deepEqual(slashMenu(catalog, 'ＣＯ', t, skills)[0].rows.map(row => row.name), ['compact'])
+  assert.deepEqual(slashMenu(catalog, 'history', t, skills), [], 'the command description is not searched')
+  assert.deepEqual(slashMenu(catalog, 'zzz', t, skills), [], 'no match is no menu')
   assert.deepEqual(slashMenu(undefined, '', t), [], 'an unread catalog is no menu')
+  assert.deepEqual(slashMenu(undefined, '', t, skills).map(section => section.title), [en.sectionSkills], 'a skill-only menu still opens')
+}
+
+// A leading `/name` is a command only when the catalog declares that canonical
+// name; every other slash line stays a prompt so the Host can expand a skill.
+{
+  const { lineCommand } = mod.__ops
+  const catalog = [{ name: 'compact' }, { name: 'goal', input: { hint: 'text' } }]
+  assert.equal(lineCommand('/compact', catalog), 'compact')
+  assert.equal(lineCommand('/goal a long task', catalog), 'goal')
+  assert.equal(lineCommand('/skill-name do the thing', catalog), null, 'a skill line is a prompt')
+  assert.equal(lineCommand('/unknown', catalog), null)
+  assert.equal(lineCommand('please /compact', catalog), null, 'only a leading slash counts')
+  assert.equal(lineCommand('/Compact', catalog), null, 'only canonical lowercase names count')
+  assert.equal(lineCommand('/compactly', catalog), null, 'the whole token has to be the name')
+  assert.equal(lineCommand('/compact', undefined), null, 'an unread catalog is no command')
 }

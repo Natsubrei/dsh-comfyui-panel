@@ -1,7 +1,7 @@
 import { isComposingKey } from '../pages/controls.js'
 import { modelEffortChoices, resolveProjectedModel } from './model.js'
 
-/** @typedef {{name: string, label: string, detail: string, glyph: string | null, action: 'claim' | 'run', more: boolean}} CommandRow */
+/** @typedef {{kind: 'command' | 'skill', name: string, label: string, detail: string, glyph: string | null, action: 'claim' | 'run', more: boolean}} CommandRow */
 
 /** Session-scoped model, permission and command pickers. */
 export function createDockMenus({ React, icon, deskRemote, commandOutcome, commandGlyph, remoteCall }) {
@@ -46,10 +46,14 @@ export function createDockMenus({ React, icon, deskRemote, commandOutcome, comma
       const models = deskRemote('models')
       const presets = deskRemote('permissionPresets')
       const commands = deskRemote('commands')
+      const skills = deskRemote('skills')
       // Older DSH clients expose the catalog on the session namespace.
       const catalog = await remoteCall(() => models === null ? session?.modelCatalog() : models.catalog())
       const presetCatalog = presets === null ? null : await remoteCall(() => presets.catalog())
       const listed = sessionId === null || commands === null ? null : await remoteCall(() => commands.list(sessionId))
+      // DSH's own skill menu reads the same session-scoped catalog; a Host
+      // without the namespace reads as no skills instead of no menu.
+      const listedSkills = sessionId === null || skills === null ? null : await remoteCall(() => skills.list({ sessionId }))
       // The catalog has no "current". The session projection does: `permissions`
       // is `{ currentValue }`, and `modelSelection` is the provider and model.
       const projected = session === null || sessionId === null
@@ -83,6 +87,7 @@ export function createDockMenus({ React, icon, deskRemote, commandOutcome, comma
         preset,
         presetFailed: presetCatalog === null || presetCatalog.ok !== true,
         commands: listed?.ok === true && Array.isArray(listed.value) ? listed.value : [],
+        skills: listedSkills?.ok === true && Array.isArray(listedSkills.value?.skills) ? listedSkills.value.skills : [],
       })
     }, [sessionId])
     /**
@@ -341,8 +346,8 @@ export function createDockMenus({ React, icon, deskRemote, commandOutcome, comma
      * @param {CommandRow} row - the row's face.
      * @returns {any} the button.
      */
-    const menuCommand = (row, selected) => h('button', {
-      key: 'c-' + row.name,
+    const menuCommand = (row, selected, onHover) => h('button', {
+      key: row.kind + '-' + row.name,
       type: 'button',
       role: 'option',
       'aria-selected': selected === true,
@@ -353,12 +358,13 @@ export function createDockMenus({ React, icon, deskRemote, commandOutcome, comma
       // The keyboard belongs to the composer: a click must not take it, or the
       // next character would not land in the line being typed.
       onMouseDown: event => event.preventDefault(),
+      onMouseEnter: typeof onHover === 'function' ? onHover : undefined,
       onClick: () => pickCommand(row),
     },
       row.glyph === null ? null : h('span', { className: 'dsh-comfyui-dock-menu-icon' }, commandGlyph(row.glyph)),
       h('span', { className: 'dsh-comfyui-dock-menu-choice' },
         h('span', { className: 'dsh-comfyui-dock-menu-label' }, row.label),
-        row.detail.length > 0 ? h('span', { className: 'dsh-comfyui-dock-menu-detail' }, row.detail) : null))
+        row.detail.length > 0 ? h('span', { className: 'dsh-comfyui-dock-menu-detail', title: row.detail }, row.detail) : null))
 
     const modelCell = (key, ref, label, value, onClick) => h('button', {
       key,
@@ -631,6 +637,6 @@ export function createDockMenus({ React, icon, deskRemote, commandOutcome, comma
               menuError.length > 0 ? h('p', { className: 'dsh-comfyui-dock-menu-error' }, menuError) : null,
               ...menuRows())
             : null
-    return { resetMenu, closeMenu, menuOpen: menu !== null, controls, picker, commands: options?.commands, menuCommand, pickCommand }
+    return { resetMenu, closeMenu, menuOpen: menu !== null, controls, picker, commands: options?.commands, skills: options?.skills, menuCommand, pickCommand }
   }
 }

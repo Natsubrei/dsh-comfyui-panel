@@ -17,7 +17,8 @@ Standards a reviewer checks on a diff. Mechanical checks belong in `npm test`
   settings and outputs, `editor/` handles ComfyUI access, and `bridge/` syncs
   with the Host. `assistant/` handles conversations: `dock.js` composes the
   composer and transcript, `history.js` and `submission.js` manage history and
-  sending, and `menus.js`, `model.js`, `questions.js`, `tools.js`,
+  sending, `transcript.js` and `review.js` render transcript rows and the edit
+  review card, and `menus.js`, `model.js`, `questions.js`, `tools.js`,
   `markdown.js` and `commands.js` handle the corresponding panels and views.
   `styles/` contains the CSS. Run `npm run build:client`
   to regenerate the root `client.js` bundle.

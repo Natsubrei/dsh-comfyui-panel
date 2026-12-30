@@ -13,7 +13,7 @@ import { createDockHistory, dockView, watchDesk } from './history.js'
 const DESK_CHAT_URL = '/api/comfyui/desk/chat'
 const DESK_TRANSCRIPT_URL = '/api/comfyui/desk/transcript'
 
-export function createAssistantDock({ React, icon, contextOf, deskRemote, remoteNamespace, transcript, libraryButton, commandGlyph, commandOutcome, slashMenu, DESK_URL, DOCK_ID }) {
+export function createAssistantDock({ React, icon, contextOf, deskRemote, remoteNamespace, transcript, libraryButton, commandGlyph, commandOutcome, slashMenu, lineCommand, DESK_URL, DOCK_ID }) {
   const { createElement: h, useCallback, useEffect, useLayoutEffect, useRef, useState } = React
   const remoteCall = async fn => {
     try {
@@ -48,6 +48,12 @@ export function createAssistantDock({ React, icon, contextOf, deskRemote, remote
     const olderAnchor = useRef(/** @type {null | { top: number, height: number, count: number, first: string | null }} */ (null))
     const [otherSession, setOtherSession] = useState(null)
     const [busy, setBusy] = useState(false)
+    /**
+     * Synchronous guard for the lazy command-catalog read in `admit`: the
+     * `busy` state is not set until after the catalog answers, so a second
+     * Enter during that wait must be turned away by a ref instead.
+     */
+    const catalogLoading = useRef(false)
     /** @type {[null | { message: string, text: string, requestId?: string, mode?: 'queue' | 'steer' }, any]} */
     const [error, setError] = useState(carry === null ? null : { message: carry.message, text: '' })
     /** DSH's `busyEnter` preference (queue or steer while a turn runs), read live from the Host. */
@@ -125,6 +131,8 @@ export function createAssistantDock({ React, icon, contextOf, deskRemote, remote
     /** Which row of the `/` menu is highlighted, and whether Esc closed it. */
     const [slashIndex, setSlashIndex] = useState(0)
     const [slashDismissed, setSlashDismissed] = useState(false)
+    /** The scroll container of the `/` menu: keyboard focus stays in the textarea. */
+    const slashMenuRef = useRef(/** @type {HTMLDivElement | null} */ (null))
     const follow = useRef(null)
     const busyRef = useRef(false)
     busyRef.current = busy
@@ -140,7 +148,7 @@ export function createAssistantDock({ React, icon, contextOf, deskRemote, remote
     const leading = draft.trimStart()
     const slashQuery = leading.startsWith('/') && !/^\/\S*\s/u.test(leading) ? leading.slice(1) : null
     const slashOpen = slashQuery !== null && !slashDismissed && !attachment
-    const { resetMenu, closeMenu, menuOpen, controls, picker, commands, menuCommand, pickCommand } = useDockMenus({
+    const { resetMenu, closeMenu, menuOpen, controls, picker, commands, skills, menuCommand, pickCommand } = useDockMenus({
       sessionId, epoch, t, inputRef, setDraft, setSlashDismissed, setSlashIndex, setNote, slashOpen,
     })
     // Drop the previous session's rows before paint. The first id arrives
@@ -429,19 +437,33 @@ export function createAssistantDock({ React, icon, contextOf, deskRemote, remote
         setError({ message: t('assistantClosed'), text: message })
         return
       }
-      // A line that starts with a slash is a command, not a prompt: the same
-      // rule the native composer follows. Running it here is also what makes
-      // the menu's claim rows work — they only put `/<name> ` in the composer.
-      if (message.trim().startsWith('/')) {
-        const commands = deskRemote('commands')
-        if (commands === null) {
+      // A line whose leading name is in the command catalog runs as a command,
+      // the same rule the native composer follows; any other `/name` line is a
+      // prompt so the Host can expand a skill reference. The catalog may still
+      // be loading on a fast first keystroke, so read it before deciding.
+      let catalog = commands
+      if (catalog === undefined && sessionId !== null && message.trim().startsWith('/')) {
+        if (catalogLoading.current) return
+        catalogLoading.current = true
+        try {
+          const listed = deskRemote('commands')
+          const reply = listed === null ? null : await remoteCall(() => listed.list(sessionId))
+          if (!current()) return
+          catalog = reply?.ok === true && Array.isArray(reply.value) ? reply.value : []
+        } finally {
+          catalogLoading.current = false
+        }
+      }
+      if (lineCommand(message, catalog) !== null) {
+        const remote = deskRemote('commands')
+        if (remote === null) {
           setError({ message: t('commandFailed'), text: message })
           return
         }
         setBusy(true)
         setError(null)
         if (!retry) setDraft('')
-        const result = await remoteCall(() => commands.execute(sessionId, message.trim(), []))
+        const result = await remoteCall(() => remote.execute(sessionId, message.trim(), []))
         if (!current()) return
         setBusy(false)
         const outcome = commandOutcome(result)
@@ -535,7 +557,7 @@ export function createAssistantDock({ React, icon, contextOf, deskRemote, remote
       } finally {
         if (current()) setBusy(false)
       }
-    }, [activeNative, busy, inputBusy, onSession, sessionId, steerable, t])
+    }, [activeNative, busy, commands, inputBusy, onSession, sessionId, steerable, t])
     const queueUpdate = useCallback(async (itemId, action) => {
       if (activeNative !== null && typeof activeNative.session?.updateQueue === 'function') {
         return remoteCall(() => activeNative.session.updateQueue(itemId, action))
@@ -714,9 +736,29 @@ export function createAssistantDock({ React, icon, contextOf, deskRemote, remote
     const resolveLocaleText = typeof deskCtx?.locale?.resolveText === 'function'
       ? value => deskCtx.locale.resolveText(value)
       : undefined
-    const slashSections = slashOpen ? slashMenu(commands, slashQuery, t) : []
+    const slashSections = slashOpen ? slashMenu(commands, slashQuery, t, skills) : []
     const slashRows = slashSections.flatMap(section => section.rows)
+    // The native menu shows its loading skeleton until the catalogs answer
+    // and closes when no candidate matches; only those two states are drawn.
+    const slashLoading = slashOpen && commands === undefined
     const active = slashRows.length === 0 ? 0 : Math.min(slashIndex, slashRows.length - 1)
+    const activeRow = slashRows[active]
+    const activeRowKey = activeRow === undefined ? '' : activeRow.kind + '\u0000' + activeRow.name
+    // Focus stays in the textarea (combobox pattern), so the browser never
+    // scrolls the highlighted option into view on arrow keys. Nudge only the
+    // menu's own scroll offset (like the native menu's block: 'nearest') so
+    // the conversation behind it does not move.
+    useLayoutEffect(() => {
+      if (!slashOpen) return
+      const menu = slashMenuRef.current
+      if (menu === null || typeof menu.getBoundingClientRect !== 'function') return
+      const selected = menu.querySelector('[data-selected="true"]')
+      if (selected === null || typeof selected.getBoundingClientRect !== 'function') return
+      const box = menu.getBoundingClientRect()
+      const row = selected.getBoundingClientRect()
+      if (row.top < box.top) menu.scrollTop -= box.top - row.top
+      else if (row.bottom > box.bottom) menu.scrollTop += row.bottom - box.bottom
+    }, [slashOpen, slashQuery, activeRowKey, slashRows.length, slashLoading])
     return h('aside', {
       id: DOCK_ID,
       className: 'dsh-comfyui-dock',
@@ -880,6 +922,19 @@ export function createAssistantDock({ React, icon, contextOf, deskRemote, remote
                 pickCommand(slashRows[active])
                 return
               }
+              // Tab takes the highlighted row like the native menu; Shift+Tab
+              // closes the menu without settling. With no menu drawn the key
+              // keeps its normal focus behavior.
+              if (event.key === 'Tab' && !event.shiftKey && slashRows.length > 0) {
+                event.preventDefault()
+                pickCommand(slashRows[active])
+                return
+              }
+              if (event.key === 'Tab' && event.shiftKey && (slashLoading || slashRows.length > 0)) {
+                event.preventDefault()
+                setSlashDismissed(true)
+                return
+              }
             }
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault()
@@ -907,23 +962,28 @@ export function createAssistantDock({ React, icon, contextOf, deskRemote, remote
               ? t(primarySubmitMode === 'steer' ? 'dockSendSteer' : 'dockSendQueue')
               : t('dockSendDefault'),
         }, icon('send', 17)),
-        slashOpen
+        slashOpen && (slashLoading || slashSections.length > 0)
           ? h('div', {
+            ref: slashMenuRef,
             className: 'dsh-comfyui-dock-menu',
             role: 'listbox',
             'aria-label': t('sectionCommands'),
           },
             // Commands come from the session registry, so a plugin that adds
             // /rewind appears here without this file knowing it. An empty
-            // query is the native menu's two sections; a typed one is the
-            // ranked matches.
-            slashSections.length === 0
-              ? h('p', { key: 'none', className: 'dsh-comfyui-dock-menu-empty' }, t('optionsEmpty'))
+            // query is the native menu's sections; a typed one is the ranked
+            // matches. A catalog that has not answered yet is loading, not
+            // empty.
+            slashLoading
+              ? h('p', { key: 'loading', className: 'dsh-comfyui-dock-menu-empty' }, t('slashLoading'))
               : slashSections.map((section, sectionIndex) => h('div', { key: 's' + String(sectionIndex) },
                 section.title === null
                   ? null
                   : h('p', { className: 'dsh-comfyui-dock-menu-head' }, section.title),
-                section.rows.map(row => menuCommand(row, slashRows[active] === row)))))
+                section.rows.map(row => menuCommand(row, slashRows[active] === row, () => {
+                  const index = slashRows.indexOf(row)
+                  if (index >= 0 && index !== active) setSlashIndex(index)
+                })))))
           : picker,
       ) : null,
     )

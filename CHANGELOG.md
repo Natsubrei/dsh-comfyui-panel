@@ -11,9 +11,18 @@ the version bump.
 
 ## [Unreleased]
 
+### Added
+
+- Show local DSH skills in the assistant composer's `/` menu, grouped under **Skills** with DSH-style ranking and keyboard navigation. Selecting a skill fills `/skill-name ` into the draft without sending it, and skills limited to user invocation are labeled **user-only**.
+
 ### Changed
 
 - Relax the `engines.dsh` range to `>=0.1.2-alpha.4 <0.5.0-0`, capping at the 0.5.0 minor version so 0.4 prerelease and patch updates are no longer blocked; add DSH `0.4.0-rc.2` to the contract test matrix and document verified support.
+
+### Fixed
+
+- Pressing Enter again while the `/` command catalog is still loading no longer runs a command or submits a message twice.
+- Navigating the `/` menu with the arrow keys scrolls the highlighted entry into view when it moves outside the visible menu area.
 
 ## [0.24.0] - 2026-12-30
 

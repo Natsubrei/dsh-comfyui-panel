@@ -1,9 +1,126 @@
 /** The slash-command menu: sections, ranked matches, glyphs and outcomes. */
 
+/** Search copy of one key or query term, case-, width- and diacritic-insensitive. */
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/u
+const DIACRITIC = /[\u0300-\u036f]/gu
+const STROKED = /** @type {Record<string, string>} */ ({
+  'ø': 'o', 'Ø': 'O', 'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D', 'ð': 'd', 'Ð': 'D', 'ı': 'i', 'ħ': 'h', 'Ħ': 'H', 'ŧ': 't', 'Ŧ': 'T',
+})
+const STROKED_CHAR = /[øØłŁđĐðÐıħĦŧŦ]/gu
+
+/** @param {string} value @returns {string} */
+function stripSearch(value) {
+  if (PRINTABLE_ASCII.test(value)) return value
+  return value.normalize('NFKD').replace(DIACRITIC, '').normalize('NFKC')
+    .replace(STROKED_CHAR, char => STROKED[char])
+}
+
+/** @param {string} value @returns {string} */
+function foldSearch(value) {
+  return stripSearch(value).toLowerCase()
+}
+
+const WORD_CHAR = /[\p{L}\p{N}]/u
+const UPPER_CHAR = /\p{Lu}/u
+const LOWER_CHAR = /\p{Ll}/u
+/** Scripts written without spaces between words: each of their characters starts a word. */
+const UNSPACED_CHAR = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}]/u
+
+/** Whether the code point at `index` starts a word: after a separator, at a camel hump, or in an unspaced script. */
+function searchWordStart(chars, index) {
+  if (index === 0) return true
+  const char = chars[index]
+  const previous = chars[index - 1]
+  return !WORD_CHAR.test(previous) || UNSPACED_CHAR.test(char) || (UPPER_CHAR.test(char) && LOWER_CHAR.test(previous))
+}
+
+/**
+ * Best score in [0, 1) of `term` as a subsequence of `name` starting at a word
+ * start, mirroring the fuzzy tier of DSH's TextSearchIndex. The exact score
+ * only orders candidates inside that tier.
+ */
+function subsequenceScore(term, name) {
+  const termChars = [...term]
+  const nameChars = [...name]
+  if (termChars.length === 0 || nameChars.length === 0) return undefined
+  let best
+  for (let start = 0; start < nameChars.length; start++) {
+    if (!searchWordStart(nameChars, start)) continue
+    if (nameChars[start].toLowerCase() !== termChars[0].toLowerCase()) continue
+    let at = start + 1
+    let matched = 1
+    for (let i = 1; i < termChars.length; i++) {
+      const target = termChars[i].toLowerCase()
+      while (at < nameChars.length && nameChars[at].toLowerCase() !== target) at++
+      if (at >= nameChars.length) break
+      matched++
+      at++
+    }
+    if (matched < termChars.length) continue
+    const span = at - start
+    const score = 0.85 * (termChars.length / span) + 0.1 * (1 - start / nameChars.length)
+    best = best === undefined ? score : Math.max(best, score)
+  }
+  return best
+}
+
+/**
+ * One term's best hit over the keys of a row, or undefined when none matches.
+ * @param {{stripped: string, folded: string}} term - the folded term.
+ * @param {{stripped: string, folded: string}[]} keys - the row's folded keys.
+ * @returns {number | undefined} the best score, or undefined.
+ */
+function termScore(term, keys) {
+  let best
+  const take = score => { best = best === undefined ? score : Math.max(best, score) }
+  for (const key of keys) {
+    const at = key.folded.indexOf(term.folded)
+    if (at === 0) take(4)
+    else if (at > 0) take(3)
+    else {
+      const score = subsequenceScore(term.stripped, key.stripped)
+      if (score !== undefined) take(2 + Math.min(score, 0.99))
+    }
+  }
+  return best
+}
+
+/**
+ * Rank items the way DSH's TextSearchIndex ranks slash-menu rows: every term
+ * of the query has to match, a prefix beats a substring, and a word-start
+ * subsequence comes last. Ties keep the input order.
+ * @template T
+ * @param {readonly T[]} items - candidates in display order.
+ * @param {string} query - the text after the slash.
+ * @param {(item: T) => (string | undefined)[]} keysOf - the keys one item offers.
+ * @returns {T[]} matching items, best first.
+ */
+function searchRows(items, query, keysOf) {
+  const terms = query.trim().split(/\s+/u)
+    .map(term => ({ stripped: stripSearch(term), folded: foldSearch(term) }))
+    .filter(term => term.folded !== '')
+  if (terms.length === 0) return [...items]
+  const ranked = []
+  items.forEach((item, index) => {
+    const keys = keysOf(item)
+      .filter(value => typeof value === 'string' && value !== '')
+      .map(value => ({ stripped: stripSearch(/** @type {string} */ (value)), folded: foldSearch(/** @type {string} */ (value)) }))
+    let score = 0
+    for (const term of terms) {
+      const hit = termScore(term, keys)
+      if (hit === undefined) return
+      score += hit
+    }
+    ranked.push({ item, index, score })
+  })
+  ranked.sort((left, right) => right.score - left.score || left.index - right.index)
+  return ranked.map(entry => entry.item)
+}
+
 export function createCommands({ h }) {
   /**
    * One row of the `/` menu.
-   * @typedef {{name: string, label: string, detail: string, glyph: string | null, action: 'claim' | 'run', more: boolean}} CommandRow
+   * @typedef {{kind: 'command' | 'skill', name: string, label: string, detail: string, glyph: string | null, action: 'claim' | 'run', more: boolean}} CommandRow
    */
 
   /**
@@ -48,6 +165,7 @@ export function createCommands({ h }) {
       if (name.length === 0 || HIDDEN_COMMANDS.has(name)) continue
       const face = COMMAND_FACES[name]
       const row = {
+        kind: /** @type {'command'} */ ('command'),
         name,
         label: face === undefined ? name : t(face.label),
         detail: face === undefined
@@ -70,31 +188,86 @@ export function createCommands({ h }) {
   }
 
   /**
+   * The skill catalog as `/` menu rows. The Host already filtered to
+   * user-invocable skills; a skill the model cannot invoke says so in its
+   * detail, the way DSH's own menu marks it.
+   * @param {any} skills - the session's skill catalog.
+   * @param {(key: string) => string} t - the locale.
+   * @returns {CommandRow[]} the skill rows.
+   */
+  function skillRows(skills, t) {
+    if (!Array.isArray(skills)) return []
+    /** @type {CommandRow[]} */
+    const rows = []
+    for (const skill of skills) {
+      const name = typeof skill?.name === 'string' ? skill.name : ''
+      if (name.length === 0) continue
+      const description = typeof skill?.description === 'string' ? skill.description : ''
+      const detail = skill?.modelInvocable === false
+        ? (description.length > 0 ? `${t('menuUserOnly')} · ${description}` : t('menuUserOnly'))
+        : description
+      rows.push({
+        kind: /** @type {'skill'} */ ('skill'),
+        name,
+        label: name,
+        detail,
+        // A skill inserts its literal `/name ` reference; the Host expands it
+        // when the line is sent, so it is claimed, never run here.
+        glyph: null,
+        action: 'claim',
+        more: false,
+      })
+    }
+    return rows
+  }
+
+  /**
    * The rows the `/` menu offers for one query.
    *
-   * An empty query is the whole catalog in the native menu's two sections; a
-   * typed one is a single ranked list — a name that starts with the query,
-   * then a name or a label that contains it — because two headings over three
-   * filtered rows read as more structure than there is.
+   * An empty query is the whole catalog in the native menu's sections: Add,
+   * Commands, then Skills. A typed one is the ranked matches of each source
+   * under its own heading, the way DSH groups the command and skill sources.
    * @param {any} commands - the session's command catalog.
    * @param {string} query - what the reader typed after the slash.
    * @param {(key: string) => string} t - the locale.
+   * @param {any} skills - the session's skill catalog.
    * @returns {{title: string | null, rows: CommandRow[]}[]} the sections to draw.
    */
-  function slashMenu(commands, query, t) {
+  function slashMenu(commands, query, t, skills) {
     const sections = commandSections(commands, t)
-    if (query.length === 0) return sections
-    const needle = query.toLowerCase()
-    const ranked = []
-    for (const row of sections.flatMap(section => section.rows)) {
-      const name = row.name.toLowerCase()
-      const label = row.label.toLowerCase()
-      const rank = name.startsWith(needle) ? 0 : label.includes(needle) ? 1 : name.includes(needle) ? 2 : -1
-      if (rank >= 0) ranked.push({ row, rank })
+    const skillList = skillRows(skills, t)
+    if (query.length === 0) {
+      return [...sections, { title: t('sectionSkills'), rows: skillList }]
+        .filter(section => section.rows.length > 0)
     }
-    return ranked.length === 0
-      ? []
-      : [{ title: null, rows: ranked.sort((left, right) => left.rank - right.rank).map(entry => entry.row) }]
+    const commandRows = searchRows(
+      sections.flatMap(section => section.rows),
+      query,
+      row => [row.name, row.label],
+    )
+    const matchedSkills = searchRows(skillList, query, row => [row.name])
+    return [
+      { title: t('sectionCommands'), rows: commandRows },
+      { title: t('sectionSkills'), rows: matchedSkills },
+    ].filter(section => section.rows.length > 0)
+  }
+
+  /**
+   * The command a line names, or null when the line is a prompt.
+   *
+   * DSH lets a name shared with a command resolve to the command; any other
+   * `/name` line is a plain prompt so the Host can expand a skill reference.
+   * Only canonical lowercase command names count, matching the Host parser.
+   * @param {string} message - the composer line.
+   * @param {any} commands - the session's command catalog.
+   * @returns {string | null} the catalog command name, or null.
+   */
+  function lineCommand(message, commands) {
+    if (!Array.isArray(commands) || typeof message !== 'string') return null
+    const match = /^\/([a-z][a-z0-9_-]*)(?=$|[\t\n\r ])/u.exec(message.trim())
+    if (match === null) return null
+    const name = match[1]
+    return commands.some(command => command?.name === name) ? name : null
   }
 
   /** 16px line glyphs for the built-in commands, drawn like the column's own. */
@@ -133,5 +306,5 @@ export function createCommands({ h }) {
     if (typeof outcome?.text !== 'string' || outcome.text.length === 0) return null
     return { tone: outcome.kind === 'error' ? 'error' : 'ok', text: outcome.text }
   }
-  return { commandSections, slashMenu, commandGlyph, commandOutcome }
+  return { commandSections, skillRows, slashMenu, lineCommand, commandGlyph, commandOutcome }
 }

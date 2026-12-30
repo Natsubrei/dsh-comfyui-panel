@@ -5439,6 +5439,8 @@
     assistantSwitchConfirm: "Switch to the active session? Unsaved edits and drafts in this tab may be lost.",
     sectionAdd: "Add",
     sectionCommands: "Commands",
+    sectionSkills: "Skills",
+    menuUserOnly: "user-only",
     commandGoal: "Goal",
     commandGoalDetail: "Set or view the goal for a long-running task",
     commandPlan: "Plan",
@@ -5479,6 +5481,7 @@
     optionFailed: "Could not change it",
     optionsFailed: "The choices could not be read",
     optionsEmpty: "Nothing to choose here",
+    slashLoading: "Loading\u2026",
     toolRunning: "Running",
     toolDone: "Done",
     toolFailed: "Failed",
@@ -6000,6 +6003,8 @@
     assistantSwitchConfirm: "\u5207\u6362\u5230\u6700\u65B0\u4F1A\u8BDD\u53EF\u80FD\u4E22\u5931\u672C\u9875\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u548C\u8349\u7A3F\u3002\u786E\u5B9A\u5207\u6362\u5417\uFF1F",
     sectionAdd: "\u6DFB\u52A0",
     sectionCommands: "\u6307\u4EE4",
+    sectionSkills: "\u6280\u80FD",
+    menuUserOnly: "\u4EC5\u7528\u6237",
     commandGoal: "\u76EE\u6807",
     commandGoalDetail: "\u8BBE\u7F6E\u6216\u67E5\u770B\u957F\u671F\u4EFB\u52A1\u76EE\u6807",
     commandPlan: "\u8BA1\u5212",
@@ -6040,6 +6045,7 @@
     optionFailed: "\u5207\u6362\u5931\u8D25",
     optionsFailed: "\u8BFB\u4E0D\u5230\u53EF\u9009\u9879",
     optionsEmpty: "\u6CA1\u6709\u53EF\u9009\u9879",
+    slashLoading: "\u6B63\u5728\u52A0\u8F7D\u2026",
     toolRunning: "\u8FD0\u884C\u4E2D",
     toolDone: "\u5B8C\u6210",
     toolFailed: "\u5931\u8D25",
@@ -6562,6 +6568,107 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
   }
 
   // client/assistant/commands.js
+  var PRINTABLE_ASCII = /^[\x20-\x7e]*$/u;
+  var DIACRITIC = /[\u0300-\u036f]/gu;
+  var STROKED = (
+    /** @type {Record<string, string>} */
+    {
+      "\xF8": "o",
+      "\xD8": "O",
+      "\u0142": "l",
+      "\u0141": "L",
+      "\u0111": "d",
+      "\u0110": "D",
+      "\xF0": "d",
+      "\xD0": "D",
+      "\u0131": "i",
+      "\u0127": "h",
+      "\u0126": "H",
+      "\u0167": "t",
+      "\u0166": "T"
+    }
+  );
+  var STROKED_CHAR = /[øØłŁđĐðÐıħĦŧŦ]/gu;
+  function stripSearch(value) {
+    if (PRINTABLE_ASCII.test(value)) return value;
+    return value.normalize("NFKD").replace(DIACRITIC, "").normalize("NFKC").replace(STROKED_CHAR, (char) => STROKED[char]);
+  }
+  function foldSearch(value) {
+    return stripSearch(value).toLowerCase();
+  }
+  var WORD_CHAR = /[\p{L}\p{N}]/u;
+  var UPPER_CHAR = /\p{Lu}/u;
+  var LOWER_CHAR = /\p{Ll}/u;
+  var UNSPACED_CHAR = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}]/u;
+  function searchWordStart(chars, index) {
+    if (index === 0) return true;
+    const char = chars[index];
+    const previous = chars[index - 1];
+    return !WORD_CHAR.test(previous) || UNSPACED_CHAR.test(char) || UPPER_CHAR.test(char) && LOWER_CHAR.test(previous);
+  }
+  function subsequenceScore(term, name) {
+    const termChars = [...term];
+    const nameChars = [...name];
+    if (termChars.length === 0 || nameChars.length === 0) return void 0;
+    let best;
+    for (let start = 0; start < nameChars.length; start++) {
+      if (!searchWordStart(nameChars, start)) continue;
+      if (nameChars[start].toLowerCase() !== termChars[0].toLowerCase()) continue;
+      let at = start + 1;
+      let matched = 1;
+      for (let i = 1; i < termChars.length; i++) {
+        const target = termChars[i].toLowerCase();
+        while (at < nameChars.length && nameChars[at].toLowerCase() !== target) at++;
+        if (at >= nameChars.length) break;
+        matched++;
+        at++;
+      }
+      if (matched < termChars.length) continue;
+      const span = at - start;
+      const score = 0.85 * (termChars.length / span) + 0.1 * (1 - start / nameChars.length);
+      best = best === void 0 ? score : Math.max(best, score);
+    }
+    return best;
+  }
+  function termScore(term, keys) {
+    let best;
+    const take = (score) => {
+      best = best === void 0 ? score : Math.max(best, score);
+    };
+    for (const key of keys) {
+      const at = key.folded.indexOf(term.folded);
+      if (at === 0) take(4);
+      else if (at > 0) take(3);
+      else {
+        const score = subsequenceScore(term.stripped, key.stripped);
+        if (score !== void 0) take(2 + Math.min(score, 0.99));
+      }
+    }
+    return best;
+  }
+  function searchRows(items, query, keysOf) {
+    const terms = query.trim().split(/\s+/u).map((term) => ({ stripped: stripSearch(term), folded: foldSearch(term) })).filter((term) => term.folded !== "");
+    if (terms.length === 0) return [...items];
+    const ranked = [];
+    items.forEach((item, index) => {
+      const keys = keysOf(item).filter((value) => typeof value === "string" && value !== "").map((value) => ({ stripped: stripSearch(
+        /** @type {string} */
+        value
+      ), folded: foldSearch(
+        /** @type {string} */
+        value
+      ) }));
+      let score = 0;
+      for (const term of terms) {
+        const hit = termScore(term, keys);
+        if (hit === void 0) return;
+        score += hit;
+      }
+      ranked.push({ item, index, score });
+    });
+    ranked.sort((left, right) => right.score - left.score || left.index - right.index);
+    return ranked.map((entry) => entry.item);
+  }
   function createCommands({ h }) {
     const HIDDEN_COMMANDS = /* @__PURE__ */ new Set(["feedback", "permission", "model"]);
     const COMMAND_FACES = {
@@ -6579,6 +6686,10 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         if (name.length === 0 || HIDDEN_COMMANDS.has(name)) continue;
         const face = COMMAND_FACES[name];
         const row = {
+          kind: (
+            /** @type {'command'} */
+            "command"
+          ),
           name,
           label: face === void 0 ? name : t(face.label),
           detail: face === void 0 ? typeof command?.description === "string" ? command.description : "" : t(face.detail),
@@ -6597,18 +6708,54 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
         { title: t("sectionCommands"), rows: run }
       ].filter((section) => section.rows.length > 0);
     }
-    function slashMenu(commands, query, t) {
-      const sections = commandSections(commands, t);
-      if (query.length === 0) return sections;
-      const needle = query.toLowerCase();
-      const ranked = [];
-      for (const row of sections.flatMap((section) => section.rows)) {
-        const name = row.name.toLowerCase();
-        const label = row.label.toLowerCase();
-        const rank = name.startsWith(needle) ? 0 : label.includes(needle) ? 1 : name.includes(needle) ? 2 : -1;
-        if (rank >= 0) ranked.push({ row, rank });
+    function skillRows(skills, t) {
+      if (!Array.isArray(skills)) return [];
+      const rows = [];
+      for (const skill of skills) {
+        const name = typeof skill?.name === "string" ? skill.name : "";
+        if (name.length === 0) continue;
+        const description = typeof skill?.description === "string" ? skill.description : "";
+        const detail = skill?.modelInvocable === false ? description.length > 0 ? `${t("menuUserOnly")} \xB7 ${description}` : t("menuUserOnly") : description;
+        rows.push({
+          kind: (
+            /** @type {'skill'} */
+            "skill"
+          ),
+          name,
+          label: name,
+          detail,
+          // A skill inserts its literal `/name ` reference; the Host expands it
+          // when the line is sent, so it is claimed, never run here.
+          glyph: null,
+          action: "claim",
+          more: false
+        });
       }
-      return ranked.length === 0 ? [] : [{ title: null, rows: ranked.sort((left, right) => left.rank - right.rank).map((entry) => entry.row) }];
+      return rows;
+    }
+    function slashMenu(commands, query, t, skills) {
+      const sections = commandSections(commands, t);
+      const skillList = skillRows(skills, t);
+      if (query.length === 0) {
+        return [...sections, { title: t("sectionSkills"), rows: skillList }].filter((section) => section.rows.length > 0);
+      }
+      const commandRows = searchRows(
+        sections.flatMap((section) => section.rows),
+        query,
+        (row) => [row.name, row.label]
+      );
+      const matchedSkills = searchRows(skillList, query, (row) => [row.name]);
+      return [
+        { title: t("sectionCommands"), rows: commandRows },
+        { title: t("sectionSkills"), rows: matchedSkills }
+      ].filter((section) => section.rows.length > 0);
+    }
+    function lineCommand(message, commands) {
+      if (!Array.isArray(commands) || typeof message !== "string") return null;
+      const match = /^\/([a-z][a-z0-9_-]*)(?=$|[\t\n\r ])/u.exec(message.trim());
+      if (match === null) return null;
+      const name = match[1];
+      return commands.some((command) => command?.name === name) ? name : null;
     }
     function commandGlyph(kind) {
       const paths = {
@@ -6638,7 +6785,7 @@ ${JSON.stringify(details).slice(0, 3e3)}`;
       if (typeof outcome?.text !== "string" || outcome.text.length === 0) return null;
       return { tone: outcome.kind === "error" ? "error" : "ok", text: outcome.text };
     }
-    return { commandSections, slashMenu, commandGlyph, commandOutcome };
+    return { commandSections, skillRows, slashMenu, lineCommand, commandGlyph, commandOutcome };
   }
 
   // client/assistant/tools.js
@@ -8696,9 +8843,11 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
         const models = deskRemote("models");
         const presets = deskRemote("permissionPresets");
         const commands = deskRemote("commands");
+        const skills = deskRemote("skills");
         const catalog = await remoteCall(() => models === null ? session?.modelCatalog() : models.catalog());
         const presetCatalog = presets === null ? null : await remoteCall(() => presets.catalog());
         const listed = sessionId === null || commands === null ? null : await remoteCall(() => commands.list(sessionId));
+        const listedSkills = sessionId === null || skills === null ? null : await remoteCall(() => skills.list({ sessionId }));
         const projected = session === null || sessionId === null ? null : await remoteCall(() => session.projections({ sessionId }));
         if (requestedEpoch !== epoch.current) return;
         const values = projected?.ok === true && projected.value?.kind === "sequenced" ? projected.value.values : null;
@@ -8722,7 +8871,8 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
           presets: presetCatalog?.ok === true && Array.isArray(presetCatalog.value?.options) ? presetCatalog.value.options : [],
           preset,
           presetFailed: presetCatalog === null || presetCatalog.ok !== true,
-          commands: listed?.ok === true && Array.isArray(listed.value) ? listed.value : []
+          commands: listed?.ok === true && Array.isArray(listed.value) ? listed.value : [],
+          skills: listedSkills?.ok === true && Array.isArray(listedSkills.value?.skills) ? listedSkills.value.skills : []
         });
       }, [sessionId]);
       const claimCommand = (name) => {
@@ -8941,10 +9091,10 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
         disabled: menuBusy,
         onClick
       }, label);
-      const menuCommand = (row, selected) => h(
+      const menuCommand = (row, selected, onHover) => h(
         "button",
         {
-          key: "c-" + row.name,
+          key: row.kind + "-" + row.name,
           type: "button",
           role: "option",
           "aria-selected": selected === true,
@@ -8955,6 +9105,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
           // The keyboard belongs to the composer: a click must not take it, or the
           // next character would not land in the line being typed.
           onMouseDown: (event) => event.preventDefault(),
+          onMouseEnter: typeof onHover === "function" ? onHover : void 0,
           onClick: () => pickCommand(row)
         },
         row.glyph === null ? null : h("span", { className: "dsh-comfyui-dock-menu-icon" }, commandGlyph(row.glyph)),
@@ -8962,7 +9113,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
           "span",
           { className: "dsh-comfyui-dock-menu-choice" },
           h("span", { className: "dsh-comfyui-dock-menu-label" }, row.label),
-          row.detail.length > 0 ? h("span", { className: "dsh-comfyui-dock-menu-detail" }, row.detail) : null
+          row.detail.length > 0 ? h("span", { className: "dsh-comfyui-dock-menu-detail", title: row.detail }, row.detail) : null
         )
       );
       const modelCell = (key, ref, label, value, onClick) => h(
@@ -9249,7 +9400,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
         menuError.length > 0 ? h("p", { className: "dsh-comfyui-dock-menu-error" }, menuError) : null,
         ...menuRows()
       ) : null;
-      return { resetMenu, closeMenu, menuOpen: menu !== null, controls, picker, commands: options?.commands, menuCommand, pickCommand };
+      return { resetMenu, closeMenu, menuOpen: menu !== null, controls, picker, commands: options?.commands, skills: options?.skills, menuCommand, pickCommand };
     };
   }
 
@@ -9460,7 +9611,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
   // client/assistant/dock.js
   var DESK_CHAT_URL = "/api/comfyui/desk/chat";
   var DESK_TRANSCRIPT_URL = "/api/comfyui/desk/transcript";
-  function createAssistantDock({ React, icon, contextOf, deskRemote, remoteNamespace, transcript, libraryButton, commandGlyph, commandOutcome, slashMenu, DESK_URL, DOCK_ID }) {
+  function createAssistantDock({ React, icon, contextOf, deskRemote, remoteNamespace, transcript, libraryButton, commandGlyph, commandOutcome, slashMenu, lineCommand, DESK_URL, DOCK_ID }) {
     const { createElement: h, useCallback, useEffect, useLayoutEffect, useRef, useState } = React;
     const remoteCall = async (fn) => {
       try {
@@ -9489,6 +9640,7 @@ comfyui_outputs ${JSON.stringify(target)}` : void 0;
       );
       const [otherSession, setOtherSession] = useState(null);
       const [busy, setBusy] = useState(false);
+      const catalogLoading = useRef(false);
       const [error, setError] = useState(carry === null ? null : { message: carry.message, text: "" });
       const [busyEnter, setBusyEnter] = useState(
         /** @type {'queue' | 'steer'} */
@@ -9583,6 +9735,10 @@ ${text}` : text);
       }, [draft, open, width]);
       const [slashIndex, setSlashIndex] = useState(0);
       const [slashDismissed, setSlashDismissed] = useState(false);
+      const slashMenuRef = useRef(
+        /** @type {HTMLDivElement | null} */
+        null
+      );
       const follow = useRef(null);
       const busyRef = useRef(false);
       busyRef.current = busy;
@@ -9596,7 +9752,7 @@ ${text}` : text);
       const leading = draft.trimStart();
       const slashQuery = leading.startsWith("/") && !/^\/\S*\s/u.test(leading) ? leading.slice(1) : null;
       const slashOpen = slashQuery !== null && !slashDismissed && !attachment;
-      const { resetMenu, closeMenu, menuOpen, controls, picker, commands, menuCommand, pickCommand } = useDockMenus({
+      const { resetMenu, closeMenu, menuOpen, controls, picker, commands, skills, menuCommand, pickCommand } = useDockMenus({
         sessionId,
         epoch,
         t,
@@ -9910,16 +10066,29 @@ ${text}` : text);
           setError({ message: t("assistantClosed"), text: message });
           return;
         }
-        if (message.trim().startsWith("/")) {
-          const commands2 = deskRemote("commands");
-          if (commands2 === null) {
+        let catalog = commands;
+        if (catalog === void 0 && sessionId !== null && message.trim().startsWith("/")) {
+          if (catalogLoading.current) return;
+          catalogLoading.current = true;
+          try {
+            const listed = deskRemote("commands");
+            const reply = listed === null ? null : await remoteCall(() => listed.list(sessionId));
+            if (!current()) return;
+            catalog = reply?.ok === true && Array.isArray(reply.value) ? reply.value : [];
+          } finally {
+            catalogLoading.current = false;
+          }
+        }
+        if (lineCommand(message, catalog) !== null) {
+          const remote = deskRemote("commands");
+          if (remote === null) {
             setError({ message: t("commandFailed"), text: message });
             return;
           }
           setBusy(true);
           setError(null);
           if (!retry) setDraft("");
-          const result = await remoteCall(() => commands2.execute(sessionId, message.trim(), []));
+          const result = await remoteCall(() => remote.execute(sessionId, message.trim(), []));
           if (!current()) return;
           setBusy(false);
           const outcome = commandOutcome(result);
@@ -10015,7 +10184,7 @@ ${text}` : text);
         } finally {
           if (current()) setBusy(false);
         }
-      }, [activeNative, busy, inputBusy, onSession, sessionId, steerable, t]);
+      }, [activeNative, busy, commands, inputBusy, onSession, sessionId, steerable, t]);
       const queueUpdate = useCallback(async (itemId, action) => {
         if (activeNative !== null && typeof activeNative.session?.updateQueue === "function") {
           return remoteCall(() => activeNative.session.updateQueue(itemId, action));
@@ -10199,9 +10368,23 @@ ${fence}`;
       const askedRow = questionRowFor(shown, questionLive);
       const approvalRow = approvalRowFor(shown, approvalLive);
       const resolveLocaleText = typeof deskCtx?.locale?.resolveText === "function" ? (value) => deskCtx.locale.resolveText(value) : void 0;
-      const slashSections = slashOpen ? slashMenu(commands, slashQuery, t) : [];
+      const slashSections = slashOpen ? slashMenu(commands, slashQuery, t, skills) : [];
       const slashRows = slashSections.flatMap((section) => section.rows);
+      const slashLoading = slashOpen && commands === void 0;
       const active = slashRows.length === 0 ? 0 : Math.min(slashIndex, slashRows.length - 1);
+      const activeRow = slashRows[active];
+      const activeRowKey = activeRow === void 0 ? "" : activeRow.kind + "\0" + activeRow.name;
+      useLayoutEffect(() => {
+        if (!slashOpen) return;
+        const menu = slashMenuRef.current;
+        if (menu === null || typeof menu.getBoundingClientRect !== "function") return;
+        const selected = menu.querySelector('[data-selected="true"]');
+        if (selected === null || typeof selected.getBoundingClientRect !== "function") return;
+        const box = menu.getBoundingClientRect();
+        const row = selected.getBoundingClientRect();
+        if (row.top < box.top) menu.scrollTop -= box.top - row.top;
+        else if (row.bottom > box.bottom) menu.scrollTop += row.bottom - box.bottom;
+      }, [slashOpen, slashQuery, activeRowKey, slashRows.length, slashLoading]);
       return h(
         "aside",
         {
@@ -10416,6 +10599,16 @@ ${fence}`;
                   pickCommand(slashRows[active]);
                   return;
                 }
+                if (event.key === "Tab" && !event.shiftKey && slashRows.length > 0) {
+                  event.preventDefault();
+                  pickCommand(slashRows[active]);
+                  return;
+                }
+                if (event.key === "Tab" && event.shiftKey && (slashLoading || slashRows.length > 0)) {
+                  event.preventDefault();
+                  setSlashDismissed(true);
+                  return;
+                }
               }
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
@@ -10440,22 +10633,27 @@ ${fence}`;
             "aria-label": busy || inputBusy ? t("dockSending") : steerable && plainMessageDraft ? t(primarySubmitMode === "steer" ? "dockSendSteer" : "dockSendQueue") : t("dockSendDefault"),
             title: busy || inputBusy ? t("dockSending") : steerable && plainMessageDraft ? t(primarySubmitMode === "steer" ? "dockSendSteer" : "dockSendQueue") : t("dockSendDefault")
           }, icon("send", 17)),
-          slashOpen ? h(
+          slashOpen && (slashLoading || slashSections.length > 0) ? h(
             "div",
             {
+              ref: slashMenuRef,
               className: "dsh-comfyui-dock-menu",
               role: "listbox",
               "aria-label": t("sectionCommands")
             },
             // Commands come from the session registry, so a plugin that adds
             // /rewind appears here without this file knowing it. An empty
-            // query is the native menu's two sections; a typed one is the
-            // ranked matches.
-            slashSections.length === 0 ? h("p", { key: "none", className: "dsh-comfyui-dock-menu-empty" }, t("optionsEmpty")) : slashSections.map((section, sectionIndex) => h(
+            // query is the native menu's sections; a typed one is the ranked
+            // matches. A catalog that has not answered yet is loading, not
+            // empty.
+            slashLoading ? h("p", { key: "loading", className: "dsh-comfyui-dock-menu-empty" }, t("slashLoading")) : slashSections.map((section, sectionIndex) => h(
               "div",
               { key: "s" + String(sectionIndex) },
               section.title === null ? null : h("p", { className: "dsh-comfyui-dock-menu-head" }, section.title),
-              section.rows.map((row) => menuCommand(row, slashRows[active] === row))
+              section.rows.map((row) => menuCommand(row, slashRows[active] === row, () => {
+                const index = slashRows.indexOf(row);
+                if (index >= 0 && index !== active) setSlashIndex(index);
+              }))
             ))
           ) : picker
         ) : null
@@ -11760,6 +11958,11 @@ form.dsh-comfyui-callout { padding-block: 12px; border: none; }
 .dsh-comfyui-dock-menu-label { font-size: 13px; line-height: 19px; }
 .dsh-comfyui-dock-menu-item[data-more="true"]::after { content: "\u2026"; margin-left: auto; color: var(--ink3); }
 .dsh-comfyui-dock-menu-detail { color: var(--ink3); font-size: 11px; font-weight: 400; line-height: 15px; }
+/* A row's description is a one-line hint, not the whole paragraph: long
+   skill descriptions were making one menu row as tall as the menu. */
+.dsh-comfyui-dock-menu-item .dsh-comfyui-dock-menu-detail {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .dsh-comfyui-dock-menu > .dsh-comfyui-dock-menu-detail { margin: 0; padding: 2px 10px 8px; }
 .dsh-comfyui-dock-menu-item:disabled { opacity: .5; cursor: default; }
 .dsh-comfyui-dock-menu-empty { margin: 0; padding: 6px 10px; color: var(--ink3); font-size: 12px; }
@@ -12803,7 +13006,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
       const h = React.createElement;
       const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React;
       const { icon, PanelIcon } = createIcons({ h });
-      const { commandSections, slashMenu, commandGlyph, commandOutcome } = createCommands({ h });
+      const { commandSections, skillRows, slashMenu, lineCommand, commandGlyph, commandOutcome } = createCommands({ h });
       const { parseInline, parseMarkdown, renderInline, renderMarkdown, copyText, CopyRow } = createMarkdown({ h, useState });
       const NS = "dshComfyUI";
       const PANEL_KEY = "comfyui";
@@ -12835,6 +13038,7 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
         commandGlyph,
         commandOutcome,
         slashMenu,
+        lineCommand,
         DESK_URL,
         DOCK_ID
       });
@@ -13161,7 +13365,9 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           ComfyPanel,
           DockRow,
           commandSections,
+          skillRows,
           slashMenu,
+          lineCommand,
           watchDesk,
           dockView,
           dockWidthBounds,

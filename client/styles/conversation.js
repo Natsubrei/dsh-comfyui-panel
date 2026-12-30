@@ -223,6 +223,11 @@ export const conversationStyles = `
 .dsh-comfyui-dock-menu-label { font-size: 13px; line-height: 19px; }
 .dsh-comfyui-dock-menu-item[data-more="true"]::after { content: "…"; margin-left: auto; color: var(--ink3); }
 .dsh-comfyui-dock-menu-detail { color: var(--ink3); font-size: 11px; font-weight: 400; line-height: 15px; }
+/* A row's description is a one-line hint, not the whole paragraph: long
+   skill descriptions were making one menu row as tall as the menu. */
+.dsh-comfyui-dock-menu-item .dsh-comfyui-dock-menu-detail {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .dsh-comfyui-dock-menu > .dsh-comfyui-dock-menu-detail { margin: 0; padding: 2px 10px 8px; }
 .dsh-comfyui-dock-menu-item:disabled { opacity: .5; cursor: default; }
 .dsh-comfyui-dock-menu-empty { margin: 0; padding: 6px 10px; color: var(--ink3); font-size: 12px; }

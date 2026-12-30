@@ -74,7 +74,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React
     const { icon, PanelIcon } = createIcons({ h })
-    const { commandSections, slashMenu, commandGlyph, commandOutcome } = createCommands({ h })
+    const { commandSections, skillRows, slashMenu, lineCommand, commandGlyph, commandOutcome } = createCommands({ h })
     const { parseInline, parseMarkdown, renderInline, renderMarkdown, copyText, CopyRow } = createMarkdown({ h, useState })
     const NS = 'dshComfyUI'
     const PANEL_KEY = 'comfyui'
@@ -100,7 +100,7 @@ window.__ModuleLoader__.load({
     const { DockRow, QuestionCard, ApprovalCard, DockImages } = transcript
     const { AssistantDock } = createAssistantDock({
       React, icon, contextOf, deskRemote, remoteNamespace, transcript, libraryButton,
-      commandGlyph, commandOutcome, slashMenu, DESK_URL, DOCK_ID,
+      commandGlyph, commandOutcome, slashMenu, lineCommand, DESK_URL, DOCK_ID,
     })
 
     const CSS = [layoutStyles(DOCK_DEFAULT_WIDTH), resourcesStyles, conversationStyles,
@@ -359,7 +359,7 @@ window.__ModuleLoader__.load({
         TopBar, RunSummary, barPlan, overlayPlan, serviceForm, servicePollMs, shouldReloadEditor, StageOverlay,
         projectGraph, fitCanvas, frameLoadedGraph, viewShowsAll, describeOperation, en, zh, createSync,
         parseMarkdown, parseInline, renderInline, renderMarkdown, modelEffortChoices, resolveProjectedModel, commandOutcome, AssistantDock,
-        ComfyPanel, DockRow, commandSections, slashMenu, watchDesk, dockView, dockWidthBounds, isComposingKey,
+        ComfyPanel, DockRow, commandSections, skillRows, slashMenu, lineCommand, watchDesk, dockView, dockWidthBounds, isComposingKey,
         QuestionCard, questionFeed, questionEntry, questionDraftBatch, dockRowsFromRecords, questionRowFor, ApprovalCard, approvalInteraction,
         approvalRowFor, shouldOfferStopAssistant, questionInteraction, refreshNodeDefs, isUntouchedBlank,
         createWorkflowFileChecker, adoptWorkflowFileName, dockImageKey, dockImagesKey, loadDockImages, DockImages,

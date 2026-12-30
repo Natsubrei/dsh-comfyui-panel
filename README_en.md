@@ -33,7 +33,7 @@ The plugin fits into existing DSH surfaces instead of adding a separate manageme
 | **Assistant** on the right | Chat tied to the current canvas, workflow suggestions, tool calls, model and permission controls, run progress and Cancel. |
 | **Settings** in the main panel | Current connection, server address, startup directory, input and output directories, CPU mode, start with DSH and diagnostics. |
 | Assistant tools | 19 `comfyui_*` tools to read, edit, check, run and export workflows, and inspect or extract frames from generated media. |
-| Slash command menu | Press `/` in the assistant composer to use commands available in the current DSH session. |
+| Slash command menu | Press `/` in the assistant composer to use commands and local skills available in the current DSH session. |
 
 ## Install
 
@@ -122,7 +122,7 @@ These actions work on the current canvas and one run at a time. The assistant do
 - **Switching chats never switches the canvas.** Every conversation reads and edits the current canvas. To change the workflow, switch tabs or open another file.
 - Send text or paste a UTF-8 `.txt`, `.md` or `.json` file; messages and attachments together are limited to 4,000 characters. Upload images on the **Inputs** page.
 - Use the controls above the composer to pick the model, reasoning effort and permission mode. Tool calls that need confirmation show a pending badge; open Assistant to choose **Allow this time** or **Deny**.
-- Type `/` in the composer to open commands available in the current session. The assistant loads recent conversation history according to DSH's display range and offers **Load earlier** to page back.
+- Type `/` in the composer to open commands and local skills available in the current session; selecting a skill fills `/skill-name ` into the composer without sending. The assistant loads recent conversation history according to DSH's display range and offers **Load earlier** to page back.
 
 ### Discover and import
 
@@ -199,7 +199,7 @@ If DSH provides no configuration editor, `supervise.enabled` or `forwardAuthoriz
 
 ## Docs
 
-- [User guide](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/guide_en.md): messages and attachments, slash commands, models and permissions, workflow preflight, Civitai discovery and imports, inputs and models, runs and outputs.
+- [User guide](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/guide_en.md): messages and attachments, slash commands and skills, models and permissions, workflow preflight, Civitai discovery and imports, inputs and models, runs and outputs.
 - [Configuration and troubleshooting](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration_en.md): start a local server, change the connection address, manage the server from a profile, startup failures and CUDA errors, compatibility and security.
 - [Assistant tools](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools_en.md): parameters and purpose of the 19 assistant tools, plus caveats when editing and running workflows.
 - [Supervise configuration](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md): custom start commands, environment variables, health checks and restart policies.

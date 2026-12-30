@@ -33,7 +33,7 @@
 | 右侧 **助手** | 和当前画布相关的对话、工作流建议、工具调用、模型和权限选择，以及运行进度和取消。 |
 | 主面板 **设置** | 当前连接、服务地址、启动目录、输入输出目录、CPU 模式、随 DSH 启动和诊断信息。 |
 | 助手工具 | 19 个 `comfyui_*` 工具，让模型读取、编辑、检查、运行和导出工作流，并查询或抽取媒体结果。 |
-| 斜杠命令菜单 | 在助手输入框键入 `/`，使用当前 DSH 会话提供的命令。 |
+| 斜杠命令菜单 | 在助手输入框键入 `/`，使用当前 DSH 会话提供的命令和本机技能。 |
 
 ## 安装
 
@@ -122,7 +122,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 - **切换会话不会切换画布。** 所有对话都读写当前打开的画布；切换画布需要切换标签或打开其他工作流。
 - 支持发送文字、粘贴 UTF-8 编码的 `.txt`、`.md`、`.json` 文件，消息和附件合计最多 4,000 个字符；图片请到 **输入** 页上传。
 - 输入框上方可以选择模型、推理等级和权限。需要确认的工具调用会显示待审批标记，展开助手后可选择 **允许本次** 或 **拒绝**。
-- 输入框键入 `/` 打开当前会话的命令菜单。助手栏按 DSH 的显示范围载入最近对话，并可点 **加载更早** 继续翻页。
+- 输入框键入 `/` 打开当前会话的命令与技能菜单；选中技能会把 `/技能名 ` 填入输入框，不会立即发送。助手栏按 DSH 的显示范围载入最近对话，并可点 **加载更早** 继续翻页。
 
 ### 发现与导入
 
@@ -199,7 +199,7 @@ https://raw.githubusercontent.com/Natsubrei/dsh-comfyui-panel/main/market/index.
 
 ## 文档
 
-- [使用指南](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/guide.md)：助手、发送消息与附件、斜杠命令、模型与权限、工作流预检、Civitai 发现与导入、输入与模型、运行与输出。
+- [使用指南](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/guide.md)：助手、发送消息与附件、斜杠命令与技能、模型与权限、工作流预检、Civitai 发现与导入、输入与模型、运行与输出。
 - [配置与排障](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/configuration.md)：启动本机服务、更改连接地址、用 profile 管理服务、启动失败与 CUDA 报错、兼容性与安全。
 - [助手工具](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/tools.md)：19 个助手工具的参数与用途，编辑和运行工作流时的注意事项。
 - [supervise 配置](https://github.com/Natsubrei/dsh-comfyui-panel/blob/main/docs/supervise.md)：自定义启动命令、环境变量、健康检查和重启策略。
