@@ -52,6 +52,61 @@ export function viewShowsAll(app) {
     && bounds.minY >= view.top + margin && bounds.maxY <= view.bottom - margin
 }
 /**
+ * Camera that centers `bounds` in `view` at the bounds-fit scale.
+ * @param {{ width: number, height: number }} view - visible rectangle in screen pixels.
+ * @param {{ minX: number, minY: number, maxX: number, maxY: number }} bounds - node bounds in graph units.
+ * @param {{ min_scale?: number, max_scale?: number } | null | undefined} ds - the canvas camera state, for its scale limits.
+ * @returns {{ scale: number, offset: [number, number] }}
+ */
+export function fitCamera(view, bounds, ds) {
+  const graphWidth = bounds.maxX - bounds.minX
+  const graphHeight = bounds.maxY - bounds.minY
+  const raw = Math.min(view.width / graphWidth, view.height / graphHeight) * 0.9
+  const scale = Math.max(ds?.min_scale ?? 0.1, Math.min(ds?.max_scale ?? 10, raw))
+  const centerX = (bounds.minX + bounds.maxX) / 2
+  const centerY = (bounds.minY + bounds.maxY) / 2
+  return {
+    scale,
+    offset: [
+      view.width / (2 * scale) - centerX,
+      view.height / (2 * scale) - centerY,
+    ],
+  }
+}
+/** Relative scale tolerance for "this camera is the fit this viewport gets". */
+const FIT_SCALE_TOLERANCE = 0.02
+/** Center offset tolerance, as a fraction of the viewport size. */
+const FIT_CENTER_TOLERANCE = 0.02
+/**
+ * Whether the current camera is the fit this viewport would get.
+ *
+ * {@link viewShowsAll} only says every node is on screen. A workflow file
+ * stores the camera of whatever window saved it, so on a larger canvas that
+ * camera still shows every node — squeezed into a corner at the old scale. A
+ * fit is the largest camera that shows every node, centered on the graph; a
+ * stale camera fails on scale and center even though it passes containment.
+ * @param {any} app - the editor's `comfyAPI.app.app`.
+ * @returns {boolean}
+ */
+export function viewMatchesFit(app) {
+  const view = visibleRect(app?.canvas)
+  const bounds = nodeBounds(app?.rootGraph ?? app?.graph)
+  const ds = app?.canvas?.ds
+  if (view === null || bounds === null || ds === null || ds === undefined) return false
+  if (!viewShowsAll(app)) return false
+  const scale = Number(ds.scale)
+  if (!Number.isFinite(scale) || scale <= 0) return false
+  const target = fitCamera(view, bounds, ds)
+  if (Math.abs(scale - target.scale) > target.scale * FIT_SCALE_TOLERANCE) return false
+  const centerX = (bounds.minX + bounds.maxX) / 2
+  const centerY = (bounds.minY + bounds.maxY) / 2
+  const screenX = (centerX + Number(ds.offset?.[0])) * scale
+  const screenY = (centerY + Number(ds.offset?.[1])) * scale
+  if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) return false
+  return Math.abs(screenX - view.width / 2) <= view.width * FIT_CENTER_TOLERANCE
+    && Math.abs(screenY - view.height / 2) <= view.height * FIT_CENTER_TOLERANCE
+}
+/**
  * Frame the graph the way ComfyUI itself does: run its `FitView` command,
  * which is the exact code path behind the editor's own zoom-to-fit button
  * and therefore respects its margins, sidebars, and selection rules. The
@@ -79,16 +134,9 @@ export function fitCanvasByBounds(app) {
   const view = visibleRect(canvas)
   const bounds = nodeBounds(app?.rootGraph ?? app?.graph)
   if (ds === null || ds === undefined || view === null || bounds === null) return false
-  const graphWidth = bounds.maxX - bounds.minX
-  const graphHeight = bounds.maxY - bounds.minY
-  const scale = Math.min(view.width / graphWidth, view.height / graphHeight) * 0.9
-  ds.scale = Math.max(ds.min_scale ?? 0.1, Math.min(ds.max_scale ?? 10, scale))
-  const centerX = (bounds.minX + bounds.maxX) / 2
-  const centerY = (bounds.minY + bounds.maxY) / 2
-  ds.offset = [
-    view.width / (2 * ds.scale) - centerX,
-    view.height / (2 * ds.scale) - centerY,
-  ]
+  const camera = fitCamera(view, bounds, ds)
+  ds.scale = camera.scale
+  ds.offset = camera.offset
   canvas.setDirty?.(true, true)
   return true
 }
@@ -113,24 +161,75 @@ export async function frameGraphNow(app) {
  * Frame a loaded graph so the next screenshot shows every node.
  *
  * The frontend can write a cached camera after `loadGraphData` returns,
- * once the canvas is visible. The first fit lands immediately; two later
- * checks repeat it if that restore won.
+ * once the canvas is visible, and a workflow file carries the camera of the
+ * window that saved it. Both are only checked against "every node is on
+ * screen"; a stale or restored camera that shows the whole graph at the
+ * wrong scale or off-center has to be refitted too, so the checks use
+ * {@link viewMatchesFit}. The first fit lands immediately; two later checks
+ * repeat it if a restore won.
  * @param {any} app - the editor's `comfyAPI.app.app`.
  * @param {{settleMs?: number}} [options] - `settleMs` is the gap between checks. Tests pass a short gap; the panel uses {@link FRAME_SETTLE_MS}.
- * @returns {Promise<boolean>} whether the view contains every node.
+ * @returns {Promise<boolean>} whether the view is framed for the current viewport.
  */
 export async function frameLoadedGraph(app, options = {}) {
   const settleMs = Number.isFinite(options.settleMs) ? options.settleMs : FRAME_SETTLE_MS
   const graph = () => app?.rootGraph ?? app?.graph
   if (nodeBounds(graph()) === null) return false
-  if (!viewShowsAll(app)) await frameGraphNow(app)
+  if (!viewMatchesFit(app)) await frameGraphNow(app)
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await new Promise(resolve => setTimeout(resolve, settleMs))
     if (nodeBounds(graph()) === null) return false
-    if (viewShowsAll(app)) return true
+    if (viewMatchesFit(app)) return true
     await frameGraphNow(app)
   }
-  return viewShowsAll(app)
+  return viewMatchesFit(app)
+}
+/** Relative scale tolerance for "the camera is still the one we set". */
+const CAMERA_SCALE_TOLERANCE = 0.001
+/** Screen-space tolerance, in pixels, for "the camera is still the one we set". */
+const CAMERA_OFFSET_TOLERANCE_PX = 2
+/** @returns {{ scale: number, offsetX: number, offsetY: number } | null} */
+function cameraOf(app) {
+  const ds = app?.canvas?.ds
+  const scale = Number(ds?.scale)
+  const offsetX = Number(ds?.offset?.[0])
+  const offsetY = Number(ds?.offset?.[1])
+  if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(offsetX) || !Number.isFinite(offsetY)) return null
+  return { scale, offsetX, offsetY }
+}
+function sameCamera(left, right) {
+  if (left === null || right === null) return false
+  if (Math.abs(left.scale - right.scale) > right.scale * CAMERA_SCALE_TOLERANCE) return false
+  return Math.abs(left.offsetX - right.offsetX) * right.scale <= CAMERA_OFFSET_TOLERANCE_PX
+    && Math.abs(left.offsetY - right.offsetY) * right.scale <= CAMERA_OFFSET_TOLERANCE_PX
+}
+/**
+ * Re-frame the graph when the canvas changes size, as long as the camera is
+ * still the one this helper left there.
+ *
+ * The workbench resizes the iframe when the assistant dock opens, closes or
+ * is dragged, and a camera fitted for the old size leaves the graph in a
+ * corner of the new one. Only a camera that still equals the last fit is
+ * replaced: a pan or zoom the user made is their view and is left alone.
+ * @param {any} app - the editor's `comfyAPI.app.app`.
+ * @returns {{ dispose: () => void } | null} `null` when the editor cannot observe resizes.
+ */
+export function keepFramed(app) {
+  const element = app?.canvas?.canvas
+  const Observer = element?.ownerDocument?.defaultView?.ResizeObserver
+  if (element === null || element === undefined || typeof Observer !== 'function') return null
+  let expected = cameraOf(app)
+  if (expected === null) return null
+  const observer = new Observer(() => {
+    if (!sameCamera(cameraOf(app), expected)) return
+    if (fitCanvasByBounds(app)) expected = cameraOf(app)
+  })
+  observer.observe(element)
+  return {
+    dispose() {
+      observer.disconnect()
+    },
+  }
 }
 const FLASH_MS = 1600
 /** Keep one overlay handler per canvas so overlapping flashes merge instead of stacking. */

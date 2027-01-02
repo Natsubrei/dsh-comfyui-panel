@@ -3,7 +3,7 @@ import { createCommandPoller } from '../bridge/commands.js'
 import { createSync } from '../bridge/sync.js'
 import {
   panelApp, bindWorkflowLabel, workflowFileExists, findNode, visibleRect, nodeBounds,
-  frameLoadedGraph, flashNodes, applyEdits,
+  frameLoadedGraph, keepFramed, flashNodes, applyEdits,
   createEditorAdapter, refreshWorkflowFiles,
 } from '../editor/index.js'
 import { refreshNodeDefs } from '../editor/tabs.js'
@@ -89,6 +89,8 @@ export function createComfyPanel({ React, icon, controls, copyText, TopBar, Stag
     /** Set by an iframe load: the next tick must post even if it looks unchanged. */
     const forceNextRef = useRef(false)
     const fittedRef = useRef(false)
+    /** Keeps the fitted graph framed while the workbench resizes the iframe. */
+    const framedWatchRef = useRef(null)
     /** Caches workflow file existence (positive answers sticky, misses on a short TTL). */
     const [workflowFileChecker] = useState(() => createWorkflowFileChecker({ check: workflowFileExists }))
     const [status, setStatus] = useState('loading')
@@ -276,9 +278,19 @@ export function createComfyPanel({ React, icon, controls, copyText, TopBar, Stag
       if (!fittedRef.current && visibleRect(app.canvas) !== null
         && nodeBounds(app.rootGraph ?? app.graph) !== null) {
         fittedRef.current = true
-        void frameLoadedGraph(app).catch(() => {})
+        void frameLoadedGraph(app).then(framed => {
+          // A workflow file stores the camera of the window that saved it;
+          // frameLoadedGraph refits when that camera no longer fits this
+          // viewport. Once framed, follow the viewport until the user moves
+          // the camera, so opening or closing the assistant dock does not
+          // leave the graph pinned to a corner. A reload mid-fit must not
+          // attach a watcher to the old document.
+          if (!framed || readApp() !== app) return
+          framedWatchRef.current?.dispose()
+          framedWatchRef.current = keepFramed(app)
+        }).catch(() => {})
       }
-    }, [adoptWorkflowName])
+    }, [adoptWorkflowName, readApp])
 
     const pushNow = useCallback(async (force) => {
       const app = readApp()
@@ -334,6 +346,10 @@ export function createComfyPanel({ React, icon, controls, copyText, TopBar, Stag
       showCanvas: () => { setPage('canvas'); setCompactOpen(false) },
     }), [sessionId, readApp, pushNow, onReview, setCompactOpen])
     useLayoutEffect(() => () => review.clear(), [review, frameKey])
+    useEffect(() => () => {
+      framedWatchRef.current?.dispose()
+      framedWatchRef.current = null
+    }, [])
     useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, review, setEditingWindow, setNotice, t })
 
     const { run, runText, previewUrl, previewTitle, filesTitle, cancelRun } = useRunBar({
@@ -384,6 +400,8 @@ export function createComfyPanel({ React, icon, controls, copyText, TopBar, Stag
       loopRef.current?.sync.reset()
       appRef.current = null
       fittedRef.current = false
+      framedWatchRef.current?.dispose()
+      framedWatchRef.current = null
       workflowFileChecker.clear()
       setStatus('loading')
       setMessage('')
@@ -470,6 +488,8 @@ export function createComfyPanel({ React, icon, controls, copyText, TopBar, Stag
               forceNextRef.current = true
               appRef.current = null
               fittedRef.current = false
+              framedWatchRef.current?.dispose()
+              framedWatchRef.current = null
               setStatus('loading')
             },
           }),

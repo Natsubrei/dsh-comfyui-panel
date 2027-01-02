@@ -11,6 +11,10 @@ the version bump.
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening the panel on a workflow whose saved camera does not fit the current viewport (for example, saved while the assistant dock was open) now fits the graph to the visible canvas instead of leaving it small in a corner. The graph also refits when the canvas resizes, until the camera is moved by the user.
+
 ## [0.25.0] - 2026-12-30
 
 ### Added

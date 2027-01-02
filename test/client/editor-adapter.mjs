@@ -113,6 +113,103 @@ import { mod } from './harness.mjs'
   assert.equal(emptyExecuted, false, 'an empty graph never reaches FitView')
 }
 
+// A workflow file carries the camera of the window that saved it. On a larger
+// canvas that camera still contains every node, squeezed into a corner at the
+// old scale; opening must fit the graph to the viewport it actually has.
+{
+  const { frameLoadedGraph, viewShowsAll, viewMatchesFit } = mod.__ops
+  // Bounds 0..2418.72 x 0..822.64: the graph that was saved at 30% in a
+  // 815x737 viewport and reopened in a 1239x820 one.
+  const nodes = [{ pos: Float64Array.from([0, 0]), size: Float64Array.from([2418.72, 822.64]) }]
+  const makeApp = (width, height) => {
+    const ds = { scale: 0.30325924830492895, offset: Float64Array.from([134.37347822951028, 803.8131173296392]), min_scale: 0.1, max_scale: 10 }
+    const app = {
+      canvas: { ds, canvas: { clientWidth: width, clientHeight: height }, setDirty() {} },
+      rootGraph: { _nodes: nodes },
+      extensionManager: { command: { execute: async () => {} } },
+    }
+    return { app, ds }
+  }
+  const fitScale = (width, height) => Math.min(width / 2418.72, height / 822.64) * 0.9
+
+  const stale = makeApp(1239, 820)
+  assert.equal(viewShowsAll(stale.app), true, 'the saved camera still contains every node')
+  assert.equal(viewMatchesFit(stale.app), false, 'but it is not the fit this viewport gets')
+  assert.equal(await frameLoadedGraph(stale.app, { settleMs: 0 }), true)
+  assert.equal(viewMatchesFit(stale.app), true, 'opening refits the stale saved camera')
+  assert.ok(Math.abs(stale.ds.scale - fitScale(1239, 820)) < 1e-6, 'the camera matches this viewport, not the saved one')
+  const centerX = (2418.72 / 2 + stale.ds.offset[0]) * stale.ds.scale
+  const centerY = (822.64 / 2 + stale.ds.offset[1]) * stale.ds.scale
+  assert.ok(Math.abs(centerX - 1239 / 2) < 0.01 && Math.abs(centerY - 820 / 2) < 0.01, 'and is centered')
+
+  // The frontend restores the cached camera after the first fit. It still
+  // contains every node, so only a fit comparison can see that the restore won.
+  const restoreOnce = makeApp(1239, 820)
+  let rewrites = 0
+  restoreOnce.app.canvas.setDirty = () => {
+    if (rewrites > 0) return
+    rewrites += 1
+    setTimeout(() => {
+      restoreOnce.ds.scale = 0.30325924830492895
+      restoreOnce.ds.offset = Float64Array.from([134.37347822951028, 803.8131173296392])
+    }, 0)
+  }
+  assert.equal(await frameLoadedGraph(restoreOnce.app, { settleMs: 40 }), true)
+  assert.equal(viewMatchesFit(restoreOnce.app), true, 'a stale camera restored after the fit is refitted')
+  assert.ok(Math.abs(restoreOnce.ds.scale - fitScale(1239, 820)) < 1e-6)
+}
+
+// The workbench changes the iframe width when the assistant dock opens,
+// closes, or is dragged. Until the user moves the camera, a resize refits; a
+// pan or zoom the user made is their view and must survive a resize.
+{
+  const { keepFramed, fitCanvasByBounds, viewMatchesFit } = mod.__ops
+  const nodes = [{ pos: Float64Array.from([0, 0]), size: Float64Array.from([2418.72, 822.64]) }]
+  const makeApp = (width, height) => {
+    const observers = []
+    const element = {
+      clientWidth: width,
+      clientHeight: height,
+      ownerDocument: {
+        defaultView: {
+          ResizeObserver: class {
+            constructor(callback) { this.callback = callback; observers.push(this) }
+            observe() {}
+            disconnect() { this.disconnected = true }
+          },
+        },
+      },
+    }
+    const ds = { scale: 1, offset: Float64Array.from([0, 0]), min_scale: 0.1, max_scale: 10 }
+    const app = { canvas: { ds, canvas: element, setDirty() {} }, rootGraph: { _nodes: nodes } }
+    fitCanvasByBounds(app)
+    return { app, ds, element, observers }
+  }
+
+  const { app, ds, element, observers } = makeApp(815, 737)
+  const watcher = keepFramed(app)
+  assert.ok(watcher !== null, 'observes the canvas')
+  element.clientWidth = 1239
+  element.clientHeight = 820
+  observers[0].callback([])
+  assert.equal(viewMatchesFit(app), true, 'resizing to a wider canvas refits the graph')
+  assert.ok(Math.abs(ds.scale - Math.min(1239 / 2418.72, 820 / 822.64) * 0.9) < 1e-6)
+
+  // User pans the camera; the next resize keeps it.
+  ds.offset = Float64Array.from([ds.offset[0] + 100, ds.offset[1]])
+  const panned = { scale: ds.scale, offset: Float64Array.from(ds.offset) }
+  element.clientWidth = 900
+  observers[0].callback([])
+  assert.equal(ds.scale, panned.scale, 'a user pan is not thrown away by a resize')
+  assert.deepEqual(Array.from(ds.offset), Array.from(panned.offset))
+
+  watcher.dispose()
+  assert.equal(observers[0].disconnected, true)
+  element.clientWidth = 1239
+  observers[0].callback([])
+  assert.equal(ds.scale, panned.scale, 'a disposed watcher stops refitting')
+}
+
 // The edit toast is the only place a user learns what the model changed, so
 // each operation has to render as a concrete, short sentence.
 {

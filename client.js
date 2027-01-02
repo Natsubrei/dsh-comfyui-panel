@@ -2123,6 +2123,40 @@
     const margin = (view.right - view.left) * 0.02;
     return bounds.minX >= view.left + margin && bounds.maxX <= view.right - margin && bounds.minY >= view.top + margin && bounds.maxY <= view.bottom - margin;
   }
+  function fitCamera(view, bounds, ds) {
+    const graphWidth = bounds.maxX - bounds.minX;
+    const graphHeight = bounds.maxY - bounds.minY;
+    const raw = Math.min(view.width / graphWidth, view.height / graphHeight) * 0.9;
+    const scale = Math.max(ds?.min_scale ?? 0.1, Math.min(ds?.max_scale ?? 10, raw));
+    const centerX = (bounds.minX + bounds.maxX) / 2;
+    const centerY = (bounds.minY + bounds.maxY) / 2;
+    return {
+      scale,
+      offset: [
+        view.width / (2 * scale) - centerX,
+        view.height / (2 * scale) - centerY
+      ]
+    };
+  }
+  var FIT_SCALE_TOLERANCE = 0.02;
+  var FIT_CENTER_TOLERANCE = 0.02;
+  function viewMatchesFit(app) {
+    const view = visibleRect(app?.canvas);
+    const bounds = nodeBounds(app?.rootGraph ?? app?.graph);
+    const ds = app?.canvas?.ds;
+    if (view === null || bounds === null || ds === null || ds === void 0) return false;
+    if (!viewShowsAll(app)) return false;
+    const scale = Number(ds.scale);
+    if (!Number.isFinite(scale) || scale <= 0) return false;
+    const target = fitCamera(view, bounds, ds);
+    if (Math.abs(scale - target.scale) > target.scale * FIT_SCALE_TOLERANCE) return false;
+    const centerX = (bounds.minX + bounds.maxX) / 2;
+    const centerY = (bounds.minY + bounds.maxY) / 2;
+    const screenX = (centerX + Number(ds.offset?.[0])) * scale;
+    const screenY = (centerY + Number(ds.offset?.[1])) * scale;
+    if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) return false;
+    return Math.abs(screenX - view.width / 2) <= view.width * FIT_CENTER_TOLERANCE && Math.abs(screenY - view.height / 2) <= view.height * FIT_CENTER_TOLERANCE;
+  }
   async function fitCanvas(app) {
     if (nodeBounds(app?.rootGraph ?? app?.graph) === null) return false;
     const command = app?.extensionManager?.command;
@@ -2141,16 +2175,9 @@
     const view = visibleRect(canvas);
     const bounds = nodeBounds(app?.rootGraph ?? app?.graph);
     if (ds === null || ds === void 0 || view === null || bounds === null) return false;
-    const graphWidth = bounds.maxX - bounds.minX;
-    const graphHeight = bounds.maxY - bounds.minY;
-    const scale = Math.min(view.width / graphWidth, view.height / graphHeight) * 0.9;
-    ds.scale = Math.max(ds.min_scale ?? 0.1, Math.min(ds.max_scale ?? 10, scale));
-    const centerX = (bounds.minX + bounds.maxX) / 2;
-    const centerY = (bounds.minY + bounds.maxY) / 2;
-    ds.offset = [
-      view.width / (2 * ds.scale) - centerX,
-      view.height / (2 * ds.scale) - centerY
-    ];
+    const camera = fitCamera(view, bounds, ds);
+    ds.scale = camera.scale;
+    ds.offset = camera.offset;
     canvas.setDirty?.(true, true);
     return true;
   }
@@ -2163,14 +2190,46 @@
     const settleMs = Number.isFinite(options.settleMs) ? options.settleMs : FRAME_SETTLE_MS;
     const graph = () => app?.rootGraph ?? app?.graph;
     if (nodeBounds(graph()) === null) return false;
-    if (!viewShowsAll(app)) await frameGraphNow(app);
+    if (!viewMatchesFit(app)) await frameGraphNow(app);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, settleMs));
       if (nodeBounds(graph()) === null) return false;
-      if (viewShowsAll(app)) return true;
+      if (viewMatchesFit(app)) return true;
       await frameGraphNow(app);
     }
-    return viewShowsAll(app);
+    return viewMatchesFit(app);
+  }
+  var CAMERA_SCALE_TOLERANCE = 1e-3;
+  var CAMERA_OFFSET_TOLERANCE_PX = 2;
+  function cameraOf(app) {
+    const ds = app?.canvas?.ds;
+    const scale = Number(ds?.scale);
+    const offsetX = Number(ds?.offset?.[0]);
+    const offsetY = Number(ds?.offset?.[1]);
+    if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(offsetX) || !Number.isFinite(offsetY)) return null;
+    return { scale, offsetX, offsetY };
+  }
+  function sameCamera(left, right) {
+    if (left === null || right === null) return false;
+    if (Math.abs(left.scale - right.scale) > right.scale * CAMERA_SCALE_TOLERANCE) return false;
+    return Math.abs(left.offsetX - right.offsetX) * right.scale <= CAMERA_OFFSET_TOLERANCE_PX && Math.abs(left.offsetY - right.offsetY) * right.scale <= CAMERA_OFFSET_TOLERANCE_PX;
+  }
+  function keepFramed(app) {
+    const element = app?.canvas?.canvas;
+    const Observer = element?.ownerDocument?.defaultView?.ResizeObserver;
+    if (element === null || element === void 0 || typeof Observer !== "function") return null;
+    let expected = cameraOf(app);
+    if (expected === null) return null;
+    const observer = new Observer(() => {
+      if (!sameCamera(cameraOf(app), expected)) return;
+      if (fitCanvasByBounds(app)) expected = cameraOf(app);
+    });
+    observer.observe(element);
+    return {
+      dispose() {
+        observer.disconnect();
+      }
+    };
   }
   var FLASH_MS = 1600;
   var ACTIVE_FLASHES = /* @__PURE__ */ new WeakMap();
@@ -4484,6 +4543,7 @@
       const lastForcedAtRef = useRef(0);
       const forceNextRef = useRef(false);
       const fittedRef = useRef(false);
+      const framedWatchRef = useRef(null);
       const [workflowFileChecker] = useState(() => createWorkflowFileChecker({ check: workflowFileExists }));
       const [status, setStatus] = useState("loading");
       const [bootSeconds, setBootSeconds] = useState(0);
@@ -4631,10 +4691,14 @@
         setStatus("ready");
         if (!fittedRef.current && visibleRect(app.canvas) !== null && nodeBounds(app.rootGraph ?? app.graph) !== null) {
           fittedRef.current = true;
-          void frameLoadedGraph(app).catch(() => {
+          void frameLoadedGraph(app).then((framed) => {
+            if (!framed || readApp() !== app) return;
+            framedWatchRef.current?.dispose();
+            framedWatchRef.current = keepFramed(app);
+          }).catch(() => {
           });
         }
-      }, [adoptWorkflowName]);
+      }, [adoptWorkflowName, readApp]);
       const pushNow = useCallback(async (force) => {
         const app = readApp();
         if (app === null) {
@@ -4686,6 +4750,10 @@
         }
       }), [sessionId, readApp, pushNow, onReview, setCompactOpen]);
       useLayoutEffect(() => () => review.clear(), [review, frameKey]);
+      useEffect(() => () => {
+        framedWatchRef.current?.dispose();
+        framedWatchRef.current = null;
+      }, []);
       useCommands({ sessionId, sessionRef, iframeRef, connectionId, readApp, pushNow, loopRef, review, setEditingWindow, setNotice, t });
       const { run, runText, previewUrl, previewTitle, filesTitle, cancelRun } = useRunBar({
         sessionId,
@@ -4733,6 +4801,8 @@
         loopRef.current?.sync.reset();
         appRef.current = null;
         fittedRef.current = false;
+        framedWatchRef.current?.dispose();
+        framedWatchRef.current = null;
         workflowFileChecker.clear();
         setStatus("loading");
         setMessage("");
@@ -4824,6 +4894,8 @@
                 forceNextRef.current = true;
                 appRef.current = null;
                 fittedRef.current = false;
+                framedWatchRef.current?.dispose();
+                framedWatchRef.current = null;
                 setStatus("loading");
               }
             }),
@@ -13348,8 +13420,11 @@ body[data-ds-dark-theme] .dsh-comfyui-desk {
           StageOverlay,
           projectGraph,
           fitCanvas,
+          fitCanvasByBounds,
           frameLoadedGraph,
           viewShowsAll,
+          viewMatchesFit,
+          keepFramed,
           describeOperation,
           en,
           zh,

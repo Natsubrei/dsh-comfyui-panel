@@ -24,7 +24,8 @@ The editor runs in a same-origin iframe. The desk response supplies `x-comfyui-p
 - Convert graph coordinates with `screen = (graph + ds.offset) * ds.scale`.
 - The panel and Host strip `extra.ds` before comparing or storing workflows so that panning, zooming, and resizing leave `revision` unchanged.
 - The revision shown in the panel is the one returned by the Host. Forced syncs of an unchanged graph and failed requests do not advance it.
-- `Comfy.Canvas.FitView` can zoom in on the selection. The panel then fits the bounds of all nodes. It checks again at 700 ms intervals, up to twice, in case the frontend restores a cached view. It skips empty graphs to avoid the “Empty canvas” notification.
+- `Comfy.Canvas.FitView` can zoom in on the selection. The panel then fits the bounds of all nodes. A workflow file stores the camera of the window that saved it, which may still contain every node while squeezing the graph into a corner; so the frame check is “camera equals the fit this viewport gets” (full scale and centered), not “every node is visible”. It checks again at 700 ms intervals, up to twice, in case the frontend restores a cached view. It skips empty graphs to avoid the “Empty canvas” notification.
+- After the first frame, a `ResizeObserver` on the canvas refits the bounds when the iframe changes size (the assistant dock opening, closing, or being dragged), as long as the camera still equals the last fit. A pan or zoom the user made is left alone.
 
 ## Draft protection
 

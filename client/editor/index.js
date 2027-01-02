@@ -28,10 +28,13 @@ export {
   visibleRect,
   nodeBounds,
   viewShowsAll,
+  fitCamera,
+  viewMatchesFit,
   fitCanvas,
   fitCanvasByBounds,
   frameGraphNow,
   frameLoadedGraph,
+  keepFramed,
   flashNodes,
 } from './layout.js'
 export { captureEditorState } from './state.js'
